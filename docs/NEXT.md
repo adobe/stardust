@@ -1927,6 +1927,7 @@ The lines added to old functions (`packages/overlay/src/overlay.js`; none is in 
 | `bdTools`, the Open tool's words | `: NEXT && n.sys && (n.kind === 'sblock' \|\| n.kind === 'ptype') ? nxOpenTip(n) : 'Open in a tab'` |
 | `nxBarBoard` (the toolbar's board place) | `if (nxBlockLeave()) return;` after the site's line |
 | `nxBoardDown` (out and in), a board that is no page's | `if (!CV.system && nxBlockLeave()) return true;` before today's link back |
+| `nxChipPlace` (where you are) | `if (CV.on) return;` after its first test: a board entered in place finds the chip made at full size, and the toolbar moving under an open panel must not bring it back |
 
 Shared code changed in place: `shotOf`'s list of what a frame's picture hides gains `.nx-nav, .nx-site-menu` (with the switch off
 no such piece exists).
@@ -1963,14 +1964,16 @@ menu, way }, groups: [{ key, title, count, said, again }], rows: [{ group, kind,
 q, finding, loaded, loading, whole }`. `window.__slNext.block()` answers null off a block's board, else `{ id, up, fresh, from,
 pushed, reach, card, details, carry }`. `where()` answers the site's name, Blocks and the block on a block's board.
 
-Tests: `test/smoke/next.d/09c-navigator-block.mjs`, twelve steps on the made-up Edge Delivery site of the smoke's server, with a
+Tests: `test/smoke/next.d/09c-navigator-block.mjs`, thirteen steps on the made-up Edge Delivery site of the smoke's server, with a
 server of its own: the navigator on the site; the field, the server's words as text, a read that fails; a block in place with
 Back, Forward and B; Open on a block's frame; another block, Command-click, the card, Details (the twins of the first smoke's
 steps on a block's board); the light theme; the navigator on a page's board; a design-system request and the press that carries
 it; what does not send it (a late answer after Back, a second press, a draft that is gone); a block named for every page and a
-request in a block's address; a map that is not whole and a reach that could not be read; a host that is not Edge Delivery; the
-switch off and a phone. Two files of other pieces follow: `09b-site.mjs` opens the site's menu behind the navigator's head, and
-`05a-where.mjs` holds the new address of a block's board.
+request in a block's address; "Open the … block" under a card's "more"; a map that is not whole and a reach that could not be
+read; a host that is not Edge Delivery; the switch off and a phone. Four files of other pieces follow: `09b-site.mjs` opens the
+site's menu behind the navigator's head; `05a-where.mjs` holds the new address of a block's board; `06b-board-cards.mjs` holds
+Fit with the navigator and the conversation open, where it held the Properties aside; `08d-just-ask.mjs` holds the move "show
+the site" made and said, with nothing written, where it held it refused.
 
 ### the site's signals (`next-09d-site-signals`)
 

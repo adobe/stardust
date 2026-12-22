@@ -15049,6 +15049,9 @@ ${FD_CSS}
     const W = nxW();
     const el = W.el;
     if (!el) return;
+    /* (next-09c-navigator-block: on a board the chip is not drawn, whoever asks for its place. A board entered in place
+       finds the chip made at full size, and the toolbar moving under an open panel must not bring it back) */
+    if (CV.on) return;
     const tb = root.querySelector('.nx-bar') || bar;
     const r = tb.getBoundingClientRect();
     const key = [W.html, S.barPos ? 1 : 0, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), Math.round(vp().w), UZ].join('|');

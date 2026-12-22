@@ -393,6 +393,13 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await until(A.p, () => !!window.__slNext.block()?.card, null, 'the block’s card did not come with the panel');
       let b = await block(A.p);
       must(b.card.reach === 'Reaches 3 pages' && /every page that has it/.test(b.card.says) && /saving asks first/.test(b.card.says) && b.card.buttons.join() === 'Details', `the block's card: ${j(b.card)}`);
+      // (the chip of full size is not drawn on a board entered in place, with the panel open or shut)
+      await A.p.waitForFunction(() => {
+        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-where');
+        return !c || getComputedStyle(c).display === 'none';
+      }, null, { timeout: T(8) }).catch(() => {
+        throw new Error('the chip of full size is drawn on a block’s board');
+      });
       await shot(A.p, 'block-in-place-dark');
       // Details: a face of the panel, from the card, the top bar's button and its key
       await press(inHost(A.p, '.nx-blockcard [data-bc="details"]'), 'Details, on the card');
@@ -647,6 +654,28 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       must((await marked(E.p)) === m2 && !/sl-component/.test(E.p.url()) && posts(n1) === 0, `B from a board opened by its address: ${E.p.url()}, ${posts(n1)} posts after the address`);
       E.problems.length = 0;
       await E.ctx.close();
+    });
+
+    await step('at full size, "Open the … block" under a card’s more opens the block’s board in place, on that instance; Back brings the page', async () => {
+      const H = await tab();
+      await open(H.p, '/acme/home');
+      const m = await mark(H.p);
+      const tid = await H.p.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((x) => x.id));
+      await H.p.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
+      if (!(await inHost(H.p, '.nx-panel.open').count())) await changes(H.p).click();
+      await press(inHost(H.p, '.nx-card.open [data-nx="more"]').first(), 'more, on the card');
+      const row = inHost(H.p, '.nx-card.open .nx-menu [data-nx9="block"]');
+      await row.waitFor({ timeout: T(8) });
+      must((await row.textContent()) === 'Open the Hero block' && (await inHost(H.p, '.nx-card.open .nx-menu > *').count()) === 3, `the rows under more: ${await inHost(H.p, '.nx-card.open .nx-menu').textContent()}`);
+      await press(row, 'Open the Hero block');
+      await blockUp(H.p, 'hero');
+      const b = await block(H.p);
+      must((await marked(H.p)) === m && /sl-component=hero&sl-at=0/.test(H.p.url()) && b.from === 'full' && b.pushed && H.ctx.pages().length === 1, `from a card's more: ${H.p.url()}, ${j(b)}, ${H.ctx.pages().length} tabs`);
+      await H.p.goBack();
+      await fullSize(H.p);
+      must((await marked(H.p)) === m && !/sl-component/.test(H.p.url()) && !(await H.p.evaluate(() => !!document.querySelector('.sl-cv-stage, .sl-cv-bar, .nx-nav, #sl-cv-css, #sl-nx-css'))), `back at full size: ${H.p.url()}`);
+      H.problems.length = 0;
+      await H.ctx.close();
     });
 
     await step('a map that is not whole: no count of pages, in the navigator, the state, the card or Details; a read of the reach that fails says so', async () => {
