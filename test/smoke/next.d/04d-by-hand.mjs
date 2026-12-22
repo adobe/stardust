@@ -13,7 +13,7 @@
 // place and a dropped picture are each a line of that card, one line for each property from its first value to its last, with one
 // grey sentence that says what was by hand; the weight has a handle of its own ("B"); a tuning is kept with `learn`. Read through
 // window.__slNext.panel(), .tuners(), .marks() and .line(), on the page itself (computed styles, words, a picture's address) and in
-// what is posted. Each step has a page of its own (/line-v … /line-z: server.mjs), so none starts on another's comments. The last
+// what is posted. Each step has a page of its own (/line-h … /line-l and /line-v … /line-z: server.mjs), so none starts on another's comments. The last
 // step is today's interface, in a context of its own: today's rows, no handle for the weight, a tuning kept without `learn`.
 export default async function byHand({ browser, page, $, step, open, tags, before, watch, problems, API, T }) {
   const inHost = (p) => (s) => p.locator(`#stardust-host ${s}`);
@@ -58,6 +58,18 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     await p.waitForFunction(([id, k]) => !window.__stardustLive.state.working[id] && window.__slTuners(id).tuners?.length === k, [tid, n], { timeout: T(60) })
       .catch(() => { throw new Error(`"${text}" was not answered with a change and ${n} slider(s)`); });
     return tid;
+  };
+  // one more request on a comment, answered by the fake (one more change, with a set of its own)
+  const again = async (tid, text, p = page) => {
+    await p.evaluate(([id, tx]) => window.__slReply(id, tx).then(() => true), [tid, text]);
+    await p.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
+  };
+  // the sets of a comment as the state holds them: the entry, its change, its sliders
+  const sets = (tid, p = page) => p.evaluate((id) => window.__stardustLive.state.threads.find((t) => t.id === id).entries.filter((e) => e.tuners?.length).map((e) => ({ entry: e.id, kind: e.kind || null, change: e.proposal?.id || null, tuners: e.tuners.map((x) => `${x.property}:${x.from}>${x.value}:${x.by || ''}`) })), tid);
+  const reload = async (address, tid, p = page) => {
+    await open(p, address);
+    await inHost(p)('.bar').waitFor({ timeout: T(15) });
+    await p.waitForFunction((id) => window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(15) });
   };
   const fresh = async (address, p = page) => {
     await open(p, address);
@@ -281,7 +293,7 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
     c = await card(tid, (x) => !/words changed/.test(x.tag), 'the words taken back');
   });
 
-  await step('a picture dropped: "Picture replaced" with its two pictures, said in the card and on the picture, never in a toast', async () => {
+  await step('a picture dropped: "Picture replaced" with its two pictures; on its way and not arrived, said on the picture and in its card', async () => {
     await fresh(`${API}/line-y`);
     await toasts();
     const was = (await look()).pic;
@@ -339,6 +351,177 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
       await page.waitForTimeout(300);
       const said = await toasted();
       if ((await line()).steps.length !== 2 || said.some((s) => /Placing|is on the page/.test(s))) throw new Error(`after a file that is no image: ${j(said)}`);
+    } finally {
+      await page.unroute(`${API}/api/image`).catch(() => {});
+    }
+  });
+
+  await step('two requests on one card, then its slider: kept on the set the row is of, taken back and put back, there after a reload', async () => {
+    await fresh(`${API}/line-h`);
+    const kept = tunes();
+    try {
+      const tid = await request('.hero h1', 'Make it bolder', 1);
+      await again(tid, 'Make it bolder once more');
+      await page.waitForFunction((id) => window.__stardustLive.state.threads.find((t) => t.id === id).entries.filter((e) => e.tuners?.length).length === 2, tid, { timeout: T(30) })
+        .catch(async () => { throw new Error(`two requests did not leave two sets: ${j(await sets(tid))}`); });
+      await at(2, 'two requests');
+      // one row for the one property, though two sets hold it: the later set's
+      let r = await rows(tid);
+      const two = await sets(tid);
+      if (r.length !== 1 || !r[0].drawn || (await $('.nx-card.open .nx-tnf').count()) !== 1) throw new Error(`two sets on one property draw ${j(r)}`);
+      const track = row('font-size').locator('input.tns');
+      await track.focus();
+      await page.keyboard.press('ArrowRight');
+      await shows({ size: '59px' }, 'the track, one step');
+      await at(3, 'the track, one step');
+      await nowhere();
+      await page.waitForTimeout(1300);
+      // kept on the later set, the one whose row was moved; the earlier set is as it was
+      let now = await sets(tid);
+      if (now[0].tuners.join() !== 'font-size:58>58:' || now[1].tuners.join() !== 'font-size:58>59:card') throw new Error(`after the gesture the sets hold ${j(now)}`);
+      const moved = kept.seen.filter((b) => (b.tuners || []).some((x) => x.value !== x.from));
+      if (moved.length !== 1 || moved[0].entryId !== two[1].entry || moved[0].learn !== true || kept.seen.some((b) => b.entryId === two[0].entry && (b.ops || b.proposalId))) throw new Error(`the tunings kept: ${j(kept.seen.map((b) => ({ entry: b.entryId, learn: b.learn, tuners: (b.tuners || []).map((x) => `${x.from}>${x.value}`) })))} for the sets ${j(two.map((x) => x.entry))}`);
+      // Command-Z takes that gesture back, on the page and in the row; Shift-Command-Z puts it back
+      await page.keyboard.press('Meta+z');
+      await shows({ size: '58px' }, 'Command-Z');
+      r = await rows(tid);
+      if (r[0].value !== 58 || (await row('font-size').locator('input.ein').inputValue()) !== '58') throw new Error(`after Command-Z the row says ${j(r)}`);
+      await page.keyboard.press('Shift+Meta+z');
+      await shows({ size: '59px' }, 'Shift-Command-Z');
+      r = await rows(tid);
+      if (r[0].value !== 59) throw new Error(`after Shift-Command-Z the row says ${j(r)}`);
+      // after a reload the page, the row and the card's lines hold the gesture
+      await page.waitForTimeout(1300);
+      await reload(`${API}/line-h`, tid);
+      await shows({ size: '59px' }, 'after a reload');
+      const c = await card(tid, (x) => x.values.some((v) => /Size.40px → 59px/.test(v)), 'after a reload');
+      now = await sets(tid);
+      if (c.grey !== 'Size: moved by hand' || now[1].tuners.join() !== 'font-size:58>59:card') throw new Error(`after a reload: ${j({ grey: c.grey, sets: now })}`);
+    } finally {
+      kept.off();
+    }
+  });
+
+  await step('a change by hand stays in the card when a request follows it: words, a picture, each with its line, its sentence, its count', async () => {
+    await fresh(`${API}/line-i`);
+    // words typed in place, then a request on that card
+    await typeInPlace('.hero p', 'Other words.');
+    let l = await at(1, 'words typed in place');
+    const words = l.steps[0].tid;
+    await again(words, 'Make it bolder');
+    await at(2, 'a request after the words');
+    const wordsCard = async (what) => {
+      const c = await card(words, (x) => x.values.some((v) => /^Words.“Its words\.” → “Other words\.”$/.test(v)), what);
+      if ((c.open && !/· words changed$/.test(c.tag)) || !/The words: typed on the page, by hand\.$/.test(c.grey) || c.did !== 'Made the heading bolder' || !c.values.some((v) => /Size.40px → 58px/.test(v))) throw new Error(`${what}: ${j({ tag: c.tag, did: c.did, values: c.values, grey: c.grey })}`);
+      return c;
+    };
+    let c = await wordsCard('words, then a request');
+    // its rows: the words, and the request's slider
+    let r = await rows(words);
+    if (j(r.map((x) => `${x.kind}:${x.drawn}`)) !== j(['text:true', 'number:true'])) throw new Error(`the rows after words and a request: ${j(r)}`);
+    // a picture dropped, then a request on its card
+    await drop('.hero img');
+    l = await at(3, 'a picture dropped');
+    const pic = l.steps[2].tid;
+    await again(pic, 'Make it bolder');
+    await at(4, 'a request after the picture');
+    const picCard = async (what) => {
+      const x = await card(pic, (y) => y.did === 'Made the heading bolder' && y.values.includes('Picture replaced'), what);
+      const pics = await page.evaluate((id) => { const p = window.__slNext.panel().cards.find((y) => y.id === id); return p ? document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open .nx-answer .nx-pics img').length : -1; }, pic);
+      if (!/Dropped on the page, by hand\. Its size and its words are as they were\.$/.test(x.grey) || (x.open && pics !== 2)) throw new Error(`${what}: ${j({ values: x.values, grey: x.grey, pics })}`);
+      return x;
+    };
+    await picCard('a picture, then a request');
+    // folded, each count names the hand
+    await page.keyboard.press('Escape');
+    c = await card(pic, (x) => !x.open, 'the picture\'s card folded');
+    const w = await card(words, (x) => !x.open, 'the words\' card folded');
+    if (c.count !== '1 request, 1 change by hand' || w.count !== '1 request, 1 change by hand') throw new Error(`folded, the counts: ${j([w.count, c.count])}`);
+    // the same after a reload
+    await page.waitForTimeout(1300);
+    await reload(`${API}/line-i`, pic);
+    await wordsCard('words, then a request, after a reload');
+    c = await card(pic, (x) => x.values.includes('Picture replaced'), 'a picture, then a request, after a reload');
+    if (!/Dropped on the page, by hand\./.test(c.grey) || c.count !== '1 request, 1 change by hand') throw new Error(`after a reload the picture's card says ${j({ grey: c.grey, count: c.count })}`);
+  });
+
+  await step('words typed twice with a request between: one Words line from the page\'s own words, one slider, kept; and a part whose change is off stays off', async () => {
+    await fresh(`${API}/line-j`);
+    const kept = tunes();
+    try {
+      await typeInPlace('.hero p', 'Other words.');
+      const l = await at(1, 'words typed in place');
+      const tid = l.steps[0].tid;
+      await again(tid, 'Make it bolder');
+      await at(2, 'a request after the words');
+      await typeInPlace('.hero p', 'Third words.');
+      await shows({ words: 'Third words.' }, 'words typed again');
+      await at(3, 'words typed again');
+      let c = await card(tid, (x) => x.values.some((v) => /^Words/.test(v) && /Third words/.test(v)), 'words typed again');
+      let all = (await sets(tid)).flatMap((x) => x.tuners).filter((x) => /^words:/.test(x));
+      if (!c.values.some((v) => /^Words.“Its words\.” → “Third words\.”$/.test(v)) || c.values.filter((v) => /^Words/.test(v)).length !== 1 || j(all) !== j(['words:Its words.>Third words.:page'])) throw new Error(`words typed twice: ${j({ values: c.values, sliders: all })}`);
+      // posted: the second words reach the server
+      await page.waitForTimeout(1300);
+      if (!kept.seen.some((b) => (b.tuners || []).some((x) => x.kind === 'text' && x.value === 'Third words.'))) throw new Error(`the second words were not posted: ${j(kept.seen.map((b) => (b.tuners || []).map((x) => `${x.property}:${x.value}`)))}`);
+      // Command-Z: the page and the card are at the first words again
+      await nowhere();
+      await page.keyboard.press('Meta+z');
+      await shows({ words: 'Other words.' }, 'Command-Z');
+      c = await card(tid, (x) => x.values.some((v) => /^Words.“Its words\.” → “Other words\.”$/.test(v)), 'Command-Z');
+      await page.keyboard.press('Shift+Meta+z');
+      await shows({ words: 'Third words.' }, 'Shift-Command-Z');
+      // after a reload: the second words
+      await page.waitForTimeout(1300);
+      await reload(`${API}/line-j`, tid);
+      await shows({ words: 'Third words.' }, 'after a reload');
+      c = await card(tid, (x) => x.values.some((v) => /^Words.“Its words\.” → “Third words\.”$/.test(v)), 'after a reload');
+      // a part whose change is off the page (on a page of its own): words typed on it are a change by hand of their own, and the
+      // change stays off
+      await fresh(`${API}/line-l`);
+      const head = await request('.hero h1', 'Make it bolder, and its weight too', 2);
+      await card(head, (x) => x.open && x.values.length >= 2, 'a request on the heading');
+      await $('.nx-card.open [data-nx="undo"]').click();
+      await shows({ size: '40px', weight: '400' }, 'the card\'s Undo');
+      await card(head, (x) => x.grey === 'This change is off the page.', 'the card\'s Undo');
+      await typeInPlace('.hero h1', 'A new heading');
+      await page.waitForFunction(() => document.querySelector('.hero h1').textContent === 'A new heading', null, { timeout: T(10) }).catch(() => { throw new Error('the words typed on the heading are not on the page'); });
+      await page.waitForTimeout(600);
+      const after = await look();
+      all = await sets(head);
+      if (after.size !== '40px' || after.weight !== '400') throw new Error(`words typed on a part whose change is off switched it on: ${j(after)}`);
+      if (all.length !== 2 || all[1].kind !== 'hand' || !/^pt/.test(all[1].change || '') || all[0].tuners.some((x) => /^words:/.test(x))) throw new Error(`the sets after words on a part whose change is off: ${j(all)}`);
+      c = await card(head, (x) => x.values.some((v) => /^Words.“A heading” → “A new heading”$/.test(v)), 'words on a part whose change is off');
+      if (!/· words changed$/.test(c.tag)) throw new Error(`its tag reads ${c.tag}`);
+    } finally {
+      kept.off();
+    }
+  });
+
+  await step('two pictures on their way at once: each says so by itself, and one that does not arrive leaves the other alone', async () => {
+    await fresh(`${API}/line-k`);
+    await toasts();
+    await page.evaluate(() => { const im = document.createElement('img'); im.className = 'pic2'; im.src = '/line.gif'; im.alt = 'A second picture'; Object.assign(im.style, { display: 'block', width: '120px', height: '80px', background: '#dcc' }); document.querySelector('.second').appendChild(im); });
+    let n = 0;
+    await page.route(`${API}/api/image`, async (rt) => {
+      n += 1;
+      const first = n === 1;
+      await new Promise((ok) => { setTimeout(ok, first ? 700 : 2200); });
+      if (first) await rt.fulfill({ status: 200, contentType: 'application/json', body: '{"error":"The picture did not upload."}' });
+      else await rt.continue();
+    });
+    try {
+      await drop('.hero img');
+      await page.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-hand-at').length === 1, null, { timeout: T(5) });
+      await drop('.pic2', 'image/gif', page, 1);
+      await page.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-hand-at').length === 2, null, { timeout: T(5) })
+        .catch(async () => { throw new Error(`two pictures on their way wear ${await $('.nx-hand-at').count()} working tag(s)`); });
+      // the first does not arrive: its tag goes, the second's stays until it is placed
+      await page.waitForFunction(() => (window.__nxToasts || []).some((x) => /did not upload/.test(x)), null, { timeout: T(10) }).catch(() => { throw new Error('the first picture\'s failure was not said'); });
+      await page.waitForTimeout(200);
+      const mid = { tags: await $('.nx-hand-at').count(), steps: (await line()).steps.length, second: await page.evaluate(() => document.querySelector('.pic2').src) };
+      if (mid.tags !== 1 || mid.steps !== 0 || !/line\.gif$/.test(mid.second)) throw new Error(`after the first picture failed, with the second still on its way: ${j(mid)}`);
+      await at(1, 'the second picture placed');
+      if ((await $('.nx-hand-at').count()) || !(await page.evaluate((api) => document.querySelector('.pic2').src.startsWith(`${api}/api/`), API)) || !/line\.gif$/.test((await look()).pic)) throw new Error('the second picture was not placed by itself');
     } finally {
       await page.unroute(`${API}/api/image`).catch(() => {});
     }
