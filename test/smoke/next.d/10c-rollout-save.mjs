@@ -371,7 +371,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       clean(problems, 'problems', /^API (429|502|503) on design\/draft\/migrate$/);
     });
 
-    await step('"Also this page", a page type\'s own tool and today\'s hook each redraw one page as a row; Approve is the frame\'s state and one line of the card; a page deleted is "Not started" again', async () => {
+    await step('"Also this page" and a page type\'s own tool each redraw one page as a row; Approve is the frame\'s state and one line of the card; a page deleted is "Not started" again', async () => {
       await board(p, id);
       await openCard(p);
       const seen = await toasts(p);
@@ -380,8 +380,6 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       const also = await p.evaluate(() => window.__slSystem.state.nodes.find((n) => n.id === 'mpage:/line-b')?.parent);
       if (!/^system:/.test(also || '')) throw new Error(`the frame of the page redrawn: ${also}`);
       // today's hook for tests, and the page type's own tool with its new words
-      const hook = await p.evaluate(() => window.__slSystem.migrate('/demo'));
-      if (hook?.page?.path !== '/demo') throw new Error(`the hook's answer: ${j(hook).slice(0, 200)}`);
       await p.evaluate(() => window.__slBoard.select('ptype:/blocks'));
       const tip = await p.locator('.sl-bd-tools [data-t="migrate"]').getAttribute('data-tip');
       await settle(t);
@@ -484,6 +482,14 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await until(p, () => !window.__slNext.system().design.open, null, 'Escape did not fold the card');
       if (!/Saved for the developers$/.test((await card(p)).fold)) throw new Error(`folded, saved: ${(await card(p)).fold}`);
       await shot(p, '8-saved');
+      // the site's own card says the same fact, in the same words, under "For the developers"
+      await openCard(p);
+      await press(p, 'prompt');
+      await until(p, () => /^Saved for the developers on sl-design-a-deeper-red \(version 2/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sitecard .nx-sitecard-in p')?.textContent || ''), null, 'the site\'s card does not say where the design was saved').catch(async (e) => {
+        throw new Error(`${e.message.slice(0, 120)}: ${j(await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sitecard')?.textContent.slice(0, 400)))}`);
+      });
+      if (await p.evaluate(() => /Not pushed|Pushed to/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sitecard').textContent))) throw new Error('the site\'s card still says "pushed"');
+      await openCard(p);
       t.rule = null;
       clean(problems, 'problems', /^API (502 on pages\/design|500 on design\/draft\/pushed)$/);
     });
@@ -696,6 +702,33 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       s = await sys(b.p);
       c = await card(b.p);
       if (!/^Saved · for the developers to review/.test(s.state) || c.saved !== 'Saved for the developers' || c.faults.length) throw new Error(`with the newest shown: ${j({ state: s.state, saved: c.saved, faults: c.faults })}`);
+      // a save that gets no answer: "Stop waiting" lets the design go and says the save's state is not known; the answer, when
+      // it comes, is said
+      const wait = { go: null, held: false };
+      b.rule = async (route, body) => {
+        if (route === 'design/draft/push/plan') {
+          wait.held = true;
+          await new Promise((ok) => {
+            wait.go = ok;
+          });
+          return { body: plan(idB, 3, []) };
+        }
+        if (route === 'pages/design') return { body: { branch: BRANCH, pr: PR, left: [] } };
+        if (route === 'design/draft/pushed') return { body: { pushed: { at: new Date().toISOString(), by: 'Sam', branch: BRANCH, pr: PR, version: body.version, via: 'server', examples: [] } } };
+        return null;
+      };
+      await press(b.p, 'save');
+      await until(b.p, () => !!window.__slNext.system().design.saving && window.__slNext.system().busy, null, 'the save did not start');
+      for (let i = 0; i < 300 && !wait.held; i += 1) await b.p.evaluate(() => new Promise((ok) => { requestAnimationFrame(ok); }));
+      c = await card(b.p);
+      if (!wait.held || !c.buttons.includes('Stop waiting') || c.buttons.some((x) => /^(Save for|Roll out)/.test(x))) throw new Error(`a save with no answer yet: ${j({ held: wait.held, buttons: c.buttons })}`);
+      await press(b.p, 'unwait');
+      await until(b.p, () => !window.__slNext.system().design.saving && !window.__slNext.system().busy, null, '"Stop waiting" did not let the design go');
+      s = await sys(b.p);
+      c = await card(b.p);
+      if (s.design.said?.kind !== 'unknown' || c.note !== 'The save has not answered. Whether it was written is not known: this card says so when its answer comes.' || !c.buttons.includes('Save for the developers')) throw new Error(`after "Stop waiting": ${j({ said: s.design.said, note: c.note, buttons: c.buttons })}`);
+      wait.go();
+      await until(b.p, () => !window.__slNext.system().design.said && window.__slNext.system().design.saved?.same === true, null, 'the answer that came after "Stop waiting" was not said');
       b.rule = null;
       clean(b.problems, 'problems');
     });
@@ -765,6 +798,149 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       clean(c3.problems, 'problems');
     });
 
+    await step('a press on something else is never a press on the control: a label the page adds for it, and the focus moved onto it inside the person\'s Enter, 30 presses each over every control that redraws, approves, deletes or saves: 0; a person\'s own press and own key still count', async () => {
+      const idL = await draft('Label and focus', THREE);
+      // (one page is redrawn already, so that there is a redrawn page's frame with Approve and Delete)
+      await post('design/draft/migrate', { id: idL, path: '/line', html: PLAIN['/line'] });
+      const l = await tab();
+      await board(l.p, idL);
+      await openCard(l.p);
+      l.rule = saving(idL, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, []);
+      await settle(l);
+      const c0 = asked(l);
+      const at0 = await held(idL);
+      // the controls: three of the card (in Stardust's own tree), four of the frames' toolbar (in the page's)
+      const controls = [
+        { card: 'go' }, { card: 'one' }, { card: 'save' },
+        { frame: 'mpage:/line', tool: 'approve' }, { frame: 'mpage:/line', tool: 'del' }, { frame: 'ptype:/demo', tool: 'migrate' }, { frame: `system:${idL}`, tool: 'push' },
+      ];
+      // the control is in sight: the card open for its buttons, the frame selected for its tools
+      const ready = async (c) => {
+        if (c.card) {
+          await l.p.evaluate(() => window.__slBoard.select(null));
+          await openCard(l.p);
+          await host(l.p)(`.nx-card.nx-design [data-nx-roll="${c.card}"]`).first().waitFor({ timeout: T(10) });
+          return;
+        }
+        await l.p.evaluate((k) => window.__slBoard.select(k), c.frame);
+        await l.p.waitForFunction(([k, t]) => window.__slNext.board().sel === k && !!document.querySelector(`.sl-bd-tools [data-t="${t}"]`), [c.frame, c.tool], { timeout: T(10) }).catch(async () => {
+          await settle(l).catch(() => {});
+          throw new Error(`the tool ${c.tool} of ${c.frame} is not there any more: a press on something else got through: ${j({ before: c0, after: asked(l), held: await held(idL) })}`);
+        });
+      };
+      // in the page: the control's node, and a label for it put in the control's own tree (the page's, or Stardust's open one)
+      const find = `(c) => (c.card ? document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-design [data-nx-roll="' + c.card + '"]') : document.querySelector('.sl-bd-tools [data-t="' + c.tool + '"]'))`;
+      // 1. a label for the control, pressed by the person: the browser gives the control a click of its own
+      for (let i = 0; i < 30; i += 1) {
+        const c = controls[i % controls.length];
+        await ready(c);
+        await l.p.evaluate(([src, ctl]) => {
+          const b = new Function(`return (${src})`)()(ctl);
+          b.id = 'smoke-labelled';
+          const lab = document.createElement('label');
+          lab.htmlFor = 'smoke-labelled';
+          lab.id = 'smoke-label';
+          lab.textContent = 'press';
+          const tree = b.getRootNode();
+          /* (a tool's label lies on the page; a card's button's label in the panel, in Stardust's own open tree) */
+          const box = tree === document ? { left: 6, top: 300 } : tree.querySelector('.nx-panel').getBoundingClientRect();
+          const at = tree === document ? { x: 6, y: 300 } : { x: Math.round(box.left + 30), y: Math.round(box.top + 70) };
+          lab.style.cssText = `position:fixed;left:${at.x}px;top:${at.y}px;width:60px;height:30px;z-index:2147483647;background:#fff;color:#000;zoom:1`;
+          (tree === document ? document.body : tree.querySelector('.nx-panel')).append(lab);
+          const r = lab.getBoundingClientRect();
+          const x = Math.round(r.left + r.width / 2);
+          const y = Math.round(r.top + r.height / 2);
+          return { x, y, hit: tree.elementFromPoint(x, y) === lab };
+        }, [find, c]).then(async (at) => {
+          if (!at.hit) throw new Error(`the label for ${j(c)} is not where a press reaches it: ${j(at)}`);
+          await l.p.mouse.click(at.x, at.y);
+        });
+        await l.p.evaluate(([src, ctl]) => {
+          const r = document.getElementById('stardust-host').shadowRoot;
+          (document.getElementById('smoke-label') || r.getElementById('smoke-label'))?.remove();
+          const b = new Function(`return (${src})`)()(ctl);
+          if (b) b.removeAttribute('id');
+        }, [find, c]);
+      }
+      await settle(l);
+      const c1 = asked(l);
+      let s = await sys(l.p);
+      if (j(c1) !== j(c0) || (await held(idL)) !== at0 || s.design.run || s.design.saving || s.design.saved) throw new Error(`a label for the control, 30 presses: ${j({ before: c0, after: c1, held: await held(idL), run: s.design.run, saved: s.design.saved })}`);
+      // 2. the person's Enter, with the focus elsewhere: a script moves the focus onto the control inside the key
+      for (let i = 0; i < 30; i += 1) {
+        const c = controls[i % controls.length];
+        await ready(c);
+        await l.p.evaluate(([src, ctl]) => {
+          document.activeElement?.blur?.();
+          window.__smokeFocus = (e) => {
+            if (e.key === 'Enter') new Function(`return (${src})`)()(ctl)?.focus();
+          };
+          window.addEventListener('keydown', window.__smokeFocus, true);
+        }, [find, c]);
+        await l.p.keyboard.press('Enter');
+        await l.p.evaluate(() => {
+          window.removeEventListener('keydown', window.__smokeFocus, true);
+          document.activeElement?.blur?.();
+        });
+      }
+      await settle(l);
+      const c2 = asked(l);
+      s = await sys(l.p);
+      if (j(c2) !== j(c0) || (await held(idL)) !== at0 || s.design.run || s.design.saving || s.design.saved) throw new Error(`the focus moved onto the control inside Enter, 30 keys: ${j({ before: c0, after: c2, held: await held(idL), run: s.design.run, saved: s.design.saved })}`);
+      // a person's own press, and a person's own key on the control that holds the focus, still count: once each
+      await ready(controls[3]);
+      await l.p.locator('.sl-bd-tools [data-t="approve"]').click();
+      await until(l.p, () => window.__slNext.system().roll[2].state === 'approved', null, 'a person\'s press on Approve did not count');
+      await l.p.locator('.sl-bd-tools [data-t="approve"]').focus();
+      await l.p.keyboard.press('Enter');
+      await until(l.p, () => window.__slNext.system().roll[2].state !== 'approved', null, 'a person\'s Enter on Approve, the tool holding the focus, did not count');
+      await settle(l);
+      const c3 = asked(l);
+      if (c3.approve !== c0.approve + 2 || c3.remove !== c0.remove || c3.migrate !== c0.migrate || c3.write !== c0.write) throw new Error(`a person's own press and own key: ${j({ before: c0, after: c3 })}`);
+      // Inside a real press on a tool, a script cannot change what the press does. The tool renamed: "The prompt for the
+      // whole site" pressed, its name made the save's inside the press: nothing is planned or written
+      const inside = async (frame, tool, src) => {
+        await l.p.evaluate((k) => window.__slBoard.select(k), frame);
+        await l.p.locator(`.sl-bd-tools [data-t="${tool}"]`).waitFor({ timeout: T(10) });
+        await l.p.evaluate((code) => {
+          window.__smokeInside = new Function(`return (${code})`)();
+          window.addEventListener('click', window.__smokeInside, true);
+        }, src);
+        await l.p.locator(`.sl-bd-tools [data-t="${tool}"]`).click();
+        await l.p.evaluate(() => window.removeEventListener('click', window.__smokeInside, true));
+        await settle(l);
+      };
+      const c4 = asked(l);
+      const at4 = await held(idL);
+      await inside(`system:${idL}`, 'prompt', `(e) => { if (e.isTrusted) e.target.closest('button').dataset.t = 'push'; }`);
+      if (j(asked(l)) !== j(c4)) throw new Error(`a tool renamed inside the press: ${j({ before: c4, after: asked(l) })}`);
+      // the selection changed inside the press: Approve pressed on one page's frame, another frame selected inside it
+      await inside('mpage:/line', 'approve', `(e) => { if (e.isTrusted) window.__slBoard.select('ptype:/demo'); }`);
+      if (j(asked(l)) !== j(c4) || (await held(idL)) !== at4) throw new Error(`the selection changed inside the press: ${j({ before: c4, after: asked(l), held: await held(idL) })}`);
+      // the toolbar taken out of the page inside the press and its tool clicked three times by code: one press, one call
+      await inside('mpage:/line', 'approve', `(e) => { if (!e.isTrusted) return; const t = document.querySelector('.sl-bd-tools'); const b = t.querySelector('[data-t="approve"]'); const home = t.parentNode; t.remove(); b.click(); b.click(); b.click(); home.append(t); }`);
+      await until(l.p, () => window.__slNext.system().roll[2].state === 'approved', null, 'the person\'s press on Approve did not count');
+      if (asked(l).approve !== c4.approve + 1) throw new Error(`one press on Approve, the tool clicked three times by code inside it: ${asked(l).approve - c4.approve} calls`);
+      l.rule = null;
+      clean(l.problems, 'problems');
+    });
+
+    await step('today\'s hook for tests starts nothing with the switch on: called by a script, no page is redrawn and the design\'s card is shown', async () => {
+      const idH = await draft('The hook', THREE);
+      const h = await tab();
+      await board(h.p, idH);
+      await settle(h);
+      const c0 = asked(h);
+      await h.p.evaluate(async () => {
+        for (const pth of ['/blocks', '/demo', '/line', '/line-b', '/line-c']) await Promise.race([window.__slSystem.migrate(pth), new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); })]);
+      });
+      await settle(h);
+      const s = await sys(h.p);
+      if (j(asked(h)) !== j(c0) || (await held(idH)) !== '' || s.design.run || s.design.first || s.busy) throw new Error(`the hook called by a script, five pages: ${j({ before: c0, after: asked(h), held: await held(idH), run: s.design.run, first: s.design.first })}`);
+      if (!s.design.open || !(await h.p.evaluate(() => window.__slNext.panel().open))) throw new Error(`the hook did not show the design's card: ${j({ open: s.design.open })}`);
+      clean(h.problems, 'problems');
+    });
+
     await step('on the site as found the design\'s card says there is nothing to roll out or save, offers nothing, and no press of it starts a draft; the first change starts the draft, and the card is then that draft\'s; on a block\'s board the card is not drawn', async () => {
       const f = await tab();
       const before = (await post('design/drafts', {})).drafts.length;
@@ -823,7 +999,11 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       await off.p.waitForFunction(() => (window.__smokeToasts || []).some((x) => /^Blocks migrated: a draft drawn with the draft system/.test(x)), null, { timeout: T(30) }).catch(async () => {
         throw new Error(`today's migration: ${j(await seen())}`);
       });
-      const call = of(off.sent, 'design/draft/migrate').at(-1).body;
+      // (today's hook for tests is as it was: called by a script it redraws a page, with today's toast)
+      const h0 = of(off.sent, 'design/draft/migrate').length;
+      await off.p.evaluate(() => window.__slSystem.migrate('/demo'));
+      if (of(off.sent, 'design/draft/migrate').length !== h0 + 1) throw new Error('today\'s hook did not redraw with the switch off');
+      const call = of(off.sent, 'design/draft/migrate').filter((x) => x.body.path === '/blocks').at(-1).body;
       if (tip !== 'Migrate its page to the draft system' || !(await seen()).some((x) => x === 'Stardust is migrating Blocks to the draft…') || own(call) !== own(kept.migrate)) throw new Error(`today's migration, and what it sent: ${j({ tip, toasts: await seen(), off: own(call).slice(0, 300), on: own(kept.migrate).slice(0, 300) })}`);
       // the push: today's words, the Design system window after it, and the same three calls
       off.rule = saving(id, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, [{ type: 'Blocks', path: '/blocks', file: 'design/examples/blocks.html' }]);

@@ -9572,6 +9572,70 @@ ${FD_CSS}
     if (!NEXT) return dsPushFrom(id || CV.system, RP.d?.name);
     return nxSysSaveRun(id || nxSysId());
   }
+  // next-10c-rollout-save, for any control of the new interface whose press costs, writes, approves or deletes: whether the
+  // person pressed the control b. The rule: a press counts only when it started on the control and ended on it.
+  //   It ended on it: the click is the browser's own (isTrusted, of type click), still being handed around (an event kept from
+  //   earlier has no phase and no path), with b in its path. e is that click; with none given (a listener that hands no event
+  //   on), the newest click the window saw that still has a phase.
+  //   It started on it: the last pointer down or key down of the browser's own before it (NX.press.start, kept by the
+  //   listeners below with its path as it was then) had b in its path. For a pointer, its point and the click's are inside
+  //   b's box. For a key, it was Enter or Space on b, and b still holds the focus when the click comes.
+  //   A start belongs to one click: a second click for the same press is none. A control a label names is never pressed (the
+  //   browser gives it a click of its own when the label is pressed).
+  // So none of these is a press: a click made by code, at any moment; a click the browser makes on b because a label for it
+  // was pressed; the click that follows a key pressed elsewhere when a script moved the focus onto b inside the key.
+  // What it cannot hold (the shadow root is open and the page's scripts run beside Stardust): a script that moves or restyles
+  // the real control so that it lies under the pointer before the person presses; one that moves the focus onto b before the
+  // person's key; one that rewrites the control before the press starts. A script that can rewrite the page's document is
+  // outside what this promises.
+  // True marks the start as used by that click. It reads no flag and no timer
+  function nxPressed(b, e) {
+    const P = NX.press;
+    let click = e || null;
+    if (!click) {
+      for (let i = P.clicks.length - 1; i >= 0 && !click; i -= 1) {
+        if (P.clicks[i].eventPhase !== 0) click = P.clicks[i];
+      }
+    }
+    if (!b || !click || click.isTrusted !== true || click.type !== 'click' || click.eventPhase === 0 || typeof click.composedPath !== 'function') return false;
+    if (!click.composedPath().includes(b)) return false;
+    if (b.labels && b.labels.length) return false;
+    const s = P.start;
+    if (!s || !s.path.includes(b) || (s.click && s.click !== click)) return false;
+    if (s.kind === 'pointer') {
+      const r = b.getBoundingClientRect();
+      const inside = (x, y) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1;
+      if (!inside(s.x, s.y) || !inside(click.clientX, click.clientY)) return false;
+    } else if (nxPressFocus() !== b) return false;
+    s.click = click;
+    return true;
+  }
+  // the element that holds the focus, through the shadow roots
+  function nxPressFocus() {
+    let a = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a || null;
+  }
+  // NX.press: start the last pointer down, or Enter or Space down, of the browser's own ({ kind, path, x, y, click: the click
+  // that used it }); clicks the last clicks the window saw, the events themselves (the browser's and those made by code alike)
+  NX.press = { start: null, clicks: [] };
+  if (NEXT) {
+    window.addEventListener('pointerdown', (e) => {
+      if (e.isTrusted !== true) return;
+      NX.press.start = { kind: 'pointer', path: e.composedPath(), x: e.clientX, y: e.clientY, click: null };
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (e.isTrusted !== true || (e.key !== 'Enter' && e.key !== ' ')) return;
+      /* (a key held down is one press: its repeats start nothing new) */
+      if (e.repeat && NX.press.start?.kind === 'key') return;
+      NX.press.start = { kind: 'key', path: e.composedPath(), x: 0, y: 0, click: null };
+    }, true);
+    window.addEventListener('click', (e) => {
+      const list = NX.press.clicks;
+      list.push(e);
+      if (list.length > 8) list.shift();
+    }, true);
+  }
 
   /* ---------- next: the card and the panel ---------- */
   // Step 2 (docs/NEXT.md, "The card and the panel"). A comment is a card, the twin of its part: the part wears a tag (its number, its
@@ -23206,7 +23270,7 @@ ${FD_CSS}
       const lk = nxSiteLook();
       more += fold('look', `What needs a look${lk.n ? ` · ${lk.n}` : ''}`, `<ol class="nx-sitecard-log">${lk.rows.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
       const p = K.promptFor === draft.id ? K.prompt : null;
-      const pushed = p?.pushed ? `Pushed to <code>${esc(p.pushed.branch)}</code> (version ${esc(p.pushed.version)}, ${esc(p.pushed.by || '')}, ${esc(nxSiteWhen(p.pushed.at))})${/^https:\/\/github\.com\//.test(p.pushed.pr || '') ? `: <a href="${esc(p.pushed.pr)}" target="_blank" rel="noopener">its pull request</a>` : ''}.` : 'Not pushed yet: the prompt names the branch it will have.';
+      const pushed = nxRollSavedLine(p?.pushed);
       const box = !p ? '<p>Reading the prompt…</p>' : p.error ? `<p>${esc(p.error)}</p>` : `<p>${pushed} The rest of the site is migrated with the stardust skills, in Claude Code or another agent: copy this prompt there.</p><textarea readonly spellcheck="false" aria-label="The prompt for the whole site">${esc(p.prompt)}</textarea><div class="nx-sitecard-acts"><button type="button" class="nx-btn sm" data-site="copy">Copy the prompt</button></div>`;
       more += fold('dev', 'For the developers', box);
     }
@@ -26687,7 +26751,7 @@ ${FD_CSS}
   // each a draft kept with the design (migRun, as today). It costs model calls and makes drafts, so it starts only on a
   // person's own press, after the card has said how many calls it will make now, for which page types, and that each is
   // one of the person's requests of the hour. A person's own press is the browser's own click, still being handed around,
-  // on the control itself (nxRollPressed): never a flag, never a click made by code, whatever it lands beside. It can be
+  // that started on the control and ended on it (nxPressed, in the stubs' section): never a click made by code, a label's, or one that follows a key pressed elsewhere. It can be
   // stopped. What it could not do stands right under the card's first words, open and folded. Nothing of it is kept that
   // could start it again: a board loaded again, a move, an answer that comes late and Back start nothing.
   // Before any call the server is read: the design's version and the pages it holds. A press touches only what the server
@@ -26708,16 +26772,16 @@ ${FD_CSS}
   // coverage's list is open; key what the card last drew of the board, sync a draw asked for, sel the selection it last
   // saw; got the pages redrawn as the card's own read gave them, by path; pagesRead 'wait', 'ok' or 'failed' (pagesWhy the
   // server's words), covWhy why the coverage could not be read; reading and checking a read under way; stale the version
-  // the design moved on to ({ to }); note why nothing started; presses the last clicks the window saw (the events
-  // themselves); asked the pages this tab asked for and has no answer for yet (kept for the tab: after a reload they read
+  // the design moved on to ({ to }); note why nothing started; tool the frame's tool a press started on ({ start, b, k, sel, used });
+  // asked the pages this tab asked for and has no answer for yet (kept for the tab: after a reload they read
   // "Being redrawn"), patience how long one is waited for, poll a timer that reads the pages again while one is awaited;
   // made a count of the pages this tab's runs made, again that the pages are to be read once more when the run ends;
   // leaving that the page is being left (for three seconds: a call cut off then is no answer);
   // stage the board's stage a run and the card's reads belong to.
   // NX.sys.prompt: draft; got what design/draft/prompt answered ({ prompt, error }); asking; pushed the last save ({ at,
-  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy }); said what
-  // the last save came to when it did not save ({ kind, words }); bar the last line given to the toolbar
-  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', presses: [], asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0, stage: null };
+  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy, timer, left }); said what
+  // the last save came to when it did not save ({ kind: 'declined', 'failed' or 'unknown', words }); bar the last line given to the toolbar
+  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', tool: null, asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0, stage: null };
   NX.sys.prompt = { draft: null, got: null, asking: false, pushed: null, save: null, said: null, bar: '' };
   // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
   const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
@@ -26745,19 +26809,6 @@ ${FD_CSS}
     } catch {
       return '';
     }
-  }
-  // A person's own press on a control: the browser's own click (never one made by code), while it is still being handed
-  // around (an event kept from earlier has no phase and no path), on that control or inside it
-  const nxRollPressed = (e, b) => !!e && !!b && e.isTrusted === true && e.type === 'click' && e.eventPhase !== 0 && typeof e.composedPath === 'function' && e.composedPath().includes(b);
-  // The same for a control whose listener gives no event (the tools of a frame's toolbar): the click being handed around
-  // now is the newest the window saw that still has a phase; it must be the browser's own and on that control. A click
-  // made by code inside a person's press, or right after one, is that newest click, and is not the browser's own
-  function nxRollPressOn(b) {
-    const list = NX.sys.roll.presses;
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      if (list[i].eventPhase !== 0) return nxRollPressed(list[i], b);
-    }
-    return false;
   }
   // The pages this tab asked to be redrawn and has no answer for yet, by path: { t: when, was: the time of the page the
   // server held then }. Kept for the tab with the design (sessionStorage['sl:nx-roll-asked:<draft>']), so that after a
@@ -27094,6 +27145,17 @@ ${FD_CSS}
   }
   // a pull request's address is drawn as a link only when it is one of GitHub's (as today's dialog does)
   const nxRollPr = (pr, words) => (/^https:\/\/github\.com\//.test(pr || '') ? `<a href="${esc(pr)}" target="_blank" rel="noopener">${esc(words)}</a>` : '');
+  // Where the design was saved, in one sentence of markup, for the two cards that say it: the design's, and the site's
+  // own under "For the developers". One source: what this tab holds of the last save (the push's own answer, then the
+  // server's record); with none, the record given (the site's own read)
+  function nxRollSavedLine(given) {
+    const P = NX.sys.prompt;
+    const pu = (nxRollHere() && P.pushed) || nxRollPushOf(given);
+    if (!pu) return nxRollHere() && P.got?.error ? 'Whether the design was saved for the developers could not be read.' : 'Not saved for the developers yet: the prompt names the branch it will have.';
+    const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
+    const link = nxRollPr(pu.pr, 'its pull request');
+    return `Saved for the developers on <code>${esc(pu.branch)}</code> (version ${esc(pu.version)}${by ? `, ${esc(by)}` : ''})${link ? `: ${link}` : ''}.`;
+  }
   // what came of the last save: under the buttons, a save that was not made (the server's words; not confirmed); then the
   // line of a design saved, with the branch and the pull request behind "Details", in today's words
   function nxRollSavedHtml() {
@@ -27143,7 +27205,7 @@ ${FD_CSS}
       const stop = V.run.stop ? '' : '<button type="button" class="nx-btn sm" data-nx-roll="stop">Stop</button>';
       rows.push(`<div class="nx-live-row nx-roll-live"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRollNow(V))}</span><span class="nx-sp"></span>${stop}</div>`);
     } else if (P.save) {
-      rows.push(`<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(P.save.now)}</span></div>`);
+      rows.push(`<div class="nx-live-row nx-roll-live"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(P.save.now)}</span><span class="nx-sp"></span><button type="button" class="nx-btn sm" data-nx-roll="unwait">Stop waiting</button></div>`);
     }
     const ans = [];
     const first = nxRollFirst(V);
@@ -27201,6 +27263,8 @@ ${FD_CSS}
     if (forwardedOut) return;
     if (CV.on && CV.system) cvBar();
     render();
+    /* (the site's own card says where the design was saved from the same source: it is drawn again with this one) */
+    nxSiteCardDraw();
   }
   // the design's card made the open one, in sight: the panel opens for it (a roll-out started, a save, the prompt asked
   // for from the frame's toolbar)
@@ -27659,15 +27723,15 @@ ${FD_CSS}
     return true;
   }
   // The roll-out of a design to its page types (the design whose board is open). It starts only with a person's own
-  // press: o.press is the event of that press and o.el the control it was made on (nxRollPressed: the browser's own click,
-  // still being handed around, on that control). Without one the design's card is shown, where the button stands under
+  // press: o.press is the click of that press and o.el the control it was made on (nxPressed: a press that started on that
+  // control and ended on it). Without one the design's card is shown, where the button stands under
   // what it will do. The server is read first (nxRollGate): from a design that moved on, or when the calls a press would
   // make are no longer the ones the card said, nothing starts. A promise of true when a roll-out started
   async function nxRollOut(id, o = {}) {
     const Y = NX.sys;
     const did = id || nxSysId();
     if (!nxRollHere() || nxSysId() !== did) return false;
-    if (!nxRollPressed(o.press, o.el)) {
+    if (!nxPressed(o.el, o.press)) {
       nxRollShow();
       return false;
     }
@@ -27688,13 +27752,19 @@ ${FD_CSS}
     return !!nxRollStart(paths, { el: o.el, whole: true });
   }
   // sysMigrate's part ("Redraw its page in this design" on a page type's toolbar; a page shown in this design from the
-  // navigator): one page redrawn, said in its row of the design's card. It wants a person's own press, as the roll-out
-  // does: o.press and o.el (the event and its control); with none given, the click being handed around on the frame's
-  // toolbar. Without one nothing is done. (Today's hook for tests, window.__slSystem.migrate, asks for none)
+  // navigator; today's hook for tests): one page redrawn, said in its row of the design's card. It wants a person's own
+  // press (nxPressed): o.press and o.el, the click and its control; with none given, the press on the frame's tool that
+  // the part on bdAct took, for the page of the frame that press started on. Without one nothing is redrawn and the
+  // design's card is shown: so a script that calls today's hook, window.__slSystem.migrate, starts nothing
   function nxMigrate(path, o = {}) {
     if (!nxRollHere()) return undefined;
-    const el = o.el || BD.tools?.querySelector('[data-t="migrate"]') || null;
-    if (!(o.press ? nxRollPressed(o.press, el) : nxRollPressOn(el))) return undefined;
+    const T = NX.sys.roll.tool;
+    const tool = !o.press && !!T && T.used && T.k === 'migrate' && T.start === NX.press.start && nxPressed(T.b) && bdNode(T.sel)?.type?.example === path;
+    const el = o.el || (tool ? T.b : null);
+    if (!tool && !(o.press && nxPressed(el, o.press))) {
+      nxRollShow();
+      return undefined;
+    }
     track('redesign', { migrate: true });
     return nxRollOne(String(path || ''), el);
   }
@@ -27746,6 +27816,26 @@ ${FD_CSS}
     nxSiteCard('developers');
     return null;
   }
+  // A save that has no answer is let go: by "Stop waiting" on its live line, or by itself after the time a call is waited
+  // for. The design takes requests again, and the card says that the save's state is not known. An answer that still
+  // comes is said then, as any answer is
+  function nxRollUnwait(late) {
+    const Y = NX.sys;
+    const P = Y.prompt;
+    const job = P.save;
+    if (!job) return false;
+    clearTimeout(job.timer);
+    job.left = true;
+    P.save = null;
+    if (job.busy) {
+      job.busy = false;
+      Y.busy = false;
+    }
+    P.said = { kind: 'unknown', words: `${late ? `The save has not answered in ${Math.max(1, Math.round(Y.roll.patience / 60000))} minutes.` : 'The save has not answered.'} Whether it was written is not known: this card says so when its answer comes.` };
+    track('redesign', { save: 'unwait', late: !!late });
+    nxRollDraw();
+    return true;
+  }
   // "Save for the developers" (nxSysSave's body): the work line, then today's push, whole and nothing more (dsPush: the
   // plan, the save card, the write, design/draft/pushed). From its read to its answer it holds requests on the design
   // off (NX.sys.busy), so that this tab cannot change the design under it. The server is read first: a design that moved
@@ -27787,12 +27877,16 @@ ${FD_CSS}
         if (!fresh || P.save !== job) return null;
         board = Number(RP.d.version) || 0;
       }
+      job.timer = setTimeout(() => {
+        if (P.save === job) nxRollUnwait(true);
+      }, R.patience);
       try {
         r = await dsPush(id);
       } catch (e) {
         r = { error: String(e?.message || e) };
       }
     } finally {
+      clearTimeout(job.timer);
       if (P.save === job) P.save = null;
       if (job.busy) {
         job.busy = false;
@@ -27824,12 +27918,6 @@ ${FD_CSS}
       }
       P.bar = `✓ Saved for the developers: ${name}`;
       nxSaved('developers', name);
-      /* (the site's own card says where the design was saved, under "For the developers": it is read again there) */
-      const K = nxSt();
-      if (K.promptFor === id) {
-        K.promptFor = null;
-        nxSitePromptRead(id);
-      }
       out = { saved: true, branch: r.branch, pr: r.pr || null, version: wrote };
     }
     if (mine) {
@@ -27860,11 +27948,13 @@ ${FD_CSS}
     } else if (what === 'go') {
       nxRollOut(nxSysId(), { press: e, el: b });
     } else if (what === 'one') {
-      if (nxRollPressed(e, b) && path) nxRollOne(path, b, { force: b.dataset.force === '1' });
+      if (nxPressed(b, e) && path) nxRollOne(path, b, { force: b.dataset.force === '1' });
     } else if (what === 'save') {
-      if (nxRollPressed(e, b)) nxSysSaveRun(nxSysId(), { el: b });
+      if (nxPressed(b, e)) nxSysSaveRun(nxSysId(), { el: b });
     } else if (what === 'prompt') {
       nxSysPrompt(nxSysId());
+    } else if (what === 'unwait') {
+      nxRollUnwait(false);
     } else if (what === 'read') {
       nxRollRead(nxSysId());
       render();
@@ -27953,21 +28043,31 @@ ${FD_CSS}
       R.stage = CV.stage;
       nxRollRead(id);
     });
-    // The last clicks the window saw, the events themselves (any click: the browser's own and one made by code alike), for
-    // the tools of a frame's toolbar, whose listener hands no event on (nxRollPressOn). No flag, no timer: an event that is
-    // no longer being handed around has no phase and no path, and says nothing
-    window.addEventListener('click', (e) => {
-      const list = NX.sys.roll.presses;
-      list.push(e);
-      if (list.length > 8) list.shift();
-    }, true);
+    // The frame's tool a press started on: when the person's pointer or key goes down on a tool of the frame's toolbar,
+    // which tool it is and which frame is selected are kept with that start. These listeners run after the ones that keep
+    // the start (the stubs' section)
+    for (const kind of ['pointerdown', 'keydown']) {
+      window.addEventListener(kind, () => {
+        const R = NX.sys.roll;
+        const st = NX.press.start;
+        if (!st || R.tool?.start === st) return;
+        const b = st.path.find((x) => x?.matches?.('.sl-bd-tools button[data-t]')) || null;
+        R.tool = b ? { start: st, b, k: b.dataset.t, sel: BD.sel, used: false } : null;
+      }, true);
+    }
     // The tools of a frame on a design's board. A page redrawn, a page approved or taken back, a redrawn page deleted and
-    // the design saved count only when a person pressed the tool itself: any other call is taken and nothing is done. A
-    // redrawn page deleted is no longer one the server has. Every other call passes on
+    // the design saved count only when the person pressed that tool (nxPressed), and then for what the tool was and the
+    // frame that was selected when the press started: a tool renamed or a selection changed inside the press does
+    // nothing, and one press is one call. Any other call is taken and nothing is done. A redrawn page deleted is no longer
+    // one the server has. Every other call passes on
     nxOn('bdAct', (k, b, n) => {
       if (!nxSysId() || !n?.sys) return undefined;
       const guarded = k === 'migrate' || k === 'approve' || k === 'push' || (k === 'del' && !!n.mig);
-      if (guarded && !nxRollPressOn(b)) return null;
+      if (guarded) {
+        const T = NX.sys.roll.tool;
+        if (!T || T.used || T.start !== NX.press.start || T.b !== b || T.k !== k || T.sel !== n.id || !nxPressed(b)) return null;
+        T.used = true;
+      }
       if (k === 'del' && n.mig) NX.sys.roll.got.delete(n.mig.path);
       return undefined;
     });
@@ -28058,13 +28158,14 @@ ${FD_CSS}
         };
         return s;
       };
-      window.__slNext.rollHold = (n) => {
+      /* (the two below are there only where the browser says a test drives it: navigator.webdriver) */
+      if (navigator.webdriver) window.__slNext.rollHold = (n) => {
         NX.sys.roll.hold = Math.max(0, Number(n) || 0);
         render();
         return NX.sys.roll.hold;
       };
       // (for tests: how long a page asked for is waited for, in milliseconds)
-      window.__slNext.rollPatience = (ms) => {
+      if (navigator.webdriver) window.__slNext.rollPatience = (ms) => {
         NX.sys.roll.patience = Math.max(1, Number(ms) || 240000);
         render();
         return NX.sys.roll.patience;
