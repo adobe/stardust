@@ -10970,7 +10970,7 @@ ${FD_CSS}
     lit('used', (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')) || !!$('.startwrap [data-kind="optel"]'));
     off('width', nxBarWidthWhy());
     lit('width', !!NX.width?.w);
-    lit('changes', !!NX.panel?.open && S.visible);
+    lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
     const vs = B.items.versions;
     const none = !!S.off?.has('versions');
     if (vs.hidden !== none) vs.hidden = none;
@@ -11033,6 +11033,7 @@ ${FD_CSS}
   }
   // a way of clicking or showing that is on, in words ('' when none: pointing at the page as wide as the window)
   function nxBarMode() {
+    if (forwardedOut) return '';
     if (S.save) return 'Keeping references · click a part · <kbd>Esc</kbd> ends';
     const w = typeof nxWidthSays === 'function' ? nxWidthSays() : '';
     if (w) return esc(w);
@@ -11213,11 +11214,13 @@ ${FD_CSS}
     }
     return false;
   }
-  // the sign-in gate: the first-time card and the width view are taken away, and what the line was saying ends
+  // the sign-in gate: the first-time card and the width view are taken away, the panel closes (by its own function: “Changes”
+  // is not left lit on a toolbar that cannot be used), and what the line was saying ends
   function nxShut() {
     const B = NX.bar;
     nxFirstAway(false, 'gate');
     if (NX.width?.w) nxWidth(null);
+    nxPanelClose('gate');
     clearTimeout(B.sayT);
     B.said = null;
     B.stand.clear();

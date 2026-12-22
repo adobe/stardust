@@ -290,7 +290,9 @@ try {
     const io = await x.page.evaluate(() => window.__authIo); if (io.length) fail(`sl:auth was used: ${io.join(', ')}`);
     if (await x.page.evaluate(() => localStorage.getItem('sl:auth')) !== SESSION) fail('sl:auth changed');
     await waitFor(x.page, () => whoShown(x), 'the person'); const person = await who(x); if (person.title !== 'Signed in as Signed-in person') fail(`the person says ${JSON.stringify(person.title)}`);
-    await whoPress(x); const menu = await x.$('.menu').innerText(); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
+    await whoPress(x); const menu = await x.$('.menu').innerText();
+    // (E2E_UI=next: the person is read on the screen too, in the first row behind the mark, where today's title was read)
+    if ((await nxBar(x)) && !/Signed in as Signed-in person/.test(menu)) fail(`the mark's menu does not say who is signed in: ${menu.slice(0, 120)}`); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
     const signIn = await x.$('button').evaluateAll((buttons) => buttons.map((b) => `${b.textContent} ${b.title}`).filter((t) => /\bSign in\b/i.test(t))); if (signIn.length) fail(`the overlay offers its own sign-in: ${signIn.join(' | ')}`);
     if (x.away.length) fail(`the page requested another origin: ${x.away.join(', ')}`);
   });
@@ -886,6 +888,10 @@ try {
     await focusFail(x); await gate(x); const stateAfter = await x.page.evaluate(() => ({ select: window.__stardustLive.state.select, comments: window.__stardustLive.state.comments, menu: window.__stardustLive.state.menu }));
     if (stateAfter.select || stateAfter.comments || stateAfter.menu || await x.$('.menu').count()) fail(`tools stayed open: ${JSON.stringify(stateAfter)}`);
     if (nx && !(await x.$('.nx-bar').evaluate((b) => b.inert))) fail('the new toolbar is not inert behind the gate');
+    // (the panel stands where Comments stood: it is closed, "Changes" is no longer lit, and the toolbar's line says nothing of a
+    // way of clicking that cannot be used)
+    if (nx) { const after = await x.page.evaluate(() => ({ panel: window.__slNext.panel().open, lit: window.__slNext.bar().lit, words: window.__slNext.bar().words }));
+      if (after.panel || after.lit.includes('changes') || after.words) fail(`behind the gate the panel and the toolbar are ${JSON.stringify(after)}`); }
   });
 
   await step('the gate closes the gallery and Save state', { kind: 'tag' }, async (x) => {
