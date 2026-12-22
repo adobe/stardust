@@ -21214,7 +21214,7 @@ ${FD_CSS}
       nxSigDraw();
       return Promise.resolve();
     }
-    return api('define/split', { block: id, ticked: ticked.map((a) => ({ id: a.id })) }).catch(() => null).then((r) => {
+    return api('define/split', { block: id, ticked: ticked.map((a) => ({ id: a.id })), outsideQuotes: true }).catch(() => null).then((r) => {
       if (forwardedOut || nxSgbAt() !== `block:${id}`) return;
       /* (the block's own split: every ticked one on the block's side) */
       const sides = r?.split?.sides || {};
@@ -21598,7 +21598,7 @@ ${FD_CSS}
     AC.busy = true;
     nxSigDraw();
     try {
-      const r = await api('define/do', { block: id, ticked: ticked.map((a) => ({ id: a.id, says: String(a.text || '').trim() })) }).catch((er) => ({ error: String(er?.message || er) }));
+      const r = await api('define/do', { block: id, ticked: ticked.map((a) => ({ id: a.id, says: String(a.text || '').trim() })), outsideQuotes: true }).catch((er) => ({ error: String(er?.message || er) }));
       if (forwardedOut || nxSgbAt() !== `block:${id}`) return null;
       const run = r?.runs?.[0];
       /* (one request, on this block: an answer that is not that, as a server on older code would give, starts nothing) */
@@ -26666,7 +26666,7 @@ ${FD_CSS}
     const seq = G.seq;
     G.reading = true;
     nxSsDraw();
-    const r = await api('define/actions', { site: true }).catch((e) => ({ error: String(e?.message || e) }));
+    const r = await api('define/actions', { site: true, outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
     if (seq !== G.seq || forwardedOut) return;
     G.reading = false;
     G.read = true;
@@ -26717,7 +26717,7 @@ ${FD_CSS}
     }
     G.splitting = true;
     nxSsDraw();
-    const r = await api('define/split', { site: true, ticked: nxSsBody(ticked) }).catch((e) => ({ error: String(e?.message || e) }));
+    const r = await api('define/split', { site: true, ticked: nxSsBody(ticked), outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
     if (seq !== G.splitSeq || forwardedOut) return;
     G.splitting = false;
     if (r?.split && typeof r.split.says === 'string') G.split = r.split;
@@ -27139,7 +27139,7 @@ ${FD_CSS}
     G.note = '';
     nxSsDraw();
     try {
-      const r = await api('define/do', { site: true, ticked }).catch((er) => ({ error: String(er?.message || er) }));
+      const r = await api('define/do', { site: true, ticked, outsideQuotes: true }).catch((er) => ({ error: String(er?.message || er) }));
       if (!here()) {
         if (!forwardedOut && G.run === run) G.said = [{ bad: true, words: r?.error ? `Nothing was started: ${String(r.error).slice(0, 200)}` : 'Nothing was started: the site’s signals were left before the site answered. What was ticked is kept as ticked before.' }];
         return;

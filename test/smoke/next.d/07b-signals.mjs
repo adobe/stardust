@@ -1008,6 +1008,12 @@ export default async function signals({ browser, page, $, step, problems, before
         if (JSON.stringify(want) !== off[route]) throw new Error(`${route}, the switch off: its body is not the new interface's without the mark, byte for byte: ${j({ off: off[route].slice(0, 500), on: on[route].slice(0, 500) })}`);
       }
       if (JSON.parse(on['ask/route']).text !== WORDS || JSON.parse(on['ask/route']).where !== 'comment') throw new Error(`the request at the part, as sent to act or ask: ${on['ask/route'].slice(0, 400)}`);
+      // every caller: no line of the overlay asks one of the four routes without the mark (a board's and the site's suggested
+      // actions ask them too: a piece that adds a caller and forgets the mark is named here)
+      const src = await (await fetch(`${API}/overlay.js`)).text();
+      const calls = src.split('\n').filter((l) => /api\('(ask\/route|define\/(actions|split|do))'/.test(l));
+      const bare = calls.filter((l) => !/outsideQuotes/.test(l)).map((l) => l.trim().slice(0, 140));
+      if (calls.length < 5 || bare.length) throw new Error(`of the ${calls.length} lines of the overlay that ask act or ask or the suggested actions, ${bare.length} send no mark: ${j(bare)}`);
       forget(n0);
     });
 
