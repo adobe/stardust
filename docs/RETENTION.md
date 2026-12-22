@@ -11,10 +11,23 @@ hosts' stores (`packages/node/server.mjs` `fileStore`, `packages/worker/src/engi
 | An uploaded image (`img:<hash>`), a file attached to a message (`ref:<board>:<id>`), an image swapped in Figma | 30 days (`SL_UPLOAD_TTL_S`) | when it was last given: given again, it is kept from then |
 | What holds the content of a **site behind a login**: threads, versions, variant sets and their data, drafts, the changes kept for the site, captures, the site's map, its design files as read, a redesign's drafts and migrated pages | 7 days (`SL_PROTECTED_TTL_S`) | its last write |
 | The same of an open site | kept | |
+| The site's index of pages (`siteindex:<org/site>`: paths and titles, beside the site's map) | as the map: kept on an open site, 7 days behind a login | each read of the map writes both |
+| The site's CSS as read for the views that ask for the day (`sitecss:<org/site>@<ref>`, `siteinv:<org/site>@<ref>`) | 1 day, on every site | when the site was read |
+| A design folder's text by its SHA (`designtexts:<source>@<sha>`, beside the design files as read) | as the design files as read | when the folder was first read at that SHA |
 | A person's memory (records, preferences, taste), what is agreed for a site, skills, usage data keys | kept (the memory until the person deletes it) | |
 | A person's model use (`MODEL-USAGE.md`) | kept; after they delete everything, the week's totals only, until the week is over | |
 
 An upload past its time no longer counts toward the person's 200 MB (`MODEL-USAGE.md`).
+
+**The four keys of the site's read** (the three rows above; `usage.mjs`, `design.mjs`, `handlers.mjs` `siteCssFor` and `siteInventory`).
+All four are the site's content (`isContentKey`), so behind a login they get the 7 days, and the two readings of the CSS keep their
+own day, the shorter of the two. Where a person's access to a site is not proven they are written under the person's own id, as the
+map is. `sitecss:` and `siteinv:` are written only for a caller that asks for the day (`design/foundation { keep: true }`), one pair
+for each branch of the site that was opened, and are read for a day: a reading older than that is never used, and the store ends
+the key. `siteindex:` has no end on an open site, as the map has none: each read of the map writes it again. "Delete everything" and
+`dropSiteContent` reach `siteindex:`, `sitecss:` and `siteinv:` kept under a person's id. They do not reach `designtexts:` of a
+repository (its key names the repository, as the pack's does): the text of a private folder stays until its end, or until the
+person deletes everything.
 
 **How.** A host's store keeps a value for a time: `put(key, value, { ttl: seconds })`. A Worker's KV ends the key itself; a thread, which a
 Worker also keeps in its Durable Object, has its end beside it there and is deleted when read past it or by an hourly look; the Node
