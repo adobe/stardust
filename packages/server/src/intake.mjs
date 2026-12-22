@@ -161,17 +161,19 @@ const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
 // A part found from the request's words (place.mjs partOf in code, part.mjs locatePart with a small call), as what an act carries: where
 // it is, what it is called, the words that named it, the others that could be meant (for "Not this part?"), and the one move that points
 // at it. A part that cannot be pointed at (no selector the list of moves takes) is no part: null.
+// (its label and the words that named it are drawn by the card: plain text, no control or direction characters, no angle brackets)
+const drawn = (x, n) => clip(String(x ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim(), n);
 export function partAct(one) { const sels = (Array.isArray(one?.selectors) ? one.selectors : []).filter((x) => typeof x === 'string' && x).slice(0, 12);
   // (several like pieces are one part: its place is the first of them, as a comment on several parts has it)
   const mv = moveOf({ move: 'point', selector: sels.length > 1 ? sels[0] : one?.selector }); if (!mv) return null;
-  return { selector: mv.selector, ...(sels.length > 1 ? { selectors: sels } : {}), part: { label: clip(one.label, 80), by: 'words', words: clip(one.words, 120), others: (Array.isArray(one.others) ? one.others : []).slice(0, 3).map((o) => ({ label: clip(o.label, 80), selectors: (o.selectors || [o.selector]).filter(Boolean).slice(0, 12) })) }, moves: [mv] }; }
+  return { selector: mv.selector, ...(sels.length > 1 ? { selectors: sels } : {}), part: { label: drawn(one.label, 80), by: 'words', words: drawn(one.words, 120), others: (Array.isArray(one.others) ? one.others : []).slice(0, 3).map((o) => ({ label: drawn(o.label, 80), selectors: (o.selectors || [o.selector]).filter(Boolean).slice(0, 12) })) }, moves: [mv] }; }
 // what act or ask answers for a part a model found (rule: 'part'), and for a request whose words name a thing that is not found
 export const foundPart = (input, one) => { const p = partAct(one); return p ? { act: { output: 'element', text: input.text, parts: input.parts, ...p, assumed: [] }, rule: 'part' } : null; };
 export const POINT_SAYS = 'Point at the part, or say where it is.';
 // Several parts fit the words: one question, the candidates lettered (the overlay letters them on the page too); an option that holds
 // the others ("Every title on the page") comes last and has no outline of its own. The answer is run by the overlay, from the option's act.
 export function whichPart(part) { const list = [...part.many, ...(part.all ? [part.all] : [])].slice(0, 4); const other = (c) => ({ label: c.label, selectors: c.selectors || [c.selector] });
-  return ask('which-part', part.says ? `Which ${part.says}?` : 'Which part?', list.map((c, n) => ({ title: clip(c.title || c.label, 80), sub: clip(c.sub, 140), letter: 'ABCD'[n], ...(c.holds ? { holds: true } : {}),
+  return ask('which-part', part.says ? `Which ${part.says}?` : 'Which part?', list.map((c, n) => ({ title: drawn(c.title || c.label, 80), sub: drawn(c.sub, 140), letter: 'ABCD'[n], ...(c.holds ? { holds: true } : {}),
     act: { output: 'element', ...partAct({ ...c, words: part.words, others: part.many.filter((x) => x !== c).map(other) }) } })).filter((o) => o.act.selector)); }
 // an existing block of the site named ("the cards block", "the discover more block") with words for its every use ("everywhere", "on every
 // page", "wherever it is used", "all of them"): that block. ctx.blocks: the site's block names (its map). A new block is the rule above's
