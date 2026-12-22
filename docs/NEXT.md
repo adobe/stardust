@@ -67,9 +67,10 @@ board's pieces of later steps draw with the properties.
 
 From step 1 there is one line to type in, and one at a time. It is one piece, `.nx-ask`, in three places:
 
-- at the part that was clicked (`at: 'part'`): 380 px wide, 10 px under the part, its left edge on the part's. It follows the part as the
-  page scrolls and stays inside the window, clear of the toolbar. It is held in `XR.card`, where today's ask card is held, so what closes
-  that card closes it: Escape, a press elsewhere in Stardust, Select going off;
+- at the part that was clicked (`at: 'part'`): 380 px wide, 10 px under the part (under the lowest one, once parts were added with
+  shift-click), its left edge on the part's. It follows the part as the page scrolls and stays inside the window, clear of the toolbar.
+  It is held in `XR.card`, where today's ask card is held, so what closes that card closes it: Escape, a press elsewhere in Stardust,
+  Select going off;
 - in the open card of today's column (`at: 'panel'`), as the card's last child, in place of its composer. The composer stays in the card
   and is not drawn. What is typed in the ask is written through to the composer's field and read from it, so what reads that field
   keeps working (an empty draft is dropped only when really empty, a card that is built again keeps the words, a reload brings them back);
