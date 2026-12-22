@@ -340,7 +340,8 @@ async function demo(browser, { off, out }) {
       // (for the steps below: a part of the page chosen, the ask at it; a request under way answered, its card open; the requests the
       // overlay posts, each with its words and its comment)
       // (the pointer moves once more inside the part: where pointing at it scrolled the page, the first move is not read as pointing)
-      const choose = async (part, what) => { await part.scrollIntoViewIfNeeded(); await part.hover(); const r = await part.boundingBox(); await page.mouse.move(r.x + r.width / 2 + 4, r.y + r.height / 2 + 2, { steps: 3 }); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); return settled('part', what); };
+      const click = async (part) => { await part.scrollIntoViewIfNeeded(); await part.hover(); const r = await part.boundingBox(); await page.mouse.move(r.x + r.width / 2 + 4, r.y + r.height / 2 + 2, { steps: 3 }); await $('.xchip.ghost').waitFor({ timeout: T(10) }); await part.click(); };
+      const choose = async (part, what) => { await click(part); return settled('part', what); };
       const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
       const posted = () => { const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '', answer: b?.answer || null }); }; page.on('request', onRq); return { posts, off: () => page.off('request', onRq) }; };
 
@@ -393,6 +394,17 @@ async function demo(browser, { off, out }) {
           if (a.text !== '' || o?.draft || o?.entries < 2) throw new Error(`once the comment was saved: ${JSON.stringify({ text: a.text, comment: o })}`);
           await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); }
         finally { off(); await page.unroute(`${API}/api/threads`).catch(() => {}); } });
+
+      // A comment that is still empty, its card open (an add-on's tool pressed at a part makes one): a click on its part puts the
+      // cursor in its ask. The comment is not dropped, and no second one is made
+      await step('a click on the part of an open, empty comment keeps the comment', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); const part = page.locator('.features article:nth-of-type(1) p'); const n0 = await threads(); const got0 = await page.evaluate(() => window.__slToolGot.length);
+        await choose(part, 'a part chosen'); await $('.nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction((n) => window.__slToolGot.length > n, got0, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called"); });
+        await settled('panel', "an add-on's tool pressed at a part"); const st = () => page.evaluate(() => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === s.open); return { open: s.open || null, empty: !!t && !t.entries.length, n: s.threads.length }; }); const made = await st();
+        if (!made.open || !made.empty || made.n - n0 !== 1) throw new Error(`the tool made ${JSON.stringify(made)}`);
+        for (const nth of ['a click', 'a second click']) { await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur()); await click(part); await page.waitForTimeout(300); await settled('panel', `${nth} on the part of the open, empty comment`); const now = await st();
+          if (now.open !== made.open || !now.empty || now.n !== made.n || !(await focused())) throw new Error(`${nth} on the part of the open, empty comment: ${JSON.stringify({ ...now, was: made.open, cursor: await focused() })}`); }
+        await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); });
 
       // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
       // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent

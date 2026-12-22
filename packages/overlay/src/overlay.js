@@ -7787,6 +7787,8 @@ ${FD_CSS}
   // comment on the same part). Else what xrPin does for the selection (the levels, the click's place, the block dashed), the ask built
   // for the part and held in XR.card, kept under the part by an item of the loop that follows elements, the deepest level set
   function nxAskAt(n, x, y) { const has = S.threads.findLast((t) => !isDock(t) && !t.resolved && !(t.selectors?.length > 1) && (() => { try { return targetOf(t) === n; } catch { return false; } })());
+    // (its card is open already: the cursor in its ask. Opening it again would drop a comment that is still empty, the one being opened)
+    if (has && nxAskOpen() === has) { xrDismiss(); nxAskSync(); if (NX.ask.at === 'panel' && !NX.ask.el._nx.ta.disabled) NX.ask.el._nx.ta.focus({ preventScroll: true }); return; }
     if (has) { xrDismiss(); S.round.add(has.id); openThread(has); nxAskSync(); if (NX.ask.at === 'panel' && !NX.ask.el._nx.ta.disabled) NX.ask.el._nx.ta.focus({ preventScroll: true }); return; }
     xrDismiss(); const A = NX.ask; XR.click = { x, y }; XR.levels = xrLevels(n); const b = XR.levels.findLast((l) => l.kind === 'block'); if (b) XR.blockBox = xrBox(b.el, 'dashed');
     A.parts.forEach((p) => p.box?.remove()); A.parts = []; A.reach = null; A.typed.part = ''; delete S.attach[XC.id]; delete A.refused[XC.id];
