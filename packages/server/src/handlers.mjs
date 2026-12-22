@@ -97,8 +97,9 @@ export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Ui
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
-// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split)
-const UNREADY = ['gallery', 'split'];
+// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split). 'next' is the interface being built behind a switch
+// (docs/NEXT.md): off unless the server turns it on (SL_ON=next), so a server that sets nothing keeps it off
+const UNREADY = ['gallery', 'split', 'next'];
 
 const now = () => new Date().toISOString();
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
@@ -1066,6 +1067,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const known = profilesOf(profiles);
   const provided = new Set(modules.flatMap((m) => m.features || [])); const promptSetup = modules.map((m) => m.promptSetup).find((x) => typeof x === 'string' && x.trim()) || null;
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
+  // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools.
+  // With the features no module brings, and the tools not ready that SL_ON does not name
+  const offOf = (ctx) => { const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
+    return [...new Set([...String(ctx.env?.SL_OFF || '').split(',').map((x) => x.trim()).filter(Boolean), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])]; };
   // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
   return async function handle(req, ctx) { let r; try { r = await handleNow(req, ctx); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; }
     // a passcode that was tried and refused is one failed attempt of its caller's address; an address with too many is told so (attempts.mjs)
@@ -1085,9 +1090,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the image store (attachments, an image dropped on a picture): POST image { hash, data } → { url }; GET img/<hash>.<ext> → the image
   const im = IMG.exec(route); if (im) { const v = await ctx.store.get(`img:${im[1]}`); return v ? { status: 200, raw: { type: v.type, data: v.data, immutable: true } } : err('no such image', 404); }
   const opened = OPEN.has(route) || auth.open?.(route) || modules.some((m) => m.open?.(route));
-  if (!opened && refusal) return err(refusal.error, refusal.status);
+  // (identify's refusal also says what the server switches off, as its answer does: the overlay reads the list before anyone has signed in,
+  // so that what a server keeps off stays off on the sign-in card too; no other route's refusal carries it)
+  const refuse = (message, status) => { const r = err(message, status); if (route === 'identify') r.body.off = offOf(ctx); return r; };
+  if (!opened && refusal) return refuse(refusal.error, refusal.status);
   let user = refusal ? null : found;
-  if (!user && !opened) return err(auth.message || 'Sign in to use Stardust.', 401);
+  if (!user && !opened) return refuse(auth.message || 'Sign in to use Stardust.', 401);
   // a session holds no token (auth-ims.mjs): the person's own, when this request brings it for what it does as them, is theirs for this request only
   { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
@@ -1113,9 +1121,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // first whether the person's hour and the server's day still have room, and is refused before the model is called when they do not
   { let site = null; if (url) { try { site = siteOf(url, known) || new URL(url).hostname; } catch {} } ctx.usage = usageFor(ctx, { route, body, site }); ctx.llm = ctx.usage.metered(ctx.llm);
     if (method === 'POST' && MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
-  // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
-  const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
-  const off = [...new Set([...String(ctx.env?.SL_OFF || '').split(',').map((x) => x.trim()).filter(Boolean), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])];
+  // what this server switches off for its users (offOf, above)
+  const off = offOf(ctx);
   // the overlay's add-on scripts the modules bring, for the features that are on
   const addons = [...new Set(modules.filter((m) => !(m.features || []).some((f) => off.includes(f))).flatMap((m) => m.overlay || []))];
   // a seeded inspiration board (SL_BOARD_SEED: a board id in the store): a space that has no board yet sees that board, and its references resolve from there

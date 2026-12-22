@@ -92,5 +92,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
+// SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
+const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
-await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes, skillFetch: async () => new Response(null, { status: 200 }) });
+await startServer({ ...signedOut, llm: fake, profiles: { pages: [DIRECT] }, routes, skillFetch: async () => new Response(null, { status: 200 }) });

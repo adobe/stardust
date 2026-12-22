@@ -1,0 +1,55 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// What the smoke's files share (run.mjs: today's interface; next.mjs: the one being built, docs/NEXT.md): the server each starts for
+// itself, what a page is given before the overlay comes, the listeners that record a problem, and a step.
+import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
+import { mkdtemp, rm } from 'node:fs/promises';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+// The smoke's server (server.mjs: the open-source Node host with a fixed fake model) on a port, on a fresh state (a temp dir, filled by
+// `seed(state)` when the file brings pages of its own), with the caller's environment and `env` over it (SL_ON, for instance)
+export async function startApi({ port, env = {}, seed = null }) {
+  const state = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-')); if (seed) await seed(state);
+  const all = { ...process.env, ...env, PORT: String(port), HOST: '127.0.0.1', SL_STATE: state };
+  const proc = spawn(process.execPath, [path.join(HERE, 'server.mjs')], { env: all, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
+  proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
+  await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
+  console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
+  return { state, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
+}
+
+// what the extension sets before it injects: the page's globals (window.__SL_API, window.__SL_UI …) and the designer's name, so the name
+// prompt stays away
+export const before = (ctx, globals = {}, name = 'Sam') => ctx.addInitScript(({ globals: g, name: n }) => { Object.assign(window, g); try { localStorage.setItem('sl:name', n); } catch {} }, { globals, name });
+
+// a page's problems, as they happen: an error from the overlay's own scripts, an answer of 500 or more or an error event from the API, a
+// request that leaves this machine
+export function watch(page, api, problems = []) {
+  page.on('pageerror', (e) => { if (/\/(overlay|capture)\.js/.test(e.stack || '')) problems.push(`overlay error: ${e.message}`); });
+  page.on('requestfinished', async (rq) => { const u = rq.url(); if (!u.startsWith(`${api}/api/`)) return; const r = await rq.response().catch(() => null); if (!r) return;
+    const route = new URL(u).pathname.slice(5); if (r.status() >= 500) problems.push(`API ${r.status()} on ${route}`);
+    if ((r.headers()['content-type'] || '').includes('event-stream')) { const body = await r.text().catch(() => ''); for (const l of body.split('\n')) if (l.includes('"type":"error"')) problems.push(`${route}: ${JSON.parse(l.slice(6)).message}`); } });
+  page.on('request', (rq) => { const u = new URL(rq.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !/^(data|blob):$/.test(u.protocol)) problems.push(`a request off this machine: ${u.origin}`); }); // (blob: a block made in Stardust, its module loaded from this page's own memory)
+  return problems;
+}
+
+// the overlay's own parts: a selector inside its host
+export const inHost = (page) => (s) => page.locator(`#stardust-host ${s}`);
+
+// a step: it fails on what it throws and on a problem recorded while it ran; its result joins `steps`, its picture goes to `out`
+export function stepper({ page, problems, steps, out }) { let n = 0;
+  return async (label, fn) => { const s0 = Date.now(); const before = problems.length;
+    try { await fn(); if (problems.length > before) throw new Error(problems.slice(before).join('; ')); steps.push({ label, ok: true, ms: Date.now() - s0 }); }
+    catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).split('\n')[0] }); throw e; }
+    finally { await page.screenshot({ path: path.join(out, `${String(++n).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.png`) }).catch(() => {}); } };
+}

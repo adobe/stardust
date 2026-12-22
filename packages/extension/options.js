@@ -113,7 +113,10 @@ $('wipe').onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.no
 $('wipeSites').onclick = () => wipe({ sites: true }); $('wipeOnly').onclick = () => wipe({ sites: false }); $('wipeCancel').onclick = () => { closeWritten(); done([]); say('Nothing was deleted.'); };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.auth) yours(); }); yours();
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
+// (the switch "The new interface", docs/NEXT.md: its row is there only in a build made with it (config.json's ui), ticked from what is stored)
+Promise.all([chrome.storage.sync.get(['api', 'model', 'effort', 'ui']), built]).then(([{ api, model, effort, ui }, cfg]) => { if (cfg.ui) { $('uiRow').style.display = 'flex'; $('ui').checked = ui === 'next'; } api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
+// it saves at once, as "Exact pictures" does; a page shows the change when it is loaded again
+$('ui').onchange = async () => { if ($('ui').checked) await chrome.storage.sync.set({ ui: 'next' }); else await chrome.storage.sync.remove('ui'); };
 for (const pl of plugins) pl.options?.($('plugins'));
 // Site access (access.js): what is granted beyond the hosts the extension holds from the start, each with Remove; Edge Delivery sites given
 // with one button when they are not; any other site by its address. Chrome is asked in the click itself

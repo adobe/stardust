@@ -31,14 +31,17 @@ import { buildSeeFrame } from './see-build.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = '';
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } }
+let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = ''; let UI = null;
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } else if (args[i] === '--ui') UI = String(args[++i] || ''); }
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
+// --ui: the switch "The new interface" (docs/NEXT.md). 'switch': the options page shows it; 'next': it does, and the new interface is this
+// build's default (test runs). Without the flag the build has no switch, and the overlay is told so: the build people get
+if (UI !== null && UI !== 'switch' && UI !== 'next') throw new Error(`--ui is switch or next, got ${UI || 'nothing'}`);
 
 const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
-  'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js'];
+  'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js', 'ui.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
@@ -65,7 +68,8 @@ if (VERSION) manifest.version = VERSION;
 if (API) manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), `${new URL(API).origin}/*`])];
 if (TEST_HOSTS) { const more = TEST_HOSTS === 'edge' ? ['https://*.aem.page/*', 'https://*.aem.live/*', 'https://*.preview.aem.new/*'] : ['<all_urls>'];
   manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), ...more])]; manifest.name = `${manifest.name} (test build: ${TEST_HOSTS === 'edge' ? 'Edge Delivery sites' : 'every site'})`; }
-// the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from)
-if (API || TEST || TEST_HOSTS) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}) })}\n`);
+// the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from); the switch, in a
+// build made with it
+if (API || TEST || TEST_HOSTS || UI) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}), ...(UI ? { ui: UI } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);
