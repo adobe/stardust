@@ -2770,7 +2770,7 @@
   // first line and its Show switches, or expanded (any number at once). Cards are persistent nodes, so typing, scrolling and transitions
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
-  function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
+  function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn() && !(NEXT && nxFdAsked())) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
     paintDock(); const dk = dockId(); if (NEXT) { const r = nxSeam('render', dk); if (r !== undefined) return r; }
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
@@ -22656,6 +22656,14 @@ ${FD_CSS}
     nxFdToggle(box, key);
     return true;
   }
+  // The ask is at an item of the root's card. It stands there with pointing off (an item is no part of a page: it is chosen
+  // by a press on the card, whatever the toolbar's Point says), so a draw of Stardust must not take it for an ask left
+  // behind by pointing and let it go: render asks this first. Found by the site's signals' piece: the draw that boot makes
+  // 2.5 s after a load, and any draw an answer brings while the person types at an item, let the item go, put the ask back
+  // above the toolbar without the cursor, and the next Escape closed Stardust. An item that left the card is no item
+  function nxFdAsked() {
+    return CV.on && !!CV.system && !!XR.card?._nx && !!XR.level?.el?.isConnected && !!XR.level.el.closest('.nx-fd [data-fd]');
+  }
   // An item chosen: selected like a part of a page (the outline and its tag, step 1's) with the ask at it. The ask is the one
   // ask, at a part; its send is taken by this piece (the part on 'askSend'), so the request goes to the site and never becomes
   // a comment of the page
@@ -25821,6 +25829,23 @@ ${FD_CSS}
     const b = e.target.closest('[data-ss]');
     const row = e.target.closest('.nx-sg-act');
     const a = row ? G.acts.find((x) => x.id === row.dataset.id) : null;
+    /* (A tick is taken from its press, the click on the box itself: the browser says "changed" as its own event also when
+       a script pressed the box, so the change says nothing of who pressed. A click that is not the person's own is
+       cancelled, which puts the box back) */
+    const box = e.target.closest('.nx-sg-act input[type="checkbox"]');
+    if (box) {
+      if (!a || !nxSsOwn(e, box)) {
+        e.preventDefault();
+        return;
+      }
+      a.tick = box.checked;
+      G.sel = a.id;
+      G.note = '';
+      track('define', { tick: a.tick, site: true });
+      nxSsSplit();
+      nxSsPlace();
+      return;
+    }
     if (!b) {
       if (a && !e.target.closest('input, textarea, button') && G.sel !== a.id) nxSsSelect(a);
       return;
@@ -25868,17 +25893,8 @@ ${FD_CSS}
     const row = e.target.closest('.nx-sg-act');
     const a = row ? G.acts.find((x) => x.id === row.dataset.id) : null;
     if (!a || !e.target.matches('input[type="checkbox"]')) return;
-    /* (a tick is the person's own: one a script made, or one that came through a label, is put back as it was) */
-    if (!nxSsOwn(e, e.target)) {
-      e.target.checked = !!a.tick;
-      return;
-    }
-    a.tick = e.target.checked;
-    G.sel = a.id;
-    G.note = '';
-    track('define', { tick: a.tick, site: true });
-    nxSsSplit();
-    nxSsPlace();
+    /* (the tick was taken, or not, from the press (nxSsClick): a change says nothing of who pressed. The box shows what was taken) */
+    e.target.checked = !!a.tick;
   }
 
   /* ---- a file at the site's reach ---- */
