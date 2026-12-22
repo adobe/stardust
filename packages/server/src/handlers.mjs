@@ -827,9 +827,11 @@ async function variantsData(ctx, page, url, body) { const src = await sourceOf(c
   return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60); const index = pageIndexOf(body.page);
     for await (const ev of optelRead(ctx, { ...src, url, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
       // (index: the page's own blocks, as its browser lists them: the view and the friction are placed on them and said in their words)
-      const data = { ...dataView(ev.pack, { blocks: order, page: index }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data);
-      // friction, from the same read (with the extension its background reads it and sends it: findings/keep)
-      if (index) try { const list = frictionFindings(frictionOfPack(ev.pack, { page: { domain: src.domain, path: src.path }, index }), { at: now() });
+      // friction, from the same read (with the extension its background reads it and sends it: findings/keep); the view says of each block
+      // which of its clicks go nowhere
+      let fr = null; if (index) try { fr = frictionOfPack(ev.pack, { page: { domain: src.domain, path: src.path }, index }); } catch (e) { console.error('[friction]', e?.message || e); }
+      const data = { ...dataView(ev.pack, { blocks: order, page: index, friction: fr }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data);
+      if (fr) try { const list = frictionFindings(fr, { at: now() });
         await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); } catch (e) { console.error('[friction]', e?.message || e); }
       yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant

@@ -14,7 +14,7 @@
 // block of the page gets (seen, clicked), the groups of visitors that behave differently enough to be worth a variant, and the default
 // follow-up those groups suggest. Every number is a share of the page's sampled views, weighted as Optel weighs them.
 // The data view is kept as the page's findings (findings.mjs dataViewFindings), which a run's brief reads; signalsText is how they are written.
-import { placerOf, isChrome, CHROME as CHROME_PART } from './place.mjs';
+import { placerOf, isChrome, CHROME as CHROME_PART, linkKey } from './place.mjs';
 
 const CHROME = /(^|-)(header|footer|nav|navigation|menu|breadcrumbs?|cookie|consent|flags?|lang|language|locale|skip)(-|$)/;
 // a block by the first class of an Optel source selector (".cards .card-body" → cards); the site's chrome is no block of the page
@@ -41,13 +41,21 @@ const viewsOf = (d, device, P = null) => (d?.views || []).map((r) => { const D =
   for (const i of r.m || []) { const at = P.media(D[i]); if (at != null) { seen.add(at); parts.push([`m ${D[i]}`, at]); } else if (PICTURE.test(D[i]) && !FURNITURE.test(D[i])) { lost.push(`m ${D[i]}`); picture = true; } }
   const clicks = (r.c || []).filter((c) => !c[2]).map(([s, t]) => { const at = P.click(D[s], D[t]); const i = at && at !== CHROME_PART ? at.i : null; const k = `c ${D[s]}\u0000${D[t]}`;
     if (i != null) parts.push([k, i]); else if (at !== CHROME_PART) lost.push(k);
-    return { block: i == null ? null : P.blocks[i].block, at: i, chrome: at === CHROME_PART, to: where(D[t]) }; });
+    // (what was clicked, for the block's most clicked things: the link's address as both pages write it, and its words on this page)
+    return { block: i == null ? null : P.blocks[i].block, at: i, chrome: at === CHROME_PART, to: where(D[t]), ...(i != null ? { key: D[t] && !FILE.test(D[t]) ? linkKey(D[t]) : '', text: at.text || '' } : {}) }; });
   return { ...base, seen: [...seen], parts, lost, picture, clicks }; });
 const DEVICES = ['mobile', 'desktop'];
 // a picture of the page's content, as its file is named: not a logo, an icon or a spacer (the site's furniture, on every page)
 const PICTURE = /\.(jpe?g|png|webp|avif|mp4|webm|mov)$/i; const FURNITURE = /logo|icon|sprite|spacer|pixel|placeholder|favicon/i;
+// a click whose target is a file of the page (a picture opened, a video): no link to name
+const FILE = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov)(\?|#|$)|\/media_[0-9a-f]+/i;
 const sum = (vs) => vs.reduce((a, v) => a + v.w, 0);
 const r2 = (x) => pct(x) / 100;
+// Shares that add to their whole: each row's weight over the total, to four places; what the rounding leaves over goes to the largest, so
+// the parts of a bar, of a pie or of a column of the flow add to exactly 1. A row of no weight is left out. (key: the share's name)
+const wholeOf = (rows, total, key = 'share') => { const out = rows.filter((r) => r.w > 0).map(({ w, ...r }) => ({ ...r, [key]: +(w / total).toFixed(4) })); if (!out.length) return out;
+  const off = +(1 - out.reduce((a, r) => a + r[key], 0)).toFixed(4); if (off) { const top = out.reduce((a, r) => (r[key] > a[key] ? r : a)); top[key] = +(top[key] + off).toFixed(4); } return out; };
+const ranked = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 // The page's own blocks with what the visits say of each, in the page's order (placed views). Only a block with a reading of its own is
 // listed: something of it seen, or a click in it. A view that saw or clicked a block got at least that far down the page, so it counts for
 // every block above too: saw is the share of views that got as far as the block. Where the visits record nothing seen that far down, it is
@@ -70,19 +78,23 @@ function placedSections(views, P) {
   const read = (vs) => { const w = sum(vs) || 1; const d = vs.map((v) => ({ w: v.w, d: depthOf(v), c: new Set(v.clicks.map((c) => c.at).filter((x) => x != null)) }));
     return (i) => ({ saw: i <= deepest ? r2(d.filter((x) => x.d >= i).reduce((a, x) => a + x.w, 0) / w) : null, clicked: r2(d.filter((x) => x.c.has(i)).reduce((a, x) => a + x.w, 0) / w) }); };
   const all = read(views); const by = DEVICES.map((dv) => { const vs = views.filter((v) => v.device === dv); return { dv, n: vs.length, of: read(vs) }; }).filter((x) => x.n);
+  // each block's most clicked things (4 at most): a link by where it goes, with its words on this page; the share of the page's views that
+  // clicked it (a view counts once for a thing, however often it clicked it)
+  const hit = new Map(); for (const v of views) { const once = new Set(); for (const c of v.clicks) { if (c.at == null || (!c.key && !c.text)) continue; const k = `${c.at}\u0000${c.key}\u0000${c.text}`; if (once.has(k)) continue; once.add(k); hit.set(k, (hit.get(k) || 0) + v.w); } }
+  const targetsOf = (i) => ranked(new Map([...hit].filter(([k]) => k.startsWith(`${i}\u0000`)))).map(([k, w]) => { const [, to, text] = k.split('\u0000'); return { ...(to ? { to } : {}), ...(text ? { text } : {}), share: r2(w / W) }; }).filter((x) => x.share > 0).slice(0, 4);
   let cap = 1;
   return P.blocks.map((b, i) => { const a = all(i);
     // (the most it can be: never more than the block above it)
     let most = null; if (a.saw != null) { let w = 0; views.forEach((v, n) => { if (depth[n] >= i || reach[n] >= i) w += v.w; }); most = Math.min(cap, Math.max(a.saw, r2(w / W))); cap = most; }
     if (!own.has(i) || (a.saw == null && !a.clicked)) return null;
     return { block: b.block, at: i, ...(b.text ? { text: b.text } : {}), ...(b.selector ? { selector: b.selector } : {}), saw: a.saw, ...(most != null && most > a.saw ? { most } : {}), clicked: a.clicked,
-      devices: Object.fromEntries(by.map((x) => [x.dv, { ...x.of(i), sampled: x.n }])) }; }).filter(Boolean).slice(0, 24);
+      devices: Object.fromEntries(by.map((x) => [x.dv, { ...x.of(i), sampled: x.n }])), ...(targetsOf(i).length ? { targets: targetsOf(i) } : {}) }; }).filter(Boolean).slice(0, 24);
 }
 
 // page: the page's own blocks as its browser lists them (place.mjs pageIndexOf); with them the view is said in the page's blocks, whatever
 // markup the visits were recorded on. All the page's visits are read together, whichever device they came from; a device is a dimension of
 // what is found (a block's numbers per device, the groups worth a variant), never a separate read.
-export function dataView(pack, { blocks = [], page = null } = {}) {
+export function dataView(pack, { blocks = [], page = null, friction = null } = {}) {
   const P = page?.blocks?.length ? placerOf(page, { path: pack?.path }) : null;
   const views = DEVICES.flatMap((dv) => viewsOf(pack?.byDevice?.[dv], dv, P)); const W = views.reduce((a, v) => a + v.w, 0) || 1;
   const visits = views.filter((v) => v.visit); const VW = visits.reduce((a, v) => a + v.w, 0) || 1;
@@ -107,7 +119,17 @@ export function dataView(pack, { blocks = [], page = null } = {}) {
     if (!c) { add(ch, 'left without a click', v.w); continue; } const bl = `clicked in ${bls.has(inOf(c)) ? inOf(c) : 'other blocks'}`; add(ch, bl, v.w); add(bl, `to ${tos.has(c.to || 'this page') ? c.to || 'this page' : 'other pages'}`, v.w); }
   const flowLinks = [...links].map(([k, w]) => { const [source, target] = k.split('\u0000'); return { source, target, value: +(w / VW).toFixed(4) }; }).filter((l) => l.value >= 0.005)
     .sort((a, b) => b.value - a.value || a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
-  const flow = { nodes: [...new Set(flowLinks.flatMap((l) => [l.source, l.target]))], links: flowLinks };
+  // The flow as whole paths, for a chart whose columns each add to their whole: one row for each (where a visit came from, what it did,
+  // where it went), named as the links name them; a visit that left has no "to" (null). Nothing small is dropped: a row under 0.5% of visits
+  // is folded into the "other" row of where it went, then of the block, then of the source. by: what colours the row (its source).
+  const vw = sum(visits); const pathW = new Map(); const doesW = { left: 0, clicked: 0, went: 0 };
+  for (const v of visits) { const c = v.clicks[0]; const to = c ? c.to || 'this page' : ''; doesW[!c ? 'left' : to === 'this page' ? 'clicked' : 'went'] += v.w;
+    const k = [chs.has(v.channel || 'unknown') ? v.channel || 'unknown' : 'other sources', c ? (bls.has(inOf(c)) ? inOf(c) : 'other blocks') : '', c ? (tos.has(to) ? to : 'other pages') : ''].join('\u0000'); pathW.set(k, (pathW.get(k) || 0) + v.w); }
+  let folded = pathW; for (const f of [([a, b]) => [a, b, b ? 'other pages' : ''], ([a, b, c]) => [a, b ? 'other blocks' : '', c], ([, b, c]) => ['other sources', b, c]]) { const next = new Map();
+    for (const [k, w] of folded) { const k2 = w / VW < 0.005 ? f(k.split('\u0000')).join('\u0000') : k; next.set(k2, (next.get(k2) || 0) + w); } folded = next; }
+  const paths = wholeOf([...folded].map(([k, w]) => { const [a, b, c] = k.split('\u0000'); return { from: `from ${a}`, did: b ? `clicked in ${b}` : 'left without a click', to: b ? `to ${c}` : null, by: a, w }; }), vw, 'value')
+    .sort((a, b) => b.value - a.value || a.from.localeCompare(b.from) || a.did.localeCompare(b.did) || String(a.to).localeCompare(String(b.to)));
+  const flow = { nodes: [...new Set(flowLinks.flatMap((l) => [l.source, l.target]))], links: flowLinks, ...(paths.length ? { paths } : {}) };
   // groups: device × where the visit came from; worth a variant when big enough and behaving unlike the page as a whole
   const all = bounceOf(visits); const groups = new Map(); for (const v of visits) { const k = `${v.device}|${v.channel || 'unknown'}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); }
   const gs = [...groups].map(([k, vs]) => { const [device, channel] = k.split('|'); const share = sum(vs) / VW; const bounce = bounceOf(vs); const bw = new Map(); for (const v of vs) for (const c of v.clicks) if (c.block) bw.set(c.block, (bw.get(c.block) || 0) + v.w);
@@ -119,6 +141,13 @@ export function dataView(pack, { blocks = [], page = null } = {}) {
   // (placed: of the clicks on the page itself, not its header or menus, the share that could not be placed on one of its blocks)
   // (unseen: the share of views that saw a picture of the page that could not be placed; what that does to each block's reach is the
   // block's own to say: its most)
+  // what visits do here (left without a click, clicked something that stays here, went to another page) and where they come from (the 5
+  // largest sources and the rest as "other sources"): each adds to 1
+  const does = wholeOf(['left', 'clicked', 'went'].map((key) => ({ key, w: doesW[key] })), vw); if (does.length) facts.does = does;
+  const channels = wholeOf([...ranked(chW).filter(([k]) => chs.has(k)).map(([name, w]) => ({ name, w })), { name: 'other sources', w: ranked(chW).filter(([k]) => !chs.has(k)).reduce((a, [, w]) => a + w, 0) }], vw); if (channels.length) facts.channels = channels;
+  // a block's clicks that go nowhere, from the friction read of the same visits when the caller made one (friction.mjs frictionOfPack)
+  if (friction?.groups) for (const x of sections) { const dead = friction.groups.filter((g) => g?.kind === 'nowhere' && g.block === x.block && (!g.on || ((g.on.selector || '') === (x.selector || '') && (g.on.text || '') === (x.text || '')))).slice(0, 4)
+    .map((g) => ({ part: g.part, selector: g.selector, ...(g.text ? { text: g.text } : {}), share: g.share, ...(g.views != null ? { views: g.views } : {}) })); if (dead.length) x.dead = dead; }
   if (P) facts.unseen = +(views.filter((v) => v.picture).reduce((a, v) => a + v.w, 0) / W).toFixed(3);
   if (P) { const cs = views.flatMap((v) => v.clicks.filter((c) => !c.chrome).map((c) => ({ w: v.w, at: c.at }))); const cw = cs.reduce((a, c) => a + c.w, 0); facts.unplaced = cw ? +(cs.filter((c) => c.at == null).reduce((a, c) => a + c.w, 0) / cw).toFixed(3) : 0; }
   return { facts, flow, sections, groups: worth, followUp: followUpOf(worth, facts) };
@@ -138,18 +167,41 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 const numIn = (v, lo = 0, hi = 1e12) => (v != null && Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : null);
 const shareOf = (v) => numIn(v, 0, 1);
 const BLOCK = /^[a-z][a-z0-9-]{0,60}$/;
+const DOES = ['left', 'clicked', 'went'];
+const near1 = (rows, key = 'share') => rows.length > 0 && Math.abs(rows.reduce((a, r) => a + r[key], 0) - 1) <= 0.005;
+// a block's most clicked things and its clicks that go nowhere, as dataView writes them: 4 of each at most
+const targetsIn = (list) => (Array.isArray(list) ? list : []).slice(0, 4).map((t) => ({ ...(clip(t?.to, 300) ? { to: clip(t.to, 300) } : {}), ...(clip(t?.text, 80) ? { text: clip(t.text, 80) } : {}), share: shareOf(t?.share) })).filter((t) => (t.to || t.text) && t.share);
+const deadIn = (list) => (Array.isArray(list) ? list : []).slice(0, 4).map((g) => ({ part: clip(g?.part, 60), selector: clip(g?.selector, 300), ...(clip(g?.text, 80) ? { text: clip(g.text, 80) } : {}), share: shareOf(g?.share), ...(shareOf(g?.views) != null ? { views: shareOf(g.views) } : {}) })).filter((g) => g.part && g.share);
+// what visits do and where they come from, read from a flow's links (a view made before it carried them)
+function fromLinks(links) { const src = new Map(); const w = { left: 0, clicked: 0, went: 0 };
+  for (const l of links) { if (l.source.startsWith('from ')) src.set(l.source.slice(5), (src.get(l.source.slice(5)) || 0) + l.value);
+    if (l.target === 'left without a click') w.left += l.value; else if (l.source.startsWith('clicked in ')) w[l.target === 'to this page' ? 'clicked' : 'went'] += l.value; }
+  const known = [...src.values()].reduce((a, b) => a + b, 0); const acts = w.left + w.clicked + w.went; const ok = (x) => x >= 0.9 && x <= 1.005; const out = {};
+  if (ok(known)) { const rest = Math.max(0, 1 - known) + (src.get('other sources') || 0); src.delete('other sources'); out.channels = wholeOf([...ranked(src).slice(0, 5).map(([name, v]) => ({ name, w: v })), { name: 'other sources', w: rest + ranked(src).slice(5).reduce((a, [, v]) => a + v, 0) }], Math.max(1, known)); }
+  if (ok(acts)) out.does = wholeOf(DOES.map((key) => ({ key, w: w[key] })), acts);
+  return out; }
 export function dataViewOf(d, source = {}) {
   if (!d || typeof d !== 'object' || !d.facts || typeof d.facts !== 'object') return null;
   const f = d.facts; const views = numIn(f.views); const sampled = numIn(f.sampled); if (views == null || sampled == null) return null;
   const devs = Array.isArray(f.devices) ? f.devices : [];
   const facts = { views: Math.round(views), days: numIn(f.days, 0, 3650), sampled: Math.round(sampled), bounce: shareOf(f.bounce) ?? 0, devices: DEVICES.map((device) => ({ device, share: shareOf(devs.find((x) => x?.device === device)?.share) })) , ...(shareOf(f.unplaced) != null ? { unplaced: shareOf(f.unplaced) } : {}), ...(shareOf(f.unseen) != null ? { unseen: shareOf(f.unseen) } : {}) };
   const links = (Array.isArray(d.flow?.links) ? d.flow.links : []).slice(0, 80).map((l) => ({ source: clip(l?.source, 120), target: clip(l?.target, 120), value: shareOf(l?.value) })).filter((l) => l.source && l.target && l.value);
-  const flow = { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links };
+  // (the whole paths of the flow, when the view has them and they add to their whole; else none, and the chart is drawn from the links)
+  const given = Array.isArray(d.flow?.paths) ? d.flow.paths.slice(0, 240) : []; const paths = given.map((x) => ({ from: clip(x?.from, 120), did: clip(x?.did, 120), to: x?.to == null ? null : clip(x.to, 120), value: shareOf(x?.value), ...(clip(x?.by, 120) ? { by: clip(x.by, 120) } : {}) })).filter((x) => x.from && x.did && x.value);
+  const flow = { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links, ...(paths.length && paths.length === given.length && near1(paths, 'value') ? { paths } : {}) };
+  // what visits do and where they come from: as given when they add to their whole; a view made before it had them is filled in from its
+  // links, when the links account for the visits (nine in ten or more: what they left out, each under 0.5%, is the rest)
+  const does = (Array.isArray(f.does) ? f.does : []).slice(0, 3).map((x) => ({ key: x?.key, share: shareOf(x?.share) })).filter((x, i, a) => DOES.includes(x.key) && x.share && a.findIndex((y) => y.key === x.key) === i);
+  const channels = (Array.isArray(f.channels) ? f.channels : []).slice(0, 6).map((x) => ({ name: clip(x?.name, 80), share: shareOf(x?.share) })).filter((x) => x.name && x.share);
+  const filled = near1(does) && near1(channels) ? null : fromLinks(links);
+  if (near1(does)) facts.does = does; else if (filled.does) facts.does = filled.does;
+  if (near1(channels)) facts.channels = channels; else if (filled.channels) facts.channels = filled.channels;
   // (a block placed on the page carries its place, its words and where it is; a block nobody is recorded to have seen has no saw: null)
   const devOf = (v) => (v && typeof v === 'object' ? Object.fromEntries(DEVICES.filter((dv) => v[dv] && typeof v[dv] === 'object').map((dv) => [dv, { saw: shareOf(v[dv].saw), clicked: shareOf(v[dv].clicked) ?? 0, sampled: Math.round(numIn(v[dv].sampled) ?? 0) }])) : null);
   const sections = (Array.isArray(d.sections) ? d.sections : []).slice(0, 24).filter((x) => BLOCK.test(x?.block || '')).map((x) => { const at = numIn(x.at, 0, 500); const dev = devOf(x.devices);
     return { block: x.block, ...(at != null ? { at: Math.round(at) } : {}), ...(clip(x.text, 120) ? { text: clip(x.text, 120) } : {}), ...(clip(x.selector, 300) ? { selector: clip(x.selector, 300) } : {}),
-      saw: x.saw === null ? null : shareOf(x.saw) ?? 0, ...(x.saw != null && shareOf(x.most) > (shareOf(x.saw) ?? 0) ? { most: shareOf(x.most) } : {}), clicked: shareOf(x.clicked) ?? 0, ...(dev && Object.keys(dev).length ? { devices: dev } : {}) }; });
+      saw: x.saw === null ? null : shareOf(x.saw) ?? 0, ...(x.saw != null && shareOf(x.most) > (shareOf(x.saw) ?? 0) ? { most: shareOf(x.most) } : {}), clicked: shareOf(x.clicked) ?? 0, ...(dev && Object.keys(dev).length ? { devices: dev } : {}),
+      ...(targetsIn(x.targets).length ? { targets: targetsIn(x.targets) } : {}), ...(deadIn(x.dead).length ? { dead: deadIn(x.dead) } : {}) }; });
   const groups = (Array.isArray(d.groups) ? d.groups : []).slice(0, 3).filter((g) => DEVICES.includes(g?.device) && shareOf(g.share) != null).map((g) => { const channel = clip(g.channel || 'unknown', 80);
     return { key: `${g.device}|${channel}`, device: g.device, channel, share: shareOf(g.share), bounce: shareOf(g.bounce) ?? 0, topBlock: BLOCK.test(g.topBlock || '') ? g.topBlock : null, label: `${g.device === 'mobile' ? 'Phone' : 'Desktop'} visitors from ${channel}` }; });
   return { facts, flow, sections, groups, followUp: followUpOf(groups, facts), source: { domain: clip(source.domain, 160), path: clip(source.path, 300), mapped: !!source.mapped } };
