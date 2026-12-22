@@ -3735,7 +3735,7 @@
         p: '<b>Real Usage Data</b> reads this page with its real visits: how far people get, what they click, where they leave. Each finding becomes a thread you can ask Stardust to fix.' },
       { t: 'Save the version', page: null, bar: tourBtn('.views'),
         p: 'Your changes stay a draft until you keep them here as a <b>version</b>. <b>Save as a page</b> then writes it to your site, a new branch of its repository and a copy of the page in DA, only after you confirm, with your own GitHub token.' }].filter((st) => !(st.t === 'Save the version' && S.off?.has('versions'))); }
-  function tourStart() { if (TOUR.on) return; closeMenu(); firstDone(); TOUR.on = true; TOUR.i = 0; TOUR.y = scrollY; TOUR.steps = tourSteps(); track('tour', { step: 'start' });
+  function tourStart() { if (NEXT) return; if (TOUR.on) return; closeMenu(); firstDone(); TOUR.on = true; TOUR.i = 0; TOUR.y = scrollY; TOUR.steps = tourSteps(); track('tour', { step: 'start' });
     const t = document.createElement('div'); t.className = 'tour'; t.innerHTML = `<svg aria-hidden="true"></svg><div class="tsel"><span class="tag"></span></div><div class="tring"></div>
       <div class="tip" role="dialog" aria-modal="true" aria-labelledby="sl-tour-t"><div class="tk"></div><b class="tt" id="sl-tour-t"></b><p></p><div class="ta"><button class="skip">Skip tour</button><span class="dots">${TOUR.steps.map(() => '<i></i>').join('')}</span><button class="back">Back</button><button class="next">Next</button></div></div>`;
     root.appendChild(t); TOUR.el = t;
@@ -3771,7 +3771,7 @@
   function tourAway() { if (!TOUR.on) return; TOUR.on = false; cancelAnimationFrame(TOUR.raf); removeEventListener('keydown', TOUR.keys, true); TOUR.el?.remove(); TOUR.el = null; }
   // the first time, once the person is signed in and the overlay is up: not in a frame of a wall, on a phone, in a canvas, in Save mode or a split,
   // nor in automated runs (tests start it themselves: window.__slTour)
-  function maybeTour() { if (INTERNAL || TILE || PH() || CV.on || S.save || S.barOff || gated || TOUR.on) return;
+  function maybeTour() { if (NEXT) return nxFirst(); if (INTERNAL || TILE || PH() || CV.on || S.save || S.barOff || gated || TOUR.on) return;
     setTimeout(async () => { if (TOUR.on || gated || CV.on || PV.on || S.save || (await tourSeen())) return; tourStart(); }, 1400); } // never over a canvas: it is about the page
   window.__slTour = { start: () => tourStart(), next: () => tourGo(TOUR.i + 1), end: () => tourEnd(false), get state() { return { on: TOUR.on, i: TOUR.i, steps: TOUR.steps.map((x) => ({ t: x.t, page: !!x.page, bar: !!x.bar, tag: x.tag || '' })) }; } };
   // the menu: Stardust's redesign for this page (how it was made, or make one) when the page has it, comments shown or hidden, theme, reset
@@ -7475,6 +7475,35 @@ ${FD_CSS}
     /* next: width */
 
     /* next: the first-time card */
+    /* Once, the first time Stardust opens for a person: one card on the ask's surface, 460 px, above the ask (placed by nxFirstPlace).
+       A title, one sentence, three rows that each begin with the toolbar's icon for that way of starting, the name's field where
+       there is no extension and no name yet, a muted line and the one filled button. It comes and goes as the ask does */
+    :host([data-ui="next"]) .nx-first{position:fixed;left:0;top:0;z-index:2;box-sizing:border-box;width:min(460px,calc(100vw - 16px));padding:16px 16px 14px;border-radius:14px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font:400 13px/19px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left;pointer-events:auto;zoom:var(--uz,1)}
+    :host([data-ui="next"]) .nx-first-t{display:block;font-size:14px;font-weight:600;line-height:20px}
+    :host([data-ui="next"]) .nx-first p{margin:2px 0 0;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-first ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:7px}
+    :host([data-ui="next"]) .nx-first li{display:grid;grid-template-columns:16px 1fr;column-gap:10px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-first li b{font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-first-ic{display:grid;place-items:center;width:16px;height:19px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-first-ic svg{width:15px;height:15px}
+    /* the name: a field as fields are (square, the box ground, an inset edge; the edge turns to the focus colour where it is typed in), its label above it */
+    :host([data-ui="next"]) .nx-first-name{display:block;margin:14px 0 0}
+    :host([data-ui="next"]) .nx-first-name span{display:block;margin:0 0 4px;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-first-name input{all:unset;display:block;box-sizing:border-box;width:100%;height:34px;padding:0 11px;background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink);caret-color:var(--nx-ink);font:400 13px/34px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;cursor:text}
+    :host([data-ui="next"]) .nx-first-name input:hover{box-shadow:inset 0 0 0 1px var(--nx-ink-3)}
+    :host([data-ui="next"]) .nx-first-name input:focus{box-shadow:inset 0 0 0 1px var(--nx-focus),0 0 0 3px color-mix(in srgb,var(--nx-focus) 30%,transparent)}
+    :host([data-ui="next"]) .nx-first-foot{display:flex;align-items:center;gap:12px;margin:14px 0 0}
+    :host([data-ui="next"]) .nx-first-foot span{flex:1;min-width:0;font-size:12px;line-height:16px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-first-go{all:unset;box-sizing:border-box;flex:none;height:34px;padding:0 16px;border-radius:9px;background:var(--nx-fill);color:var(--nx-fill-ink);font:600 13px/34px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;cursor:pointer}
+    :host([data-ui="next"]) .nx-first-go:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
+    :host([data-ui="next"]) .nx-first-go:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    @keyframes nx-first-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+    @keyframes nx-first-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(12px) scale(.98)}}
+    :host([data-ui="next"]) .nx-first.nx-in{animation:nx-first-in .24s cubic-bezier(.2,.7,.2,1) both}
+    :host([data-ui="next"]) .nx-first.nx-gone{animation:nx-first-out .22s ease-in both;pointer-events:none}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-first.nx-in,:host([data-ui="next"]) .nx-first.nx-gone{animation:none}}
+    /* the tour never starts with the switch on: its row in today's menu is not drawn */
+    :host([data-ui="next"]) .menu [data-a="tour"]{display:none}
 
     /* next: the undo line */
 
@@ -8204,6 +8233,221 @@ ${FD_CSS}
   /* ---------- next: width ---------- */
 
   /* ---------- next: the first-time card ---------- */
+  // Step 3 (docs/NEXT.md, "the first-time card"). One card in place of the first-run tour and of the first-use line, the first time
+  // Stardust opens for a person: once for the browser with the extension (its flag firstSeen, by the bridge's message first), once
+  // for the site without it (localStorage sl:first). It comes by itself, 1.4 s after the start as the tour did, and it is the only
+  // thing that does: never in an automated browser, on a phone, on a board, in a wall's tile, in Save mode, behind the sign-in
+  // gate, while a menu, the references or a card is docked on the toolbar, or once the person is already at work (a part chosen,
+  // the cursor in a field of Stardust's). It stands above the ask when the ask is above the toolbar, else above the toolbar, and
+  // takes nothing from the page: the page under it can be used. It goes at the first thing the person does (Start, Escape, a press
+  // outside it, a single key of Stardust's, a key in the ask) and is marked seen then. Taken away by what is not the person's doing
+  // (the gate, a card coming to the toolbar) it is not marked, and comes at the next start.
+  // Where there is no extension and no name yet it asks the first name (with the switch on boot does not wait for one: the seam
+  // in askName); left empty, the person is "You". With the switch on the tour never starts and the first-use line is not drawn
+  // (the seams in tourStart, maybeTour and firstUse).
+  // The state: on the card is shown, el its element, timer the wait before it comes, raf the frame that keeps it in place
+  NX.first = { on: false, el: null, timer: 0, raf: 0 };
+  // seen: on this site, or with the extension in this browser. An extension that does not know the message answers an error, and
+  // the site's own mark stands alone
+  async function nxFirstSeen() {
+    try {
+      if (localStorage.getItem('sl:first') === '1') return true;
+    } catch {}
+    if (!BR) return false;
+    const r = await extReq({ first: 'get' });
+    return !!r?.seen;
+  }
+  function nxFirstMark() {
+    try {
+      localStorage.setItem('sl:first', '1');
+    } catch {}
+    if (BR) extReq({ first: 'done' });
+  }
+  // may it come now (test: started by a test, window.__slNext.first.show(), since an automated browser never gets it by itself)
+  function nxFirstMay(test) {
+    if (!NEXT || NX.first.on) return false;
+    if (INTERNAL && !test) return false;
+    if (TILE || PH() || S.save || S.barOff || !S.visible) return false;
+    if (gated || forwardedOut) return false;
+    if (onCanvas()) return false;
+    if (S.menu || S.gal || $('.startwrap > *')) return false;
+    if (XR.card || root.activeElement) return false;
+    return true;
+  }
+  // at each start, once the sign-in is done (maybeTour's seam): the wait the tour had
+  function nxFirst() {
+    if (!nxFirstMay(false)) return;
+    clearTimeout(NX.first.timer);
+    NX.first.timer = setTimeout(nxFirstCome, 1400, false);
+  }
+  // it comes unless it was seen; true when it came
+  async function nxFirstCome(test) {
+    if (!nxFirstMay(test)) return false;
+    const seen = await nxFirstSeen();
+    if (seen || !nxFirstMay(test)) return false;
+    nxFirstShow();
+    return true;
+  }
+  // The card. Its three rows begin with the icon the toolbar has for that way of starting. Until Stardust finds the place from
+  // words (next-08d-just-ask) the first row says where to type; then it reads "in your own words: Stardust finds the place, shows
+  // it, and does it"
+  function nxFirstShow() {
+    const F = NX.first;
+    if (F.on) return;
+    const named = BR || MODE === 'viewer' || !!AUTHOR.name;
+    const row = (icon, lead, rest) => `<li><span class="nx-first-ic" aria-hidden="true">${icon}</span><span><b>${lead}</b> ${rest}</span></li>`;
+    const el = document.createElement('div');
+    el.className = 'nx-first';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-labelledby', 'sl-nx-first-t');
+    el.setAttribute('aria-describedby', 'sl-nx-first-p');
+    el.innerHTML = [
+      '<b class="nx-first-t" id="sl-nx-first-t">Stardust is on this page</b>',
+      '<p id="sl-nx-first-p">It changes the page as you ask and keeps every change as a draft until you save it.</p>',
+      '<ul>',
+      row(bdSvg('mark'), 'Say what you want', 'in your own words, above the toolbar'),
+      row(I.cursor, 'Or point at a part', 'and say it there, or move it by hand'),
+      row(BARS.replace('fill="#ffd98a"', 'fill="currentColor"'), 'Or look first', 'at how the page is used'),
+      '</ul>',
+      named ? '' : '<label class="nx-first-name"><span>Your first name</span><input type="text" autocomplete="given-name" maxlength="40"></label>',
+      '<div class="nx-first-foot"><span>It has read this page and the site’s styles.</span><button type="button" class="nx-first-go">Start</button></div>',
+    ].join('');
+    if (!nxCalm()) el.classList.add('nx-in');
+    ui.appendChild(el);
+    F.el = el;
+    F.on = true;
+    el.querySelector('.nx-first-go').onclick = () => nxFirstAway(true, 'start');
+    window.addEventListener('keydown', nxFirstKey, true);
+    window.addEventListener('pointerdown', nxFirstPress, true);
+    nxFirstPlace();
+    const follow = () => {
+      if (!F.on) return;
+      nxFirstPlace();
+      F.raf = requestAnimationFrame(follow);
+    };
+    F.raf = requestAnimationFrame(follow);
+    const field = el.querySelector('input');
+    if (field) setTimeout(() => field.focus({ preventScroll: true }), 50);
+    track('first', { step: 'shown' });
+  }
+  // above the ask when the ask stands above the toolbar, else above the toolbar: centred on it, 12 px above it; under them only
+  // where there is no room above and there is room under (a toolbar dragged to the top of the window)
+  function nxFirstPlace() {
+    const el = NX.first.el;
+    if (!el || !el.isConnected) return;
+    const b = bar.getBoundingClientRect();
+    if (!b.width) return;
+    const A = NX.ask;
+    const a = A.at === 'bar' && A.el?.isConnected ? A.el.getBoundingClientRect() : b;
+    const u = ui.getBoundingClientRect();
+    const w = el.offsetWidth * UZ;
+    const h = el.offsetHeight * UZ;
+    const top = Math.min(a.top, b.top);
+    const bottom = Math.max(a.bottom, b.bottom);
+    const x = Math.max(8, Math.min(a.left + a.width / 2 - w / 2, innerWidth - w - 8));
+    let y = top - h - 12;
+    if (y < 8) y = bottom + 12 + h <= innerHeight - 8 ? bottom + 12 : 8;
+    const l = `${(x - u.left) / UZ}px`;
+    const t = `${(y - u.top) / UZ}px`;
+    if (el.style.left !== l) el.style.left = l;
+    if (el.style.top !== t) el.style.top = t;
+  }
+  // a name typed in the card is kept as askName keeps one, with its toast
+  function nxFirstName(el) {
+    const n = firstName(el?.querySelector('input')?.value);
+    if (!n) return;
+    AUTHOR.name = n;
+    try {
+      localStorage.setItem('sl:name', n);
+    } catch {}
+    window.postMessage({ __sl: 'name', name: n }, '*');
+    toast(`Hi ${n}. Comments and changes on this page will carry your name.`, 3500);
+    render();
+  }
+  // It goes. done: the person's own doing, so it is marked seen and a name typed is kept (not at Escape); by says how, for
+  // tracking. A wait that has not ended is ended too. True when a card went
+  function nxFirstAway(done, by) {
+    const F = NX.first;
+    clearTimeout(F.timer);
+    if (!F.on) return false;
+    const el = F.el;
+    F.on = false;
+    F.el = null;
+    cancelAnimationFrame(F.raf);
+    window.removeEventListener('keydown', nxFirstKey, true);
+    window.removeEventListener('pointerdown', nxFirstPress, true);
+    track('first', { step: by === 'start' ? 'start' : 'away', by: by || '' });
+    if (done) nxFirstMark();
+    if (done && by !== 'esc') nxFirstName(el);
+    if (el.isConnected && S.visible && !forwardedOut && !nxCalm()) {
+      el.classList.remove('nx-in');
+      el.classList.add('nx-gone');
+      el.inert = true;
+      el.setAttribute('aria-hidden', 'true');
+      setTimeout(() => el.remove(), 220);
+    } else {
+      el.remove();
+    }
+    return true;
+  }
+  // The keys while it is shown, before anything else of the page hears them (the window, capturing). Escape closes the card and
+  // nothing else, unless something nearer took the key first (a list of the ask). A key in the card is the card's: Enter in the
+  // name's field is Start, and the page hears none of what is typed there. A key in a field of Stardust's (the ask) is the first
+  // thing the person does: the card goes and the key does what it does
+  function nxFirstKey(e) {
+    const F = NX.first;
+    if (!F.on || !F.el) return;
+    const path = e.composedPath();
+    if (e.key === 'Escape') {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      nxFirstAway(true, 'esc');
+      return;
+    }
+    if (path.includes(F.el)) {
+      e.stopPropagation();
+      if (e.key !== 'Enter' || e.isComposing || path[0]?.localName !== 'input') return;
+      e.preventDefault();
+      nxFirstAway(true, 'start');
+      return;
+    }
+    if (['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return;
+    if (path.includes(root) && typing(e)) nxFirstAway(true, 'key');
+  }
+  // a press anywhere but on the card, on the page or on Stardust: the card goes and the press does what it does
+  function nxFirstPress(e) {
+    const F = NX.first;
+    if (!F.on || !F.el) return;
+    if (e.composedPath().includes(F.el)) return;
+    nxFirstAway(true, 'press');
+  }
+  // a single key of Stardust's (V, C, B, D) is the person's doing too: the card goes and the key is passed on. A piece whose part
+  // takes these keys before this one is reached calls nxFirstAway(true, 'key') itself
+  if (NEXT) nxOn('slKeys', () => {
+    nxFirstAway(true, 'key');
+    return undefined;
+  });
+  // a card coming to the toolbar (the sign-in gate's among them) takes its place: the card goes, not marked
+  if (NEXT) nxOn('startCard', (html) => {
+    if (html) nxFirstAway(false, 'card');
+    return undefined;
+  });
+  // after every draw: it never stays over what it must not stand on (the gate; Stardust hidden, its toolbar off, Save mode, a board)
+  if (NEXT) nxOn('drawn', () => {
+    if (!NX.first.on) return;
+    if (gated || forwardedOut) nxFirstAway(false, 'gate');
+    else if (!S.visible || S.barOff || S.save || onCanvas()) nxFirstAway(true, 'left');
+  });
+  // for tests: on, show() (what a start does once its wait is over, without the check for an automated browser: a promise of
+  // whether the card came), away() (taken away, not marked)
+  if (NEXT) window.__slNext.first = {
+    get on() {
+      return NX.first.on;
+    },
+    show: () => nxFirstCome(true),
+    away: () => nxFirstAway(false, 'test'),
+  };
 
   /* ---------- next: the undo line ---------- */
 
@@ -8296,7 +8540,7 @@ ${FD_CSS}
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }
 
   /* ---------- boot ---------- */
-  function askName() { return new Promise((resolve) => { const f = $('.who'); const inp = f.querySelector('input'); bar.classList.add('ask'); f.classList.remove('hidden'); setTimeout(() => inp.focus(), 50);
+  function askName() { if (NEXT) return Promise.resolve(''); return new Promise((resolve) => { const f = $('.who'); const inp = f.querySelector('input'); bar.classList.add('ask'); f.classList.remove('hidden'); setTimeout(() => inp.focus(), 50);
     f.onsubmit = (e) => { e.preventDefault(); const n = firstName(inp.value); if (!n) { inp.focus(); return; } AUTHOR.name = n; localStorage.setItem('sl:name', n); window.postMessage({ __sl: 'name', name: n }, '*'); bar.classList.remove('ask'); f.classList.add('hidden'); toast(`Hi ${n}. Comments and changes on this page will carry your name.`, 3500); resolve(n); };
     inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { inp.value = ''; } }; }); }
   function cannotStart(message, firstStart) { if (forwardedOut) return; startCard(`<p><b>The overlay could not start.</b></p><p class="sub">${esc(String(message || '').slice(0, 200))}</p><div class="acts"><button data-again>Try again</button></div>`);
@@ -8397,7 +8641,7 @@ ${FD_CSS}
   // a first visit (nothing kept for this browser, no comment yet): Select is on, the tools are named, one line says what to do; gone at the first pick
   // the first-use line is about editing the page: never on a canvas (the variants', a block's), where it would point at nothing
   const onCanvas = () => PV.on || CV.on || /[?&]sl-(variants|component|new-block)\b/.test(location.search);
-  function firstUse() { if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
+  function firstUse() { if (localStorage.getItem('sl:seen') || S.threads.length || S.save || TOUCH() || TILE || S.barOff || onCanvas()) return; setCm('select', true); if (NEXT) return; bar.classList.add('named'); const F = edH('div', { class: 'first' }); const names = [['.ask', 'Ask'], ['.sel', 'Select'], ['.cmt', 'Comments'], ['.sv', 'Gallery'], ['.views', 'Versions']].filter(([q]) => !$(q)?.closest('.hidden')).map(([q, nm]) => { const n = edH('b', {}, nm); n._q = q; F.appendChild(n); return n; }); const c = edH('div', { class: 'coach' }, 'Click any part of the page, then say what to change'); F.appendChild(c); bar.parentNode.appendChild(F);
     // gone at the first real action: a pick (newThread), any press on the overlay (a tool, a card, a panel, a reply), or a thread you already wrote in
     // (one loaded after this ran); put away, not gone, while a panel or menu sits above the bar where the line would cover it
     root.addEventListener('pointerdown', firstDone, { capture: true, once: true });
