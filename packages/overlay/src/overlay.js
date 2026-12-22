@@ -23237,6 +23237,9 @@ ${FD_CSS}
     R.css.set(id, { v, css: had, reading: true, err: '' });
     const r = await api('design/draft', { id }).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || gen !== K.gen) return;
+    /* (an answer that gave the design meanwhile, a request's, is newer than this read: it stands) */
+    const cur = R.css.get(id);
+    if (cur && !cur.reading && typeof cur.css === 'string' && cur.v >= (Number(r?.draft?.version) || v)) return;
     if (!r?.draft || typeof r.cssText !== 'string') R.css.set(id, { v, css: had, reading: false, err: nxRdOne(r?.error || 'no answer', 200) });
     else R.css.set(id, { v: Number(r.draft.version) || v, css: r.cssText, reading: false, err: '' });
     nxRdCssApply(id);
