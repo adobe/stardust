@@ -386,6 +386,9 @@ async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') r
   const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
   let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
   return { types, blocks, notDrawn: int(raw.notDrawn), pages: known.length ? new Set(known.flatMap((t) => t.pages)).size : int(raw.pages), whole: sitePages(rec, idx).whole }; }
+// a suggested action of the site (define.mjs siteActionsOf) as the intent kept for it, chosen or declined: the action's own id, its words
+// (says), the reach of its side, where it applies, the findings it rests on (rests: the ones still kept)
+const siteIntentOf = (a, sn, rests, status) => intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests, source: rests.length ? 'proposed' : 'stated', status });
 // a site's name for what is kept for it as a whole (its findings: define.mjs siteFindingsId): <org>/<site> on Edge Delivery, else its host
 const siteNameOf = (url) => { const e = edsOf(url || ''); if (e) return `${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
@@ -1699,8 +1702,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const byId = new Map(actions.map((a) => [a.id, a])); const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = plainWords(clip(t.says, 600), 600); return { ...a, says: says || a.does }; });
       const split = siteSplitOf(ticked); if (route === 'define/split') return ok({ split }); if (!ticked.length) return err('Tick what to do first.');
       const have = new Set(findings.map((f) => f.id)); const kept = [];
-      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12);
-        const it = intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests: r, source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf(a, sn, r, 'chosen');
         if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(sid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
         await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
       return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
@@ -1726,6 +1728,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
     // (a block fix opens on the block's board: on the most viewed page that uses it when this page does not carry it, as a named block does)
     return ok({ split, chosen: kept, runs: runsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
+  // { site: true } (the new interface's signals on the site): the site's suggested actions the person drops (dropped: [{ id, why? }]) are
+  // kept as declined intents of the site, under its id, and are not proposed there again. Only an action of the site's own list, by its
+  // id: its words, its reach and where it applies are the list's, never the caller's. Choosing is define/do's: chosen is not read here.
+  if (route === 'define/decide' && body.site === true) { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const sn = siteNameOf(url); if (!sn) return err('This page is not on a site Stardust knows.'); const sid = siteFindingsId(sn);
+    const [findings, intents] = await Promise.all([mem.findings(sid).catch(() => []), mem.intents(sid).catch(() => [])]); const byId = new Map(siteActionsOf(findings, { sid, intents, max: 1000 }).map((a) => [a.id, a])); const have = new Set(findings.map((f) => f.id)); const declined = [];
+    for (const c of (Array.isArray(body.dropped) ? body.dropped : []).filter((x) => x && typeof x === 'object').slice(0, 12)) { const a = byId.get(String(c.id)); if (!a || declined.some((d) => d.id === a.id)) continue;
+      const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf({ ...a, says: a.does }, sn, r, 'declined'); if (it.error || checkIntent(it, findings).length) continue;
+      await mem.saveIntent(sid, it, { site: siteOf(url, ctx.profiles) }).catch((e) => console.error('[intents]', e?.message || e));
+      await keepRecord(ctx, page, url, { action: 'intent', step: 'declined', intent: it.id, says: it.says, findings: r, ...(c.why ? { why: words(clip(c.why, 300), 40) } : {}), changes: [] }); declined.push({ id: it.id, says: it.says, rests: r }); }
+    return ok({ site: sn, chosen: [], declined, act: null }); }
   if (route === 'define/decide') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const findings = await mem.findings(page.id).catch(() => []); const have = new Set(findings.map((f) => f.id));
     const list = (x) => (Array.isArray(x) ? x : []).filter((c) => c && typeof c === 'object').slice(0, 8);
     const rests = (c) => (Array.isArray(c.findings) ? c.findings : []).map(String).filter((id) => have.has(id)).slice(0, 12);

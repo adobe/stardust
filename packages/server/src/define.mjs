@@ -20,6 +20,7 @@
 // Findings of the page's traffic and flow are context (a baseline, a size), not opportunities; outcomes weigh the ranking.
 import { intentId, STOP, SOURCE_KINDS } from './findings.mjs';
 import { rankByOutcomes, probeLabel } from './measures.mjs';
+import { PAGE_PATH } from './usage.mjs';
 
 const clip = (s, n = 300) => String(s ?? '').slice(0, n);
 const pct = (x) => Math.round(x * 100);
@@ -206,7 +207,8 @@ export const MAX_SITE_ACTIONS = 12;
 // what a card draws is plain text: control and direction characters to a space, a tag out whole
 const plain = (x, n) => String(x ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/<[a-z!/?][^<>]{0,300}>/gi, ' ').replace(/<(?=[a-z!/?])/gi, '').replace(/\s+/g, ' ').trim().slice(0, n);
 const stopped = (x) => (!x || /[.!?]$/.test(x) ? x : `${x}.`);
-const PAGE_PATH = /^\/[^\s<>"']{0,200}$/; const BLOCK_NAME = /^[a-z][a-z0-9-]{0,60}$/;
+// (a page named by a finding is a path of the site, usage.mjs PAGE_PATH: a file's "//other.example/x" is not one, and the action is then the design system's)
+const BLOCK_NAME = /^[a-z][a-z0-9-]{0,60}$/;
 export function siteActionsOf(findings = [], { sid = '', intents = [], max = MAX_SITE_ACTIONS } = {}) {
   const done = new Set((intents || []).filter((i) => i.status === 'chosen' || i.status === 'done').map((i) => i.id)); const declined = new Set((intents || []).filter((i) => i.status === 'declined').map((i) => i.id));
   const seen = new Set(); const out = [];
