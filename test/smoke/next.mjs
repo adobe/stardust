@@ -336,6 +336,33 @@ async function demo(browser, { off, out }) {
           await $('.card:not(.min) .nx-ask [data-tool="smoketool"]').click(); await page.waitForFunction(() => window.__slToolGot.length > 1, null, { timeout: T(10) }).catch(() => { throw new Error("the add-on's hand-off was not called from the card"); });
           const again = await page.evaluate(() => window.__slToolGot[1]); if (again.id !== got.opened[0].id || again.from !== 'comment' || (await threads()) - n0 !== 1 || posts.some((u) => /\/api\/reply$/.test(u))) throw new Error(`pressed in the card: ${JSON.stringify(again)}`);
           await settled('panel', "an add-on's tool pressed in a card"); await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
+
+      // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
+      // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
+      // from it is a new request on that frame, never one more request on the comment whose card was open
+      await step("on a board, a frame's Ask tool and the Ask menu are about the frame, whatever card is open", async () => {
+        await page.goto(`${API}/blocks?sl-component=teaser`); await tags(page); await page.locator('.sl-cv-nav').waitFor({ timeout: T(15) }); await page.evaluate(() => window.__slTour?.end()); await page.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) }); await watchAsks();
+        const posts = []; const onRq = (rq) => { if (rq.method() !== 'POST') return; let b = null; try { b = rq.postDataJSON(); } catch {} posts.push({ route: new URL(rq.url()).pathname.replace(/^\/api\//, ''), text: b?.text || '', threadId: b?.threadId || '' }); }; page.on('request', onRq);
+        const openCard = () => page.evaluate(() => window.__stardustLive.state.open || null);
+        // (a request sent and answered: its card is open with the ask in it, and nothing is being worked on)
+        const answered = async (what) => { await askAt('panel'); await page.waitForFunction(() => { const r = document.querySelector('#stardust-host').shadowRoot; return !Object.keys(window.__stardustLive.state.working || {}).length && !r.querySelector('.card .en.work') && r.querySelectorAll('.card:not(.min) .entries > .en').length >= 2; }, null, { timeout: T(60) }).catch(() => { throw new Error(`${what}: the request was not answered`); }); return settled('panel', what); };
+        const sent = (from, words, cards, n0, n1) => { const mine = posts.slice(from); const reply = mine.filter((x) => x.route === 'reply');
+          if (!mine.some((x) => x.route === 'ask/route' && x.text === words) || reply.length !== 1 || reply[0].text !== words || cards.includes(reply[0].threadId) || n1 - n0 !== 1) throw new Error(`"${words}" sent from above the toolbar: ${n1 - n0} more comments, ${JSON.stringify(mine.filter((x) => /^(ask\/route|threads|reply)$/.test(x.route)))}; the cards open before: ${cards.join(', ')}`); };
+        try {
+          // a first request makes a look of the block; its card stays open
+          await settled('bar', 'the board at rest'); await $('.nx-ask textarea').fill('A new variant of Teaser: calmer'); await $('.nx-ask textarea').press('Enter'); await answered('a first request on the board');
+          await page.waitForFunction(() => window.__slBoard.nodes().some((n) => n.kind === 'look'), null, { timeout: T(30) }).catch(() => { throw new Error('the first request made no look'); });
+          const ns = await page.evaluate(() => window.__slBoard.nodes().map((n) => ({ id: n.id, kind: n.kind, name: n.name }))); const look = ns.find((n) => n.kind === 'look'); const first = await openCard(); if (!first) throw new Error('the card of the first request is not open');
+          // the look selected, its Ask tool pressed: the card closes, the ask above the toolbar is about the look and has the cursor
+          await page.evaluate((id) => window.__slBoard.select(id), look.id); await page.locator('.sl-bd-tools [data-t="ask"]').first().click(); let a = await settled('bar', "a frame's Ask tool pressed with a card open");
+          if (a.words !== 'Ask for a change to this look…' || a.label.join() !== look.name || a.text !== '' || !(await focused()) || await openCard()) throw new Error(`the look's Ask tool: ${JSON.stringify({ words: a.words, label: a.label, text: a.text, cursor: await focused(), open: await openCard() })}`);
+          // sent: a new comment on the look's frame, with the request; nothing more on the first comment
+          let from = posts.length, n0 = await threads(); await page.keyboard.type('Make it calmer still'); await page.keyboard.press('Enter'); await answered("a request sent after the frame's Ask tool"); sent(from, 'Make it calmer still', [first], n0, await threads());
+          // the block selected, the Ask menu's "A new direction": again the card closes, and its first words are in the ask above the toolbar
+          const second = await openCard(); await page.evaluate((id) => window.__slBoard.select(id), ns[0].id); await page.locator('.sl-bd-tools [data-t="ask:menu"]').first().click(); await page.locator('.sl-bd-menu [data-m="direction"]').click(); a = await settled('bar', "the Ask menu's choice with a card open");
+          if (a.text !== 'A new direction for Teaser: ' || a.label.length || !(await focused()) || await openCard()) throw new Error(`the Ask menu's "A new direction": ${JSON.stringify({ text: a.text, label: a.label, cursor: await focused(), open: await openCard() })}`);
+          from = posts.length; n0 = await threads(); await page.keyboard.type('bolder'); await page.keyboard.press('Enter'); await answered("a request sent after the Ask menu's choice"); sent(from, 'A new direction for Teaser: bolder', [first, second], n0, await threads());
+          await page.keyboard.press('Escape'); await settled('bar', 'that card closed'); } finally { page.off('request', onRq); } });
     } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
   }
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });

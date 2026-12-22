@@ -6600,6 +6600,7 @@ ${FD_CSS}
       if (k !== 'ask') return; }
     if (k === 'stop') { bdStop(bdRunOf(n)); return; }
     if (CV.page && n.page) { const done = pgAct(k, b, n); if (done !== undefined) return done; }
+    if (NEXT && k === 'ask') return nxAskFocus({ start: 'ask', name: n.name });
     if (k === 'ask') { if (!XR.bar) xrAskBar(); else { xrAskBarScope(); XR.bar.querySelector('textarea:not([readonly])')?.focus(); } return; }
     if (k === 'ask:menu') return bdMenu(b, `<button type="button" data-m="change">${bdSvg('ask')}Change it</button>${CV.page || CV.system ? `<button type="button" data-m="variants">${bdSvg('look')}Make variants of it</button>` : `<button type="button" data-m="variant">${bdSvg('look')}A new variant<small>a look layered on the block</small></button><button type="button" data-m="direction">${bdSvg('direction')}A new direction<small>the block itself rewritten</small></button><button type="button" data-m="spin">${bdSvg('block')}Spin off a new block<small>a copy under a new name</small></button>`}<button type="button" data-m="block">${bdSvg('plus')}A new block</button>`, (m) => { bdMenuClose(); if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });
       if (m === 'block') { location.href = cvNavNew(); return; } if (!XR.bar) xrAskBar(); const inp = XR.bar?.querySelector('textarea'); const say = { variants: `Make 3 variants of ${n.name}: `, variant: `A new variant of ${n.name}: `, direction: `A new direction for ${n.name}: `, spin: `Spin ${n.name} off into a new block called ` }[m]; if (inp && !inp.readOnly && say) { inp.value = say; inp.dispatchEvent(new Event('input')); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } });
@@ -7756,13 +7757,14 @@ ${FD_CSS}
   function nxAskForm(o = {}) { const A = NX.ask; if (o.words != null) { A.typed.bar = String(o.words); if (A.at === 'bar' && A.el && A.el._nx.ta.value !== A.typed.bar) { A.el._nx.ta.value = A.typed.bar; A.el._nx.grow(); } }
     A.form = { path: o.path || `${npBase()}/${npSlug(A.typed.bar.split(/\n/)[0])}`, edited: !!o.path, bad: false }; A.ph = ''; track('nx-ask', { at: 'bar', form: 'new-page' }); if (A.at === 'bar') A.el?._nx.draw(); nxAskTick(); }
   function nxAskFormOff() { const A = NX.ask; if (!A.form) return; A.form = null; if (A.at === 'bar') A.el?._nx.draw(); nxAskTick(); }
-  // The cursor in the ask, wherever it is (⌘K, a frame's Ask tool, the empty new block's board, the usage data's prompt, the menus that
-  // opened the Ask bar): a menu that covers its place closes first, nothing else is closed. o.placeholder: these grey words above the
-  // toolbar until the next send. o.start with a frame's name: the field filled with one of the Ask menu's four starts. o.newPage: the
-  // new page's form
+  // The cursor in the ask, wherever it is (⌘K, the empty new block's board, the usage data's prompt, the menus that opened the Ask
+  // bar): a menu that covers its place closes first, nothing else is closed. o.placeholder: these grey words above the toolbar until
+  // the next send. o.start with a frame's name (a frame's Ask tool: 'ask'; the Ask menu's choices, four of which fill the field with
+  // their first words): the request is about the frame, so the ask is the one above the toolbar. o.newPage: the new page's form
   function nxAskFocus(o = {}) { if (forwardedOut || !S.visible) return; const A = NX.ask; if (S.menu) closeMenu();
-    // (the new page's form is above the toolbar: a part is let go and the open card closes, as Escape does)
-    if (o.newPage) { if (XR.card) xrDismiss(); if (nxAskOpen()) { S.exp.delete(S.open); S.open = null; dropDrafts(); render(); } nxAskForm({ path: o.newPage.path || '', ...(o.newPage.intent != null ? { words: o.newPage.intent } : {}) }); }
+    // (the new page's form and a request about a frame are above the toolbar: a part is let go and the open card closes, as Escape does)
+    if (o.newPage || o.start) { if (XR.card) xrDismiss(); if (nxAskOpen()) { S.exp.delete(S.open); S.open = null; dropDrafts(); render(); } }
+    if (o.newPage) nxAskForm({ path: o.newPage.path || '', ...(o.newPage.intent != null ? { words: o.newPage.intent } : {}) });
     nxAskSync(); const el = A.el; if (!el?.isConnected) return; const ta = el._nx.ta;
     if (o.placeholder && A.at === 'bar') { A.ph = String(o.placeholder); el._nx.draw(); }
     const say = o.start && o.name ? { variants: `Make 3 variants of ${o.name}: `, variant: `A new variant of ${o.name}: `, direction: `A new direction for ${o.name}: `, spin: `Spin ${o.name} off into a new block called ` }[o.start] : '';

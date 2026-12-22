@@ -154,7 +154,7 @@ three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (t
 | `addonKit` | `next: NEXT` | step 0 |
 | `boot`, at `identify`'s refusal of someone signed out and after `off` is read | start again when the server says no (`nxRefuse`, in the section); forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
-| `xrAskBar`, first statement | `if (NEXT) return nxAskFocus(o);` (⌘K, a frame's Ask tool, the empty new block's board, the usage data's prompt, the menu's row, the toolbar's button) | step 1 |
+| `xrAskBar`, first statement | `if (NEXT) return nxAskFocus(o);` (⌘K, the empty new block's board, the usage data's prompt, the menu's row, the toolbar's button) | step 1 |
 | `xrAskBarScope`, first statement | `if (NEXT) return nxAskTick();` (the runs refresh the ask where they refresh the bar) | step 1 |
 | `bdSelect` | `if (XR?.bar \|\| NEXT) xrAskBarScope();` (a board's selection: with no Ask bar the call would not be made) | step 1 |
 | `xrPin`, first statement | `if (NEXT) return nxAskAt(n, x, y);` (the click on a part) | step 1 |
@@ -165,7 +165,8 @@ three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (t
 | `askHere`, first statement | `if (NEXT) return nxAskHere(v, refs, { reach, assumed });` (a failure stays in the ask) | step 1 |
 | `fsugLoad`, first statement | `if (NEXT) return;` (no call to `suggest`) | step 1 |
 | `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |
-| `bdAct`, the Ask menu's callback, after the menu closes | `if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });` (the menu's words reach the ask) | step 1 |
+| `bdAct`, the Ask menu's callback, after the menu closes | `if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });` (the menu's choice is about the frame: the open card closes, and its words reach the ask above the toolbar) | step 1 |
+| `bdAct`, a line of its own before today's line for the frame's Ask tool | `if (NEXT && k === 'ask') return nxAskFocus({ start: 'ask', name: n.name });` (the frame's Ask tool is about the frame: the open card closes, and the cursor is in the ask above the toolbar) | step 1 |
 | `render`, first statement | `if (NEXT) nxAskTick();` (the ask follows every change of what is open) | step 1 |
 | the window's `pointerdown` listener that dismisses the ask card (a press elsewhere in Stardust) | `if (p.some(ours) && !(NEXT && nxAskKeep(p))) xrDismiss();` (a press in the references opened for the ask at a part does not let the part go) | step 1 |
 
