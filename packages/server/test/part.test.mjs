@@ -54,6 +54,12 @@ describe('the page\'s pieces, checked', () => {
     assert.deepEqual(partsOf({ blocks, parts: [ok] }), [ok]); assert.deepEqual(partsOf({ blocks }), []); assert.deepEqual(partsOf({ parts: [ok] }), []); assert.deepEqual(partsOf(null), []);
     assert.equal(partsOf({ blocks, parts: [{ ...ok, text: `  A <b>bold</b>\n title\u202E ${'x'.repeat(200)}` }] })[0].text.length, 120); assert.doesNotMatch(partsOf({ blocks, parts: [{ ...ok, text: 'A <b>bold</b>\ntitle\u202E' }] })[0].text, /[<>\n\u202E]/);
     assert.equal(partsOf({ blocks, parts: Array.from({ length: 500 }, (_, i) => ({ ...ok, selector: `.hero h1:nth-of-type(${i + 1})` })) }).length, MAX_PARTS); assert.equal(MAX_PARTS, 200); });
+  test('a block is named by a string: a name that is a list, a number or an object is no block, and its pieces are left out', () => {
+    const hero = { block: 'hero', text: 'x', selector: '.hero' }; const piece = (block) => ({ kind: 'heading', text: 'A title', selector: '.hero h1', block });
+    for (const block of [['hero'], ['hero', 'cards'], 7, { name: 'hero' }, true, null, undefined]) { const raw = { blocks: [{ ...hero, block }, hero], parts: [piece(0), piece(1)] };
+      assert.deepEqual(pageIndexOf(raw).blocks.map((b) => b.block), ['hero'], JSON.stringify(block)); assert.deepEqual(partsOf(raw), [{ ...piece(0), block: 0 }], JSON.stringify(block));
+      assert.equal(pageIndexOf({ blocks: [{ ...hero, block }] }), null); assert.deepEqual(partsOf({ blocks: [{ ...hero, block }], parts: [piece(0)] }), []);
+      assert.deepEqual(partOf('make the hero calmer', { ...pageIndexOf(raw), parts: partsOf(raw) }).one.label, 'Hero'); } });
   test('placing usage data is as it was: the pieces are beside the blocks, not in them', () => {
     const ix = INDEX(); assert.deepEqual(Object.keys(pageIndexOf(RAW())), ['blocks']); const p = placerOf(ix, { path: '/' });
     assert.deepEqual(p.click('.cards a', '/service'), { i: 3, text: 'Read more' }); assert.deepEqual(p.click('"Find a"', ''), { i: 1, text: 'Find a branch' }); assert.equal(p.view('.cards-card'), 3); });
@@ -144,6 +150,10 @@ describe('act or ask, with the page sent', () => {
     for (const text of ['make the links under the hero easier to read', 'make the titles bigger', 'make the price table easier to scan', 'make the hero calmer']) { const r = await ask(ctx, { text, where: 'page' });
       assert.deepEqual(r.body, { act: { output: 'changed-page', text, parts: readInput({ text }).parts, assumed: [] }, rule: 'page' }, text); }
     assert.equal(llm.requests.length, 0); assert.deepEqual((await ask(ctx, { text: 'make the hero calmer', where: 'page', page: {} })).body.rule, 'page', 'a page with no index is no page'); assert.deepEqual((await ask(ctx, { text: 'make the hero calmer', where: 'page', page: 'x' })).body.rule, 'page'); });
+  test('a body made by hand whose block is named by a list: the route answers, with that block left out', async () => { const ctx = makeCtx({ llm: stub('{"index": 1}') }); const bad = { block: ['hero'], text: 'x', selector: 'main .hero', links: [], media: [], heads: [], ids: [] };
+    const only = await ask(ctx, { text: 'make the hero calmer', where: 'page', page: { outline: '', index: { blocks: [bad], parts: [] } } }); assert.equal(only.status, 200, JSON.stringify(only.body)); assert.equal(only.body.rule, 'page', 'no block is left: no page index');
+    const beside = await ask(ctx, { text: 'make the hero calmer', where: 'page', page: { outline: '', index: { blocks: [bad, ...RAW().blocks], parts: RAW().parts.map((p) => ({ ...p, block: p.block + 1 })) } } });
+    assert.equal(beside.status, 200, JSON.stringify(beside.body)); assert.equal(beside.body.rule, 'part'); assert.equal(beside.body.act.selector, 'main > div:nth-of-type(1) .hero'); });
   test('one part found in code: an act on it, with the words that named it and the move that points at it; no model call', async () => { const llm = stub('{"index": 1}'); const ctx = makeCtx({ llm }); const text = 'make the links under the hero easier to read';
     const r = await ask(ctx, { text, where: 'page', page: PAGE() });
     assert.deepEqual(r.body, { act: { output: 'element', text, parts: readInput({ text }).parts, selector: 'main .quick-links', part: { label: 'Quick links', by: 'words', words: 'the links under the hero', others: [] }, moves: [{ move: 'point', selector: 'main .quick-links' }], assumed: [] }, rule: 'part' });

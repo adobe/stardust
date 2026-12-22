@@ -32,7 +32,7 @@ export const linkKey = (href) => { let s = String(href ?? '').trim(); if (!s || 
 
 export function pageIndexOf(raw) {
   const list = Array.isArray(raw?.blocks) ? raw.blocks : null; if (!list) return null;
-  const blocks = list.slice(0, MAX_BLOCKS).filter((b) => b && typeof b === 'object' && BLOCK.test(b.block || '')).map((b) => ({ block: b.block, text: clip(b.text, 120), selector: clip(b.selector, 300),
+  const blocks = list.slice(0, MAX_BLOCKS).filter((b) => b && typeof b === 'object' && typeof b.block === 'string' && BLOCK.test(b.block)).map((b) => ({ block: b.block, text: clip(b.text, 120), selector: clip(b.selector, 300),
     links: (Array.isArray(b.links) ? b.links : []).slice(0, 60).map((l) => ({ to: linkKey(l?.to), text: clip(l?.text, 80) })).filter((l) => l.to),
     media: (Array.isArray(b.media) ? b.media : []).slice(0, 40).map((m) => ({ file: clip(m?.file, 160), alt: clip(m?.alt, 160) })).filter((m) => m.file || m.alt),
     heads: (Array.isArray(b.heads) ? b.heads : []).slice(0, 20).map((h) => clip(h, 80)).filter(Boolean),
@@ -110,7 +110,8 @@ export const PART_KINDS = ['heading', 'link', 'button', 'picture'];
 const plain = (s, n) => clip(String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' '), n);
 // a selector the overlay can be sent to point at: whole (one cut at its cap would match another part or none), one line, no markup
 const selOk = (s) => typeof s === 'string' && !!s.trim() && s.trim().length < 300 && !/[<{};`\u0000-\u001f]/.test(s);
-const kept = (b) => !!b && typeof b === 'object' && BLOCK.test(b.block || '');
+// (a block's name is a string: a list or a number would pass the pattern as text and is no name)
+const kept = (b) => !!b && typeof b === 'object' && typeof b.block === 'string' && BLOCK.test(b.block);
 
 export function partsOf(raw) {
   const list = Array.isArray(raw?.blocks) ? raw.blocks.slice(0, MAX_BLOCKS) : null; const given = Array.isArray(raw?.parts) ? raw.parts : null; if (!list || !given) return [];
