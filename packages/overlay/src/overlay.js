@@ -14115,6 +14115,7 @@ ${FD_CSS}
     if (!cands) return;
     const first = cands[0];
     let took = null;
+    let live = false;
     const fit = (v, typed) => (typed ? tnRound(v, first.step) : Math.max(first.min, Math.min(first.max, tnRound(v, first.step))));
     const set = (v, src) => {
       if (!took) {
@@ -14123,10 +14124,14 @@ ${FD_CSS}
         if (!took) return;
       }
       tnScrubOn(t, src);
+      live = true;
       for (const tn of took.tns) tnSet(t, took.e, tn, v);
     };
+    /* (a gesture ends once: the draw that follows takes the row out of the page, which fires its control's blur, and that asks
+       for the end again, inside the draw) */
     const end = () => {
-      if (!took) return;
+      if (!took || !live) return;
+      live = false;
       const moved = !!TN[t.id]?.scrub?.items.length;
       tnScrubOff(t);
       if (!moved) render();

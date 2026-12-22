@@ -249,6 +249,38 @@ export default async function moreToTune({ browser, page, $, step, open, tags, b
     if (j(full.said) !== j([FULL]) || r.length !== 24 || r.some((x) => x.kind === 'choice') || (await css('.slow h3', 'text-transform')) !== 'none') throw new Error(`a full set: ${j({ said: full.said, n: r.length })}`);
   });
 
+  await step('after its review: a track of the fold dragged, and one stepped with an arrow key: the value moves, the row stands among the sliders, and nothing throws on the page', async () => {
+    await fresh(`${API}/more-d`);
+    const tid = await request('.hero h1', 'Make it bolder', 1);
+    await card((x) => x.sliders === 1, 'after the request');
+    await openGroup('Typography');
+    const wrong = problems.length;
+    // Tracking's track dragged to the right: one gesture, one step
+    const tb = await row('letter-spacing').locator('input.tns').boundingBox();
+    await page.mouse.move(tb.x + tb.width * 0.25, tb.y + tb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(tb.x + tb.width * 0.6, tb.y + tb.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.hero h1')).letterSpacing) > 2, null, { timeout: T(10) }).catch(async () => { throw new Error(`the track dragged: letter-spacing is ${await css('.hero h1', 'letter-spacing')}`); });
+    await at(2, 'a track dragged');
+    await card((x) => x.sliders === 2 && x.values.some((v) => /^Letter spacing.0px → /.test(v)), 'a track dragged');
+    let r = await rows(tid);
+    if (!r.some((x) => x.key.endsWith('|letter-spacing') && x.drawn && x.by === 'card' && x.value > 2)) throw new Error(`the sliders after the track: ${j(r)}`);
+    if (problems.length > wrong) throw new Error(`a track dragged in the fold: ${j(problems.slice(wrong))}`);
+    // Line height's track stepped with the arrow key: one gesture, one step
+    await row('line-height').locator('input.tns').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => { const cs = getComputedStyle(document.querySelector('.hero h1')); return Math.abs(parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) - 1.25) < 0.01; }, null, { timeout: T(10) }).catch(async () => { throw new Error(`the track stepped: line-height is ${await css('.hero h1', 'line-height')}`); });
+    await at(3, 'a track stepped');
+    await card((x) => x.sliders === 3, 'a track stepped');
+    r = await rows(tid);
+    if (!r.some((x) => x.key.endsWith('|line-height') && x.drawn && x.value === 1.25 && x.from === 1.2)) throw new Error(`the sliders after the key: ${j(r)}`);
+    const d = await drawn();
+    if (d.rows.includes('Tracking') || d.rows.includes('Line height')) throw new Error(`the fold after the two tracks: ${j(d.rows)}`);
+    await page.waitForTimeout(900);
+    if (problems.length > wrong) throw new Error(`a track stepped in the fold: ${j(problems.slice(wrong))}`);
+  });
+
   await step('no fold while the card shows its part as it was', async () => {
     await fresh(`${API}/more-c`);
     await request('.hero h1', 'Make it bolder', 1);
