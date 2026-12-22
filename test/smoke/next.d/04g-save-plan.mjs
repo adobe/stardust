@@ -547,31 +547,138 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
     if (got.ui !== 'next' || got.screen !== '/img/bbbbbbbbbbbbbbbb.png the second' || j(got.images) !== j(want) || got.left.length) throw new Error(`the screen shows ${got.screen}; the plan's pictures ${j(got.images)}, not ${j(want)}; left ${j(got.left)}`);
   });
 
-  // What a plan leaves out it says, for the change it is of and the card that change is on; and where a save asks for its plan
-  // (the add-ons' kit), the toolbar's line says it too, before any card
-  await run("what a save's plan leaves out is told, change by change, and said on the toolbar's line when a save asks for the plan", async () => {
+  // What a plan leaves out it says, for the change it is of, with a reason a person can act on; and where a save asks for its
+  // plan (the add-ons' kit), the toolbar's line says that something is left out: whole, and for as long as the card is up
+  await run("what a save's plan leaves out is told, change by change, and stands on the toolbar's line from the plan to the card's end", async () => {
     await fresh();
     await page.evaluate(() => window.Stardust.use({ name: 'smoke-save-plan', setup: (kit) => { window.__pgKit = kit; return {}; } }));
     await page.waitForFunction(() => !!window.__pgKit, null, { timeout: T(5) });
+    const line = () => page.evaluate(() => {
+      const words = window.__slNext.bar().words;
+      const el = [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-bar *')].find((e) => !e.children.length && e.textContent.trim() === words);
+      return { words, whole: !!el && el.scrollWidth <= el.clientWidth + 1 };
+    });
     const got = await page.evaluate(() => {
       const L = window.__stardustLive;
-      const a = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(2)', set: { class: 'cards-card big' } }] };
+      window.__pgA = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(2)', set: { class: 'cards-card big' } }] };
       // (the closing paragraph stands in no block: a change on it is the document's, and the block's code cannot hold it)
-      const b = { id: 'pg_b', ops: [{ op: 'attr', target: 'main > div:nth-child(3) p', set: { class: 'closing' } }] };
-      L.applyPatch(a, true);
-      L.applyPatch(b, true);
-      const quiet = window.__pgKit.plan({ patches: [a] });
+      window.__pgB = { id: 'pg_b', ops: [{ op: 'attr', target: 'main > div:nth-child(3) p', set: { class: 'closing' } }] };
+      L.applyPatch(window.__pgA, true);
+      L.applyPatch(window.__pgB, true);
+      const quiet = window.__pgKit.plan({ patches: [window.__pgA] });
       const before = window.__slNext.bar().words;
-      const plan = window.__pgKit.plan({ patches: [a, b] });
-      const out = { ui: L.ui, quiet: quiet.left.length, before, left: plan.left, by: plan.leftBy || null, ops: (plan.code?.cards?.ops || []).length };
-      L.removePatch('pg_b');
+      const plan = window.__pgKit.plan({ patches: [window.__pgA, window.__pgB] });
+      return { ui: L.ui, quiet: quiet.left.length, before, left: plan.left, by: plan.leftBy || null, notes: plan.notes || null, ops: (plan.code?.cards?.ops || []).length, done: typeof window.__pgKit.planDone };
+    });
+    const SAYS = 'A save would leave 1 thing out.';
+    if (got.ui !== 'next' || got.quiet || /leave/.test(got.before)) throw new Error(`a plan that leaves nothing out: left ${got.quiet}, the toolbar's line ${j(got.before)}`);
+    const it = got.by?.[0] || {};
+    if (got.left.length !== 1 || got.ops !== 1 || got.by?.length !== 1 || got.notes) throw new Error(`the plan: ${got.ops} op, left ${j(got.left)}, by ${j(got.by)}, notes ${j(got.notes)}`);
+    if (j(Object.keys(it)) !== j(['id', 'thread', 'card', 'says', 'what', 'why', 'line']) || it.id !== 'pg_b' || it.line !== got.left[0] || it.what !== 'a class or an attribute' || !/stands in no block.*Change that part in the document/.test(it.why)) throw new Error(`what the plan says of the change it leaves out: ${j(it)}`);
+    await page.waitForFunction((w) => window.__slNext.bar().words === w, SAYS, { timeout: T(5) }).catch(async () => { throw new Error(`the toolbar's line does not say that the save leaves something out: ${j(await line())}`); });
+    // it stands (a passing word would be gone, and a draw of the cards does not take it off), and it is whole
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => window.__slNext.bar.say('A passing word'));
+    await page.waitForTimeout(300);
+    let l = await line();
+    if (l.words !== SAYS || !l.whole) throw new Error(`a moment later the toolbar's line is ${j(l)}: it must stand, whole`);
+    // the card closed (the kit's planDone): the line goes
+    if (got.done !== 'function') throw new Error(`the kit has no planDone: ${got.done}`);
+    await page.evaluate(() => window.__pgKit.planDone());
+    await page.waitForFunction((w) => window.__slNext.bar().words !== w, SAYS, { timeout: T(5) }).catch(() => { throw new Error('the card closed, and the line still says a save would leave something out'); });
+    // asked again, it stands again; a change that comes on makes the plan another: the line goes by itself
+    await page.evaluate(() => window.__pgKit.plan({ patches: [window.__pgA, window.__pgB] }));
+    l = await line();
+    if (l.words !== SAYS) throw new Error(`asked again, the line is ${j(l)}`);
+    // (in use a change that comes on is followed by a draw; this file's own way to put one on draws nothing, so Stardust is
+    // hidden and shown once: two draws)
+    await page.evaluate(() => {
+      const L = window.__stardustLive;
+      L.applyPatch({ id: 'pg_c', ops: [{ op: 'style', css: 'footer { color: red; }' }] });
+      L.toggle();
+      L.toggle();
+    });
+    await page.waitForFunction((w) => window.__slNext.bar().words !== w, SAYS, { timeout: T(5) }).catch(() => { throw new Error('a change came on, and the line still speaks of the plan made before it'); });
+    await page.evaluate(() => { for (const id of ['pg_c', 'pg_b', 'pg_a']) window.__stardustLive.removePatch(id); });
+  });
+
+  // A change on a block, then a like block placed by a later change: the op was read when the page had one block of the name.
+  // On the site the block's code runs on every block of the name: the op must carry what tells its own block apart, so that
+  // the placed block does not get it
+  await run("a save's plan of a change on a block, with a like block placed after it: the placed block does not get the change", async () => {
+    await fresh();
+    await page.evaluate(() => {
+      const L = window.__stardustLive;
+      window.__pgA = { id: 'pg_a', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(2) h3', set: { class: 'big' } }] };
+      window.__pgP = { id: 'pg_p', ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'cards', html: '<div class="cards"><div><div><h3>P one</h3><p>Placed.</p></div></div><div><div><h3>P two</h3><p>Placed.</p></div></div></div>' }] };
+      L.applyPatch(window.__pgA, true);
+      L.applyPatch(window.__pgP, true);
+    });
+    await page.waitForFunction(() => document.querySelectorAll('main > div:nth-child(2) .cards-card h3').length === 2, null, { timeout: T(10) }).catch(() => { throw new Error('the placed block was not decorated by the site\'s code'); });
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const out = { ui: L.ui, big: [...document.querySelectorAll('main h3.big')].map((h) => h.textContent) };
+      const plan = window.__slSitePlan({ patches: [window.__pgA, window.__pgP] });
+      out.plan = plan;
+      L.removePatch('pg_p');
       L.removePatch('pg_a');
       return out;
     });
-    if (got.ui !== 'next' || got.quiet || /leave/.test(got.before)) throw new Error(`a plan that leaves nothing out: left ${got.quiet}, the toolbar's line ${j(got.before)}`);
-    if (got.left.length !== 1 || got.ops !== 1 || got.by?.length !== 1 || got.by[0].id !== 'pg_b' || got.by[0].line !== got.left[0]) throw new Error(`the plan: ${got.ops} op, left ${j(got.left)}, by ${j(got.by)}`);
-    await page.waitForFunction((line) => { const w = window.__slNext.bar().words; return /A save would leave one thing out/.test(w) && w.includes(line); }, got.left[0], { timeout: T(5) })
-      .catch(async () => { throw new Error(`the toolbar's line does not say what the save leaves out: ${j(await page.evaluate(() => window.__slNext.bar().words))}`); });
+    const ops = got.plan.code?.cards?.ops || [];
+    if (got.ui !== 'next' || j(got.big) !== j(['Two']) || got.plan.left.length || ops.length !== 1 || (got.plan.placed || []).length !== 1) throw new Error(`on screen the class is on ${j(got.big)}; the plan: ${j(opsOf(got.plan))}, placed ${j(got.plan.placed)}, left ${j(got.plan.left)}`);
+    if (!ops[0].only && ops[0].nth == null) throw new Error(`the op does not say which block of cards it is for: ${j(ops[0])}`);
+    // the site: the page as found, the plan's class on the block it marks, the placed block in a section of its own as the
+    // document will hold it (drawn as the block's code draws it), then the ops by the code a saved block runs
+    await page.goto(`${HERE}/eds`);
+    await page.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3 && [...document.querySelectorAll('main .block')].every((b) => b.dataset.blockStatus === 'loaded'), null, { timeout: T(15) });
+    await page.evaluate(({ marks, placed }) => {
+      const secs = [...document.querySelectorAll('main .section')];
+      for (const mk of marks || []) {
+        const sec = secs[mk.section];
+        if (mk.block == null) sec.classList.add(mk.cls);
+        else [...sec.querySelectorAll(`.${mk.block}`)][mk.index].classList.add(mk.cls);
+      }
+      for (const x of placed) {
+        const sec = document.createElement('div');
+        sec.className = 'section';
+        sec.innerHTML = `<div class="${x.block}-wrapper">${x.html}</div>`;
+        const blk = sec.querySelector(`.${x.block}`);
+        blk.classList.add('block');
+        blk.dataset.blockName = x.block;
+        blk.dataset.blockStatus = 'loaded';
+        [...blk.children].forEach((c) => c.classList.add('cards-card'));
+        if (x.position === 'before') secs[x.section].before(sec);
+        else secs[x.section].after(sec);
+      }
+    }, { marks: got.plan.marks || [], placed: got.plan.placed });
+    await page.evaluate((src) => new Function(src)(), replaySnippet('cards', ops));
+    const site = await page.evaluate(() => [...document.querySelectorAll('main h3.big')].map((h) => h.textContent));
+    if (j(site) !== j(['Two'])) throw new Error(`on the site the class is on ${j(site)}, on the screen on ["Two"]; the op: ${j(ops[0])}`);
+  });
+
+  // A part that a behaviour made, and a later change on it: the op is written, so it is no thing left out. The plan says it
+  // as a caution, in a field of its own
+  await run("a save's plan of a change on a part a behaviour made writes it, and says its caution apart from what it leaves out", async () => {
+    await fresh();
+    await page.evaluate(() => {
+      window.__pgS = { id: 'pg_s', ops: [{ op: 'script', js: "var d = document.createElement('div'); d.className = 'made'; d.textContent = 'made'; document.querySelector('.cards').appendChild(d); window.__slStop[PATCH_ID] = function () { d.remove(); };" }] };
+      window.__pgL = { id: 'pg_l', ops: [{ op: 'attr', target: '.cards .made', set: { class: 'made lit' } }] };
+      window.__stardustLive.applyPatch(window.__pgS, true);
+    });
+    // (the record learns what the script made a moment after it ran)
+    await page.waitForTimeout(400);
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      L.applyPatch(window.__pgL, true);
+      const plan = window.__slSitePlan({ patches: [window.__pgS, window.__pgL] });
+      const out = { ui: L.ui, lit: !!document.querySelector('.cards .made.lit'), left: plan.left, by: plan.leftBy || null, notes: plan.notes || null, ops: (plan.code?.cards?.ops || []).map((o) => `${o.op}${o.target ? ` ${o.target}` : ''}`) };
+      L.removePatch('pg_l');
+      L.removePatch('pg_s');
+      return out;
+    });
+    if (got.ui !== 'next' || !got.lit) throw new Error('the change on the part the behaviour made did not come on');
+    if (got.left.length || got.by || !got.ops.some((o) => /^attr .*\.made/.test(o))) throw new Error(`the plan: ops ${j(got.ops)}, left ${j(got.left)}, by ${j(got.by)} (the op is written and nothing is left out)`);
+    if (got.notes?.length !== 1 || got.notes[0].id !== 'pg_l' || !/^It is written\./.test(got.notes[0].why)) throw new Error(`the caution: ${j(got.notes)}`);
   });
 
   // A change made on a block's board is planned by the same code, for every block of the name. In the page: two changes on the

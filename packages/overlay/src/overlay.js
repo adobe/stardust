@@ -3679,7 +3679,7 @@
       else op.target = rel(sets[0]); if (sels[1]) op.parent = rel(sets[1]);
       // a change made on one of several blocks of the name replays on that one only: its variant classes or its mark (its place in the
       // document without marks)
-      const name = blockName(b); if (b.matches(`.${name}`) && !reach) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
+      const name = blockName(b); if (b.matches(`.${name}`) && !reach && !(NEXT && nxPlanLater(nxp, op, b, name))) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
       } finally { if (NEXT) nxPlanDid(nxp, o); if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
       if (steps) { for (const tid of temps.reverse()) removePatch(tid); applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } }
     } finally { if (NEXT) nxPlanEnd(nxp); }
@@ -14980,7 +14980,7 @@ ${FD_CSS}
     const isRule = (o) => o.op === 'style';
     const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
     const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
-    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [] };
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [] };
     x.list = nxPlanList(x);
     return x;
   }
@@ -14997,14 +14997,61 @@ ${FD_CSS}
       nxPlanAfter(x);
       nxPlanLeft(x, p);
     }
+    nxPlanWhich(x);
   }
-  // what the plan left out since the last change, with the change it is of and its card: `leftBy`, beside `left`
+  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`
   function nxPlanLeft(x, p) {
     const lines = x.plan.left;
-    if (lines.length === x.said) return;
-    const t = S.threads.find((y) => (y.entries || []).some((e) => e.proposal?.id === p.id)) || S.threads.find((y) => y.id === S.site.find((c) => c.proposalId === p.id)?.threadId) || null;
-    for (let i = x.said; i < lines.length; i += 1) x.by.push({ id: p.id, thread: t?.id || null, card: t?.label || '', line: lines[i] });
+    for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanItem(p.id, lines[i]));
     x.said = lines.length;
+  }
+  // One thing a plan says of a change, for the save's card: the change (id), its comment (thread), the name of its part as its
+  // card shows it (card), the change's own words there (says), what of it the line is about (what), why in words a person can
+  // act on (why), and the plan's own line (line, as in `left`)
+  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour' };
+  const NX_PLAN_WHY = [
+    [/a part that a behaviour of a change makes/, 'It is written. It shows on the site only where the behaviour has made that part by the time the block is drawn: look at the saved page.'],
+    [/ block itself/, 'It changes the block itself, and a save writes only to the parts inside a block. Ask for it on a part inside the block, or set it as the block’s style in the document.'],
+    [/^a style for .*nothing on the page matches/, 'Its rule finds no part on the page as it is now. Take the change off, or ask for it again.'],
+    [/nothing on the page matches|nothing in one .+ block matches/, 'The part it was made on is not on the page as the change found it. Take the change off, or ask for it again.'],
+    [/outside a block$/, 'It is on a part that stands in no block, and a save writes the code of blocks. Change that part in the document itself.'],
+    [/reached outside the .+ block/, 'It reaches past its block. Ask for it on that block only, or for this page only.'],
+    [/a style for every page is CSS only/, 'A change for every page can only be a style. Ask for it for this block or this page.'],
+    [/words belong to each page/, 'Words belong to a page, and this change is for every block of its name. Change the words for this page only.'],
+    [/no selector in the code picks only those elements|it spans sections|tied to this page/, 'Its rule cannot be written so that it reaches only the parts it reaches on screen. Ask for it on one block.'],
+    [/not one of the document's|was not there before the changes/, 'It rests on a section that a change made, which the document does not have yet.'],
+  ];
+  function nxPlanItem(id, line) {
+    const pr = proposals().find((y) => y.id === id) || null;
+    const site = S.site.find((c) => c.proposalId === id) || null;
+    const t = S.threads.find((y) => (y.entries || []).some((e) => e.proposal?.id === id)) || S.threads.find((y) => y.id === site?.threadId) || null;
+    const kind = /^(?:a|an|the) ([a-z-]+)/.exec(line)?.[1] || '';
+    const why = NX_PLAN_WHY.find(([re]) => re.test(line))?.[1] || line;
+    return { id, thread: t?.id || null, card: t?.label || '', says: pr?.note || site?.note || '', what: NX_PLAN_WHAT[kind] || '', why, line };
+  }
+  // planOf's seam where an op of one block among several of its name is told which block it is for: while there is a copy that
+  // is decided when the copy ends (nxPlanWhich). True when it is kept for then
+  function nxPlanLater(x, op, b, name) {
+    if (!x.doc) return false;
+    x.ends.push({ op, b, name });
+    return true;
+  }
+  // The copy as it ends holds every change that is on, and no op the plan left out: it is the page the site will have. Which
+  // block an op is for is read there. An op read when the page had one block of its name must not run on a like block that a
+  // later change placed: with more than one block of the name, the op carries what tells its own apart (a class of the block's
+  // own, else the plan's mark, else its place), as today's plan gives an op on one of several like blocks
+  function nxPlanWhich(x) {
+    if (!x.doc) return;
+    for (const r of x.off.splice(0)) nxPlanRedo(x, r, null);
+    for (const e of x.ends) {
+      const all = edQ(`main .${e.name}`);
+      if (all.length < 2 || !all.includes(e.b)) continue;
+      const own = soleSel(e.b, `.${e.name}`);
+      const mk = own ? null : markOf(e.b);
+      if (own) e.op.only = own;
+      else if (mk) e.op.only = `.${e.name}.${mk}`;
+      else e.op.nth = all.indexOf(e.b);
+    }
   }
   // every node of one tree with its twin in a copy of it
   function nxPlanPair(map, a, b) {
@@ -15157,12 +15204,13 @@ ${FD_CSS}
       nxPlanRedo(x, rec, null);
       return;
     }
-    x.cur = { rec, ops, k: 0, indirect: false, leftAt: x.plan.left.length, note: 0 };
+    x.cur = { rec, ops, k: 0, indirect: false, leftAt: x.plan.left.length };
   }
   // planOf's seam where an op's elements are found: for an op of a change planned op by op, the elements its record holds
   // for that op (what it set an attribute on, moved or wrapped, whose words or markup it changed), as they stand in the copy
   // now. None, where the op found nothing when it came on: the plan then leaves it out and says so. A part that a behaviour
-  // made is there at a save only if the behaviour has made it by then: the plan writes the op and says that too
+  // made is there on the site only if the behaviour has made it by the time the block is drawn: the plan writes the op, and
+  // says that as a caution (`notes`), never as a thing left out
   function nxPlanSets(x, o, sets) {
     const c = x.cur;
     if (!c) return sets;
@@ -15176,10 +15224,7 @@ ${FD_CSS}
     else if (o.op === 'content') els = (c.rec.content || []).slice(from[3], to[3]).map((ct) => (ct.tn ? twin(ct.tn)?.parentNode : twin(ct.el)));
     if (!els) return sets;
     els = [...new Set(els)].filter((el) => !!el && x.doc.documentElement.contains(el));
-    if (els.some((el) => x.made.some((m) => !!m && m.contains(el)))) {
-      c.note += 1;
-      x.plan.left.push(`a ${o.op} on a part that a behaviour of a change makes: it is written, and it shows on the site only where that part is there when its block is drawn`);
-    }
+    if (els.some((el) => x.made.some((m) => !!m && m.contains(el)))) x.notes.push(nxPlanItem(c.rec.id, `a ${o.op} on a part that a behaviour of a change makes: it is written, and it shows on the site only where that part is there when its block is drawn`));
     return [els, ...sets.slice(1)];
   }
   // planOf's seam after each op: what that op did is done again in the copy, unless the plan left the op out (it said so since
@@ -15189,10 +15234,9 @@ ${FD_CSS}
     const c = x.cur;
     if (!c) return;
     const i = c.ops[c.k];
-    const out = x.plan.left.length - c.note > c.leftAt;
+    const out = x.plan.left.length > c.leftAt;
     c.k += 1;
     c.leftAt = x.plan.left.length;
-    c.note = 0;
     nxPlanRedo(x, c.rec, i, out);
     if (!c.indirect && (o.op === 'script' || o.op === 'click')) {
       c.indirect = true;
@@ -15220,15 +15264,30 @@ ${FD_CSS}
   function nxPlanEnd(x) {
     NX.planDoc = null;
     if (x.by.length) x.plan.leftBy = x.by;
+    if (x.notes.length) x.plan.notes = x.notes;
   }
-  // the kit's seam (the plan a save asks for, before its card): what the plan leaves out is said on the toolbar's line
+  // the kit's seam (the plan a save asks for, before its card): that the plan leaves something out stands on the toolbar's line,
+  // in few words that fit it (which things: the card's to show, from `leftBy`; here they are the line's tooltip). It stands
+  // until the card says it is closed (the kit's planDone), a plan is asked for that leaves nothing out, or a change comes on or
+  // goes off (the plan is then no longer the page's: seen at the next draw)
+  NX.planSaid = null;
   function nxPlanSaid(plan) {
     const n = (plan?.left || []).length;
-    if (!n) return plan;
-    const of = plan.leftBy?.[0]?.card ? `${plan.leftBy[0].card}: ` : '';
-    nxBarSay(`A save would leave ${n === 1 ? 'one thing' : `${n} things`} out: ${esc(of)}${esc(plan.left[0])}${n > 1 ? ', and more' : ''}.`, 8000);
+    if (!n) {
+      nxPlanUnsaid();
+      return plan;
+    }
+    NX.planSaid = patchedAt;
+    nxBarStand('save-leaves-out', { html: `A save would leave ${n} thing${n === 1 ? '' : 's'} out.`, tip: `Open the card to see which. ${(plan.leftBy || []).map((y) => `${y.card ? `${y.card}: ` : ''}${y.why}`).join(' ')}`.trim() });
     return plan;
   }
+  function nxPlanUnsaid() {
+    NX.planSaid = null;
+    nxBarStandOff('save-leaves-out');
+  }
+  nxOn('drawn', () => {
+    if (NX.planSaid !== null && NX.planSaid !== patchedAt) nxPlanUnsaid();
+  });
 
   /* ---------- next: where you are ---------- */
   // One address and one state, in sight in every view (step 5, the first piece): the address is Site > Page or Block > Draft, the
@@ -27625,7 +27684,7 @@ ${FD_CSS}
     signIn: { isSignIn, signedOut, needed: () => needSignIn(), hint: () => signInHint(), ...(FORWARDED ? {
       onEnded: (fn) => { if (typeof fn !== 'function') return () => {}; if (forwardedOut) queueMicrotask(fn); else FORWARDED_ENDED_HANDLERS.add(fn); return () => FORWARDED_ENDED_HANDLERS.delete(fn); } } : {}) },
     versions: { current: () => curView(), edited: () => edited(), apply: (id) => applyView(id), lit, redraw, settled },
-    plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v)), pageMeta: () => pageMetaNow(),
+    plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v)), ...(NEXT ? { planDone: () => nxPlanUnsaid() } : {}), pageMeta: () => pageMetaNow(),
     // how far a thread's change reaches (the card's switch: { level: 'element' | 'block' | 'variant', block, classes? }), its label, and the
     // selector a change to an element is written with at a level (at block level: the kind of element at its place in the block, every instance)
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }
