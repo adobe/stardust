@@ -1458,7 +1458,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // The redesign project's drafts (draft.mjs, docs/REDESIGN.md): the site's draft design systems, kept in Stardust's store for everyone signed
   // in on the site (anyone may change them; pushing needs GitHub access). design/drafts → the list; design/draft { id } → one, with its files,
   // the CSS it drives and its versions; design/draft/new { name, from? } (from: a draft, for an alternative; else the site's design system as
-  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
+  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version, base? }; design/draft/rename
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
     const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
@@ -1467,7 +1467,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const keepSay = async (n, data) => { try { return await drafts.saveSay(site, id0(), n, data); } catch (er) { console.error('[say]', er?.message || er); return null; } };
     const id0 = () => String(body.id || '');
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
-    const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
+    // The version the caller saw (base, optional: design/draft/restore): given and not the draft's version, nothing is written and the
+    // answer is 409 with the draft's version ({ error, version }), for the caller to read the draft and ask again. Not given (an overlay
+    // of before, today's interface), nothing is asked of it. A base is a version's number, or its digits; null is none given.
+    const baseOf = () => (body.base == null ? null : typeof body.base === 'number' ? body.base : typeof body.base === 'string' && /^\d{1,9}$/.test(body.base) ? Number(body.base) : NaN);
+    const movedOn = (d) => { const b = baseOf(); return b === null || b === d.version ? null : { error: `The draft has changed since you saw it: it is at version ${d.version}.`, status: 409, moved: d.version }; };
+    const done = (r) => (r.error ? (r.moved ? { status: 409, body: { error: r.error, version: r.moved } } : err(r.error, r.status || 400)) : null);
     try {
       if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
@@ -1575,7 +1580,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); if (r.error) return done(r);
         await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(body.note), on: sayOn(body.on), say: '', said: saidLines(r.said), values: r.values, hand: true });
         return ok({ ...shown(r.draft), said: r.said, values: r.values, n: r.draft.version }); }
-      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
+      // (base: checked on the very draft the version is made on, so a change that lands between the two is seen: the second of two at once is told)
+      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => movedOn(d) || restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
       if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
       if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
     } catch (er) { return err(clip(er?.message || er, 300), er?.status || 500); }

@@ -241,3 +241,40 @@ describe('the answer kept with its version (design/draft/says)', () => {
     assert.deepEqual([sayOn(null), sayOn('Red'), sayOn({}), sayOn({ path: 'color.brand' })], [null, null, null, null]); assert.deepEqual(sayOn({ name: `<script>x</script>${'n'.repeat(200)}` }).name.length, 80); assert.equal(sayText(`a\n\u202eb ${'x'.repeat(400)}`).length, 300); });
 });
 
+// design/draft/restore takes the version the caller saw (base, optional): a change made by someone else between the caller's read of
+// the draft and its restore is not undone unseen. Given and not the draft's version: 409 with the draft's version, nothing written.
+// Not given (the overlays of before, and today's interface): the route as it was.
+describe('a version brought back on the draft the caller saw (design/draft/restore with base)', () => {
+  const URL = 'https://main--web--acme.aem.page/about'; const call = (ctx, route, body = {}) => post(ctx, route, { url: URL, ...body });
+  // (two drafts made the same way differ by their ids and their times only)
+  const less = (b) => JSON.stringify(b).replace(/"(id|at)":"[^"]*"/g, '"$1":""');
+  // a draft at version 2, as a tab shows it
+  const start = async (db) => { const ctx = db ? { ...makeCtx({}), db: nodeDb(':memory:') } : makeCtx({}); await call(ctx, 'design/upload', { files: FILES }); const id = (await call(ctx, 'design/draft/new', { name: 'Warmer' })).body.draft.id;
+    await call(ctx, 'design/draft/change', { id, changes: [{ token: 'color.brand', value: '#a30000' }] }); return { ctx, id }; };
+  const SAID = (n) => ({ error: `The draft has changed since you saw it: it is at version ${n}.`, version: n });
+  for (const db of [false, true]) test(`${db ? 'in the memory database' : 'in the store'}: a base that is not the draft's version is refused with the draft's version, and nothing is written`, async () => {
+    const { ctx, id } = await start(db);
+    // someone else changes the draft after this tab read it at version 2
+    await call(ctx, 'design/draft/change', { id, changes: [{ token: 'color.ink', value: '#222222' }] }); const before = (await call(ctx, 'design/draft', { id })).body; const says = (await call(ctx, 'design/draft/says', { id })).body.says.length;
+    const no = await call(ctx, 'design/draft/restore', { id, version: 1, base: 2 }); assert.equal(no.status, 409); assert.deepEqual(no.body, SAID(3));
+    const after = (await call(ctx, 'design/draft', { id })).body; assert.deepEqual(after, before, 'the draft is as it was: the other person\'s change stands'); assert.equal(JSON.parse(after.files['tokens/tokens.json']).color.ink.$value, '#222222');
+    assert.deepEqual(after.versions.map((v) => v.n), [3, 2, 1]); assert.equal((await call(ctx, 'design/draft/says', { id })).body.says.length, says);
+    // the caller reads the draft, sees version 3, and presses again: made
+    const yes = await call(ctx, 'design/draft/restore', { id, version: 1, base: 3 }); assert.equal(yes.status, 200); assert.deepEqual([yes.body.draft.version, yes.body.versions[0].note], [4, 'version 1 brought back']);
+    // what is given and is no version of the draft is not its version either: refused the same way (digits are read as their number)
+    for (const base of ['abc', '', 0, -1, 3, 4.5, [4], true, {}, '4.0', ' 4', '0x4']) { const r = await call(ctx, 'design/draft/restore', { id, version: 1, base }); assert.equal(r.status, 409, JSON.stringify(base)); assert.deepEqual(r.body, SAID(4), JSON.stringify(base)); }
+    assert.equal((await call(ctx, 'design/draft', { id })).body.draft.version, 4); assert.equal((await call(ctx, 'design/draft/restore', { id, version: 2, base: '4' })).body.draft.version, 5);
+    // the refusals of before keep their place and their words: the base is asked only of a draft there is, and before the version
+    assert.deepEqual([(await call(ctx, 'design/draft/restore', { id: 'ds_nosuchdraft', version: 1, base: 1 })).status, (await call(ctx, 'design/draft/restore', { id: 'ds_nosuchdraft', version: 1, base: 1 })).body], [404, { error: 'No such draft.' }]);
+    assert.deepEqual((await call(ctx, 'design/draft/restore', { id, version: 99, base: 5 })).body, { error: 'No such version.' }); assert.deepEqual((await call(ctx, 'design/draft/restore', { id, version: 99, base: 2 })).body, SAID(5));
+    // two presses on the same version seen: one is made, the other is told
+    const both = await Promise.all([call(ctx, 'design/draft/restore', { id, version: 1, base: 5 }), call(ctx, 'design/draft/restore', { id, version: 2, base: 5 })]);
+    if (db) { assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]); assert.deepEqual(both.find((r) => r.status === 409).body, SAID(6)); assert.equal((await call(ctx, 'design/draft', { id })).body.draft.version, 6); } });
+  for (const db of [false, true]) test(`${db ? 'in the memory database' : 'in the store'}: with no base the route is the one of before, and the right base answers the same`, async () => {
+    const a = await start(db); const b = await start(db); const c = await start(db);
+    const none = await call(a.ctx, 'design/draft/restore', { id: a.id, version: 1 }); const right = await call(b.ctx, 'design/draft/restore', { id: b.id, version: 1, base: 2 }); const nul = await call(c.ctx, 'design/draft/restore', { id: c.id, version: 1, base: null });
+    assert.deepEqual([none.status, right.status, nul.status], [200, 200, 200]); assert.deepEqual(Object.keys(none.body), ['draft', 'files', 'css', 'cssText', 'versions'], 'the answer\'s fields are the ones of before, no other');
+    assert.equal(less(right.body), less(none.body)); assert.equal(less(nul.body), less(none.body)); assert.doesNotMatch(JSON.stringify(none.body), /"base":\d|"version":3,"error"|changed since/);
+    // with no base a restore is made on a draft that moved on, as before (nothing is refused that was not)
+    await call(a.ctx, 'design/draft/change', { id: a.id, changes: [{ token: 'color.ink', value: '#222222' }] }); const moved = await call(a.ctx, 'design/draft/restore', { id: a.id, version: 2 }); assert.deepEqual([moved.status, moved.body.draft.version], [200, 5]); });
+});
