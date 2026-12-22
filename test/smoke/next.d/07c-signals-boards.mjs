@@ -22,6 +22,10 @@
 // is made by the server's own blockFriction from made-up views and kept through its own route (block/evidence/keep).
 import { blockFriction } from '../../../packages/server/src/block-evidence.mjs';
 
+// the made-up Edge Delivery site's address (server.mjs: ACME_SITE; that file starts a server when it is loaded, so the address
+// is said again here, as the site's own files do)
+const ACME_SITE = 'https://main--shop--acme.aem.page';
+
 const VIEW = {
   facts: {
     views: 8200, days: 30, sampled: 412, bounce: 0.46, unplaced: 0.05,
@@ -86,10 +90,12 @@ export default async function signalsBoards({ browser, step, before, watch, open
     return sse({ type: 'data', data: kept.data }).catch(() => {});
   });
   const made = [];
-  const tab = async ({ api = API, ui = 'next', width = 1440, height = 900 } = {}) => {
+  // (eds: the page is one of the smoke's made-up Edge Delivery site, whose blocks the navigator lists)
+  const tab = async ({ api = API, ui = 'next', width = 1440, height = 900, eds = false } = {}) => {
     const c = await browser.newContext({ viewport: { width, height } });
     made.push(c);
     await before(c, ui ? { __SL_API: api, __SL_UI: ui } : { __SL_API: api });
+    if (eds) await c.addInitScript((origin) => { if (window === window.top) window.__SL_PAGE_URL = `${origin}${location.pathname}`; }, ACME_SITE);
     await c.addInitScript((sp) => {
       try {
         localStorage.setItem('sl:space', sp);
@@ -227,8 +233,9 @@ export default async function signalsBoards({ browser, step, before, watch, open
       if (state.reads < 1 || !state.kept) throw new Error(`the board did not read the page's data as it opened: ${j({ reads: state.reads })}`);
       await p.evaluate(() => { window.__kept = 7; });
       const url0 = p.url();
-      const rest = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav'), run: !!document.querySelector('.sl-cv-props'), old: document.querySelectorAll('.sl-pg-acts, .sl-pv-data, .sl-pg-know, .sl-pg-skills').length, button: document.querySelector('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)')?.getClientRects().length || 0, at: document.querySelectorAll('.sl-pg-at').length, bar: window.__slNext.bar(), sig: window.__slNext.signals() }));
-      if (rest.nav || rest.run || rest.old || rest.button || rest.at || rest.sig.on || rest.sig.face !== null || rest.bar.off.includes('used') || rest.bar.lit.includes('used') || !rest.bar.lit.includes('board') || !/^As it is used( D)?$/.test(rest.bar.tips.used)) throw new Error(`a page's board at rest: ${j({ ...rest, sig: { on: rest.sig.on, face: rest.sig.face }, bar: { off: rest.bar.off, lit: rest.bar.lit, tip: rest.bar.tips.used } })}`);
+      const rest = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav'), run: !!document.querySelector('.sl-cv-props'), old: document.querySelectorAll('.sl-pg-acts, .sl-pv-data, .sl-pg-know, .sl-pg-skills').length, button: document.querySelector('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)')?.dataset.tip || '', at: document.querySelectorAll('.sl-pg-at').length, bar: window.__slNext.bar(), sig: window.__slNext.signals() }));
+      // (the top bar's left button is the navigator's on a page's board, as on every board: never today's "Usage data")
+      if (rest.nav || rest.run || rest.old || rest.button !== 'The navigator' || rest.at || rest.sig.on || rest.sig.face !== null || rest.bar.off.includes('used') || rest.bar.lit.includes('used') || !rest.bar.lit.includes('board') || !/^As it is used( D)?$/.test(rest.bar.tips.used)) throw new Error(`a page's board at rest: ${j({ ...rest, sig: { on: rest.sig.on, face: rest.sig.face }, bar: { off: rest.bar.off, lit: rest.bar.lit, tip: rest.bar.tips.used } })}`);
       const reads0 = state.reads;
       // D: the signals, in the panel; nothing moved, nothing loaded, nothing read again
       await key(p, 'd');
@@ -632,6 +639,53 @@ export default async function signalsBoards({ browser, step, before, watch, open
       if (s.rows.some((r) => r.chip !== 'Fix the cards block on every page')) throw new Error(`the block's list after "Read again": ${j(s.rows)}`);
       await key(p, 'd');
       await gone(p, "D did not turn the block's signals off");
+      clean(problems, 'problems');
+    });
+
+    await step("a block's board entered in place from the page's board: the signals and the mark leave with the view; D there is the block's face; back on the page's board D is the page's own", async () => {
+      // (a page of the made-up Edge Delivery site, so that the navigator lists its blocks)
+      const { p, problems } = await tab({ eds: true });
+      const $ = host(p);
+      await open(p, `${API}/acme/home?sl-variants`);
+      await p.locator('.sl-cv-bar').waitFor({ timeout: T(30) });
+      await p.waitForFunction(() => window.__slActs?.state.read && !window.__slNext.signals().reading && !!document.querySelector('.sl-bd-node .box iframe')?.contentDocument?.querySelector('.cards.block'), null, { timeout: T(30) });
+      await key(p, 'd');
+      await shown(p, 'D did not show the signals');
+      const i = await rowOf(p, 'cards');
+      if (i < 0) throw new Error(`no action about the cards block: ${j((await sig(p)).rows)}`);
+      await $(`.nx-sg-main .nx-sg-act >> nth=${i}`).locator('p.nx-sg-say').click();
+      await until(p, () => window.__slNext.signals().marks.place === 1, null, 'the place was not marked');
+      // into the cards block's board, in place, by the navigator's row
+      if (!(await p.locator('.nx-nav:not(.shut)').count())) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      const rowB = p.locator('.nx-nav .nx-nav-gr[data-g="blocks"] .nx-nav-it[data-v="cards"]');
+      await rowB.waitFor({ timeout: T(30) }).catch(() => { throw new Error('the navigator does not list the cards block'); });
+      await p.evaluate(() => { window.__same = 1; });
+      await rowB.click();
+      await p.waitForFunction(() => { const b = window.__slNext.block?.(); return !!b && b.up && b.id === 'cards'; }, null, { timeout: T(30) }).catch(() => { throw new Error("the cards block's board did not come in place"); });
+      await frames(p);
+      let s = await sig(p);
+      if ((await p.evaluate(() => window.__same)) !== 1 || s.on || await p.locator('.sl-pg-at').count() || (await p.evaluate(() => window.__slActs.state.sel)) !== null) throw new Error(`in the block's board, entered in place: ${j({ same: await p.evaluate(() => window.__same), on: s.on, sel: await p.evaluate(() => window.__slActs.state.sel) })}`);
+      await key(p, 'd');
+      await shown(p, "D on the block's board entered in place did not show the signals");
+      s = await sig(p);
+      const title = (await $('.nx-panel-title').innerText()).trim();
+      // (nothing was read for this block on this site: the face says so; what matters here is that it is the block's face,
+      // and that nothing of the page's is on it)
+      if (s.reach !== 'block' || s.sub !== 'Signals' || !/^Cards$/.test(title) || s.figure || !/^This block’s usage data was not read: /.test(s.failed) || s.rows.length || s.charts.length || s.wide || s.marks.place || (await p.evaluate(() => window.__slActs.state.list.length))) throw new Error(`the block's face, entered in place: ${j({ reach: s.reach, sub: s.sub, title, figure: s.figure, failed: s.failed, rows: s.rows, wide: s.wide })}`);
+      // back to the page's board (B): the block's signals leave; D there is the page's own again
+      await key(p, 'b');
+      await p.waitForFunction(() => !window.__slNext.block?.() && !!window.__slNext.step?.().mounted && !!document.querySelector('.sl-bd-node[data-id="page:/acme/home"]'), null, { timeout: T(30) }).catch(() => { throw new Error("B on the block's board did not bring the page's board back"); });
+      await frames(p);
+      s = await sig(p);
+      if (s.on || await p.locator('.sl-pg-at').count() || (await p.evaluate(() => window.__slActs.state.list.some((a) => a.output === 'block' && a.sides.length === 1)))) throw new Error(`back on the page's board: ${j({ on: s.on, marks: await p.locator('.sl-pg-at').count() })}`);
+      await p.waitForFunction(() => !window.__slNext.signals().reading, null, { timeout: T(30) });
+      await key(p, 'd');
+      await shown(p, "D back on the page's board did not show the signals");
+      await until(p, () => window.__slNext.signals().rows.length >= 2, null, "the page's own actions did not come back");
+      s = await sig(p);
+      if (s.reach !== 'board' || s.figure?.value !== '8,200 views in 30 days' || s.rows.some((r) => r.chip === 'Fix the cards block on every page' && s.rows.length === 1) || !s.rows.some((r) => r.chip === 'Change this page')) throw new Error(`the page's face after a block's: ${j({ reach: s.reach, figure: s.figure, rows: s.rows.map((r) => r.chip) })}`);
+      await key(p, 'd');
+      await gone(p, 'D did not turn the signals off');
       clean(problems, 'problems');
     });
 
