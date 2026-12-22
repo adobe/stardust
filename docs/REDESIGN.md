@@ -201,14 +201,19 @@ any draft; the site's documents are never written.
   is no type's example, with a button of its own; a page type's tool reads "Redraw its page in this design" and is the same call. Each row
   is one call of `design/draft/migrate`, and one of the person's requests to the model for the hour. Nothing loads another page: a migrated
   page is drawn on the board, and opened at full size from there.
-- **Only on a person's press**: before the press the card says how many pages it will redraw, for which page types, that each is a draft
-  and that each uses a request of the hour. The press must be the person's own (an event the browser made): one made by code shows the card
-  and starts nothing. The design's version is read first: when the design moved on since the board showed it, nothing starts and the card
-  says so, with "Show version N". "Stop" starts nothing more; a page being redrawn ends by itself. A refusal for the hour's or the day's
-  requests stops the roll-out. What it could not do stands right under the card's first words, open and folded: each page that could not
-  be redrawn with the server's words, and the page types a stop left not started. Nothing of a roll-out is kept that could start it again:
-  after a reload the rows are what the server holds, and a row is "Not started" only when the server said which pages are redrawn (a read
-  that failed says so, with "Try again").
+- **Only on a person's press**: before the press the card says exactly how many calls a press makes now, for which page types, what it
+  leaves, that each is a draft and that each uses a request of the hour. The press must be the person's own: the browser's own click,
+  still being handed around, on the control itself. A click made by code starts nothing, whatever it lands beside. "Stop" starts nothing
+  more; a page being redrawn ends by itself. A refusal for the hour's or the day's requests stops the roll-out. What it could not do
+  stands right under the card's first words, open and folded: each page that could not be redrawn with the server's words, and the page
+  types a stop left not started.
+- **Only what the server does not hold**: before any call the design's version and the pages the server holds are read. When the design
+  moved on since the board showed it, nothing starts and the card says so, with "Show version N". When pages were redrawn, approved or
+  deleted elsewhere since, nothing starts either: the card names them and says the new count, and the next press does that. A page that
+  is approved is never redrawn by a roll-out (its row has "Redraw it as a draft"). A page asked for before a reload reads "Being
+  redrawn" and is not asked for again until it comes or four minutes pass; one being redrawn for someone else is not known (no route
+  says it). Nothing of a roll-out is kept that could start it again, and a row is "Not redrawn yet" only when the server said which
+  pages are redrawn (a read that failed says so, with "Try again").
 
 ## Pushed
 
@@ -218,11 +223,14 @@ branch") or the project's board (the system node's tool).
 
 With the new interface the act is named for what it does, "Save for the developers", on the design's card and on the system's selection
 toolbar. What is written, where and how do not change: it is the same plan, the same save card, the same write and the same record. The
-card says before the press which version it takes, with how many changes and approved examples, and reads the design's version first (a
-design that moved on is not saved from an older board). After it the card reads "Saved for the developers", with the branch and the pull
-request behind "Details" in the push's own words, and the design's state reads "Saved · for the developers to review"; a design changed
-since says so. A save that was not confirmed, and one that failed or was refused (the server's words, under the button), each end the
-card's work and say which.
+card says before the press which version it takes, with how many changes and approved examples, and reads the server first (a design
+that moved on is not saved from an older board). From that read to its answer no request on the design is taken in this tab. What the
+card says was saved is what the push itself wrote: when a change made elsewhere landed between the read and the plan, the card says
+first that a newer version was saved than the board shows, and offers to show it (the plan takes no base version, so the server cannot refuse it). After it the card
+reads "Saved for the developers", with the branch and the pull request behind "Details" in the push's own words, and the design's state
+reads "Saved · for the developers to review"; a design or an approved example changed since says so. A record that could not be kept
+and a pull request that was not opened are said in the card's first lines. A save that was not confirmed, and one that failed or was
+refused (the server's words, under the button), each end the card's work and say which.
 
 - **Who**: the server's own access check (the site's memory: push access to the site's repository, checked with GitHub with the token the
   extension sends); without it the plan is refused in plain words. Everyone on the site sees the prompt.
