@@ -6406,6 +6406,10 @@ ${FD_CSS}
   function bdStore(patch) { if (!BD.store || forwardedOut) return; const r = bdBoardRoot(); const s = BD.store;
     if (patch.at) s.at = { ...s.at, [r]: { ...(s.at[r] || {}), ...patch.at } }; for (const k of ['from', 'review', 'names']) if (patch[k]) { s[k] = { ...s[k] }; for (const [id, v] of Object.entries(patch[k])) { if (v == null) delete s[k][id]; else s[k][id] = v; } }
     api('elements/save', { root: r, ...patch }).then((x) => { if (x?.error) console.warn('[stardust live] the board was not kept', x.error); }).catch(() => {}); }
+  // A block's board that drew before the comments were known (boot sets them once the site's changes are read, and a quick board is
+  // drawn by then): what the comments bring (a direction, a block spun off, the node a look was made from) is drawn now, as the first
+  // draw would have drawn it: nothing is brought into view. A board whose nodes are the same is left alone: no draw, no fit, no move
+  function bdLate() { if (!CV.on || CV.page || CV.system || !CV.stage || !BD.model.length) return; const sig = (m) => m.map((n) => `${n.id}<${n.parent || ''}`).join('|'); if (sig(bdModel()) === sig(BD.model)) return; BD.model = []; bdRender(); }
   // One request for the frames: every node's frame decorated by the site's own code (cvLoadArea), then drawn at its size
   async function cvShow() { if (!CV.stage) return; const gen = ++CV.gen; bdRender(); const list = BD.model.map((n) => n.frame).filter(Boolean); CV.shown = list;
     for (const f of list) if (!f.ready) f.ready = cvLoadArea(f.area).catch((e) => { f.failed = String(e?.message || e); }).then(() => { f.done = true; });
@@ -7961,7 +7965,7 @@ ${FD_CSS}
     if (/sl-reveal=/.test(location.hash) && /sl-direct=/.test(location.hash) && firstStart && r.page.run) { let info = {}; try { info = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-direct') || '{}'); } catch {} history.replaceState(null, '', location.pathname + location.search); await directResume(runInfo(info)); if (forwardedOut) return; fromRun = true; }
     if (/sl-reveal=/.test(location.hash) && firstStart) { let prior = []; try { prior = JSON.parse(new URLSearchParams(location.hash.slice(1)).get('sl-run') || '[]'); } catch {} history.replaceState(null, '', location.pathname + location.search); await reveal(stepUi(runLines(prior))); if (forwardedOut) return; startCard(''); toast('Every word and image kept. This is a draft: edit it here, or in its editor.', 5000); }
     S.threads = pageThreads(r.threads); S.views = r.views || []; const saved = localStorage.getItem(`sl:view:${r.page.id}:${SPACE}`); S.viewId = S.views.some((v) => v.id === saved) ? saved : null; cvKnown.go?.();
-    proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); openLinkedVersion(); resume(); hooks('ready'); bootDone();
+    proposals().forEach((pr) => { if (shownOf(pr) && pr.ops) applyPatch({ id: pr.id, ops: pr.ops }); }); render(); bdLate(); openLinkedVersion(); resume(); hooks('ready'); bootDone();
     S.threads.filter((x) => x.engine && !x.engine.done).forEach(followRun); // a run still going (the page was reloaded during it)
     const savedRd = S.views.find((v) => v.id === S.viewId && v.kind === 'redesign'); if (savedRd) showRedesign(savedRd);
     // pages without a prepared reading are read live by OpTel (any page); the redesign button needs the site's design
