@@ -364,8 +364,13 @@ switch (`setShown`), a version by opening the one that was open before (`applyVi
   fails leaves the line (`nxLineDrop`; a gesture's step takes its comment's other gestures and its stack with it) and the one before
   it is tried.
 - `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`: declared among the stubs, where they stood. Each answers a promise of `true` when the
-  page followed and of `false` when there was nothing to move. They run one at a time, in the order asked (`nxLineQueue`): a step
-  that waits for the server ends before the next is chosen.
+  page followed, whatever the server then answered, and of `false` when there was nothing to move or the page did not follow.
+  They run one at a time, in the order asked (`nxLineQueue`): a step that waits for the server ends before the next is chosen.
+  The server is given 4 seconds to hear a step (`nxLineHeard`): a post that stalls does not hold the steps after it, and one that
+  fails does not undo what the page did (as with today's Show switch, a reload then shows what the server holds).
+- A step that passed its check and still did not move the page (`nxLineStays`): a version that could not be opened stays where
+  it was, on the line or on the redo side, and the line says “Could not open “…”: nothing was taken back”; the same key tries
+  again. Any other step leaves the line.
 - `nxLineView(from, to)`: a version was opened. One `version` step, whatever it switched. `from` is what taking it back opens: the
   Unsaved entry when the work in progress was kept as one. `nxLineMark(view)`: a version was saved; a mark after the last step.
   Undo never takes a mark back.
@@ -374,7 +379,11 @@ switch (`setShown`), a version by opening the one that was open before (`applyVi
   page” and “Nothing to put back on this page”. The part pulses once (`.nx-line-pulse`, under `next: the undo line` in `NX_CSS`), and
   its card opens when the panel is open (`NX.panel.open`, the card's piece).
 - `nxUndoKey(e)`: which keys are the line's. Not in a field where words are typed (the browser's own undo stays there); a slider's
-  own field and an empty ask are the line's, as today (`inTuner`). Not while the overlay is hidden.
+  own field and an empty ask are the line's, as today (`inTuner`). Not while the overlay is hidden. The key is taken from the page
+  (`preventDefault`, `stopPropagation`) only when the line has a step to move or a gesture is running; with nothing to move it
+  stays the page's, as today, and the line only says that there is nothing.
+- `nxHandStep` keeps what fails in it to itself: it stands before the gesture's saves are scheduled, so the gesture is kept
+  whatever happens to its step.
 - `nxLineRekey(old, id)`: a comment that got another id keeps its steps and its stack (for the piece that saves a draft that
   already holds a set).
 - `nxLineTag(t)` names the part with the card's own name (`nxName`) once the card's piece is here, and with the part's role until then.
@@ -385,18 +394,18 @@ switch (`setShown`), a version by opening the one that was open before (`applyVi
 |---|---|
 | `drawn` | `nxLineAdopt()`; returns nothing |
 | `applyView` | notes what is on the page and which version is open, so that nothing is adopted while the version opens; passes the call on |
-| `keydown` (new, below) | takes every ⌘Z and ⇧⌘Z: the line's (`nxUndoKey`), or left to the field |
-| `applyView:opened` (new, below) | `nxLineView(from, to)` |
-| `saveVersion:saved` (new, below) | `nxLineMark(view)` |
+| `keydown` (new, below) | answers only for a ⌘Z or ⇧⌘Z it took (`nxUndoKey`); every other key, and one it left alone, goes on to the parts after it and to today's code |
+| `applyView:opened` (new, below; an event) | `nxLineView(from, to)` |
+| `saveVersion:saved` (new, below; an event) | `nxLineMark(view)` |
 
 **Lines added to old functions:**
 
 | Function | The line | Where |
 |---|---|---|
-| the capture `keydown` listener that holds today's two undo branches | `if (NEXT) { const r = nxSeam('keydown', e); if (r !== undefined) return r; }` | after its guard for a signed-out page and for words being typed in place, before both branches. Named, since other pieces enter this listener for other keys. With the switch on the two branches never see ⌘Z |
+| the capture `keydown` listener that holds today's two undo branches | `if (NEXT) { const r = nxSeam('keydown', e); if (r !== undefined) return r; }` | after its guard for a signed-out page and for words being typed in place, before both branches. Named, since other pieces enter this listener for other keys. The first part that answers ends it. With the switch on the two branches see only a ⌘Z the line left alone, and find nothing to take back: the comments' stacks hold what the line holds |
 | `tnScrubOff` | `if (NEXT) nxHandStep(t, sc);` | right after the gesture joins the comment's stack, before the saves are scheduled and before `render()` |
-| `applyView` | `if (NEXT) nxSeam('applyView:opened', prev?.id \|\| null, v ? v.id : null);` | at its end, once the version is shown, before the last `render()`. A part that takes the `applyView` call at its start must call it too |
-| `saveVersion` | `if (NEXT) nxSeam('saveVersion:saved', r.view);` | after the save is kept in `S.views`, before `render()` |
+| `applyView` | `if (NEXT) nxEach('applyView:opened', prev?.id \|\| null, v ? v.id : null);` | at its end, once the version is shown, before the last `render()`. An event: every part runs. A part that takes the `applyView` call at its start must call it too |
+| `saveVersion` | `if (NEXT) nxEach('saveVersion:saved', r.view);` | after the save is kept in `S.views`, before `render()`. An event: every part runs |
 
 **The stubs replaced:** `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`. They answer a promise where the stubs answered `true` or `false`.
 
@@ -406,10 +415,12 @@ for tests.
 
 **Tracked:** `undo`, with `{ kind, back, card }`, each time a step is taken back or put back.
 
-**Tests:** `test/smoke/next.d/04c-undo-line.mjs`, seven steps on pages of its own (`/line`, `/line-b` … in `test/smoke/server.mjs`;
+**Tests:** `test/smoke/next.d/04c-undo-line.mjs`, eight steps on pages of its own (`/line`, `/line-b` … in `test/smoke/server.mjs`;
 the fake model gains a change that names another as the one it takes the place of): one undo across four kinds; a card's Undo;
-a change that took the place of another, taken back; the switch, a version saved and a version opened; after a reload; which keys
-the line takes; and, with the switch off, the keys as they are today. The loader takes a file named with its piece's letter.
+a change that took the place of another, taken back; the switch, a version saved and a version opened (the two events heard by
+every part, a version that cannot be opened); after a reload; words said as typed, a server that stalls or fails, a step that
+fails as it is made; which keys the line takes, and that a key with nothing to take back stays the page's; and, with the switch
+off, the keys as they are today. The loader takes a file named with its piece's letter.
 
 ### by hand (`next-04d-by-hand`)
 
