@@ -14,7 +14,8 @@
 // tested against it; then the runs "Do these" starts, each named by the action's own words.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionsOf, splitOf, runsOf, blockSaid, sourcesOf, siteActionsOf, siteSplitOf, siteRunsOf, siteFindingsId } from '../src/define.mjs';
+import { actionsOf, splitOf, runsOf, blockSaid, sourcesOf, siteActionsOf, siteSplitOf, siteRunsOf, siteFindingsId, blockActionsOf, blockSplitOf, blockRunsOf } from '../src/define.mjs';
+import { blockFriction } from '../src/block-evidence.mjs';
 import { evidenceFindings, EVIDENCE_SYSTEM, SITE_EVIDENCE } from '../src/attachments.mjs';
 import { readInput, decide } from '../src/intake.mjs';
 import { requestName } from '../src/designer.mjs';
@@ -233,3 +234,52 @@ describe('define/actions, define/split, define/do and the files, with site: true
     assert.deepEqual((await post(ctx, 'define/split', { site: true, ticked: [{ id: 'i_nosuch0001' }] })).body.split, { sides: {}, system: [], blocks: [], pages: [], says: '' }); assert.equal((await post(ctx, 'define/actions', { site: true, url: '' })).status, 404); });
 });
 
+
+// At a block's reach (the new interface's signals on a block's board): the findings kept for the block across the site, each of its
+// own a fix of that block on every page that uses it
+describe('suggested actions at a block\'s reach', () => {
+  const NOW = new Date().toISOString(); const DOMAIN = 'www.example.com';
+  const view = (path, clicks) => ({ id: Math.random().toString(36).slice(2), url: `https://${DOMAIN}${path}`, time: NOW, timeSlot: NOW, userAgent: 'mobile:ios', weight: 100,
+    events: [{ checkpoint: 'enter' }, ...clicks.map(([source, target]) => ({ checkpoint: 'click', source, ...(target ? { target } : {}) }))] });
+  // the cards block's pictures clicked and nothing happens, on three pages; another block's clicks on a page that uses cards too
+  const BUNDLES = [...['/a', '/b', '/c'].flatMap((p, k) => Array.from({ length: 4 + k * 2 }, () => view(p, [['.cards .cards-card-image img'], ['.cards .cards-card-body a', `https://${DOMAIN}/x`]]))),
+    ...Array.from({ length: 12 }, () => view('/a', [['.hero img']]))];
+  const read = () => blockFriction(BUNDLES, { block: 'cards', domain: DOMAIN, paths: ['/a', '/b', '/c'], days: 30 });
+  test('a block\'s findings as actions, each a fix on every page: one side, no audience; another block\'s finding kept with it is left out', () => {
+    const ev = read(); assert.ok(ev.findings.length >= 1 && ev.nearby.length >= 1, JSON.stringify([ev.findings.length, ev.nearby.length]));
+    const acts = blockActionsOf([...ev.findings, ...ev.nearby], { bid: 'block:s:cards', block: 'cards' }); assert.equal(acts.length, ev.findings.length, 'its own findings only');
+    for (const a of acts) { assert.deepEqual([a.output, a.side, a.sides, a.where.block, a.who], ['block', 'block', ['block'], 'cards', undefined]); assert.ok(a.does && /[.!?]$/.test(a.does) && !/\d/.test(a.does), a.does); assert.equal(a.findings.length, 1); assert.match(a.because, /on 3 pages that use it\.$/); }
+    assert.equal(new Set(acts.map((a) => a.id)).size, acts.length); assert.deepEqual(blockActionsOf(ev.findings, { bid: 'block:s:cards', block: 'hero' }), [], 'asked for another block: none');
+    assert.deepEqual(blockActionsOf(ev.findings, { bid: 'b', block: 'Not A Name' }), []); assert.deepEqual(blockActionsOf(undefined, { block: 'cards' }), []);
+    // words from a finding are plain text: a tag is taken out whole
+    const odd = blockActionsOf([{ ...ev.findings[0], says: 'Visitors click <img src=x onerror=alert(1)>the picture and nothing happens.', measure: null, where: { block: 'cards', part: '<b>picture</b>' } }], { bid: 'b', block: 'cards' })[0];
+    assert.ok(!/[<>]/.test(`${odd.does} ${odd.because} ${odd.where.part} ${odd.findings[0].says}`), JSON.stringify(odd));
+    // one chosen before is marked; one declined is not proposed
+    const id = acts[0].id; assert.equal(blockActionsOf(ev.findings, { bid: 'block:s:cards', block: 'cards', intents: [{ id, status: 'chosen' }] })[0].chosen, true);
+    assert.equal(blockActionsOf(ev.findings, { bid: 'block:s:cards', block: 'cards', intents: [{ id, status: 'declined' }] }).some((a) => a.id === id), false); });
+  test('the split says it in one sentence; "Do these" starts one request on the block\'s board, in the person\'s words', () => {
+    const acts = blockActionsOf(read().findings, { bid: 'block:s:cards', block: 'cards' }); const one = [{ ...acts[0], says: 'Make each card\'s picture a link to its page.' }];
+    assert.deepEqual(blockSplitOf([], 'cards'), { sides: {}, page: [], variants: [], blocks: [], says: '' });
+    const sp = blockSplitOf(one, 'cards'); assert.equal(sp.says, 'This changes the cards block on every page that uses it.'); assert.deepEqual([sp.blocks, sp.page, sp.variants, sp.sides[acts[0].id].side], [[acts[0].id], [], [], 'block']);
+    const runs = blockRunsOf(one, 'cards'); assert.equal(runs.length, 1); assert.deepEqual([runs[0].output, runs[0].block, runs[0].ids, runs[0].name, runs[0].findings], ['block', 'cards', [acts[0].id], 'Make each card\'s picture a link to its page.', [acts[0].findings[0].id]]);
+    assert.equal(runs[0].text, 'Make each card\'s picture a link to its page. For the cards block on every page that uses it.'); assert.deepEqual(blockRunsOf([], 'cards'), []);
+    const two = [one[0], { id: 'i_other0001', does: 'Say what each card leads to.', findings: [{ id: 'f_x' }] }]; assert.equal(blockSplitOf(two, 'cards').says, 'These 2 change the cards block on every page that uses it, together, as one request.');
+    const r2 = blockRunsOf(two, 'cards'); assert.equal(r2.length, 1, 'one run, whatever was ticked'); assert.match(r2[0].text, /^Make each card's picture a link to its page; Say what each card leads to\.\n\nAll of these together, for the cards block:\n1\. .+\n2\. .+\n\nFor the cards block on every page that uses it\.$/); });
+  test('define/actions, define/split and define/do with a block: the block\'s own list, what its read covered in the server\'s numbers and words, the intents kept for the block, one run', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [] } }); const ev = read();
+    const none = (await post(ctx, 'define/actions', { block: 'cards' })).body; assert.deepEqual(none, { block: 'cards', actions: [], traffic: '', declined: 0, sources: [], evidence: { pages: 0, views: 0, hours: null, at: null, says: '' } });
+    const kept = await post(ctx, 'block/evidence/keep', { block: 'cards', findings: ev.findings, nearby: ev.nearby, pages: ['/c', '/b', '/a'], views: { '/c': 800, '/b': 600, '/a': 1600 }, window: { hours: 720, of: 720, failed: 0, ended: 'all', ms: 900 } }); assert.equal(kept.status, 200, JSON.stringify(kept.body));
+    const got = (await post(ctx, 'define/actions', { block: 'cards' })).body; assert.equal(got.actions.length, ev.findings.length); assert.ok(got.actions.every((a) => a.output === 'block' && a.sides.length === 1 && a.sides[0] === 'block'));
+    assert.deepEqual({ ...got.evidence, at: !!got.evidence.at }, { pages: 3, views: 3000, hours: 720, at: true, says: 'read the last 30 days of usage data' }); assert.deepEqual(got.sources.map((x) => [x.kind, x.label, x.n]), [['optel', 'Usage data', ev.findings.length]]);
+    assert.deepEqual(Object.keys(got).sort(), ['actions', 'block', 'declined', 'evidence', 'sources', 'traffic']);
+    // the page's own list is as it was: a block's findings are not the page's
+    const page = (await post(ctx, 'define/actions', {})).body; assert.deepEqual([page.actions, page.block, page.evidence], [[], undefined, undefined]);
+    const a = got.actions[0]; const ticked = [{ id: a.id, says: 'Make each card\'s <b>picture</b> a link.' }, { id: 'i_notthere1' }];
+    const split = (await post(ctx, 'define/split', { block: 'cards', ticked })).body.split; assert.deepEqual([split.blocks, split.says], [[a.id], 'This changes the cards block on every page that uses it.']);
+    const done = (await post(ctx, 'define/do', { block: 'cards', ticked })).body; assert.equal(done.runs.length, 1); assert.deepEqual([done.runs[0].output, done.runs[0].block, done.runs[0].ids, done.runs[0].intents], ['block', 'cards', [a.id], [a.id]]);
+    assert.equal(done.runs[0].text, 'Make each card\'s picture a link. For the cards block on every page that uses it.', 'the person\'s words, as plain text'); assert.deepEqual(done.chosen, [a.id]);
+    const { memoryFor } = await import('../src/memorydb.mjs'); const its = await memoryFor(ctx).intents('block:main--demo--example.aem.page:cards').catch(() => []);
+    assert.deepEqual(its.map((i) => [i.id, i.status, i.reach, i.where]), [[a.id, 'chosen', 'block', { site: 'main--demo--example.aem.page', block: 'cards' }]]);
+    assert.deepEqual(await memoryIntents(ctx), [], 'kept for the block, never for the page'); assert.equal((await post(ctx, 'define/actions', { block: 'cards' })).body.actions.find((x) => x.id === a.id).chosen, true, 'asked for: marked so');
+    assert.equal((await post(ctx, 'define/do', { block: 'cards', ticked: [] })).status, 400); assert.equal((await post(ctx, 'define/actions', { block: 'Not A Name' })).status, 400); assert.equal((await post(ctx, 'define/actions', { block: '' })).status, 400, 'an empty name is no block, and not the page'); });
+});

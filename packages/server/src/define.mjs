@@ -237,3 +237,52 @@ export function siteRunsOf(ticked = [], split = siteSplitOf(ticked)) { const by 
     runs.push({ output: 'changed-page', ids, page, name: name(ids), findings: rests(ids), text: together(ids, 'in one changed page') }); }
   return runs; }
 
+// ---------- at a block's reach (the new interface's signals on a block's board: NEXT.md, step 7) ----------
+// The findings kept for a block across the site (block-evidence.mjs: its friction on the pages that use it, kept under
+// block:<site>:<block>) become suggested actions too. Each is a fix of that block on every page that uses it: no other side, no
+// audience. A finding kept with the block that is about another part of its pages (nearby) is left out: it is for a run to weigh.
+//   blockActionsOf  one action for each of the block's own findings: what to do in plain words, the finding as the why
+//   blockSplitOf    the ticked ones: all of them the block's, said in a sentence
+//   blockRunsOf     what "Do these" starts: one request on the block's board, for all of them together
+export const MAX_BLOCK_ACTIONS = 12;
+export function blockActionsOf(findings = [], { bid = '', block = '', intents = [], max = MAX_BLOCK_ACTIONS } = {}) {
+  if (!BLOCK_NAME.test(block || '')) return [];
+  const done = new Set((intents || []).filter((i) => i.status === 'chosen' || i.status === 'done').map((i) => i.id));
+  const declined = new Set((intents || []).filter((i) => i.status === 'declined').map((i) => i.id));
+  const own = [...(findings || [])].filter((f) => f && f.id && !CONTEXT.has(f.kind) && f.where?.block === block);
+  own.sort((a, b) => (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0));
+  const seen = new Set();
+  const out = [];
+  for (const f of own) {
+    if (seen.has(f.id)) continue;
+    seen.add(f.id);
+    const id = intentId('block-action', bid, f.id);
+    if (declined.has(id)) continue;
+    const says = plain(f.says, 240);
+    if (!says) continue;
+    const part = plain(f.where?.part, 120);
+    const text = plain(f.where?.text, 120);
+    const w = actionWords({ where: { block, ...(text ? { text } : {}) }, says }, [f]);
+    out.push({ id, does: stopped(plain(w.does, 300)), because: stopped(plain(w.because, 300) || says), aim: w.aim, where: { block, ...(text ? { text } : {}), ...(part ? { part } : {}) },
+      findings: [{ id: f.id, kind: f.kind, says, strength: f.strength }], strength: f.strength, output: 'block', side: 'block', sides: ['block'], ...(done.has(id) ? { chosen: true } : {}) });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+export function blockSplitOf(ticked = [], block = '') {
+  const list = (ticked || []).filter((a) => a && a.id);
+  const sides = Object.fromEntries(list.map((a) => [a.id, { side: 'block', why: 'every page' }]));
+  const says = !list.length ? '' : list.length === 1 ? `This changes the ${block} block on every page that uses it.` : `These ${list.length} change the ${block} block on every page that uses it, together, as one request.`;
+  return { sides, page: [], variants: [], blocks: list.map((a) => a.id), says };
+}
+export function blockRunsOf(ticked = [], block = '') {
+  const list = (ticked || []).filter((a) => a && a.id).slice(0, 12);
+  if (!list.length) return [];
+  const words = (a) => plain(unquote(a.says || a.does || ''), 600);
+  const ids = list.map((a) => a.id);
+  const all = list.length === 1 ? words(list[0]) : `${list.map((a) => words(a).replace(/[.!]+$/, '')).join('; ')}.\n\nAll of these together, for the ${block} block:\n${list.map((a, i) => `${i + 1}. ${words(a)}`).join('\n')}`;
+  const name = list.length === 1 ? words(list[0]) : clip(list.map((a) => words(a).replace(/\.$/, '')).join('; '), 200);
+  const findings = [...new Set(list.flatMap((a) => (a.findings || []).map((f) => f.id || f)))].slice(0, 24);
+  return [{ output: 'block', block, ids, name, findings, text: `${all}${list.length === 1 ? ' ' : '\n\n'}For the ${block} block on every page that uses it.` }];
+}
+
