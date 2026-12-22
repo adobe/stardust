@@ -9,11 +9,13 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-// The card and the panel (docs/NEXT.md, step 2; the first half of its smoke steps). A comment is a card, the twin of its part; the
-// cards live in one panel that opens when a request is sent; the answer is in parts (what was done, the values measured on the
-// page, the note); Undo and Compare are on the open card. Every step opens the page it needs and makes its own comment, so it holds
-// on a page that already has comments.
-export default async function card({ page, $, step, open, tags, shut, API, T, PAGES_SPACE, SEEDED }) {
+// The card and the panel (docs/NEXT.md, step 2). A comment is a card, the twin of its part; the cards live in one panel that opens
+// when a request is sent; the answer is in parts (what was done, the values measured on the page, the note); Undo and Compare are
+// on the open card. Then what a request says back, each inside its card: a question, a failure, a request that waits, a check's
+// finding; "more" (Done with this, Delete), the list by day, the menu behind the title, the taste question; what an add-on says;
+// no mark over a board's frame; and, with the switch off, the same words as today's toasts. Every step opens the page it needs
+// and makes its own comment, so it holds on a page that already has comments.
+export default async function card({ page, browser, problems, before, watch, $, step, open, tags, shut, API, T, PAGES_SPACE, SEEDED }) {
   const panel = () => page.evaluate(() => window.__slNext.panel());
   const marks = () => page.evaluate(() => window.__slNext.marks());
   const openCard = async () => (await panel()).cards.find((c) => c.open) || null;
@@ -130,9 +132,20 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
         let c = await openCard();
         let m = (await marks()).filter((x) => !x.quiet);
         if ((await weight()) !== '400' || m.length !== 1 || m[0].tag !== c.tag || !/as it was\.$/.test(c.grey) || shows.seen.length) throw new Error(`Compare lit: ${JSON.stringify({ weight: await weight(), mark: m[0]?.tag, card: c.tag, grey: c.grey, show: shows.seen.length })}`);
+        // (no slider while the page shows the part as it was: one moved then would change a page that says "as it was")
+        if (!c0.sliders || c.sliders) throw new Error(`the card's sliders: ${c0.sliders} before Compare, ${c.sliders} while it is lit`);
         await $('.nx-card.open [data-nx="compare"]').click();
         await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && !/as it was$/.test(x.tag)), null, { timeout: T(5) });
         if ((await weight()) !== '600' || shows.seen.length) throw new Error(`Compare pressed again: the weight is ${await weight()}, ${shows.seen.length} calls of show`);
+        // by the keyboard: the card is built again at each press, and the button keeps the cursor (a second Enter ends it)
+        const focus = () => page.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.dataset?.nx || '');
+        await $('.nx-card.open [data-nx="compare"]').focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && /as it was$/.test(x.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('Enter on Compare did not light it'); });
+        if ((await focus()) !== 'compare') throw new Error(`after Enter on Compare the cursor is on "${await focus()}"`);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && !/as it was$/.test(x.tag)), null, { timeout: T(5) }).catch(() => { throw new Error('a second Enter on Compare did not end it'); });
+        if ((await weight()) !== '600' || (await focus()) !== 'compare' || shows.seen.length) throw new Error(`Compare by the keyboard, twice: weight ${await weight()}, the cursor on "${await focus()}", ${shows.seen.length} calls of show`);
         // Undo: the change is off the page, show was called once, the button reads Redo
         await $('.nx-card.open [data-nx="undo"]').click();
         await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.buttons.some((b) => b.words === 'Redo')), null, { timeout: T(5) }).catch(() => { throw new Error('after Undo the button does not read Redo'); });
@@ -273,5 +286,467 @@ export default async function card({ page, $, step, open, tags, shut, API, T, PA
     });
     if (!g.nodes || g.under.length || g.out.length || !g.fit || g.pct < 18 || Math.abs(g.panel.width - 360) > 1 || Math.abs(g.panel.top - 58) > 1) throw new Error(`Fit with the panel open: ${JSON.stringify(g)}`);
     await shut();
+  });
+
+  /* ---- what a request says back, each inside its card (the second half) ---- */
+  // Each of these steps has a page of its own (/line-m …: the same page at each address, so each has its own comments)
+  const cardOf = async (pick = (c) => c.open) => (await panel()).cards.find(pick) || null;
+  const filled = (c) => c.buttons.filter((b) => b.filled).map((b) => b.words);
+  const words = (c) => c.buttons.map((b) => b.words);
+  const ask = () => page.evaluate(() => window.__slNext.ask());
+  const send = async (text) => { const ta = $('.nx-ask textarea'); await ta.fill(text); await ta.press('Enter'); };
+  const toasts = () => $('.toastwrap .toast').evaluateAll((els) => els.map((el) => el.textContent.trim()));
+  const nowhere = () => page.evaluate(() => { document.getElementById('stardust-host').shadowRoot.activeElement?.blur(); document.activeElement?.blur?.(); });
+  const cursor = () => page.evaluate(() => !!document.getElementById('stardust-host').shadowRoot.activeElement?.closest('.nx-ask'));
+  const entries = (tid) => page.evaluate((id) => (window.__stardustLive.state.threads.find((t) => t.id === id)?.entries || []).map((e) => ({ author: e.author, text: e.text, kind: e.kind || '', change: !!e.proposal })), tid);
+  const openId = () => page.evaluate(() => window.__stardustLive.state.open);
+  const reload = async () => { await page.reload(); await tags(page); };
+  const line = async (path) => {
+    await open(page, `${API}${path}`);
+    await $('.bar').waitFor({ timeout: T(15) });
+    const p = await panel();
+    if (p.open || p.cards.length) throw new Error(`${path} does not start with the panel closed and no card: ${JSON.stringify({ open: p.open, cards: p.cards.length })}`);
+  };
+  // the rule of every card on screen: at most one filled button
+  const oneFilled = async (what) => {
+    const many = (await panel()).cards.filter((c) => filled(c).length > 1);
+    if (many.length) throw new Error(`${what}: more than one filled button in a card: ${JSON.stringify(many.map((c) => ({ tag: c.tag, filled: filled(c) })))}`);
+  };
+  // twins: the open card's part wears the card's own tag
+  const twins = async (what) => {
+    const c = await cardOf();
+    const m = (await marks()).filter((x) => !x.quiet);
+    if (!c || m.length !== 1 || m[0].tag !== c.tag) throw new Error(`${what}: the part's tag and the card's differ: ${JSON.stringify({ marks: m.map((x) => x.tag), card: c?.tag })}`);
+    return c;
+  };
+
+  await step('a question in its card: answered by its key; Skip makes nothing', async () => {
+    await line('/line-m');
+    const QUESTION = { ask: { key: 'which-way', says: 'Stand out in which way?', options: [{ id: 'o1', title: 'Bolder words', sub: 'The size stays' }, { id: 'o2', title: 'A pale band behind it', sub: 'Edge to edge' }, { id: 'o3', title: 'A <b>frame</b>' }] } };
+    await page.route(`${API}/api/ask/route`, (r) => { const b = r.request().postDataJSON(); if (b.where !== 'comment') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.answer ? { act: { output: 'element', text: b.text } } : QUESTION) }); });
+    const routed = calls('ask/route');
+    try {
+      await choose(page.locator('.hero h1'));
+      await send('Make it stand out');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'question'), null, { timeout: T(15) }).catch(() => { throw new Error('the question did not come in the card of the part it is about'); });
+      const p = await panel();
+      const c = await twins('a question waiting');
+      // inside the card: the request in its box, the sentence, the options with their keys (the likely one first), Skip and the filled Go on
+      if (!p.open || p.cards.length !== 1 || c.own || !/Heading · waiting for you$/.test(c.tag) || c.question !== QUESTION.ask.says || c.requests.join('|') !== 'Make it stand out') throw new Error(`the question's card: ${JSON.stringify({ open: p.open, cards: p.cards.length, tag: c.tag, question: c.question, requests: c.requests })}`);
+      if (c.options.map((o) => o.key).join('') !== '123' || c.options.map((o) => o.likely).join() !== 'true,false,false' || c.options[1].sub !== 'Edge to edge' || c.options[2].title !== 'A <b>frame</b>') throw new Error(`the question's options: ${JSON.stringify(c.options)}`);
+      if (filled(c).join('|') !== 'Go on' || !words(c).includes('Skip') || words(c).some((w) => /^(Undo|Redo|Compare)$/.test(w))) throw new Error(`the question's buttons: ${JSON.stringify(c.buttons)}`);
+      // (an option's words are text: markup in them is not drawn; today's question card is not drawn; the ask has the question's grey words)
+      const drawn = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; return { markup: r.querySelectorAll('.nx-q-opt b b').length, old: r.querySelectorAll('.xq').length }; });
+      if (drawn.markup || drawn.old || (await ask()).words !== 'Say it in your own words…') throw new Error(`with the question in its card: ${JSON.stringify({ ...drawn, ask: (await ask()).words })}`);
+      // its key, with the cursor nowhere: the second option answers it, and the request goes on in the same card
+      await nowhere();
+      await page.keyboard.press('2');
+      await page.waitForFunction(() => { const x = window.__slNext.panel().cards; return x.length === 1 && x[0].kind === 'change' && x[0].values.length > 0; }, null, { timeout: T(60) }).catch(() => { throw new Error('the key 2 did not answer the question with a change in its card'); });
+      const sent = routed.seen.filter((b) => b.answer);
+      const done = await cardOf();
+      if (sent.length !== 1 || sent[0].answer.key !== 'which-way' || sent[0].answer.id !== 'o2' || done.requests.join('|') !== 'Make it stand out' || done.question) throw new Error(`the answer by its key: ${JSON.stringify({ sent: sent.map((b) => b.answer), requests: done.requests, question: done.question })}`);
+      // Skip, on another part: the question goes, nothing is made, and the words are in the ask again with the cursor
+      const n0 = await page.evaluate(() => window.__stardustLive.state.threads.filter((t) => !t.draft).length);
+      await choose(page.locator('.second p'));
+      await send('And this one');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && x.kind === 'question'), null, { timeout: T(15) }).catch(() => { throw new Error('the second question did not come'); });
+      await oneFilled('two cards, one with a question');
+      await $('.nx-card.open [data-nx="skip"]').click();
+      await page.waitForFunction(() => !window.__slNext.panel().cards.some((x) => x.kind === 'question'), null, { timeout: T(5) }).catch(() => { throw new Error('Skip did not take the question away'); });
+      const a = await ask();
+      const n1 = await page.evaluate(() => window.__stardustLive.state.threads.filter((t) => !t.draft).length);
+      if (a.at !== 'panel' || a.text !== 'And this one' || !(await cursor()) || n1 !== n0 || routed.seen.filter((b) => b.answer).length !== 1) throw new Error(`after Skip: ${JSON.stringify({ ask: { at: a.at, text: a.text }, cursor: await cursor(), comments: [n0, n1], answers: routed.seen.filter((b) => b.answer).length })}`);
+      await $('.nx-ask textarea').fill('');
+      await page.keyboard.press('Escape');
+    } finally {
+      routed.off();
+      await page.unroute(`${API}/api/ask/route`);
+    }
+  });
+
+  await step('a failure in its card: Change the words, Send again', async () => {
+    // (on the page of the step before: the heading's card, with one change)
+    await $('.nx-card.folded').first().click();
+    const tid = await openId();
+    const c0 = await cardOf();
+    if (!c0 || c0.kind !== 'change' || !/Heading$/.test(c0.tag)) throw new Error(`the heading's card is not the open one: ${JSON.stringify(c0 && { kind: c0.kind, tag: c0.tag })}`);
+    await page.route(`${API}/api/reply`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The model did not answer <b>now</b>' }) }));
+    try {
+      await send('A little larger');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'failure'), null, { timeout: T(15) }).catch(() => { throw new Error('the request that did not go is not a failure in its card'); });
+      const c = await twins('a failure');
+      const text = await $('.nx-card.open .nx-fail').evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+      if (!/Heading · did not go$/.test(c.tag) || c.need[0] !== 'The request did not go.' || !text.includes('The model did not answer <b>now</b>. Nothing is changed on the page.') || c.requests.at(-1) !== 'A little larger') throw new Error(`the failure: ${JSON.stringify({ tag: c.tag, need: c.need, text, requests: c.requests })}`);
+      if (filled(c).join('|') !== 'Send again' || !words(c).includes('Change the words') || words(c).some((w) => /^(Undo|Redo|Compare)$/.test(w)) || (await toasts()).length) throw new Error(`the failure's buttons: ${JSON.stringify({ buttons: c.buttons, toasts: await toasts() })}`);
+      // Change the words: they are in the ask, with the cursor; the failure stays
+      await $('.nx-card.open [data-nx="words"]').click();
+      const a = await ask();
+      if (a.text !== 'A little larger' || !(await cursor()) || (await cardOf()).kind !== 'failure') throw new Error(`Change the words: ${JSON.stringify({ text: a.text, cursor: await cursor(), kind: (await cardOf()).kind })}`);
+      await $('.nx-ask textarea').fill('');
+    } finally {
+      await page.unroute(`${API}/api/reply`);
+    }
+    // Send again: the request goes, and is said once in the card
+    await $('.nx-card.open [data-nx="again"]').click();
+    await page.waitForFunction((id) => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === id); return !s.working[id] && t.entries.at(-1).author === 'stardust' && window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'); }, tid, { timeout: T(60) }).catch(() => { throw new Error('Send again did not send the request'); });
+    const c = await cardOf();
+    if (c.requests.filter((r) => r === 'A little larger').length !== 1 || c.need.length) throw new Error(`after Send again: ${JSON.stringify({ requests: c.requests, need: c.need })}`);
+    await oneFilled('after Send again');
+  });
+
+  await step('a second request typed while the first works waits, and is sent in order; the panel moves only on a request or C', async () => {
+    const tid = await openId();
+    const was = (await entries(tid)).length;
+    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 1500); }); await r.continue(); });
+    const vals = calls('proposal/values');
+    try {
+      await send('First of two');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'working'), null, { timeout: T(10) });
+      // while it works the ask takes the next request: it waits over the ask, with a cross
+      const a = await ask();
+      if (a.words !== 'Type to queue the next request…' || a.at !== 'panel') throw new Error(`while the card works the ask says ${JSON.stringify({ words: a.words, at: a.at })}`);
+      await send('Second of two');
+      await send('Dropped');
+      let p = await panel();
+      let c = p.cards.find((x) => x.open);
+      if (p.waiting.join('|') !== 'Second of two|Dropped' || c.waiting !== 2 || c.kind !== 'working' || c.requests.includes('Second of two') || (await ask()).text !== '') throw new Error(`two requests waiting: ${JSON.stringify({ waiting: p.waiting, card: c.waiting, kind: c.kind, requests: c.requests, ask: (await ask()).text })}`);
+      if (!/^Waiting: 2/.test(await $('.nx-panel-wait').innerText())) throw new Error(`over the ask: "${await $('.nx-panel-wait').innerText()}"`);
+      await $('.nx-panel-wait .nx-wait-x').nth(1).click();
+      p = await panel();
+      if (p.waiting.join('|') !== 'Second of two' || !/^Waiting: 1/.test(await $('.nx-panel-wait').innerText())) throw new Error(`one taken off the list: ${JSON.stringify(p.waiting)}`);
+      // the panel closed while it works: the waiting request is sent when the work ends, and nothing opens the panel again
+      await shut();
+      await page.waitForFunction((id) => { const s = window.__stardustLive.state; const t = s.threads.find((x) => x.id === id); const mine = t.entries.filter((e) => e.author === 'designer').map((e) => e.text); return !s.working[id] && mine.at(-1) === 'Second of two' && t.entries.at(-1).author === 'stardust' && !window.__slNext.panel().cards[0].waiting; }, tid, { timeout: T(60) }).catch(async () => { throw new Error(`the waiting request was not sent when the work ended: ${JSON.stringify(await entries(tid))}`); });
+      const sent = (await entries(tid)).slice(was).filter((e) => e.author === 'designer').map((e) => e.text);
+      p = await panel();
+      if (sent.join('|') !== 'First of two|Second of two' || p.open || p.waiting.length) throw new Error(`sent in order, the panel closed: ${JSON.stringify({ sent, open: p.open, waiting: p.waiting })}`);
+      // (the lines of a change are kept once when measured, and once more at most when its request ends)
+      await page.waitForTimeout(900);
+      if (vals.seen.length > 4) throw new Error(`${vals.seen.length} posts of the value lines for two requests`);
+    } finally {
+      vals.off();
+      await page.unroute(`${API}/api/reply`);
+    }
+    // after a reload the panel is as it was: closed, the part with its quiet number; C opens it
+    await reload();
+    await page.waitForFunction(() => window.__slNext.panel().cards.length === 1, null, { timeout: T(15) });
+    const m = await marks();
+    if ((await panel()).open || m.length !== 1 || !m[0].quiet) throw new Error(`after a reload with the panel closed: ${JSON.stringify({ open: (await panel()).open, marks: m })}`);
+    await page.mouse.move(720, 40);
+    await page.keyboard.press('c');
+    await $('.nx-panel.open').waitFor({ timeout: T(5) });
+  });
+
+  await step('a finding in its card: there after a reload; Leave it, and it stays away', async () => {
+    await line('/line-n');
+    await choose(page.locator('.hero p'));
+    await send('Hide it for now');
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'finding'), null, { timeout: T(60) }).catch(async () => { throw new Error(`a change the check refuses is not a finding in its card: ${JSON.stringify((await panel()).cards.map((c) => ({ kind: c.kind, note: c.note })))}`); });
+    const shown = async (what) => {
+      const c = await twins(what);
+      if (!/ · 1 found$/.test(c.tag) || c.need[0] !== 'A check found something' || filled(c).join('|') !== 'Fix it' || !words(c).includes('Leave it') || !words(c).includes('Undo')) throw new Error(`${what}: ${JSON.stringify({ tag: c.tag, need: c.need, buttons: c.buttons })}`);
+      const said = await $('.nx-card.open .nx-find .nx-need-t').innerText();
+      if (!/showed before this change/.test(said)) throw new Error(`${what}: the finding says "${said}"`);
+    };
+    await shown('the finding');
+    if (!(await panel()).open) throw new Error('the panel is not open after the request');
+    // after a reload the panel is as it was and the finding is there
+    await reload();
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'finding'), null, { timeout: T(15) }).catch(() => { throw new Error('after a reload the finding is not in its card'); });
+    if (!(await panel()).open) throw new Error('after a reload the panel is closed');
+    await shown('the finding after a reload');
+    // Leave it: the change stays, the finding goes; after another reload it has not come back
+    const tid = await openId();
+    await $('.nx-card.open [data-nx="leave"]').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(10) }).catch(() => { throw new Error('Leave it did not take the finding away'); });
+    const hidden = () => page.locator('.hero p').evaluate((el) => getComputedStyle(el).display);
+    if ((await hidden()) !== 'none' || (await entries(tid)).at(-1).kind !== 'left') throw new Error(`after Leave it: the paragraph's display is ${await hidden()}, the last entry ${JSON.stringify((await entries(tid)).at(-1))}`);
+    await reload();
+    await page.waitForFunction(() => window.__slNext.panel().cards.length === 1, null, { timeout: T(15) });
+    await page.waitForTimeout(400);
+    const c = await cardOf();
+    if (!c || c.kind !== 'change' || c.need.length || / found$/.test(c.tag) || (await hidden()) !== 'none') throw new Error(`after Leave it and a reload: ${JSON.stringify(c && { kind: c.kind, need: c.need, tag: c.tag })}, display ${await hidden()}`);
+  });
+
+  await step('more: Delete asks in the card; Done with this; the list by day and Bring back', async () => {
+    // (on the page of the step before: the paragraph's card, its change on the page)
+    const hidden = () => page.locator('.hero p').evaluate((el) => getComputedStyle(el).display);
+    const tid = await openId();
+    await $('.nx-card.open [data-nx="more"]').click();
+    let c = await cardOf();
+    if (c.menu.join('|') !== 'Done with this|Delete') throw new Error(`behind "more": ${JSON.stringify(c.menu)}`);
+    // Delete asks first, in the card; Cancel leaves everything
+    await $('.nx-card.open .nx-menu [data-nx="delete"]').click();
+    c = await cardOf();
+    if (c.confirm !== 'Delete these requests and their changes?' || !words(c).includes('Cancel') || !words(c).includes('Delete') || filled(c).length || c.menu.length) throw new Error(`Delete's question: ${JSON.stringify({ confirm: c.confirm, buttons: c.buttons, menu: c.menu })}`);
+    await $('.nx-card.open [data-nx="cancel"]').click();
+    c = await cardOf();
+    if (c.confirm || (await panel()).cards.length !== 1 || (await hidden()) !== 'none') throw new Error(`after Cancel: ${JSON.stringify({ confirm: c.confirm, cards: (await panel()).cards.length })}`);
+    // Done with this while the card shows its part as it was: the comparison ends first, the card leaves the list, its change stays
+    // on the page, its part wears no number
+    await $('.nx-card.open [data-nx="compare"]').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && /as it was$/.test(x.tag)), null, { timeout: T(5) });
+    if ((await hidden()) === 'none') throw new Error('Compare did not show the paragraph as it was');
+    await $('.nx-card.open [data-nx="more"]').click();
+    await $('.nx-card.open .nx-menu [data-nx="done"]').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.length === 0, null, { timeout: T(10) }).catch(() => { throw new Error('Done with this did not take the card out of the list'); });
+    const after = await page.evaluate((id) => { const s = window.__stardustLive.state; return { cmp: s.cmp || null, resolved: !!s.threads.find((t) => t.id === id)?.resolved, open: s.open }; }, tid);
+    if (after.cmp || !after.resolved || after.open || (await hidden()) !== 'none' || (await marks()).length || !(await panel()).open) throw new Error(`after Done with this: ${JSON.stringify({ ...after, display: await hidden(), marks: await marks(), panel: (await panel()).open })}`);
+    // the list by day keeps it, with Bring back
+    await $('.nx-panel .nx-panel-day').click();
+    let p = await panel();
+    if (!p.day || p.days[0]?.day !== 'Today' || p.days.length !== 2 || p.days[1].id !== tid || !p.days[1].done || !/1 request · \d/.test(p.days[1].count) || !p.days[1].line) throw new Error(`the list by day: ${JSON.stringify(p.days)}`);
+    await $('.nx-day-row [data-nx="back"]').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.length === 1, null, { timeout: T(10) }).catch(() => { throw new Error('Bring back did not bring the card back'); });
+    p = await panel();
+    if (p.days[1].done || !p.day) throw new Error(`after Bring back: ${JSON.stringify(p.days)}`);
+    // a row of the list opens its card, and the list by day gives way to the cards
+    await $('.nx-day-row').first().click();
+    await page.waitForFunction(() => { const q = window.__slNext.panel(); return !q.day && q.cards.some((x) => x.open); }, null, { timeout: T(5) }).catch(() => { throw new Error('a row of the list by day did not open its card'); });
+    // Delete, said yes to: the card and its change are gone
+    await $('.nx-card.open [data-nx="more"]').click();
+    await $('.nx-card.open .nx-menu [data-nx="delete"]').click();
+    await $('.nx-card.open [data-nx="yes"]').click();
+    await page.waitForFunction(() => window.__slNext.panel().cards.length === 0 && window.__stardustLive.state.threads.length === 0, null, { timeout: T(10) }).catch(() => { throw new Error('Delete did not remove the card'); });
+    if ((await hidden()) === 'none' || (await toasts()).length) throw new Error(`after Delete: the paragraph's display is ${await hidden()}, toasts ${JSON.stringify(await toasts())}`);
+  });
+
+  await step('the menu behind the title; the taste question waits for the panel, at the end of the list', async () => {
+    // (on the page of the step before: the panel open, no card)
+    const p0 = await panel();
+    if (!p0.open || p0.cards.length) throw new Error(`before: ${JSON.stringify({ open: p0.open, cards: p0.cards.length })}`);
+    await $('.nx-panel .nx-panel-title').click();
+    let p = await panel();
+    if (!p.menu || p.menu[0] !== 'This page' || p.menu[1] !== p.title || p.menu.at(-1) !== 'Changes stay with their page until they are saved.') throw new Error(`behind the title: ${JSON.stringify(p.menu)}`);
+    await page.mouse.move(720, 40);
+    await nowhere();
+    await page.keyboard.press('Escape');
+    p = await panel();
+    if (p.menu || !p.open) throw new Error(`Escape with the menu open: ${JSON.stringify({ menu: p.menu, open: p.open })}`);
+    // a request, so that the list has a card of the page's own
+    const tid = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
+    await shut();
+    // the taste question (the server's, stood in for): asked while the panel is closed, it does not open the panel and no ask
+    // takes its words
+    const answers = [];
+    await page.route(`${API}/api/memory/taste`, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ questions: [{ key: 'smoke-card', says: 'Which of these is more yours?', options: [{ id: 'calm', title: 'Calm', sub: 'Few colours' }, { id: 'neither', title: 'Neither' }] }] }) }));
+    await page.route(`${API}/api/memory/taste/answer`, (r) => { answers.push(r.request().postDataJSON()); return r.fulfill({ contentType: 'application/json', body: '{}' }); });
+    try {
+      await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:tq:')) sessionStorage.removeItem(k); window.__slMemory.ask(); });
+      await page.waitForTimeout(3300);
+      p = await panel();
+      if (p.open || p.cards.some((c) => c.kind === 'question') || /own words/.test((await ask()).words)) throw new Error(`the taste question with the panel closed: ${JSON.stringify({ open: p.open, kinds: p.cards.map((c) => c.kind), ask: (await ask()).words })}`);
+      // the panel opened by C: the question is the last card, tagged "Your taste", with no number, folded
+      await page.mouse.move(720, 40);
+      await nowhere();
+      await page.keyboard.press('c');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.kind === 'question'), null, { timeout: T(5) }).catch(() => { throw new Error('the taste question is not in the list once the panel is open'); });
+      p = await panel();
+      const q = p.cards.at(-1);
+      if (p.cards.length !== 2 || q.own !== 'taste' || q.kind !== 'question' || q.n || q.open || q.tag !== 'Your taste' || q.line !== 'Which of these is more yours?' || (await marks()).some((m) => m.id === 'taste')) throw new Error(`the taste question's card: ${JSON.stringify({ cards: p.cards.length, own: q.own, kind: q.kind, n: q.n, open: q.open, tag: q.tag, line: q.line })}`);
+      await $('.nx-card.folded[data-kind="question"]').click();
+      const c = await cardOf();
+      if (c.tag !== 'Your taste · waiting for you' || c.options.length !== 2 || filled(c).join('|') !== 'Go on' || /own words/.test((await ask()).words)) throw new Error(`the taste question, open: ${JSON.stringify({ tag: c.tag, options: c.options, buttons: c.buttons, ask: (await ask()).words })}`);
+      await oneFilled('the taste question open');
+      // answered in its card: kept by the server, and the card is gone
+      await $('.nx-card.open .nx-q-opt').last().click();
+      await page.waitForFunction(() => !window.__slNext.panel().cards.some((x) => x.own), null, { timeout: T(5) }).catch(() => { throw new Error('the taste question stayed after its answer'); });
+      if (answers.length !== 1 || answers[0].key !== 'smoke-card' || answers[0].pick !== 'neither') throw new Error(`the taste answer sent: ${JSON.stringify(answers)}`);
+    } finally {
+      await page.unroute(`${API}/api/memory/taste`);
+      await page.unroute(`${API}/api/memory/taste/answer`);
+    }
+  });
+
+  await step('what an add-on says is said in the card; a card on the toolbar takes the ask away; words typed at a part go to its card', async () => {
+    await line('/line-o');
+    // an add-on registered here keeps the kit
+    await page.evaluate(() => { window.Stardust.use({ name: 'smoke-say', setup: (kit) => { window.__sayKit = kit; return {}; } }); });
+    const tid = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id] && window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), tid, { timeout: T(60) });
+    const say = (o, ms) => page.evaluate(([id, what, t]) => { window.__sayKit.say(id, what, t); }, [tid, o, ms ?? null]);
+    // a line of work: the card's live line, a spinner in the tag and in its twin
+    await say({ work: 'Opening in the other tool…' }, 60000);
+    let c = await twins('a line of work');
+    if (c.live.join('|') !== 'Opening in the other tool…' || !(await $('.nx-card.open .nx-twin .nx-spin').count()) || (await toasts()).length) throw new Error(`a line of work: ${JSON.stringify({ live: c.live, spinner: await $('.nx-card.open .nx-twin .nx-spin').count(), toasts: await toasts() })}`);
+    // a result: what was done, its lines, a sentence (markup in it is text); the live line ends
+    await say({ did: 'Opened there', lines: ['Layers\u00a03 → 5'], note: 'Edits there show <i>here</i>.' });
+    c = await cardOf();
+    if (c.live.length || c.told.join('|') !== 'Opened there|Layers 3 → 5|Edits there show <i>here</i>.' || (await $('.nx-told i').count())) throw new Error(`a result: ${JSON.stringify({ live: c.live, told: c.told })}`);
+    // one small line: the card's grey line
+    await say('One small line');
+    c = await cardOf();
+    if (c.grey !== 'One small line' || c.greys !== 1) throw new Error(`one small line: ${JSON.stringify({ grey: c.grey, greys: c.greys })}`);
+    // a failure with a way to try again: one filled button, which calls it
+    await page.evaluate((id) => { window.__sayKit.say(id, { failed: { what: 'The other tool did not open.', why: 'It is not running', again: () => { window.__again = (window.__again || 0) + 1; } } }); }, tid);
+    c = await twins('an add-on\'s failure');
+    if (c.kind !== 'failure' || c.need[0] !== 'The other tool did not open.' || filled(c).join('|') !== 'Try again' || words(c).includes('Change the words')) throw new Error(`an add-on's failure: ${JSON.stringify({ kind: c.kind, need: c.need, buttons: c.buttons })}`);
+    await $('.nx-card.open [data-nx="again"]').click();
+    await page.waitForFunction(() => window.__again === 1 && window.__slNext.panel().cards.some((x) => x.open && x.kind === 'change'), null, { timeout: T(5) }).catch(() => { throw new Error('Try again did not call the add-on\'s way to try again'); });
+    if ((await toasts()).length) throw new Error(`toasts while the card was told: ${JSON.stringify(await toasts())}`);
+    // a comment that is not on this page: today's toast
+    await page.evaluate(() => { window.__sayKit.say('t_nowhere', { note: 'Said to no card' }, 4000); });
+    if ((await toasts()).join('|') !== 'Said to no card') throw new Error(`said to no card: ${JSON.stringify(await toasts())}`);
+    // a card that comes to the toolbar (a start card): with the panel open and no card open the ask gives way, and comes back
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__stardustLive.state.open && window.__slNext.ask().at === 'panel', null, { timeout: T(5) });
+    await page.evaluate(() => { window.__sayKit.startCard('<p>A card on the toolbar</p>'); });
+    await page.waitForFunction(() => window.__slNext.ask().n === 0, null, { timeout: T(5) }).catch(async () => { throw new Error(`with a start card on the toolbar and the panel open the ask is still there: ${JSON.stringify(await ask())}`); });
+    await page.evaluate(() => { window.__sayKit.startCard(''); });
+    await page.waitForFunction(() => window.__slNext.ask().at === 'panel', null, { timeout: T(5) }).catch(() => { throw new Error('the ask did not come back when the start card went'); });
+    // words typed at a part that has a card, then the Comments button with the mouse: they are in the ask of that part's card
+    await shut();
+    await choose(page.locator('.hero h1'));
+    await $('.nx-ask[data-at="part"] .nx-report').waitFor({ timeout: T(5) });
+    await $('.nx-ask textarea').fill('Typed at the part');
+    await $('.bar .cmt').click();
+    await $('.nx-panel.open').waitFor({ timeout: T(5) });
+    await page.waitForFunction(() => window.__slNext.ask().at === 'panel', null, { timeout: T(5) });
+    const a = await ask();
+    const o = await page.evaluate(() => window.__stardustLive.state.open);
+    if (a.text !== 'Typed at the part' || o !== tid) throw new Error(`words typed at a part that has a card, the panel opened with the mouse: ${JSON.stringify({ ask: a.text, open: o === tid })}`);
+    await $('.nx-ask textarea').fill('');
+  });
+
+  await step('a tool that is not here answers in a card of the page; a request with no answer says so; a switch the server does not keep', async () => {
+    await line('/line-q');
+    // a request with no part that names a tool Stardust does not have (act or ask's answer, stood in for): the answer is in a card
+    // of the overlay's own, tagged with the page's name, and the panel opens since a request was sent
+    await page.route(`${API}/api/ask/route`, (r) => { const b = r.request().postDataJSON(); if (b.where !== 'page') return r.continue(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ act: { output: 'tool', tool: 'sketchpad', name: 'Sketchpad', text: b.text } }) }); });
+    try {
+      await page.mouse.move(720, 40);
+      await send('Open the page in Sketchpad');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.own === 'page' && c.open), null, { timeout: T(10) }).catch(() => { throw new Error('what the tool said is not in a card of the page'); });
+      const p = await panel();
+      const c = p.cards[0];
+      if (!p.open || p.cards.length !== 1 || c.n || c.tag !== p.title || c.requests.join('|') !== 'Open the page in Sketchpad' || c.told.join('|') !== 'Sketchpad is not part of this Stardust.' || filled(c).length || (await toasts()).length || (await marks()).length) throw new Error(`the page's card: ${JSON.stringify({ open: p.open, cards: p.cards.length, n: c.n, tag: c.tag, title: p.title, requests: c.requests, told: c.told, toasts: await toasts(), marks: await marks() })}`);
+      // its cross takes it away
+      await $('.nx-card.open [data-nx="drop"]').click();
+      await page.waitForFunction(() => window.__slNext.panel().cards.length === 0, null, { timeout: T(5) }).catch(() => { throw new Error('the cross did not close the page\'s card'); });
+    } finally {
+      await page.unroute(`${API}/api/ask/route`);
+    }
+    // a request whose answer never comes (the stream ends with nothing): the card says so, and Send again sends it
+    await page.route(`${API}/api/reply`, (r) => r.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }));
+    let tid = null;
+    try {
+      await choose(page.locator('.hero h1'));
+      await send('Make it bolder');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'failure'), null, { timeout: T(15) }).catch(() => { throw new Error('a request with no answer is not said in its card'); });
+      tid = await openId();
+      const c = await twins('no answer');
+      if (c.need[0] !== 'No answer came.' || filled(c).join('|') !== 'Send again' || !/did not go$/.test(c.tag) || c.requests.join('|') !== 'Make it bolder') throw new Error(`no answer: ${JSON.stringify({ need: c.need, buttons: c.buttons, tag: c.tag, requests: c.requests })}`);
+    } finally {
+      await page.unroute(`${API}/api/reply`);
+    }
+    await $('.nx-card.open [data-nx="again"]').click();
+    await page.waitForFunction((id) => { const s = window.__stardustLive.state; return !s.working[id] && window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change' && c.values.length > 0); }, tid, { timeout: T(60) }).catch(() => { throw new Error('Send again did not send the request that had no answer'); });
+    let c = await cardOf();
+    if (c.requests.join('|') !== 'Make it bolder') throw new Error(`after Send again the card's requests are ${JSON.stringify(c.requests)}`);
+    // Undo while the server does not keep the switch: the page follows, and the card says "Not kept: …" in one small line
+    await page.route(`${API}/api/show`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The server said <no>' }) }));
+    try {
+      await $('.nx-card.open [data-nx="undo"]').click();
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((x) => x.open && /^Not kept: /.test(x.grey)), null, { timeout: T(10) }).catch(async () => { throw new Error(`a switch the server did not keep is not said in the card: ${JSON.stringify((await cardOf())?.grey)}`); });
+      c = await cardOf();
+      if (c.grey !== 'Not kept: The server said <no>' || c.greys !== 1 || (await toasts()).some((w) => /server said/.test(w))) throw new Error(`not kept: ${JSON.stringify({ grey: c.grey, greys: c.greys, toasts: await toasts() })}`);
+    } finally {
+      await page.unroute(`${API}/api/show`);
+    }
+  });
+
+  await step('no marks on a node', async () => {
+    // (part of run.mjs's step on a block's board; decision 24) a comment on a part inside a frame of a board: its card is in the
+    // panel, and no tag and no number lies over a frame
+    await page.goto(`${API}/blocks?sl-component=teaser`);
+    await tags(page);
+    await page.locator('.sl-cv-nav').waitFor({ timeout: T(15) });
+    await page.evaluate(() => window.__slTour?.end());
+    await page.waitForSelector('.sl-bd-node [data-block-name="teaser"] h2', { timeout: T(15) });
+    await page.waitForTimeout(600);
+    // (the request's answer is stood in for by one that does not go: the comment keeps its request, so its card has a number)
+    await page.route(`${API}/api/reply`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'Not now.' }) }));
+    let tid = null;
+    try {
+      tid = await page.evaluate(() => window.__slAsk(document.querySelector('.sl-bd-node [data-block-name="teaser"] h2'), 'Bolder').then((t) => t.id));
+      await page.waitForFunction((id) => !window.__stardustLive.state.working[id] && window.__slNext.panel().cards.some((c) => c.id === id && c.kind === 'failure'), tid, { timeout: T(30) }).catch(async () => { throw new Error(`the comment on a part of a frame has no card: ${JSON.stringify((await panel()).cards.map((c) => ({ id: c.id, kind: c.kind })))}`); });
+    } finally {
+      await page.unroute(`${API}/api/reply`);
+    }
+    const over = () => page.evaluate(() => {
+      const r = document.getElementById('stardust-host').shadowRoot;
+      const nodes = [...document.querySelectorAll('.sl-bd-node')].map((n) => n.getBoundingClientRect());
+      const hit = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(el).display !== 'none' && nodes.some((n) => b.right > n.left && b.left < n.right && b.bottom > n.top && b.top < n.bottom); };
+      return { nodes: nodes.length, marks: [...r.querySelectorAll('.nx-mark, .nx-pin, .nx-edge:not([hidden])')].filter(hit).map((el) => el.className), seen: window.__slNext.marks().filter((m) => m.seen || m.edge).length };
+    });
+    const p = await panel();
+    const c = p.cards.find((x) => x.id === tid);
+    let g = await over();
+    if (!p.open || !c.open || !c.n || !g.nodes || g.marks.length || g.seen) throw new Error(`a card open on a part of a frame: ${JSON.stringify({ panel: p.open, card: c.open, n: c.n, ...g })}`);
+    // folded too: no quiet number over the frame
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__stardustLive.state.open, null, { timeout: T(5) });
+    g = await over();
+    if (g.marks.length || g.seen) throw new Error(`a folded card on a part of a frame: ${JSON.stringify(g)}`);
+    // (the comment is deleted, so the board is left as it was found)
+    await $('.nx-card.folded').last().click();
+    await $('.nx-card.open [data-nx="more"]').click();
+    await $('.nx-card.open .nx-menu [data-nx="delete"]').click();
+    await $('.nx-card.open [data-nx="yes"]').click();
+    await page.waitForFunction((id) => !window.__stardustLive.state.threads.some((t) => t.id === id), tid, { timeout: T(10) }).catch(() => { throw new Error('the comment on the board was not deleted'); });
+    await shut();
+  });
+
+  await step("with the switch off, what a request says is today's toast, word for word", async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      await before(ctx, { __SL_API: API });
+      const p = await ctx.newPage();
+      watch(p, API, problems);
+      const $p = (q) => p.locator(`#stardust-host ${q}`);
+      await open(p, `${API}/line-p`);
+      await $p('.bar').waitFor({ timeout: T(15) });
+      const off = await p.evaluate(() => ({ ui: window.__stardustLive.ui, next: typeof window.__slNext, panel: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-panel, .nx-card').length }));
+      if (off.ui !== 'now' || off.next !== 'undefined' || off.panel) throw new Error(`the switch is not off: ${JSON.stringify(off)}`);
+      await p.evaluate(() => { window.Stardust.use({ name: 'smoke-say', setup: (kit) => { window.__sayKit = kit; return {}; } }); });
+      const tid = await p.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+      await p.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
+      const pid = await p.evaluate((id) => window.__stardustLive.state.threads.find((t) => t.id === id).entries.find((e) => e.proposal).proposal.id, tid);
+      // the last toast, once it shows these words
+      const toast = async (want, what) => {
+        await p.waitForFunction((w) => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.toastwrap .toast')].at(-1)?.textContent.trim() === w, want, { timeout: T(8) })
+          .catch(async () => { throw new Error(`${what}: the toast says ${JSON.stringify(await $p('.toastwrap .toast').evaluateAll((els) => els.map((el) => el.textContent.trim())))}, not "${want}"`); });
+      };
+      // the kit's say, each shape: the words as a toast
+      const say = (o, ms) => p.evaluate(([id, what, t]) => { window.__sayKit.say(id, what, t); }, [tid, o, ms ?? null]);
+      await say({ work: 'Opening in the other tool…' }, 60000);
+      await toast('Opening in the other tool…', 'a line of work');
+      await say({ did: 'Opened there', note: 'Edits there show here.' });
+      await toast('Edits there show here.', 'a result');
+      await say({ failed: 'It did not go' });
+      await toast('It did not go', 'a failure in words');
+      await say({ failed: { what: 'The other tool did not open.', why: 'It is not running.', now: 'Nothing is changed on the page.' } });
+      await toast('The other tool did not open. It is not running. Nothing is changed on the page.', 'a failure in parts');
+      await say({ note: 'The server said no', lead: 'Not kept' });
+      await toast('The server said no', 'a small line with its lead');
+      await say({ held: 'Words the comment holds' });
+      await toast('Words the comment holds', 'words the comment holds');
+      // the reply's own error (44), the switch that is not kept (49), a comment that cannot be saved (43): the server's words
+      await p.route(`${API}/api/reply`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The model did not answer' }) }));
+      await p.evaluate((id) => window.__slReply(id, 'Again').then(() => true), tid);
+      await toast('The model did not answer', "the reply's error");
+      await p.unroute(`${API}/api/reply`);
+      await p.route(`${API}/api/show`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'Not kept by the server' }) }));
+      await p.evaluate((id) => window.__sayKit.setShown({ [id]: false }), pid);
+      await toast('Not kept by the server', 'a switch the server did not keep');
+      await p.unroute(`${API}/api/show`);
+      await p.route(`${API}/api/threads`, (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The comment could not be kept.' }) }) : r.continue()));
+      await p.evaluate(() => { window.__slAsk(document.querySelector('.second h2'), 'Larger').catch(() => {}); });
+      await toast('The comment could not be kept.', 'a comment that cannot be saved');
+      await p.unroute(`${API}/api/threads`);
+    } finally {
+      await ctx.close();
+    }
   });
 }

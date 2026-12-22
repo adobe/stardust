@@ -12,7 +12,7 @@
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
 // billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
 // with a note that runs long: REPLY_LONG); the short calls around it
-// (suggestions, tuners, the thread's memory, a version's name) get answers of the right shape. /demo?direct is the demo page as a page whose
+// (suggestions, tuners, the thread's memory, a version's name, the part a request names, an answer to a question) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
@@ -28,14 +28,36 @@ export const REPLY_LONG = '<title>Lighter hero heading</title>\n<did>Made the he
 // keeps the earlier change as history, switched off. For the one line of undo (next.d/04c-undo-line.mjs)
 export const ASK_PLACE = 'in its place';
 export const REPLY_PLACE = '<title>Lighter hero heading</title>\n<did>Made the heading lighter</did>\n<note>Made the hero heading lighter, at weight 300, in place of the bolder one.</note>\n<replaces>c1</replaces>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 300; }"}]}</patch>';
+// A fourth answer, only for a request that holds the words ASK_HIDE ("Hide it for now", say): a change the check after it refuses (the
+// paragraph under the heading no longer shows). The check's repair asks with the same request, so it gets the same change, and what
+// the check found stays: a finding in the card (next.d/02b-card.mjs)
+export const ASK_HIDE = 'hide it for now';
+export const REPLY_HIDE = '<title>Hidden paragraph</title>\n<did>Hid the paragraph</did>\n<note>Hid the paragraph under the heading.</note>\n<patch>{"ops":[{"op":"style","css":".hero p { display: none; }"}]}</patch>';
 // what the designer asked now, as the reply's request says it to the model ("Designer now says: …", its first line)
 const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   return (/^Designer now says: (.*)$/m.exec(t) || [])[1] || ''; };
-const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : REPLY; };
+// A third answer, only for a request that holds the words ASK_MOVE ("…and show me on a phone", say): REPLY with one move before its note
+// (moves.mjs: the page at phone width). The server takes the move only from an overlay that says it runs moves (moves: true in the
+// reply's body); from any other the tag is dropped and the entry is REPLY's.
+export const ASK_MOVE = 'show me on a phone';
+export const REPLY_MOVE = REPLY.replace('<note>', '<move>{"move":"width","width":"phone","note":"Showed the page at phone width"}</move>\n<note>');
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : REPLY; };
+// An answer to a question (answer.mjs: the guide and what is known of the site in, JSON out): it rests on one section of the guide and
+// shows one place, the versions. Asked "where …", the server opens the place at once (show.now).
+export const ANSWER = '{"about":"docs","first":"In Versions, on the toolbar.","text":"Nothing is saved until you press Save to the site.","facts":[],"sources":["g:saving"],"show":{"move":"versions"}}';
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
-const short = (system) => { const s = JSON.stringify(system || '');
+// A part found from words (part.mjs: the page's parts in, numbered, one number out): the block named hero when the list has one, else
+// none; a request that holds the words ASK_NOWHERE ("make the price table that is not on this page bigger", say: the words must name a thing, or no call is made) finds none either. Asked only when a
+// request comes with the page and code found no part, which no step of today's interface does.
+export const ASK_NOWHERE = 'not on this page';
+const located = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  const hero = /^(\d+)\. block hero:/m.exec(t); const said = (/^The request: (.*)$/m.exec(t) || [])[1] || '';
+  return hero && !said.toLowerCase().includes(ASK_NOWHERE) ? `{"index": ${hero[1]}, "others": [], "page": false, "why": "the hero is the part named"}` : '{"index": null, "others": [], "page": false, "why": "no part fits"}'; };
+const short = (system, req) => { const s = JSON.stringify(system || '');
+  if (s.includes('typed a request about one part of a web page')) return located(req);
+  if (s.includes('answering a question from the person using it')) return ANSWER;
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
@@ -50,7 +72,7 @@ export const fake = { providers: { claude: { via: 'fake' } }, messages: {
       for (let i = 0; i < reply.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply.slice(i, i + 40) } };
       yield { type: 'content_block_stop', index: 1 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
     finalMessage: async () => message(replyTo(req)) }),
-  create: async (req) => message(short(req.system)) } };
+  create: async (req) => message(short(req.system, req)) } };
 
 export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
 

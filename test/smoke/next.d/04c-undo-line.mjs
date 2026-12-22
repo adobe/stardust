@@ -52,17 +52,23 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await p.evaluate(([id, tx]) => window.__slReply(id, tx).then(() => true), [tid, text]);
     await p.waitForFunction((id) => !window.__stardustLive.state.working[id], tid, { timeout: T(60) });
   };
-  // a slider moved in the card: today's row, one step to the right with the keyboard (one gesture)
+  // a slider moved in the card: its row in the open card of the panel (today's row in today's card where the switch is off), one
+  // step to the right with the keyboard (one gesture)
   const slide = async (p = page) => {
-    const s = inHost(p)('.card:not(.min) .tnf:not(.words) input.tns').first();
+    const s = inHost(p)(':is(.nx-card.open, .card:not(.min)) .tnf:not(.words) input.tns').first();
     await s.waitFor({ timeout: T(10) });
     await s.focus();
     await p.keyboard.press('ArrowRight');
     return s;
   };
-  // the person's own switch on a change: today's Show switch in today's card
+  // A switch on a change that is not the line's own: the new card has no Show switch (its Undo is the line's: a step taken back,
+  // which the card's own smoke holds), so the switch is the one an add-on has in its kit (setShown, as the Figma add-on's live
+  // switch): an add-on registered here keeps the kit
   const flip = async (pid, p = page) => {
-    await inHost(p)(`.card:not(.min) .acts .sh[data-show="${pid}"]`).first().click();
+    await p.evaluate((id) => {
+      if (!window.__lineKit) window.Stardust.use({ name: 'smoke-line', setup: (kit) => { window.__lineKit = kit; return {}; } });
+      return window.__lineKit.setShown({ [id]: false });
+    }, pid);
   };
   // words typed in place: a double click on the words, typed over, Enter
   const typeInPlace = async (sel, words, p = page) => {
@@ -459,7 +465,7 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await forth();
     await at(2, 0, 'Shift-Command-Z on the slider');
     // in the slider's own value field: the line's, and the field shows the value that came back
-    const field = $('.card:not(.min) .tnf:not(.words) .tnc input.ein').first();
+    const field = $('.nx-card.open .tnf:not(.words) .tnc input.ein').first();
     await field.focus();
     await back();
     await at(1, 1, "Command-Z in the slider's value field");
