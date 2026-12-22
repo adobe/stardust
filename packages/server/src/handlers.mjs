@@ -1458,7 +1458,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // The redesign project's drafts (draft.mjs, docs/REDESIGN.md): the site's draft design systems, kept in Stardust's store for everyone signed
   // in on the site (anyone may change them; pushing needs GitHub access). design/drafts → the list; design/draft { id } → one, with its files,
   // the CSS it drives and its versions; design/draft/new { name, from? } (from: a draft, for an alternative; else the site's design system as
-  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
+  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version, base? }; design/draft/rename
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
     const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
@@ -1467,7 +1467,13 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const keepSay = async (n, data) => { try { return await drafts.saveSay(site, id0(), n, data); } catch (er) { console.error('[say]', er?.message || er); return null; } };
     const id0 = () => String(body.id || '');
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
-    const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
+    // The version the caller saw (base, optional: design/draft/restore and design/draft/push/plan): given and not the draft's version,
+    // nothing is written or planned and the answer is 409 with the draft's version ({ error, version }), for the caller to read the
+    // draft and ask again. Not given (an overlay of before, today's interface), nothing is asked of it. A base is a version's number,
+    // or its digits; null is none given.
+    const baseOf = () => (body.base == null ? null : typeof body.base === 'number' ? body.base : typeof body.base === 'string' && /^\d{1,9}$/.test(body.base) ? Number(body.base) : NaN);
+    const movedOn = (d) => { const b = baseOf(); return b === null || b === d.version ? null : { error: `The draft has changed since you saw it: it is at version ${d.version}.`, status: 409, moved: d.version }; };
+    const done = (r) => (r.error ? (r.moved ? { status: 409, body: { error: r.error, version: r.moved } } : err(r.error, r.status || 400)) : null);
     try {
       if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
@@ -1529,14 +1535,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       // Pushed (push.mjs; decisions 15, 18, 23): with GitHub access to the site (the site's memory's check), the draft to a design branch: its
       // design/, the CSS it drives added to the site's stylesheets, the approved examples as design/examples/<page type>.html; written by the
       // extension's background after its card (or a deployment's server), then told here (design/draft/pushed). design/draft/prompt: the
-      // prompt for the whole-site run with the stardust skills, filled with the project's facts
+      // prompt for the whole-site run with the stardust skills, filled with the project's facts. design/draft/push/plan { id, base? }
       if (route === 'design/draft/push/plan' || route === 'design/draft/pushed' || route === 'design/draft/prompt') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
         const approved = (await drafts.pages(site, id)).filter((m) => m.status === 'approved' && m.type); const branch = siteBranchOf(e, `design ${d.name}`)?.branch;
         if (route === 'design/draft/prompt') { let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last?.branch || branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
         const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
-        if (route === 'design/draft/push/plan') { const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+        // (base: the plan is of the version the caller saw, or none is made; the push writes the plan's files and reads nothing else, so
+        // what is written is that version. The record of a push, design/draft/pushed, takes no base: what was written is kept)
+        if (route === 'design/draft/push/plan') { const no = movedOn(d); if (no) return done(no); const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
           return ok({ name: d.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (String(body.branch || '') !== branch || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
         const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
@@ -1575,7 +1583,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); if (r.error) return done(r);
         await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(body.note), on: sayOn(body.on), say: '', said: saidLines(r.said), values: r.values, hand: true });
         return ok({ ...shown(r.draft), said: r.said, values: r.values, n: r.draft.version }); }
-      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
+      // (base: checked on the very draft the version is made on, so a change that lands between the two is seen: the second of two at once is told)
+      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => movedOn(d) || restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
       if (route === 'design/draft/rename') { const name = designName(body.name); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
       if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
     } catch (er) { return err(clip(er?.message || er, 300), er?.status || 500); }
@@ -1657,7 +1666,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ decisions, ledger: ledger({ threads, decisions, views, current }), site: await siteMemory(ctx, page, url, block), siteChanges: siteChangesText(await siteChanges(ctx, url), pid) }); }
   // Act or ask (intake.mjs): any input read, and either acted on (the output that is clear, what was assumed) or one question asked; an
   // answer (answer: { key, id }) is recorded with its question (records, action question) and not asked again where it holds
-  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [] });
+  // (A request of the new interface is read outside its quoted words: what is quoted is what the person points at, intake.mjs outside.
+  // It is one whose body says outsideQuotes: true (wherever it was asked, whatever is selected: the same mark as the suggested
+  // actions'), or that comes with the page (page: { outline, index }: only the new interface sends it, at full size with nothing
+  // selected). Either one. With neither it is a request of today's interface: read whole as before, and answered as before)
+  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [], outsideQuotes: body.outsideQuotes === true || (!!body.page && typeof body.page === 'object') });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
     const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
@@ -1758,7 +1771,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     }
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
+    // (outsideQuotes: true in the body: an action's words are routed outside their quoted words, as ask/route reads a request of the
+    // new interface, by the same mark. Nothing else in these three bodies tells the interfaces apart: without it, as before)
+    const routeOf = (text) => decide(readInput({ text, outsideQuotes: body.outsideQuotes === true }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
     // (an issue is pinned to its section: the read that found it kept which block that section holds)
     const reads = await Promise.all(['mobile', 'desktop'].map((d) => ctx.store.get(`optelread:${sp(ctx, pid)}:${d}`).catch(() => null))); const blockAtSel = (t) => reads[(t.device || 'mobile') === 'desktop' ? 1 : 0]?.sections?.find((x) => x.sel && x.sel === t.selector)?.block || '';
     const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '', block: blockAtSel(t) }));
