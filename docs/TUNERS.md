@@ -1,12 +1,14 @@
-# Tuners: a request first, then the right properties to tune it by hand
+# Tuners: the right properties to tune by hand, after a request or on their own
 
 The designer asks for a change in words; Stardust makes it; the thread then offers the handful of properties that matter for that change,
 each tunable by hand (drag, typed number, ↑ ↓), applied live, refining the same change. The overlay side is the `tuners` section of
 `packages/overlay/src/overlay.js`; the server side is `tunerStep` in `handlers.mjs` and `tunersFor` / `tunerList` in `llm.mjs`.
 
 ## Principles
-1. **A request first, always.** Tuners come after a request in the thread, for a change ("make the title bigger") or for tuners only ("let
-   me tune the spacing"), never from a bare selection.
+1. **A request first, or the quick edit.** Tuners come after a request in the thread, for a change ("make the title bigger") or for tuners
+   only ("let me tune the spacing"). In the new interface (behind the switch, `NEXT.md`) a designer can also press the quick edit on a
+   selected part: Stardust then picks the tuners from what the part is and holds, with no request (see "The quick edit"). Today's
+   interface still offers none from a bare selection.
 2. **The model picks the tuners.** After Stardust's answer a second call (the `stardust.tuners` task, low effort, no thinking) decides which
    properties make the most sense to tune *that* change on *that* part: not merely what changed, possibly fewer, possibly related ones
    (line-height with font-size, gap with padding). Each tuner carries its own selector, which may differ from the pinned element (a card
@@ -85,6 +87,8 @@ itself) is measured with transitions on.
 The reply prompt says what a tuner can be (a number or a colour on a CSS property; never easing, words, images, order or a script's
 behaviour) and tells the designer when nothing can be tuned. The tuner step then returns a reason, or the properties it had to drop, kept as
 the entry's `tunote` and rendered where the tuners would be ("No tuner for easing: not a number or a colour"). An empty set is never silent.
+The quick edit is never silent either: with nothing to tune on a part the card says why, in the model's sentence or "Nothing here can
+be tuned by hand: ask for a change in words."
 
 ## The reach switched on a card with a change
 Switching the reach (see `PROMPT-SCOPE-LEVELS.md`) on a card that already has a change makes the change again at the new reach: the thread
@@ -97,6 +101,20 @@ One pending save per entry, sent in order per thread, flushed before a request a
 take the passcode like `reply` and keep only ops the server already holds for that change or ones that pass allow-lists (`cleanOps`,
 `cleanHtml`, `cleanCss` in `handlers.mjs`): a style with plain layout at-rules, words as inline tags with known attributes, an image's
 `src`/`srcset` as web addresses. The tuner step has 12 s and writes "The tuners could not be worked out this time" when it fails.
+
+## The quick edit (the new interface)
+The ask at a part has a quick edit button while the part has no tuners (at the part, and in its card). Pressed, the overlay posts
+`POST /api/tune/offer` with the part's name, HTML and CSS and the reach. One model call (the `stardust.tuners` task, its own prompt,
+`QUICK_SYSTEM` in `llm.mjs`) picks at most six properties a designer most often adjusts by hand on a part of that kind; the list goes
+through `tunerList`. With no model, a failure or more than 8 s, the list comes from code (words: size, weight, line height, colour; a
+picture: zoom and position; a box: padding, gap, radius, background). Nothing is stored: the set lives on a draft comment in the browser.
+The first gesture saves the comment, adds an entry of Stardust's with `kind: 'hand'`, and keeps the set through `proposal/tune`, as words
+typed in place do. A part left with nothing moved leaves no comment.
+
+The overlay holds what it is offered to the part: a tuner whose selector matches nothing, or matches anything outside the part, is left
+out (the part's markup is what the model read, and a page can talk it into another selector). The framing of a picture (its zoom, its
+place by `translate`) is offered only where the frame around the picture clips: a request's change sets the clip when the frame has none,
+and the quick edit has no change to set it in. A tuner's label and its reason are drawn as text.
 
 ## By hand (the new interface)
 Behind the switch (`NEXT.md`), a tuner moved by hand, words typed in place and a picture dropped on a picture are the same thing: a tuner

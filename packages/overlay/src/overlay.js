@@ -892,7 +892,7 @@
 
   // a new comment with nothing in it goes when the designer moves on; one with words or attachments waiting stays, and one whose Edit panel is open
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
-  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
+  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && (!t.entries.length || (NEXT && nxQuickIdle(t))) && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
   async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
@@ -4283,7 +4283,7 @@
   const tnSwap = (t, items) => items.map((u) => { const e = tnOwner(t, u.key); const tn = e?.tuners.find((x) => tnKey(x) === u.key); if (!tn) return u; const cur = { value: tn.value, token: tn.token || null }; tn.value = u.prev.value; if (u.prev.token) tn.token = u.prev.token; else delete tn.token; tnApply(t, e); tnSched(t, e); return { key: u.key, prev: cur }; });
   function tnUndo(t) { const T = TN[t.id]; const g = T?.undo.pop(); if (!g) return false; T.redo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
   function tnRedo(t) { const T = TN[t.id]; const g = T?.redo.pop(); if (!g) return false; T.undo.push(tnSwap(t, [...g].reverse())); tnRefresh(t); return true; }
-  const tnSched = (t, e) => { const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
+  const tnSched = (t, e) => { if (NEXT && nxQuickSched(t, e)) return; const T = tnOf(t); T.dirty.set(e.id, (T.dirty.get(e.id) || 0) + 1); clearTimeout(T.timers[e.id]); T.timers[e.id] = setTimeout(() => { delete T.timers[e.id]; tnKeep(t, e.id); }, 700); };
   // the saves that are waiting go now: before a request (Stardust reads the thread), and when the page is left (kept alive past the unload)
   function tnFlush(t, leaving) { const T = TN[t.id]; if (!T) return Promise.resolve(); const ids = Object.keys(T.timers); for (const id of ids) { clearTimeout(T.timers[id]); delete T.timers[id]; } return Promise.all(ids.map((id) => tnKeep(t, id, leaving).catch(() => {}))); }
   addEventListener('pagehide', () => { for (const t of S.threads || []) if (TN[t.id]) { tnScrubOff(t); tnFlush(t, true); } });
@@ -7992,6 +7992,11 @@ ${FD_CSS}
     :host([data-ui="next"]) .tnh .chip.nx-w{font-weight:800}
 
     /* next: the quick edit */
+    /* its icon in the ask, after the words and before the reach and send: two sliders, in the ask's 30 px button; lit while pressed, as the ask's other
+       buttons are while their list is open (the box ground with an inset line). The dots of the icon are solid, in its ink */
+    :host([data-ui="next"]) .nx-ask-row .nx-quick{--sl-bar:currentColor}
+    :host([data-ui="next"]) .nx-ask-row .nx-quick:active{background:var(--nx-box);box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-ask-row .nx-quick[hidden]{display:none}
 
     /* next: more to tune */
 
@@ -8276,6 +8281,7 @@ ${FD_CSS}
       // one sentence under the words: a request that did not go, files still being read (gone once they are read), or why the last file was refused
       if (A.note?.wait && !pend && !(CV.page && PV.know?.()?.pending)) A.note = null;
       const n = A.note && A.note.key === A.key ? A.note : no.length ? { text: no.at(-1).text, alert: true } : null; const nsig = n ? `${n.alert ? '!' : ''}${n.text}` : ''; if (was.note !== nsig) { was.note = nsig; note.hidden = !n; note.innerHTML = n ? `${n.alert ? bdSvg('alert') : ''}<span>${esc(n.text)}</span>` : ''; }
+      nxEach('ask:drawn', el, at, t);
       place(); };
     // a file that cannot be taken (a kind that cannot be read, too large, an upload that failed) is said in the ask, never in a toast:
     // its label stays, struck through, with the sentence under the words, until attach is used again or its × is pressed
@@ -9091,6 +9097,7 @@ ${FD_CSS}
     const A = { e, off: !!e && !on, did: e?.did ? String(e.did) : '', lines: lines.slice(0, 4), more: Math.max(0, lines.length - 4), note: e ? String(e.text || '') : '', plain, grey: '' };
     A.grey = nxGrey(t, A);
     nxHandAnswer(t, A);
+    nxQuickAnswer(t, A);
     return A;
   }
   function nxAnswer(t, A = nxAnswerOf(t)) {
@@ -12338,6 +12345,352 @@ ${FD_CSS}
   };
 
   /* ---------- next: the quick edit ---------- */
+  // Step 4 (docs/NEXT.md, "the quick edit"). A part is tuned with no request. The ask has an icon while it has one part with no
+  // sliders yet (nxQuickPart; never above the toolbar: there is no part). Pressed (nxQuick), the part becomes a draft comment as a
+  // request would make it, with one entry that only this browser holds ({ quick: true, kind: 'hand', tuners: [] }), the panel opens
+  // on its card, and the server is asked once what a designer most often adjusts by hand on a part like this (tune/offer: nothing is
+  // stored there). While it chooses, the card has one live line, the tag a spinner, and the ask's send is Stop (the answer of a call
+  // that was stopped, or whose card is gone, is ignored). The answer's sliders are filled from the page (tnFill); one that matches
+  // nothing, that matches outside the part, or that would frame a picture whose frame does not clip is left out. Then the card shows
+  // the sliders at the page's own values and one grey line; with nothing to tune it says why. Nothing is stored until the first
+  // gesture: when it ends (tnSched's seam) the draft is saved, an entry of kind hand is added to it, the set and its change move
+  // onto that entry, the comment's stack and its steps on the line follow the new id, and the set is kept as any tuning is
+  // (nxQuickKeep). A part left with nothing moved leaves no card (dropDrafts' seam: nxQuickIdle).
+  // The state is on the entry itself: choosing while the call runs, keeping while its first keep runs, kept once it moved to a stored
+  // entry. NX.quick.of keeps, for each comment, the set it was last given, for the one case where the draft is saved by someone
+  // else before a slider moved (words typed in place, a dropped picture): the sliders then join the entry made for that change
+  NX.quick = { of: new WeakMap() };
+  const NX_QUICK_READY = 'Nothing is changed yet. Move a handle on the page or a slider here, or ask.';
+  const NX_QUICK_NONE = 'Nothing here can be tuned by hand: ask for a change in words.';
+  const NX_QUICK_LOST = 'The quick edit did not answer. Press it again, or ask for a change in words.';
+  const NX_QUICK_WORK = 'Choosing what to tune here…';
+  // the entry of a comment that holds a quick set not stored yet
+  function nxQuickEntry(t) {
+    return (t?.entries || []).find((e) => e.quick && !e.kept) || null;
+  }
+  // 'choosing' while the call runs, 'ready' while the sliders wait for the first gesture, else 'idle'
+  function nxQuickState(t) {
+    const e = nxQuickEntry(t);
+    if (!e) return 'idle';
+    if (e.choosing) return 'choosing';
+    return e.tuners.length && !e.proposal ? 'ready' : 'idle';
+  }
+  // a draft that holds nothing but a quick set nobody moved: it counts as empty (dropDrafts)
+  function nxQuickIdle(t) {
+    return !!t && t.entries.length > 0 && t.entries.every((e) => e.quick && !e.kept && !e.proposal && !e.keeping);
+  }
+  // The part the quick edit is offered on, for the ask at `at` (in a card: of the comment t); null where it is not offered: above
+  // the toolbar, on a touch screen, on a board, on the page itself, on a request about several parts, on a card that works, asks or
+  // failed, and wherever the part has sliders already
+  function nxQuickPart(at, t) {
+    if (!NEXT || forwardedOut || TOUCH() || CV.on) return null;
+    let el = null;
+    if (at === 'part') {
+      const has = NX.ask.has;
+      if (NX.ask.parts.length) return null;
+      if (has && (tnEntry(has) || nxQuickEntry(has) || !/^(plain|change)$/.test(nxKind(has)))) return null;
+      el = XR.level?.el || null;
+    } else if (at === 'panel' && t) {
+      if (t.own || isDock(t) || t.selectors?.length > 1) return null;
+      if (tnEntry(t) || nxQuickEntry(t) || !/^(plain|change)$/.test(nxKind(t))) return null;
+      el = targetOf(t);
+    }
+    if (!el || !el.isConnected || ours(el) || nxPageEl(el)) return null;
+    return el;
+  }
+  // a slider as the server offers it, read again here: a number or a colour on one selector, nothing else (words, a picture and a
+  // keyword never come from an offer). Its label and its why are plain text and are only ever drawn as text
+  function nxQuickShape(x) {
+    if (!x || typeof x !== 'object') return null;
+    const selector = String(x.selector || '').trim();
+    const property = String(x.property || '').trim().toLowerCase();
+    if (!selector || selector.length > 600 || /[{};]/.test(selector) || !/^[a-z-]{2,40}$/.test(property)) return null;
+    if (x.kind && x.kind !== 'color') return null;
+    const color = x.kind === 'color' || /color$|^(fill|stroke)$/.test(property);
+    const min = Number(x.min);
+    const max = Number(x.max);
+    const step = Number(x.step);
+    if (!color && !(Number.isFinite(min) && Number.isFinite(max) && step > 0 && max > min)) return null;
+    const label = String(x.label || property.replace(/-/g, ' ')).slice(0, 40);
+    const why = String(x.why || '').slice(0, 160);
+    if (color) return { label, selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why, value: null, from: null };
+    return { label, selector, property, unit: String(x.unit || '').slice(0, 4), min, max, step, why, value: null, from: null };
+  }
+  // A slider's selector is held to the part: it must match something in the part, and nothing outside it (the part's markup is what
+  // the server read, and a page can talk a model into `body`). At a wider reach what it matches outside the part must be in another
+  // block of the reach's name; at the site's reach it must not be something the part is in
+  function nxQuickInPart(sel, part, rc) {
+    let all = [];
+    try {
+      all = [...document.querySelectorAll(tnPlain(sel))].filter((x) => !ours(x));
+    } catch {
+      return false;
+    }
+    const inside = (x) => x === part || part.contains(x);
+    if (!all.some(inside)) return false;
+    if (rc.level === 'element') return all.every(inside);
+    if (rc.block) return all.every((x) => inside(x) || !!x.closest(`.${CSS.escape(rc.block)}`));
+    return all.every((x) => inside(x) || !x.contains(part));
+  }
+  // The framing of a picture (its zoom, its place) needs a frame that clips: a request's change sets the clip when the frame has
+  // none, and the quick edit has no change. The frame is the nearest thing around the picture that is a box of its own
+  function nxQuickClips(el) {
+    let f = el.parentElement;
+    while (f && f !== document.body && /^(inline|contents)$/.test(getComputedStyle(f).display)) f = f.parentElement;
+    if (!f || f === document.body || f === document.documentElement) return false;
+    const cs = getComputedStyle(f);
+    return cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+  }
+  // the offer's sliders that this part takes, each at the page's own value; the same property on the same element is one slider
+  function nxQuickFill(t, list) {
+    const part = targetOf(t);
+    const rc = reachOf(t);
+    const out = [];
+    const seen = new Set();
+    if (!part) return out;
+    for (const x of Array.isArray(list) ? list.slice(0, 6) : []) {
+      const tn = nxQuickShape(x);
+      if (!tn || !nxQuickInPart(tn.selector, part, rc)) continue;
+      if (!tnFill(tn, null)) continue;
+      const el = tnEl(tn.selector);
+      if (!el) continue;
+      if ((tn.property === 'scale' || /^translate-/.test(tn.property)) && !nxQuickClips(el)) continue;
+      const k = `${tn.property}|${selectorFor(el)}|${tnState(tn.selector) ? 'state' : ''}${tnPseudo(tn.selector)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(tn);
+    }
+    return out;
+  }
+  // the call is over, or is no longer waited for: the card's live line ends
+  function nxQuickQuiet(t) {
+    if (NX.live[t.id]?.text === NX_QUICK_WORK) nxTell(t, { work: '' });
+  }
+  // The quick edit pressed. At a part the part becomes a comment first (the one it has, or a draft as a request makes it: nxAskThread),
+  // the words typed there go with it, and the panel opens on its card. A promise of the comment, or of null where it is not offered
+  async function nxQuick() {
+    const A = NX.ask;
+    const at = A.at;
+    let t = at === 'panel' ? A.el?._nx?.t || null : null;
+    if (!nxQuickPart(at, t)) return null;
+    if (at === 'part') {
+      const typed = XR.card?._nx?.ta.value || '';
+      const has = A.has;
+      t = has ? nxAskHas() : await nxAskThread();
+      if (!t || forwardedOut) return null;
+      nxPanelOpen('quick');
+      if (has && !nxIsOpen(t)) nxOpen(t);
+      const c = cardNodes.get(t.id)?.el;
+      const box = c?.querySelector('.reply textarea');
+      if (box && typed.trim() && !box.value) {
+        box.value = typed;
+        c._upd?.();
+      }
+    }
+    const el = targetOf(t);
+    if (!el || nxQuickEntry(t)) return null;
+    const e = { id: `q${edRand()}`, author: 'stardust', kind: 'hand', quick: true, choosing: true, tuners: [], at: new Date().toISOString() };
+    t.entries.push(e);
+    NX.quick.of.set(t, e);
+    track('quick', { what: 'asked', at });
+    nxTell(t, { work: NX_QUICK_WORK });
+    const rc = reachOf(t);
+    const html = (el.outerHTML.length > 8000 ? compactHtml(el) : el.outerHTML).slice(0, 8000);
+    const css = cssPack(el, 4000, blocksIn(el)).css;
+    let r = null;
+    try {
+      r = await api('tune/offer', { part: nxPart(t).full, selector: t.selector, html, css, ...(rc.level !== 'element' ? { reach: rc } : {}) });
+    } catch (err) {
+      r = { error: String(err?.message || err) };
+    }
+    if (forwardedOut) return null;
+    /* (stopped, or its card is gone: the answer is not looked at) */
+    if (!e.choosing || !S.threads.includes(t) || !t.entries.includes(e)) return null;
+    delete e.choosing;
+    nxQuickQuiet(t);
+    if (!r || r.error || !Array.isArray(r.tuners)) {
+      t.entries = t.entries.filter((x) => x !== e);
+      NX.quick.of.delete(t);
+      track('quick', { what: 'failed' });
+      nxTell(t, NX_QUICK_LOST);
+      return t;
+    }
+    e.tuners = nxQuickFill(t, r.tuners);
+    if (!e.tuners.length) e.tunote = (r.tuners.length ? '' : String(r.tunote || '').slice(0, 200)) || NX_QUICK_NONE;
+    track('quick', { what: e.tuners.length ? 'offered' : 'none', n: e.tuners.length, dropped: r.tuners.length - e.tuners.length, from: r.from === 'code' ? 'code' : 'model', props: e.tuners.map((x) => x.property).join(',') });
+    render();
+    return t;
+  }
+  // Stop, while it chooses: the entry goes, and the card is the empty draft a click on the part makes (the ask keeps its words)
+  function nxQuickStop(t) {
+    const e = nxQuickEntry(t);
+    if (!e?.choosing) return false;
+    delete e.choosing;
+    t.entries = t.entries.filter((x) => x !== e);
+    NX.quick.of.delete(t);
+    track('quick', { what: 'stopped' });
+    nxQuickQuiet(t);
+    render();
+    return true;
+  }
+  // a request was sent on the comment: a set nobody moved does not outlive it (the request's answer brings its own sliders)
+  function nxQuickDrop(t) {
+    const e = NX.quick.of.get(t);
+    if (!e || e.proposal || e.keeping || e.kept) return;
+    delete e.choosing;
+    NX.quick.of.delete(t);
+    if (t.entries.includes(e)) t.entries = t.entries.filter((x) => x !== e);
+    nxQuickQuiet(t);
+  }
+  // The first keep of a quick set, when its first gesture ends: the draft is saved (it gets its real id, and the server's entries:
+  // none), the comment's stack and its steps on the line follow the id, an entry of kind hand is added as words typed in place add
+  // one, and the set with the change the gesture made moves onto it. From there it is kept as any tuning (tnSched). A gesture that
+  // ends while this runs is on the same sliders and is kept with them; a save that fails is said in the card and tried again at
+  // the next gesture
+  async function nxQuickKeep(t, e) {
+    if (e.keeping || e.kept) return;
+    e.keeping = true;
+    const old = t.id;
+    if (NX.said[old]?.text === NX_QUICK_LOST) delete NX.said[old];
+    try {
+      if (!(await saveDraft(t))) return;
+      if (forwardedOut) return;
+      if (t.id !== old) nxLineRekey(old, t.id);
+      if (!t.entries.includes(e)) t.entries.push(e);
+      let r = null;
+      try {
+        r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] });
+      } catch (err) {
+        r = { error: String(err?.message || err) };
+      }
+      if (forwardedOut) return;
+      const holder = [...(r?.thread?.entries || [])].reverse().find((x) => x.author === 'stardust' && x.kind === 'hand' && !x.tuners?.length && !x.proposal) || null;
+      if (!holder) {
+        nxTell(t, { note: r?.error || 'the card could not be saved', lead: 'Not kept', under: 'sliders' }, 4000);
+        return;
+      }
+      holder.tuners = e.tuners;
+      if (e.proposal) holder.proposal = e.proposal;
+      e.kept = true;
+      NX.quick.of.delete(t);
+      tnAdopt(t, r.thread);
+      track('quick', { what: 'kept', n: holder.tuners.length });
+      render();
+      tnSched(t, holder);
+    } finally {
+      e.keeping = false;
+    }
+  }
+  // tnSched's seam. True when the save is the quick edit's own (the first keep). Else, where the comment was saved by a change made
+  // another way before any slider moved (words typed in place, a dropped picture: tnThreadFor saves the draft and adds the entry),
+  // the sliders nobody moved join that entry's set, so the card keeps its rows and the part its handles
+  function nxQuickSched(t, e) {
+    if (e.quick && !e.kept) {
+      nxQuickKeep(t, e);
+      return true;
+    }
+    const q = NX.quick.of.get(t);
+    if (!q || q === e || q.kept || q.keeping || q.proposal || t.entries.includes(q) || !nxHandHolder(e) || !e.tuners) return false;
+    for (const tn of q.tuners) {
+      if (!e.tuners.some((x) => tnKey(x) === tnKey(tn))) e.tuners.push(tn);
+    }
+    q.kept = true;
+    NX.quick.of.delete(t);
+    return false;
+  }
+  // The card's grey line for a quick set (nxAnswerOf, after the hand's own): while nothing is moved, what to do; with nothing to
+  // tune, why. A card that already says something keeps it
+  function nxQuickAnswer(t, A) {
+    const e = nxQuickEntry(t);
+    if (!e || e.choosing || e.proposal) return;
+    if (e.tuners.length) {
+      if (!A.e && !A.grey) A.grey = NX_QUICK_READY;
+      return;
+    }
+    const why = String(e.tunote || NX_QUICK_NONE);
+    if (!A.grey.includes(why)) A.grey = [A.grey, why].filter(Boolean).join(' ');
+  }
+  // The ask, each time it is drawn (the seam at the end of its draw): the icon after the words, before the reach and send, while the
+  // quick edit is offered there (attach, an add-on's tool and the words keep their places: step 1's rule); while the card's quick edit chooses, send is Stop and the grey words offer the other way
+  function nxQuickAsk(el, at, t) {
+    const row = el.querySelector('.nx-ask-row');
+    const send = el.querySelector('.nx-send');
+    const ta = el.querySelector('textarea');
+    if (!row || !send || !ta) return;
+    let b = row.querySelector('.nx-quick');
+    const can = !!nxQuickPart(at, t);
+    if (can && !b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nx-ic nx-quick';
+      b.setAttribute('aria-label', 'Quick edit');
+      b.dataset.tip = 'Quick edit';
+      b.innerHTML = I.sliders;
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        el._nx?.shut();
+        b.classList.add('on');
+        nxQuick();
+      };
+      row.querySelector('.nx-ask-reach').before(b);
+    }
+    if (b && b.hidden === can) b.hidden = !can;
+    if (b && !can) b.classList.remove('on');
+    if (!el._nxQuick) {
+      el._nxQuick = { stop: false };
+      el.addEventListener('click', (ev) => {
+        if (!el._nxQuick.stop || !ev.composedPath().includes(send)) return;
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+        const of = el._nx?.t;
+        if (of) nxQuickStop(of);
+      }, true);
+    }
+    const Q = el._nxQuick;
+    const choosing = at === 'panel' && !!t && nxQuickState(t) === 'choosing';
+    if (choosing) {
+      if (!Q.stop) {
+        Q.stop = true;
+        send.innerHTML = bdSvg('stop');
+        send.classList.add('nx-stop');
+        send.setAttribute('aria-label', 'Stop choosing');
+      }
+      if (send.disabled) send.disabled = false;
+      if (send.dataset.tip !== 'Stop choosing') send.dataset.tip = 'Stop choosing';
+      delete send.dataset.key;
+      const ph = `Or ask for a change to ${nxName(t)}…`;
+      if (ta.placeholder !== ph) {
+        ta.placeholder = ph;
+        ta.setAttribute('aria-label', ph.replace(/…$/, ''));
+      }
+      return;
+    }
+    if (!Q.stop) return;
+    Q.stop = false;
+    send.innerHTML = bdSvg('send');
+    send.classList.remove('nx-stop');
+    send.setAttribute('aria-label', 'Send');
+    el._nx?.draw();
+  }
+  // the tag on the part while its card's quick edit chooses: the outline dashed, a spinner in the icon's place (nxMarks draws a
+  // working tag only for a request at work; its nodes are put back as it drew them when the choosing ends)
+  function nxQuickMarks() {
+    for (const m of NX.mk?.items || []) {
+      if (m.quiet || !m.node) continue;
+      const on = nxQuickState(m.t) === 'choosing';
+      if (!!m.node._nxQuick === on) continue;
+      m.node._nxQuick = on;
+      m.node.classList.toggle('dashed', on || !!m.dashed);
+      m.node.innerHTML = on ? nxTagHtml(m.t, { word: m.part === 0 ? nxWord(m.t) : '', working: true, part: m.part }) : m.html;
+    }
+  }
+  if (NEXT) {
+    nxOn('ask:drawn', nxQuickAsk);
+    nxOn('drawn', nxQuickMarks);
+    nxOn('reply:sent', (t) => nxQuickDrop(t));
+    // for tests: where the quick edit is, for a comment (the open one when none is named)
+    window.__slNext.quick = (tid) => nxQuickState(S.threads.find((x) => x.id === (tid || S.open)) || null);
+  }
 
   /* ---------- next: more to tune ---------- */
 
