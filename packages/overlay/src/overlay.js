@@ -3641,8 +3641,11 @@
     // bento columns were saved as CSS only). The change is taken off, its ops go back on one at a time as each is planned, then the whole
     // change is put back; all inside one task, so nothing paints in between.
     const DOM_OP = /^(insert|move|wrap|attr|content|click)$/;
-    for (const p of v.patches || []) { const pReach = p.reach && /^(block|variant|style)$/.test(p.reach.level) ? p.reach : null; reach = pReach;
-      const steps = !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps) { patchBusy = true; removePatch(p.id, true); }
+    /* with the switch on (NEXT) the plan is read from the page as each change found it, in the order they came on (next: a save's plan) */
+    const nxp = NEXT ? nxPlanStart(v.patches || [], DOM_OP) : null;
+    try { /* NEXT: made or not, the plan leaves every change it took off back on (nxPlanEnd, below) */
+    for (const p of (NEXT ? nxp.list : v.patches || [])) { const pReach = p.reach && /^(block|variant|style)$/.test(p.reach.level) ? p.reach : null; reach = pReach;
+      const steps = NEXT ? nxPlanTurn(nxp, p) : !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps && !NEXT) { patchBusy = true; removePatch(p.id, true); }
       for (const o of p.ops || []) { reach = MARKED.test(`${o.target || ''} ${o.parent || ''}`) ? null : pReach; try {
       if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); walk(sh.cssRules, null); keep(); } catch { plan.left.push('a style Stardust wrote: unreadable'); } continue; }
       // a behaviour goes with the block it names (the earliest in its text; the reach's block at block level), else with the page
@@ -3677,7 +3680,8 @@
       // document without marks)
       const name = blockName(b); if (b.matches(`.${name}`) && !reach) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
       } finally { if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
-      if (steps) { for (const tid of temps.reverse()) removePatch(tid); applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } }
+      if (steps) { for (const tid of temps.reverse()) removePatch(tid); if (NEXT) nxPlanBack(nxp); else { applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } } }
+    } finally { if (NEXT) nxPlanEnd(nxp); }
     // on a redesign the run's units are the document's order already
     if (reorder && !v.runId) { const secs = [...document.querySelectorAll('main .section')]; if (secs.every((x) => x.hasAttribute('data-sl-n'))) plan.sections = secs.map((x) => ({ n: +x.dataset.slN, text: ownText(x) }));
       else plan.left.push('the new order of sections: a section on the page was not there before the changes'); }
@@ -14818,6 +14822,138 @@ ${FD_CSS}
       });
       return { open: NX.tune.open.has(t), drawn: !!cardNodes.get(t.id)?.el.querySelector('.nx-mt'), groups: nxMoreGroups(t).map((g) => ({ name: g.name, open: g.open, rows: rows(g) })) };
     };
+  }
+
+  /* ---------- next: a save's plan ---------- */
+  // A save's plan with the switch on (planOf's seams). The block's code runs a plan's ops in their order on the page as the site
+  // serves it, so each op's selector has to be read from the page as it stood when that op ran. With changes taken off and put back
+  // in any order the page on screen holds every later change: a selector read there names what a later op sets (a class), or misses
+  // what a later change moved, and the op finds nothing on the site. So, for the time of the plan and inside one task, the changes
+  // come off, last first, from the first one whose ops the plan reads by their elements, and go back on in the order they came on
+  // (n): a change of the plan op by op, each op planned on the page it finds (as planOf does today for a change that moves, wraps
+  // or inserts); any other change whole. The plan's ops are in that order too, whatever order the changes are handed over in. The
+  // rules are read first, from the page as the screen shows it (a rule holds on the finished page), in the order of their sheets.
+  // the items of a list that have a key, sorted by it among the places they hold; the others stay where they are
+  function nxPlanSort(list, keyOf) {
+    const keys = list.map(keyOf);
+    const sorted = list.filter((x, i) => keys[i] != null).sort((a, b) => keyOf(a) - keyOf(b));
+    return list.map((x, i) => (keys[i] != null ? sorted.shift() : x));
+  }
+  // the plan's lists: each change's rules, and each change's other ops. Nothing comes off yet. domOp: the ops planOf replays
+  function nxPlanStart(patches, domOp) {
+    const adopted = document.adoptedStyleSheets;
+    const sheetAt = (p) => {
+      const i = adopted.indexOf(P[p.id]?.sheets?.[0]);
+      return i < 0 ? null : i;
+    };
+    const cameOn = (p) => P[p.id]?.n ?? null;
+    const isRule = (o) => o.op === 'style';
+    const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
+    const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, off: null, all: [], cur: null, sheets: null, waited: new Set(), busy: patchBusy };
+    x.list = nxPlanList(x);
+    return x;
+  }
+  // the plan's changes in the order they are planned in, one at a time as planOf asks for the next: the rules, then the others
+  function* nxPlanList(x) {
+    yield* x.rules;
+    while (x.rest.length) {
+      const p = x.rest.shift();
+      if (!nxPlanWaits(x, p)) yield p;
+    }
+  }
+  // Before a change's turn the changes that came on before it go back on. A change whose ops find less then than they did when it
+  // came on rests on one that came on after it (that one was taken off and put back since, and did not take this one with it: the
+  // two hold different things): it waits for the next change of the plan that is still off, behind each such change once. Tried
+  // with its ops that are read by their elements only, under an id of the plan's own, so that no behaviour runs for the try
+  function nxPlanWaits(x, p) {
+    if (!x.off) nxPlanOff(x, p);
+    const rec = x.off.find((r) => r.id === p.id);
+    if (!rec) return false;
+    while (x.off[0] !== rec) nxPlanOn(x, x.off.shift());
+    const q = x.rest.find((y) => !x.waited.has(`${p.id} ${y.id}`) && x.off.some((r) => r.id === y.id));
+    if (!q) return false;
+    if (p.ops.some((o) => o.op === 'script' || o.op === 'block')) return false;
+    const dom = p.ops.filter((o) => x.domOp.test(o.op));
+    const missed = rec.missed || [];
+    if (dom.every((o) => missed.includes(o) || patchFinds(o))) return false;
+    const tid = `plan_${p.id}_try`;
+    applyPatch({ id: tid, ops: dom }, true);
+    const now = P[tid];
+    if (!now) return false;
+    const misses = (now.missed || []).length;
+    patchOff(now);
+    if (misses <= missed.filter((o) => x.domOp.test(o.op)).length) return false;
+    x.waited.add(`${p.id} ${q.id}`);
+    x.rest.splice(x.rest.indexOf(q) + 1, 0, p);
+    x.off.shift();
+    x.off.splice(x.off.findIndex((r) => r.id === q.id) + 1, 0, rec);
+    return true;
+  }
+  // every change that is on comes off, last first, from the first one of the plan that is on and has an op read by its element
+  function nxPlanOff(x, p0) {
+    x.off = [];
+    const reads = (p) => P[p.id]?.n != null && p.ops.some((o) => x.domOp.test(o.op));
+    const first = [p0, ...x.rest].filter(reads).map((p) => P[p.id].n).sort((a, b) => a - b)[0];
+    if (first == null) return;
+    x.off = Object.values(P).filter((r) => r.patch && r.n >= first).sort((a, b) => a.n - b.n);
+    x.all = [...x.off];
+    x.sheets = [...document.adoptedStyleSheets];
+    patchBusy = true;
+    for (const r of [...x.off].reverse()) patchOff(r);
+  }
+  // a change taken off for the plan goes back on, whole, as it went (patchBack; marked lost again only if it was, or misses more
+  // than it did). A mark the plan put on a block or a section (markOf: a class, on the page while the plan is made) is lifted
+  // meanwhile: the change's record must not keep it as the page's own class
+  function nxPlanOn(x, r) {
+    const marks = [...(MARKS.on || [])];
+    for (const [el, mk] of marks) el.classList.remove(mk.cls);
+    try {
+      patchBack(r, !r.lost && r.missed ? r.missed.length : null);
+    } finally {
+      for (const [el, mk] of marks) el.classList.add(mk.cls);
+    }
+  }
+  // a change's turn in the plan (the changes before it are back on: nxPlanWaits). True when it stays off, to be replayed op by op:
+  // a change with ops read by their elements. One with a behaviour or a placed block beside them is replayed only where today's
+  // plan does (it moves, wraps or inserts, and has more than one such op): a script and a placed block are not replayed, and an op
+  // that rests on what they make would find nothing. It goes back on first and is planned on the page that holds it, as before
+  function nxPlanTurn(x, p) {
+    if (p.nxRules) return false;
+    const rec = x.off[0];
+    if (!rec || rec.id !== p.id) return false;
+    const dom = p.ops.filter((o) => x.domOp.test(o.op));
+    const builds = dom.length > 1 && dom.some((o) => /^(move|wrap|insert)$/.test(o.op));
+    const more = p.ops.some((o) => o.op === 'script' || o.op === 'block');
+    if (!dom.length || (more && !builds)) {
+      nxPlanOn(x, x.off.shift());
+      return false;
+    }
+    x.cur = x.off.shift();
+    return true;
+  }
+  // the change that was replayed op by op is planned: it goes back on, whole
+  function nxPlanBack(x) {
+    const r = x.cur;
+    x.cur = null;
+    if (r) nxPlanOn(x, r);
+  }
+  // the plan is made, or it threw: the op-by-op copies of a change the plan was at come off, what is still off goes back on in its
+  // order, the sheets take the places they had, the hold on the pass that brings a lost change back is let go, and that pass runs
+  function nxPlanEnd(x) {
+    if (!x.all.length) return;
+    try {
+      if (x.cur) {
+        const copies = Object.values(P).filter((r) => String(r.id).startsWith(`plan_${x.cur.id}_`)).sort((a, b) => b.n - a.n);
+        for (const r of copies) patchOff(r);
+        nxPlanBack(x);
+      }
+      while (x.off.length) nxPlanOn(x, x.off.shift());
+      patchSheets(x.sheets, x.all);
+    } finally {
+      patchBusy = x.busy;
+    }
+    patchLost();
   }
 
   /* ---------- next: where you are ---------- */

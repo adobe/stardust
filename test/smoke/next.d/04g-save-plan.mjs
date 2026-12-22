@@ -1,0 +1,434 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Step 4, a save's plan with the switch on (docs/NEXT.md, "a save's plan"). A save writes a plan: the ops of the changes that are on,
+// each with a selector that starts at its block, and the block's code runs them in their order on the page as the site serves it.
+// With the switch on changes are taken off and put back in any order, so the page a plan is read from may hold a later change. The
+// proof here: the plan's ops, run by the code a saved block runs (replaySnippet of the server's site-write.mjs) on the page as it
+// was found, give the markup the screen showed. For changes that rest on each other, in the order they came on, whatever order they
+// are handed to the plan in. No product code in this file: it drives applyPatch and removePatch on window.__stardustLive and the
+// plan's hook for tests (window.__slSitePlan, the function a save calls), and reads the markup of <main>.
+//
+// The page is /eds (server.mjs): a hero and a block of three cards, decorated in the browser by the page's own scripts. It is opened
+// on another host than the other steps' pages, so the server keeps no comment of theirs on it. Nothing is stored and nothing is saved.
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const { replaySnippet } = await import(pathToFileURL(path.resolve(HERE_DIR, '../../../packages/server/src/site-write.mjs')).href);
+
+// the changes of each case (ids start pg_), the walk (a change put on or taken off, in this order) and the order handed to the plan
+const CARD2 = '.cards .cards-card:nth-child(2)';
+const CASES = [
+  {
+    name: 'two class changes on one element',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'attr', target: CARD2, set: { class: 'cards-card big' } }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .cards-card.big', set: { class: 'cards-card big bold' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b'],
+  },
+  {
+    name: 'a class change, then an attribute on the element that carries the class',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'attr', target: CARD2, set: { class: 'cards-card big' } }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .cards-card.big', set: { 'data-y': '1' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b'],
+  },
+  {
+    name: 'an attribute, then a class change on the same element',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'attr', target: CARD2, set: { 'data-y': '1' } }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .cards-card[data-y]', set: { class: 'cards-card big' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b'],
+  },
+  {
+    name: 'a class change, then a move of the element that carries the class',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'attr', target: `${CARD2} h3`, set: { class: 'lead' } }] },
+      { id: 'pg_b', ops: [{ op: 'move', target: '.cards h3.lead', parent: '.cards .cards-card:nth-child(1) > div', position: 'beforeend' }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b'],
+  },
+  {
+    name: 'a change taken off and put back out of order before the save',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'style', css: '.cards h3 { color: rgb(200, 0, 0); }' }, { op: 'attr', target: CARD2, set: { class: 'cards-card warm' } }] },
+      { id: 'pg_b', ops: [{ op: 'style', css: '.cards h3 { color: rgb(0, 0, 200); }' }, { op: 'attr', target: CARD2, set: { class: 'cards-card cool' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b'], ['off', 'pg_a'], ['on', 'pg_a']],
+    given: ['pg_a', 'pg_b'],
+    // (the change put back last is the one the screen shows: its class, and its rule after the other's)
+    shows: { card: 'cards-card warm', color: 'rgb(200, 0, 0)' },
+  },
+  {
+    name: 'a wrap and an attribute on its wrapper, then a class on the wrapper and on a page element',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'wrap', target: '.cards > div', html: '<div class="track"></div>' }, { op: 'attr', target: '.cards .track', set: { 'data-y': '1' } }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .track', set: { class: 'fancy track' } }, { op: 'attr', target: '.cards h3', set: { class: 'big' } }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b'],
+  },
+  {
+    name: 'three that rest on each other, the middle one taken off and put back',
+    changes: [
+      { id: 'pg_a', ops: [{ op: 'insert', parent: '.cards .cards-card:nth-child(1) > div', html: '<div class="note">A note</div>' }] },
+      { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .note', set: { class: 'note warm' } }] },
+      { id: 'pg_c', ops: [{ op: 'attr', target: '.cards .note.warm', set: { 'data-z': '1' } }, { op: 'content', target: '.cards .note.warm', index: 0, text: 'A warm note' }] },
+    ],
+    walk: [['on', 'pg_a'], ['on', 'pg_b'], ['on', 'pg_c'], ['off', 'pg_b'], ['on', 'pg_b']],
+    given: ['pg_a', 'pg_b', 'pg_c'],
+    // (the middle one put back, the third came on before it and still rests on it: the plan takes them as they rest on each other,
+    // and leaves them on in that order)
+    before: 'a, c, b',
+    after: 'a, b, c',
+  },
+];
+
+// with the switch off the plan of each case is today's, as the overlay made it before this piece (read on its commit before, the
+// same walk on the same page): the faults of today's plan are in it as they are, and change when the switch is lifted. `same`: whether
+// the page after the plan was as before it
+const TODAY = {
+  'two class changes on one element': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big.bold"},{"op":"attr","set":{"class":"cards-card big bold"},"target":":scope .cards-card.big.bold"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big bold"},"target":":scope .cards-card.big.bold"},{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big.bold"}]}},"images":[],"left":[]}',
+  },
+  'a class change, then an attribute on the element that carries the class': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"},{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"},{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+  },
+  'an attribute, then a class change on the same element': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"},{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"cards-card big"},"target":":scope .cards-card.big"},{"op":"attr","set":{"data-y":"1"},"target":":scope .cards-card.big"}]}},"images":[],"left":[]}',
+  },
+  'a class change, then a move of the element that carries the class': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"lead"},"target":":scope > .cards-card > div:nth-child(1) > h3:nth-child(3)"},{"op":"move","position":"beforeend","target":":scope .lead","parent":":scope > div:nth-child(1) > div:nth-child(1)"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"move","position":"beforeend","target":":scope .lead","parent":":scope > div:nth-child(1) > div:nth-child(1)"},{"op":"attr","set":{"class":"lead"},"target":":scope > .cards-card > div:nth-child(1) > h3:nth-child(3)"}]}},"images":[],"left":[]}',
+  },
+  'a change taken off and put back out of order before the save': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[{"sel":".cards h3","ds":["color: rgb(200, 0, 0)"],"media":null},{"sel":".cards h3","ds":["color: rgb(0, 0, 200)"],"media":null}],"ops":[{"op":"attr","set":{"class":"cards-card warm"},"target":":scope .cards-card.warm"},{"op":"attr","set":{"class":"cards-card cool"},"target":":scope .cards-card.warm"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[{"sel":".cards h3","ds":["color: rgb(0, 0, 200)"],"media":null},{"sel":".cards h3","ds":["color: rgb(200, 0, 0)"],"media":null}],"ops":[{"op":"attr","set":{"class":"cards-card cool"},"target":":scope .cards-card.warm"},{"op":"attr","set":{"class":"cards-card warm"},"target":":scope .cards-card.warm"}]}},"images":[],"left":[]}',
+  },
+  'a wrap and an attribute on its wrapper, then a class on the wrapper and on a page element': {
+    same: false,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"wrap","html":"<div class=\\"track\\"></div>","target":":scope .cards-card"},{"op":"attr","set":{"data-y":"1"},"target":":scope .track"},{"op":"attr","set":{"class":"fancy track"},"target":":scope .track"},{"op":"attr","set":{"class":"big"},"target":":scope .big"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"class":"fancy track"},"target":":scope .track"},{"op":"attr","set":{"class":"big"},"target":":scope .big"},{"op":"wrap","html":"<div class=\\"track\\"></div>","target":":scope .cards-card"},{"op":"attr","set":{"data-y":"1"},"target":":scope .track"}]}},"images":[],"left":[]}',
+  },
+  'three that rest on each other, the middle one taken off and put back': {
+    same: true,
+    plan: '{"code":{"cards":{"css":[],"ops":[{"op":"insert","html":"<div class=\\"note\\">A note</div>","target":":scope > div:nth-child(1) > div:nth-child(1)"},{"op":"attr","set":{"class":"note warm"},"target":":scope .note.warm"},{"op":"attr","set":{"data-z":"1"},"target":":scope .note.warm"},{"op":"content","index":0,"text":"A warm note","target":":scope .note.warm"}]}},"images":[],"left":[]}',
+    back: '{"code":{"cards":{"css":[],"ops":[{"op":"attr","set":{"data-z":"1"},"target":":scope .note.warm"},{"op":"content","index":0,"text":"A warm note","target":":scope .note.warm"},{"op":"attr","set":{"class":"note warm"},"target":":scope .note.warm"},{"op":"insert","html":"<div class=\\"note\\">A note</div>","target":":scope > div:nth-child(1) > div:nth-child(1)"}]}},"images":[],"left":[]}',
+  },
+};
+
+export default async function savePlan({ page, browser, step, tags, before, API, API_OFF, T }) {
+  const HERE = API.replace('127.0.0.1', 'localhost');
+  const HERE_OFF = API_OFF.replace('127.0.0.1', 'localhost');
+  const j = (x) => JSON.stringify(x);
+  const run = async (label, fn) => {
+    await step(label, fn).catch(() => {});
+  };
+  // the page of blocks, decorated, with the overlay on it and no change
+  const fresh = async (p = page, here = HERE, api = API) => {
+    await p.goto(`${here}/eds`);
+    await tags(p, api);
+    await p.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3 && [...document.querySelectorAll('main .block')].every((b) => b.dataset.blockStatus === 'loaded'), null, { timeout: T(15) });
+    await p.waitForTimeout(300);
+  };
+  // <main> as a save would find it: without the numbers the first change gives the sections, the mark on what a change put in, the
+  // mark a replay leaves on its block
+  const MAIN = () => document.querySelector('main').outerHTML.replace(/ data-sl-n="\d+"/g, '').replace(/ data-sl-patch="[^"]*"/g, '').replace(/ data-sl-replayed=""/g, '');
+  // in the page: the walk, the plan (twice: as handed, and handed the other way round), then every change off, last first
+  const WALK = ({ changes, walk, given }) => {
+    const L = window.__stardustLive;
+    const P = window.__slPatches;
+    const by = Object.fromEntries(changes.map((c) => [c.id, c]));
+    const main = () => document.querySelector('main').outerHTML.replace(/ data-sl-n="\d+"/g, '').replace(/ data-sl-patch="[^"]*"/g, '').replace(/ data-sl-replayed=""/g, '');
+    // (a record's key is written when its change comes on: the keys are in the order the changes came on)
+    const on = () => Object.keys(P).filter((id) => by[id]).map((id) => `${id.slice(3)}${P[id].lost ? ' (lost)' : ''}`).join(', ');
+    const out = { ui: L.ui, start: main() };
+    for (const [what, id] of walk) {
+      if (what === 'on') L.applyPatch(by[id], true);
+      else L.removePatch(id);
+    }
+    out.screen = main();
+    out.on = on();
+    out.missed = Object.keys(P).filter((id) => by[id] && P[id].missed?.length).map((id) => id.slice(3));
+    out.card = document.querySelector('.cards > div:nth-child(2), .cards .track > div:nth-child(2)')?.className || null;
+    out.color = getComputedStyle(document.querySelector('.cards h3')).color;
+    try {
+      out.plan = window.__slSitePlan({ patches: given.map((id) => by[id]) });
+    } catch (e) {
+      out.threw = String(e?.message || e);
+    }
+    out.after = main();
+    out.onAfter = on();
+    try {
+      out.planBack = window.__slSitePlan({ patches: [...given].reverse().map((id) => by[id]) });
+    } catch (e) {
+      out.threw = String(e?.message || e);
+    }
+    out.afterBack = main();
+    for (const id of Object.keys(P).filter((x) => by[x] || /^plan_/.test(x)).reverse()) L.removePatch(id);
+    out.off = main();
+    return out;
+  };
+  const opsOf = (plan) => Object.entries(plan?.code || {}).flatMap(([name, part]) => (part.ops || []).map((o) => `${name}: ${o.op} ${o.target}${o.parent ? ` to ${o.parent}` : ''}${o.set ? ` set ${Object.entries(o.set).map(([k, v]) => `${k}="${v}"`).join(' ')}` : ''}`));
+  // the plan's ops run on the page as it is now, block by block, by the code a saved block runs
+  const replay = async (plan, p = page) => {
+    for (const [name, part] of Object.entries(plan.code || {})) {
+      if (name === '_global' || !part.ops?.length) continue;
+      await p.evaluate((src) => new Function(src)(), replaySnippet(name, part.ops));
+    }
+    return p.evaluate(MAIN);
+  };
+  const first = (a, b) => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i += 1;
+    return `the screen ${j(a.slice(Math.max(0, i - 40), i + 80))}, the plan ${j(b.slice(Math.max(0, i - 40), i + 80))}`;
+  };
+
+  // ---- 1. the plan, replayed on the page as found, gives what the screen showed ----
+  for (const c of CASES) {
+    await run(`a save's plan gives the site what the screen shows: ${c.name}`, async () => {
+      await fresh();
+      const got = await page.evaluate(WALK, c);
+      if (got.ui !== 'next') throw new Error(`the page is not in the new interface: ${got.ui}`);
+      if (got.screen === got.start || got.missed.length) throw new Error(`the changes did not all come on whole: on ${got.on}, with ops that found nothing ${j(got.missed)}`);
+      if (c.before && got.on !== c.before) throw new Error(`before the plan the changes are on in this order: ${got.on}, not ${c.before}`);
+      if (c.shows && (got.card !== c.shows.card || got.color !== c.shows.color)) throw new Error(`the screen before the plan: the card ${got.card}, the headings ${got.color}; not ${j(c.shows)}`);
+      if (got.threw || !got.plan) throw new Error(`the plan was not made: ${got.threw}`);
+      if (got.off !== got.start) throw new Error(`every change off, the page is not as it was found: ${first(got.start, got.off)}`);
+      const replayed = await replay(got.plan);
+      if (replayed !== got.screen) throw new Error(`run on the page as found, the plan does not give what the screen showed: ${first(got.screen, replayed)}; its ops: ${j(opsOf(got.plan))}`);
+      if (got.plan.left.length) throw new Error(`the plan leaves out: ${j(got.plan.left)}; its ops: ${j(opsOf(got.plan))}`);
+      if (got.after !== got.screen || got.onAfter !== (c.after || got.on)) throw new Error(`after the plan the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}, the changes on: ${got.onAfter} (before: ${got.on}${c.after ? `; after it they must be: ${c.after}` : ''})`);
+      if (j(got.planBack?.code) !== j(got.plan.code) || got.afterBack !== got.screen) throw new Error(`handed the changes the other way round, the plan is ${j(opsOf(got.planBack))}, not ${j(opsOf(got.plan))}; the page after it ${got.afterBack === got.screen ? 'as before' : 'not as before'}`);
+      if (c.shows) {
+        // the rules for the headings' colour, in the plan's order: the last one is the one the screen showed
+        const rules = (got.plan.code.cards?.css || []).filter((r) => r.sel.includes('h3')).map((r) => r.ds.join(';'));
+        if (!rules.length || !rules[rules.length - 1].includes(c.shows.color)) throw new Error(`the plan's rules for the headings, in order: ${j(rules)}; the screen showed ${c.shows.color}, which must be the last`);
+      }
+    });
+  }
+
+  // ---- 2. what a plan must not leave behind ----
+  // Two changes that rest on each other in a circle: X's last op is about an element Y makes, Y's last op about one X makes. An older
+  // change taken off puts both back, X without that last op. The plan is made once and ends; what it cannot write it says (left);
+  // the page after it is as before it, and made a second time it is the same plan
+  await run("a save's plan of two changes that rest on each other in a circle ends, says what it leaves out, and leaves the page as it was", async () => {
+    await fresh();
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const P = window.__slPatches;
+      const main = () => document.querySelector('main').outerHTML.replace(/ data-sl-n="\d+"/g, '').replace(/ data-sl-patch="[^"]*"/g, '');
+      const at = '.cards .cards-card:nth-child(1) > div';
+      const o = { id: 'pg_o', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(1) h3', set: { title: 'O' } }] };
+      const x = { id: 'pg_x', ops: [{ op: 'attr', target: '.cards .cards-card:nth-child(1) h3', set: { title: 'X' } }, { op: 'insert', parent: at, html: '<div class="mx">x</div>' }, { op: 'attr', target: '.cards .my', set: { 'data-x': '1' } }] };
+      const y = { id: 'pg_y', ops: [{ op: 'insert', parent: at, html: '<div class="my">y</div>' }, { op: 'attr', target: '.cards .mx', set: { 'data-y': '1' } }] };
+      const state = () => `x${P.pg_x?.lost ? ' (lost)' : ''} data-x=${document.querySelector('.cards .my')?.getAttribute('data-x')}, y${P.pg_y?.lost ? ' (lost)' : ''} data-y=${document.querySelector('.cards .mx')?.getAttribute('data-y')}`;
+      const out = { ui: L.ui, start: main() };
+      L.applyPatch(o, true);
+      L.applyPatch(x, true);
+      L.applyPatch(y, true);
+      L.removePatch('pg_o');
+      out.screen = main();
+      out.state = state();
+      let made = 0;
+      const count = (list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('mx') || n.classList?.contains('my')) made += 1; };
+      const mo = new MutationObserver(count);
+      mo.observe(document.body, { childList: true, subtree: true });
+      // an unrelated change before the plan: how many of the two changes' elements are made again for it
+      L.applyPatch({ id: 'pg_w', ops: [{ op: 'style', css: 'footer { color: red; }' }] }, true);
+      L.removePatch('pg_w');
+      count(mo.takeRecords());
+      out.madeBefore = made;
+      made = 0;
+      out.screen = main();
+      out.state = state();
+      const t0 = performance.now();
+      try {
+        out.plan = window.__slSitePlan({ patches: [x, y] });
+        out.again = window.__slSitePlan({ patches: [x, y] });
+      } catch (e) {
+        out.threw = String(e?.message || e);
+      }
+      out.ms = Math.round(performance.now() - t0);
+      count(mo.takeRecords());
+      out.made = made;
+      out.after = main();
+      out.stateAfter = state();
+      // an unrelated change after the plan: neither of the two is made again for it
+      made = 0;
+      L.applyPatch({ id: 'pg_z', ops: [{ op: 'style', css: 'footer { color: red; }' }] }, true);
+      L.removePatch('pg_z');
+      count(mo.takeRecords());
+      mo.disconnect();
+      out.madeAfter = made;
+      out.plans = Object.keys(P).filter((id) => /^plan_/.test(id));
+      for (const id of Object.keys(P).filter((k) => /^pg_/.test(k)).reverse()) L.removePatch(id);
+      out.off = main();
+      return out;
+    });
+    if (got.ui !== 'next' || got.threw || !got.plan) throw new Error(`the plan was not made: ${got.threw || got.ui}`);
+    if (got.ms > 2000) throw new Error(`the two plans took ${got.ms} ms`);
+    if (j(got.again) !== j(got.plan)) throw new Error(`made a second time the plan is another: ${j(opsOf(got.again))} left ${j(got.again.left)}, not ${j(opsOf(got.plan))} left ${j(got.plan.left)}`);
+    if (got.after !== got.screen || got.stateAfter !== got.state || got.plans.length) throw new Error(`after the plan the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}: ${got.stateAfter} (before: ${got.state}); copies of the plan's own left on: ${j(got.plans)}`);
+    // (two changes in a circle are made again at every change that comes on, plan or no plan: that is the pass that brings a lost
+    // change back, not the plan, and it is not held here. What the plan owes: it does not add to it)
+    if (got.madeAfter > got.madeBefore) throw new Error(`after the plan an unrelated change makes more of the two changes' elements again than before it: ${got.madeAfter}, before ${got.madeBefore}`);
+    if (got.off !== got.start) throw new Error(`every change off, the page is not as it was found: ${first(got.start, got.off)}`);
+    const replayed = await replay(got.plan);
+    // what the plan does not write it says: with nothing left out the site must be what the screen showed
+    if (!got.plan.left.length && replayed !== got.screen) throw new Error(`the plan says it leaves nothing out, and run on the page as found it does not give what the screen showed (${got.state}): ${first(got.screen, replayed)}; its ops: ${j(opsOf(got.plan))}`);
+    console.log(`     (the circle: on screen ${got.state}; left out ${j(got.plan.left)}; the site ${replayed === got.screen ? 'as the screen' : 'not as the screen'}; an unrelated change makes ${got.madeBefore} of the two changes' elements again before the plan, ${got.madeAfter} after it)`);
+  });
+
+  // A plan that throws half way (an op that cannot be read) leaves no change off the page and no copy of its own on it, and lets
+  // go of the hold it has on the pass that brings a lost change back: a change that lost its element comes back when the element does
+  await run("a save's plan that throws leaves every change on as it was, and a lost change still comes back after it", async () => {
+    await fresh();
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const P = window.__slPatches;
+      const main = () => document.querySelector('main').outerHTML.replace(/ data-sl-n="\d+"/g, '').replace(/ data-sl-patch="[^"]*"/g, '');
+      const on = () => Object.keys(P).filter((id) => /^(pg|plan)_/.test(id)).map((id) => `${id.replace(/^pg_/, '')}${P[id].lost ? ' (lost)' : ''}`).join(', ');
+      // (the op that cannot be read: its `parent` throws once. Of an op that sets an attribute only the plan reads it, at the top
+      // of the op's turn: applying the op never does)
+      const bomb = { op: 'attr', target: '.cards .track', set: { 'data-y': '1' } };
+      Object.defineProperty(bomb, 'parent', {
+        enumerable: false,
+        get() {
+          if (!window.__pgBoom) return undefined;
+          window.__pgBoom = false;
+          throw new Error('this op cannot be read');
+        },
+      });
+      const a = { id: 'pg_a', ops: [{ op: 'wrap', target: '.cards > div', html: '<div class="track"></div>' }, bomb, { op: 'attr', target: '.cards .track > div', set: { 'data-z': '1' } }] };
+      const b = { id: 'pg_b', ops: [{ op: 'attr', target: '.cards .track', set: { class: 'fancy track' } }] };
+      // a change that rests on an element another one puts in: the other taken off, it is lost; the other back on, it comes back
+      const e = { id: 'pg_e', ops: [{ op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p class="pg-e">E</p>' }] };
+      const r = { id: 'pg_r', ops: [{ op: 'attr', target: '.hero .pg-e', set: { title: 'R' } }] };
+      const out = { ui: L.ui, start: main() };
+      L.applyPatch(a, true);
+      L.applyPatch(b, true);
+      L.applyPatch(e, true);
+      L.applyPatch(r, true);
+      L.removePatch('pg_e');
+      out.screen = main();
+      out.on = on();
+      window.__pgBoom = true;
+      try {
+        window.__slSitePlan({ patches: [a, b] });
+      } catch (err) {
+        out.threw = String(err?.message || err);
+      }
+      out.after = main();
+      out.onAfter = on();
+      L.applyPatch(e, true);
+      out.back = document.querySelector('.hero .pg-e')?.getAttribute('title') || null;
+      out.onEnd = on();
+      for (const id of Object.keys(P).filter((k) => /^(pg|plan)_/.test(k)).reverse()) L.removePatch(id);
+      out.off = main();
+      return out;
+    });
+    if (got.ui !== 'next' || got.on !== 'a, b, r (lost)') throw new Error(`before the plan: ${got.ui}, on ${got.on} (a, b, r (lost))`);
+    if (!/cannot be read/.test(got.threw || '')) throw new Error(`the plan did not throw as set up: ${got.threw}`);
+    if (got.after !== got.screen || got.onAfter !== got.on) throw new Error(`after the plan that threw the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}, on: ${got.onAfter} (before: ${got.on})`);
+    if (got.back !== 'R' || got.onEnd !== 'a, b, e, r') throw new Error(`the element back, the change that had lost it is ${got.back === 'R' ? 'back' : 'not back'}: on ${got.onEnd} (a, b, e, r)`);
+    if (got.off !== got.start) throw new Error(`every change off, the page is not as it was found: ${first(got.start, got.off)}`);
+  });
+
+  // Two blocks of one name with no class to tell them apart: the plan tells them apart by a class of its own, on the page while it
+  // is made. A change that sets the class of such a block goes back on after the plan without keeping that class as the page's own
+  await run("a save's plan of a class change on one of two like blocks leaves no class of its own on the page", async () => {
+    await page.goto(`${HERE}/eds`);
+    // (a second block of cards, before the page's scripts decorate: asked for as markup, so that both are decorated alike)
+    await page.evaluate(() => {
+      const sec = document.querySelector('main .cards').closest('main > div');
+      const twin = sec.cloneNode(true);
+      twin.removeAttribute('class');
+      for (const el of twin.querySelectorAll('[class]')) el.className = el === twin.querySelector('div > div') || /cards/.test(el.className) ? 'cards' : '';
+      twin.innerHTML = '<div class="cards"><div><div><h3>Four</h3><p>The fourth card.</p></div></div></div>';
+      sec.after(twin);
+      twin.classList.add('section');
+      twin.dataset.sectionStatus = 'loaded';
+      const w = document.createElement('div');
+      w.className = 'cards-wrapper';
+      w.append(twin.firstElementChild);
+      twin.append(w);
+      const blk = w.firstElementChild;
+      blk.classList.add('block');
+      blk.dataset.blockName = 'cards';
+      blk.dataset.blockStatus = 'loaded';
+      [...blk.children].forEach((c) => c.classList.add('cards-card'));
+    });
+    await tags(page, API);
+    await page.waitForFunction(() => document.querySelectorAll('main .cards.block').length === 2 && [...document.querySelectorAll('main .block')].every((b) => b.dataset.blockStatus === 'loaded'), null, { timeout: T(15) });
+    await page.waitForTimeout(300);
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const main = () => document.querySelector('main').outerHTML.replace(/ data-sl-patch="[^"]*"/g, '');
+      const a = { id: 'pg_a', ops: [{ op: 'attr', target: 'main > .section:nth-child(3) .cards', set: { class: 'cards block dark' } }, { op: 'attr', target: 'main > .section:nth-child(3) .cards h3', set: { title: 'Dark' } }] };
+      const out = { ui: L.ui };
+      L.applyPatch(a, true);
+      // (the sections are numbered by the first change: the start is read after it, without it)
+      L.removePatch('pg_a');
+      out.start = main();
+      L.applyPatch(a, true);
+      out.screen = main();
+      out.plan = window.__slSitePlan({ patches: [a] });
+      out.after = main();
+      L.removePatch('pg_a');
+      out.off = main();
+      return out;
+    });
+    const marks = (s) => (s.match(/sl-mark-[\d-]+/g) || []).join(' ');
+    if (got.ui !== 'next' || got.screen === got.start) throw new Error(`the change did not come on: ${got.ui}`);
+    if (!got.plan.marks?.length || !/sl-mark/.test(j(got.plan.code))) throw new Error(`the plan did not tell the two blocks apart by a class of its own: ${j(got.plan)}`);
+    if (got.after !== got.screen || marks(got.after)) throw new Error(`after the plan the page is ${got.after === got.screen ? 'as before it' : `not as before it (${first(got.screen, got.after)})`}; the plan's own classes on it: ${marks(got.after) || 'none'}`);
+    if (got.off !== got.start || marks(got.off)) throw new Error(`the change off, the page is ${got.off === got.start ? 'as it was found' : `not as it was found (${first(got.start, got.off)})`}; the plan's own classes on it: ${marks(got.off) || 'none'}`);
+  });
+
+  // ---- 3. with the switch off the plan is today's ----
+  await run("with the switch off a save's plan is today's, to the letter", async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      await before(ctx, { __SL_API: API_OFF });
+      const p = await ctx.newPage();
+      const found = [];
+      const seen = {};
+      for (const c of CASES) {
+        await fresh(p, HERE_OFF, API_OFF);
+        const got = await p.evaluate(WALK, c);
+        if (got.ui !== 'now') throw new Error(`the page is not in today's interface: ${got.ui}`);
+        seen[c.name] = { same: got.after === got.screen, plan: j(got.plan || got.threw), back: j(got.planBack || got.threw) };
+        if (j(seen[c.name]) !== j(TODAY[c.name])) found.push(`${c.name}: ${j(seen[c.name])}, not ${j(TODAY[c.name])}`);
+      }
+      if (process.env.SAVE_PLAN_TODAY) console.log(`TODAY = ${j(seen)}`);
+      if (found.length) throw new Error(found.join(' || '));
+    } finally {
+      await ctx.close();
+    }
+  });
+}
