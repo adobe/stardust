@@ -9733,6 +9733,9 @@ ${FD_CSS}
     const taste = !real && !from && !anchor;
     if (taste && !NX.panel.open) {
       NX.taste = { q, pick };
+      /* (not seen yet: the mark memAsk set for this tab is taken off, so that the question comes again when the page is loaded
+         again before the panel was opened; nxTasteAsk sets it once the question is shown) */
+      nxTasteMark(q, false);
       return;
     }
     nxAskAsked(anchor);
@@ -10439,7 +10442,17 @@ ${FD_CSS}
   // render's part: today's column is emptied, the list, the panel and the marks are drawn, then what render does after its cards
   // (the handles, the reach's outline, the add-ons' marks), and last what the other pieces add to every draw (the seam "drawn")
   // the taste question joins the list (from the draw: the state only, the draw in hand shows it)
+  // the mark that says a taste question was asked in this tab (memAsk's own, sl:tq:<key>): off while the question is kept unseen
+  function nxTasteMark(q, on) {
+    try {
+      if (on) sessionStorage.setItem(`sl:tq:${q.key}`, '1');
+      else sessionStorage.removeItem(`sl:tq:${q.key}`);
+    } catch {
+      /* (no storage: the question is asked once for each page view, as today) */
+    }
+  }
   function nxTasteAsk({ q, pick }) {
+    nxTasteMark(q, true);
     const t = nxOwn('taste');
     const mine = { q, at: Date.now(), words: '', refs: [] };
     NX.q.taste = mine;

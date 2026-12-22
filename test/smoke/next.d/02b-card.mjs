@@ -923,4 +923,40 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await page.keyboard.press('Escape');
     await shut();
   });
+  // the taste question kept for the panel is not used up before it was seen
+  await step('the taste question not seen before the page is loaded again is asked again', async () => {
+    await line('/line-u');
+    const answers = [];
+    let asked = 0;
+    await page.route(`${API}/api/memory/taste`, (r) => { asked += 1; return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ questions: [{ key: 'smoke-unseen', says: 'Which of these is more yours?', options: [{ id: 'calm', title: 'Calm' }, { id: 'neither', title: 'Neither' }] }] }) }); });
+    await page.route(`${API}/api/memory/taste/answer`, (r) => { answers.push(r.request().postDataJSON()); return r.fulfill({ contentType: 'application/json', body: '{}' }); });
+    const mark = () => page.evaluate(() => sessionStorage.getItem('sl:tq:smoke-unseen'));
+    try {
+      // asked while the panel is closed: kept for the panel, and not marked as asked in this tab
+      await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('sl:tq:')) sessionStorage.removeItem(k); window.__slMemory.ask(); });
+      await page.waitForTimeout(3300);
+      let p = await panel();
+      if (!asked || p.open || p.cards.length || (await mark())) throw new Error(`kept for the panel, not seen: ${JSON.stringify({ asked, open: p.open, cards: p.cards.length, mark: await mark() })}`);
+      // the page loaded again before the panel was opened: the question comes again, and the panel opened by C shows it
+      const n0 = asked;
+      await reload();
+      await $('.bar').waitFor({ timeout: T(15) });
+      await page.waitForFunction(() => window.__stardustLive?.ready === true, null, { timeout: T(15) });
+      await page.waitForTimeout(3300);
+      await page.mouse.move(720, 40);
+      await nowhere();
+      await page.keyboard.press('c');
+      await page.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.own === 'taste' && c.kind === 'question'), null, { timeout: T(5) }).catch(async () => { throw new Error(`after the page was loaded again the taste question is not in the panel: ${JSON.stringify({ askedAgain: asked - n0, mark: await mark(), cards: (await panel()).cards.map((c) => c.own || c.kind) })}`); });
+      // seen now: marked, so it is not asked a second time in this tab; answered in its card
+      if ((await mark()) !== '1') throw new Error(`once the taste question is shown its mark is ${JSON.stringify(await mark())}`);
+      await $('.nx-card.folded[data-kind="question"]').click();
+      await $('.nx-card.open .nx-q-opt').last().click();
+      await page.waitForFunction(() => !window.__slNext.panel().cards.some((x) => x.own), null, { timeout: T(5) }).catch(() => { throw new Error('the taste question stayed after its answer'); });
+      if (answers.length !== 1 || answers[0].key !== 'smoke-unseen' || answers[0].pick !== 'neither') throw new Error(`the taste answer sent: ${JSON.stringify(answers)}`);
+    } finally {
+      await page.unroute(`${API}/api/memory/taste`);
+      await page.unroute(`${API}/api/memory/taste/answer`);
+    }
+    await shut();
+  });
 }
