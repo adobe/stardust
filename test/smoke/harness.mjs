@@ -25,7 +25,11 @@ export async function startApi({ port, env = {}, seed = null }) {
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
   await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
   console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
-  return { state, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
+  // (stopped: the server's log is read for a request off this machine that its own guard did not make (server.mjs); one is the
+  // run's failure, with its address)
+  return { state, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true });
+    const left = [...new Set([...log.matchAll(/\[smoke\] a request off this machine was not made: (\S+)/g)].map((m) => m[1]))];
+    if (left.length) throw new Error(`the smoke's server on ${port} asked for a host that is not this machine: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}`); } };
 }
 
 // what the extension sets before it injects: the page's globals (window.__SL_API, window.__SL_UI …) and the designer's name, so the name
