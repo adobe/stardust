@@ -834,6 +834,11 @@ export default async function signals({ browser, page, $, step, problems, before
         return { head: nav.querySelector('.hd b').textContent, w: Math.round(nav.getBoundingClientRect().width), acts: nav.querySelector('.sl-pg-acts h4, .sl-pg-acts .t, .sl-pg-acts')?.textContent.replace(/\s+/g, ' ').trim().slice(0, 80), h4: [...nav.querySelectorAll('h4')].map((x) => x.textContent), marks: document.querySelectorAll('[data-nx-sg]').length, nx: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-sg, .nx-panel, .nx-bar button').length, shut: nav.classList.contains('shut') };
       });
       if (old.head !== 'Usage data' || old.w !== 290 || !/^Suggested, from what the visitors do/.test(old.acts) || !['What you know', 'Anything to keep or avoid', 'Evidence skills'].every((h) => old.h4.includes(h)) || old.marks || old.nx || old.shut) throw new Error(`today's Usage data panel: ${j(old)}`);
+      // (with nothing to suggest today's board then opens the Ask bar with the cursor in it, ready for what to improve: it is
+      // waited for, so that the key pressed next is not a letter typed there)
+      await $p('.xaskbar textarea').waitFor({ timeout: T(15) });
+      await p.waitForFunction(() => !!document.getElementById('stardust-host').shadowRoot.activeElement?.closest('.xaskbar'), null, { timeout: T(10) }).catch(() => {});
+      await p.waitForTimeout(300);
       // D there closes it and opens it, as today
       await blur(p);
       await p.keyboard.press('d');
