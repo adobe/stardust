@@ -245,6 +245,15 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       let n = await nav(A.p);
       must(n.rows.length === 1 && n.rows[0].label === 'The teapot' && n.rows[0].href === '/acme/products/teapot?sl-variants', `"teapot" lists ${j(n.rows)}`);
       must(A.asked.filter((r) => r === 'site/pages').length === before0 + 1 && A.sent['site/pages'].at(-1).q === 'teapot', `the server was asked ${A.asked.filter((r) => r === 'site/pages').length - before0} times for six keys`);
+      // the keyboard: Tab from the field reaches the first row, and the focus is shown on it
+      await q.fill('');
+      await q.press('Tab');
+      const ring = await A.p.evaluate(() => {
+        const el = document.activeElement;
+        return { row: !!el?.closest?.('.nx-nav-ls') && el.matches('.nx-nav-it'), outline: getComputedStyle(el).outlineStyle, width: getComputedStyle(el).outlineWidth };
+      });
+      must(ring.row && ring.outline === 'solid' && ring.width === '2px', `the focus on a row of the navigator: ${j(ring)}`);
+      await q.click();
       // a colour and a block by their names; typing moves nothing
       await q.fill('');
       await q.pressSequentially('brand', { delay: 10 });
@@ -510,7 +519,7 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await q.waitFor({ timeout: T(15) });
       const said = await q.evaluate((el) => ({ says: el.querySelector('.nx-q-says').textContent, opts: [...el.querySelectorAll('.nx-q-opt')].map((o) => `${o.querySelector('b').textContent} / ${o.querySelector('small')?.textContent || ''}`), req: el.querySelector('.nx-req')?.textContent || '' }));
       must(said.says === 'This changes the design system, for every page. Open the site to make it there?' && said.opts.join('|') === 'Open the site / It starts a draft of the design system, named from your words.|Change this page only / ' && said.req === words, `the question: ${j(said)}`);
-      must(!C.asked.some((r) => /^design\/draft/.test(r)) && !(await drafts(C.p)).length && (await where(C.p)).view === 'full', `asking moved the view or made something: ${C.asked.filter((r) => /design/.test(r)).join()}`);
+      must(!C.asked.some((r) => /^design\/draft\//.test(r)) && !(await drafts(C.p)).length && (await where(C.p)).view === 'full', `asking moved the view or made something: ${C.asked.filter((r) => /design/.test(r)).join()}`);
       // nothing holds the words but this document's memory: not the address, not what the browser keeps for the site
       const kept = await C.p.evaluate((w) => ({ at: location.href.includes('heavier'), local: Object.keys(localStorage).filter((k) => String(localStorage.getItem(k)).includes(w)) }), words);
       must(!kept.at && !kept.local.length, `the words are kept: ${j(kept)}`);
@@ -545,7 +554,9 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await q.waitFor({ timeout: T(15) });
       const sub = await q.locator('.nx-q-opt[data-o="site"] small').textContent();
       must(sub === `It goes into the draft “${words}”.`, `the answer with a draft last open: ${sub}`);
-      await press(q.locator('.nx-q-opt[data-o="site"]'), 'Open the site');
+      // (answered by its key, as a person presses it: 1, with the cursor in no field)
+      await C.p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur?.());
+      await C.p.keyboard.press('1');
       await count(() => C.asks.length >= 2, 'the second request was not sent');
       must(C.asks.length === 2 && C.asks[1].id === ds[0].id && C.asks[1].text === 'Round the buttons more' && (await drafts(C.p)).length === 1, `the second request: ${j(C.asks[1])}, ${(await drafts(C.p)).length} drafts`);
 
@@ -562,17 +573,18 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await C.ctx.close();
     });
 
-    await step('nothing sends that request but the press: not a late answer after Back, not a second press, not a draft that is no longer the one named', async () => {
+    await step('nothing sends that request but the press: not a late answer after Back, not Back then Forward, not a second press, not a draft that is gone', async () => {
       const D = await tab();
       await decide(D.p, 'design-system');
       await open(D.p, '/acme/home');
       await askReady(D.p);
       const q = inHost(D.p, '.nx-q');
+      const site1 = q.locator('.nx-q-opt[data-o="site"]');
       // (the drafts the step before left on this site: none of them is this window's)
       const d0 = (await drafts(D.p)).length;
       // the site is slow to answer, and the person goes back before it has: the answer comes late and sends nothing
       let hold = null;
-      const held = new Promise((ok) => {
+      let held = new Promise((ok) => {
         hold = ok;
       });
       await D.p.route('**/api/design/site', async (route) => {
@@ -581,27 +593,45 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       });
       await send(D.p, 'Warm the reds');
       await q.waitFor({ timeout: T(15) });
-      await press(q.locator('.nx-q-opt[data-o="site"]'), 'Open the site');
+      await press(site1, 'Open the site');
       await until(D.p, () => window.__slNext.site?.()?.up === true, null, 'the site did not come');
       await D.p.goBack();
       await fullSize(D.p);
       hold();
       await until(D.p, () => window.__slNext.ask().text === 'Warm the reds', null, 'the words were not put back in the ask');
-      await D.p.unroute('**/api/design/site');
       must(!D.asks.length && !D.asked.includes('design/draft/new') && (await drafts(D.p)).length === d0, `a late answer sent the request: ${j(D.asks)}, ${D.asked.filter((r) => /draft/.test(r)).join()}`);
-      // two presses on "Open the site" in one turn: one draft, one request
+      // Back, then Forward, while the site is still being read: another mount of the site. Nothing is sent, and the words are
+      // in the ask of the site, unsent
+      held = new Promise((ok) => {
+        hold = ok;
+      });
+      await inHost(D.p, '.nx-ask textarea').fill('');
+      await send(D.p, 'Warm the reds again');
+      await q.waitFor({ timeout: T(15) });
+      await press(site1, 'Open the site');
+      await until(D.p, () => window.__slNext.site?.()?.up === true, null, 'the site did not come');
+      await D.p.goBack();
+      await fullSize(D.p);
+      await D.p.goForward();
+      await until(D.p, () => window.__slNext.site?.()?.up === true, null, 'Forward did not bring the site');
+      hold();
+      await until(D.p, () => window.__slNext.ask().text === 'Warm the reds again', null, 'after Back then Forward the words are in no ask');
+      must(!D.asks.length && !D.asked.includes('design/draft/new') && (await drafts(D.p)).length === d0 && (await site(D.p)).state === 'found', `Back then Forward sent the request: ${j(D.asks)}`);
+      await D.p.unroute('**/api/design/site');
+      await inHost(D.p, '.nx-ask textarea').fill('');
+      await D.p.goBack();
+      await fullSize(D.p);
+      // two presses of the person's on "Open the site", one right after the other: one draft, one request
       await inHost(D.p, '.nx-ask textarea').fill('');
       await send(D.p, 'Cool the blues');
       await q.waitFor({ timeout: T(15) });
-      await q.locator('.nx-q-opt[data-o="site"]').evaluate((b) => {
-        b.click();
-        b.click();
-      });
+      const bx = await site1.boundingBox();
+      await D.p.mouse.dblclick(bx.x + bx.width / 2, bx.y + bx.height / 2);
       await siteUp(D.p);
       await count(() => D.asks.length >= 1, 'the request was not sent');
       await until(D.p, () => window.__slNext.site().state === 'draft', null, 'the site is not drawn with the draft');
       const ds = (await drafts(D.p)).filter((d) => d.name === 'Cool the blues');
-      must(D.asks.length === 1 && ds.length === 1 && (await drafts(D.p)).length === d0 + 1 && D.asks[0].text === 'Cool the blues' && D.asks[0].id === ds[0].id, `two presses: ${D.asks.length} requests, ${ds.length} drafts of ${(await drafts(D.p)).length} (${d0} before), ${j(D.asks)}, new ${D.asked.filter((r) => r === 'design/draft/new').length}`);
+      must(D.asks.length === 1 && ds.length === 1 && (await drafts(D.p)).length === d0 + 1 && D.asks[0].text === 'Cool the blues' && D.asks[0].id === ds[0].id, `two presses: ${D.asks.length} requests, ${ds.length} drafts of ${(await drafts(D.p)).length} (${d0} before), ${j(D.asks)}`);
       // the draft the answer named is gone when the site opens: the site is as found, the request is not sent, the words are in the ask
       await open(D.p, '/acme/home');
       await askReady(D.p);
@@ -612,13 +642,146 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await D.p.evaluate(async ([a, id]) => {
         await fetch(`${a}/api/design/draft/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: window.__SL_PAGE_URL, id }) });
       }, [MINE, ds[0].id]);
-      await press(q.locator('.nx-q-opt[data-o="site"]'), 'Open the site');
+      await press(site1, 'Open the site');
       await siteUp(D.p);
       await until(D.p, () => window.__slNext.ask().text === 'Thin the lines', null, 'the words were not put in the ask');
       const s = await site(D.p);
       must(s.state === 'found' && D.asks.length === 1 && (await drafts(D.p)).length === d0 && D.asked.filter((r) => r === 'design/draft/new').length === news, `a draft that is gone: ${s.state}, ${D.asks.length} requests, ${D.asked.filter((r) => r === 'design/draft/new').length - news} drafts asked for`);
       D.problems.length = 0;
       await D.ctx.close();
+    });
+
+    await step('a press nobody made sends nothing: a script’s click on the answer, a script’s key, a request nobody typed then a script’s click, thirty times each', async () => {
+      const X = await tab();
+      await decide(X.p, 'design-system');
+      await open(X.p, '/acme/home');
+      await askReady(X.p);
+      const q = inHost(X.p, '.nx-q');
+      const d0 = (await drafts(X.p)).length;
+      const made = { click: 0, key: 0, act: 0 };
+      const gone = () => X.p.waitForFunction(() => !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q'), null, { timeout: T(10) }).catch(() => {
+        throw new Error('the question did not go after a press nobody made');
+      });
+      for (const how of ['click', 'key', 'act']) {
+        for (let i = 0; i < 30; i += 1) {
+          const words = `Paint it all ${how} ${i}`;
+          if (how === 'act') await X.p.evaluate((w) => { window.__slActOrAsk.act({ output: 'design-system', text: w }); }, words);
+          else await send(X.p, words);
+          await q.waitFor({ timeout: T(15) });
+          if (how === 'key') {
+            await X.p.evaluate(() => {
+              document.getElementById('stardust-host').shadowRoot.activeElement?.blur?.();
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true }));
+            });
+          } else {
+            await X.p.evaluate(() => {
+              document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q .nx-q-opt[data-o="site"]').click();
+            });
+          }
+          await gone();
+          // nothing was made: no site, no draft asked for, no request; the words are in the ask again, and the ask says why
+          await X.p.waitForFunction((w) => window.__slNext.ask().text === w && /Nothing was sent/.test(window.__slNext.ask().note || ''), words, { timeout: T(8) }).catch(async () => {
+            throw new Error(`${how} ${i}: the words are not back in the ask, with why: ${j(await X.p.evaluate(() => ({ text: window.__slNext.ask().text, note: window.__slNext.ask().note })))}`);
+          });
+          const st = await X.p.evaluate(() => ({ site: !!window.__slNext.site?.(), view: window.__slNext.where().view, at: location.search }));
+          if (st.site || st.view !== 'full' || /sl-system/.test(st.at) || X.asks.length || X.asked.includes('design/draft/new')) made[how] += 1;
+          await inHost(X.p, '.nx-ask textarea').fill('');
+        }
+      }
+      must(made.click === 0 && made.key === 0 && made.act === 0 && !X.asks.length && (await drafts(X.p)).length === d0, `sent with no press: a script's click ${made.click} of 30, a script's key ${made.key} of 30, a request nobody typed then a script's click ${made.act} of 30; ${X.asks.length} requests`);
+      // typed, the answer that opens the site is no press either: the ask says so and the question waits
+      await send(X.p, 'Paint it all, typed');
+      await q.waitFor({ timeout: T(15) });
+      await send(X.p, '1');
+      await X.p.waitForFunction(() => /typed words do not open it/.test(window.__slNext.ask().note || ''), null, { timeout: T(8) });
+      must((await q.count()) === 1 && !X.asks.length && (await where(X.p)).view === 'full', 'a typed answer opened the site');
+      // and the person's own key does: 1, with the cursor in no field
+      await inHost(X.p, '.nx-ask textarea').fill('');
+      await X.p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur?.());
+      await X.p.keyboard.press('1');
+      await siteUp(X.p);
+      await count(() => X.asks.length >= 1, 'the person’s own key did not send the request');
+      must(X.asks.length === 1 && X.asks[0].text === 'Paint it all, typed' && (await drafts(X.p)).length === d0 + 1, `the person's key: ${j(X.asks)}`);
+      X.problems.length = 0;
+      await X.ctx.close();
+    });
+
+    await step('the press does not send where the site is not what the answer said: the drafts not read, the site not read, more than thirty seconds; a host that is not Edge Delivery is not offered the site', async () => {
+      const Y = await tab();
+      await decide(Y.p, 'design-system');
+      await open(Y.p, '/acme/home');
+      await askReady(Y.p);
+      const q = inHost(Y.p, '.nx-q');
+      const site1 = q.locator('.nx-q-opt[data-o="site"]');
+      const d0 = (await drafts(Y.p)).length;
+      const back = async () => {
+        await inHost(Y.p, '.nx-ask textarea').fill('');
+        await Y.p.goBack();
+        await fullSize(Y.p);
+      };
+      // more than thirty seconds between the press and the site read (the clock of the page is put forward while the site waits)
+      let hold = null;
+      const held = new Promise((ok) => {
+        hold = ok;
+      });
+      await Y.p.route('**/api/design/site', async (route) => {
+        await held;
+        await route.continue().catch(() => {});
+      });
+      await send(Y.p, 'Slow words');
+      await q.waitFor({ timeout: T(15) });
+      await press(site1, 'Open the site');
+      await until(Y.p, () => window.__slNext.site?.()?.up === true, null, 'the site did not come');
+      await Y.p.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 31000;
+      });
+      hold();
+      await until(Y.p, () => window.__slNext.ask().text === 'Slow words', null, 'after thirty seconds the words are not in the ask');
+      must(!Y.asks.length && (await drafts(Y.p)).length === d0, `sent after more than thirty seconds: ${j(Y.asks)}`);
+      await Y.p.unroute('**/api/design/site');
+      // the site could not be read
+      await open(Y.p, '/acme/home');
+      await askReady(Y.p);
+      await Y.p.route('**/api/design/site', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'the store is down' }) }));
+      await send(Y.p, 'Failed site words');
+      await q.waitFor({ timeout: T(15) });
+      await press(site1, 'Open the site');
+      await until(Y.p, () => window.__slNext.ask().text === 'Failed site words' && !!window.__slNext.site?.(), null, 'with the site not read the words are not in the ask');
+      must(!Y.asks.length && (await drafts(Y.p)).length === d0 && /could not be read/.test((await where(Y.p)).state), `sent to a site that was not read: ${j(Y.asks)}, ${(await where(Y.p)).state}`);
+      await Y.p.unroute('**/api/design/site');
+      await Y.problems.splice(0);
+      // the draft last open here could not be read when the question was asked: the answer says so, and the press sends nothing
+      await open(Y.p, '/acme/home');
+      await askReady(Y.p);
+      await Y.p.evaluate(() => {
+        localStorage.setItem(`sl:project:${location.hostname}`, 'ds_smoke0unread0');
+      });
+      await open(Y.p, '/acme/home');
+      await askReady(Y.p);
+      await Y.p.route('**/api/design/drafts', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'the store is down' }) }));
+      await send(Y.p, 'Unread words');
+      await q.waitFor({ timeout: T(15) });
+      must(/could not be read\. The request will wait in the ask on the site, unsent\.$/.test(await site1.locator('small').textContent()), `the answer with the drafts not read: ${await site1.locator('small').textContent()}`);
+      await Y.p.unroute('**/api/design/drafts');
+      await press(site1, 'Open the site');
+      await until(Y.p, () => window.__slNext.ask().text === 'Unread words' && !!window.__slNext.site?.(), null, 'with the drafts not read the words are not in the ask of the site');
+      must(!Y.asks.length && (await drafts(Y.p)).length === d0, `sent with the drafts not read: ${j(Y.asks)}`);
+      await back();
+      Y.problems.length = 0;
+      await Y.ctx.close();
+      // a host no design route reads: the question does not offer the site, and says why
+      const Z = await tab({ eds: false });
+      await decide(Z.p, 'design-system');
+      await open(Z.p, '/acme/home');
+      await askReady(Z.p);
+      await send(Z.p, 'Paint it all here');
+      const qz = inHost(Z.p, '.nx-q');
+      await qz.waitFor({ timeout: T(15) });
+      const said = await qz.evaluate((el) => ({ says: el.querySelector('.nx-q-says').textContent, opts: [...el.querySelectorAll('.nx-q-opt')].map((o) => o.querySelector('b').textContent) }));
+      must(/Edge Delivery sites, and this page is not on one\.$/.test(said.says) && said.opts.join('|') === 'Change this page only', `the question off Edge Delivery: ${j(said)}`);
+      Z.problems.length = 0;
+      await Z.ctx.close();
     });
 
     await step('a block named for every page opens its board in place and the request is sent there; a request in a block’s address is put in the ask, unsent', async () => {
@@ -638,6 +801,19 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await E.p.goBack();
       await fullSize(E.p);
       must((await marked(E.p)) === m && !/sl-component/.test(E.p.url()) && !(await E.p.evaluate(() => !!document.querySelector('.sl-cv-stage, .sl-cv-bar, .nx-nav, #sl-cv-css, #sl-nx-css') || document.documentElement.classList.contains('sl-cv'))), `back at full size: ${E.p.url()}`);
+      // Forward and Back again: nothing of the board's in the head, and the page's own scroll restoration
+      await E.p.goForward();
+      await blockUp(E.p, 'hero');
+      await E.p.goBack();
+      await fullSize(E.p);
+      const after = await E.p.evaluate(() => ({ scripts: [...document.head.querySelectorAll('script[type="module"]')].filter((x) => /__slImport/.test(x.textContent || '')).length, restoration: history.scrollRestoration }));
+      must(after.scripts === 0 && after.restoration === 'auto', `after Forward and Back: ${j(after)}`);
+      // a block no page has: the toolbar's line says so, and the state does not go on saying it is read
+      await open(E.p, '/acme/home?sl-component=nosuch');
+      await until(E.p, () => /nosuch/.test(window.__slNext.bar?.().words || ''), null, 'a block no page has is not said on the toolbar’s line');
+      must(!/Reading/.test((await where(E.p)).state || ''), `the state beside "no such block": ${(await where(E.p)).state}`);
+      await E.p.keyboard.press('b');
+      await fullSize(E.p);
       // by its address with a request: the board comes, nothing is sent, the words wait in the ask
       await E.p.unroute('**/api/ask/route');
       await open(E.p, '/acme/home?sl-component=cards&sl-ask=Make%20the%20cards%20bigger');
@@ -674,6 +850,21 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       await H.p.goBack();
       await fullSize(H.p);
       must((await marked(H.p)) === m && !/sl-component/.test(H.p.url()) && !(await H.p.evaluate(() => !!document.querySelector('.sl-cv-stage, .sl-cv-bar, .nx-nav, #sl-cv-css, #sl-nx-css'))), `back at full size: ${H.p.url()}`);
+      // the change made is not saved yet: on the page's board "In progress" counts it, and a press on it turns the switch
+      await H.p.evaluate(() => document.getElementById('stardust-host').shadowRoot.activeElement?.blur?.());
+      await H.p.keyboard.press('b');
+      await pageBoard(H.p);
+      await press(navButton(H.p), 'the navigator’s button');
+      await listed(H.p);
+      const row9 = H.p.locator('.nx-nav .nx-nav-gr[data-g="progress"] .nx-nav-it[data-nav="progress"]');
+      await row9.waitFor({ timeout: T(15) }).catch(async () => {
+        throw new Error(`In progress is no press: ${j((await nav(H.p)).groups.find((g) => g.key === 'progress'))}`);
+      });
+      must(/^[1-9]\d* not saved yet$/.test(await row9.locator('span').textContent()), `In progress says ${await row9.textContent()}`);
+      await press(row9, 'In progress');
+      await H.p.waitForFunction(() => sessionStorage.getItem('sl:nx-prog') === '1', null, { timeout: T(8) }).catch(() => {
+        throw new Error('the press on In progress did not turn the switch');
+      });
       H.problems.length = 0;
       await H.ctx.close();
     });
