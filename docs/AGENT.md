@@ -63,7 +63,7 @@ page, no design system"), the rules say nothing widens it, and memory never does
 
 Any input goes in one place, the ask (at a part, in a part's card, or above the toolbar when neither is there; in today's interface the
 Ask bar, or a comment's first request), and is read by the server before anything is made
-(`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, answer}`):
+(`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, answer, page}`):
 
 - **Read in parts** (`readInput`, in code, no model): the intent; findings (figures, evidence in the creator's words); content (quoted
   words, a pasted table, files given as content); constraints (keep, never, without…). The signals the rules read: a count, the outputs
@@ -73,7 +73,7 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 
 | Rule | When | Then |
 |---|---|---|
-| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too), or says where it is when no part was pointed at. Never left to the model, which has no such tool and would say it cannot |
+| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too). With no part pointed at, the part is found from the words as the rule `part` finds it in code, and the tool opens there; when none is found the person is asked to point (in today's interface: told where the tool is). Never left to the model, which has no such tool and would say it cannot |
 | question | a question, not a request | act: answer it where it was asked |
 | unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
 | new-page | a new page asked for | act at its path; with none, ask where (under this page first) |
@@ -85,6 +85,7 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 | element | a comment, or a part selected | act: the element |
 | explore | try, ideas, what if, with no count | ask: three variants (first), or one change to the page |
 | variant | a change asked of a variant selected on the page's board | act: one variant of it |
+| part | at full size, nothing selected, and the words name one part of the page (the overlay sends the page: its outline and its index) | one part found: act: `element` on it, with `part: { label, by: 'words', words }` and the move that points at it; two to four: ask which, the candidates lettered on the page; none, and the words name a thing: the person is asked to point |
 | page | otherwise | act: a changed page (one draft of the page, on its board) |
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
@@ -99,6 +100,26 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
   `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
+
+## Finding a part from words
+
+A request typed with nothing selected used to become a changed page. With the page sent (`page: { outline, index }`: the outline a
+reply gets, the page's blocks as `place.mjs` checks them and the named pieces inside them, headings, links, buttons and pictures with
+their words), act or ask first looks for the part in code (`place.mjs` `partOf`: quoted words, a heading's words, a block's name, a
+kind of piece inside a named block, first and last, under and above). Only when code finds nothing and the words name a thing does the
+server make one small call (`part.mjs` `locatePart`, task `stardust.locate`): the page's parts in, numbered, one number out, checked
+against the list, eight seconds at most, nothing stored, counted as a helper's call. `decide` stays plain code: the rule `part` reads
+what was found. Words about the whole page, two blocks named at once, the site's header or footer: a changed page, as before. With no
+page sent (today's interface, an older extension) nothing of this runs.
+
+What comes back: one part, `act: { output: 'element', selector, selectors?, part: { label, by: 'words', words, others }, moves:
+[{ move: 'point', selector }] }` (several like pieces of one block are one part with several selectors); two to four, the question
+`which-part` ("Which titles?") whose options carry a letter and their own act, never remembered and never recorded; a thing named
+that is not found, or a call that failed, `point: { says }`: the person points.
+
+The part is selected by the move `point`. Its thread keeps `chosen: { by: 'words', words, others }` (`threads`, `thread/selectors`),
+so its card can say so and offer the way out ("Not this part?"): the thread is pointed at another part (`thread/selectors`, with
+`chosen: null`) and the same words run there, the first change going off as the new one goes on.
 
 ## The moves
 
