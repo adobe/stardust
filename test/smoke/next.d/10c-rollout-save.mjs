@@ -339,6 +339,10 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
       if (hook?.page?.path !== '/demo') throw new Error(`the hook's answer: ${j(hook).slice(0, 200)}`);
       await p.evaluate(() => window.__slBoard.select('ptype:/blocks'));
       const tip = await p.locator('.sl-bd-tools [data-t="migrate"]').getAttribute('data-tip');
+      // (the tool pressed by code: nothing is read, nothing is redrawn)
+      const m0 = sent.length;
+      await p.evaluate(() => document.querySelector('.sl-bd-tools [data-t="migrate"]').click());
+      if (sent.length !== m0 || (await sys(p)).design.run) throw new Error(`the page type's tool pressed by code: ${j(sent.slice(m0).map((x) => x.route))}`);
       const n0 = of(sent, 'design/draft/migrate').length;
       const answered = p.waitForResponse((r) => r.url().endsWith('/api/design/draft/migrate'), { timeout: T(30) });
       await p.locator('.sl-bd-tools [data-t="migrate"]').click();
@@ -355,6 +359,9 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
       // Approve on the frame's toolbar
       await press(p, 'row', '/blocks');
       await until(p, () => window.__slNext.board().sel === 'mpage:/blocks', null, 'the redrawn Blocks page was not selected');
+      const a0 = sent.length;
+      await p.evaluate(() => document.querySelector('.sl-bd-tools [data-t="approve"]').click());
+      if (sent.length !== a0) throw new Error(`Approve pressed by code: ${j(sent.slice(a0).map((x) => x.route))}`);
       await p.locator('.sl-bd-tools [data-t="approve"]').click();
       await until(p, () => window.__slNext.system().roll[0].state === 'approved', null, 'Approve did not reach the row');
       c = await card(p);

@@ -16042,11 +16042,12 @@ ${FD_CSS}
   // coverage's list is open; key what the card last drew of the board, sync a draw asked for, sel the selection it last
   // saw; got the pages redrawn as the card's own read gave them, by path; pagesRead 'wait', 'ok' or 'failed' (pagesWhy the
   // server's words), covWhy why the coverage could not be read; reading and checking a read under way; stale the version
-  // the design moved on to ({ to }); note why nothing started. NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
+  // the design moved on to ({ to }); note why nothing started; pressed whether a person's own press is being handed
+  // around. NX.sys.prompt: draft; open whether the prompt is unfolded; got what design/draft/prompt answered ({ prompt,
   // error }); asking; copied a timer while the button says "Copied"; pushed the last save ({ at, by, branch, pr, version,
   // words, tab }); save the save under way ({ id, now }); said what the last save came to when it did not save ({ kind,
   // words }); details whether "Details" is open; bar the last line given to the toolbar
-  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '' };
+  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', pressed: false };
   NX.sys.prompt = { draft: null, open: false, got: null, asking: false, copied: 0, pushed: null, save: null, said: null, details: false, bar: '' };
   // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
   const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
@@ -17011,9 +17012,25 @@ ${FD_CSS}
       nxRollFor(id);
       nxRollRead(id);
     });
-    // a redrawn page deleted with its frame's tool: it is no longer one the server has (the call passes on)
+    // A press that is a person's own: while the browser hands one of its own events around (a press, a key), `pressed` is
+    // true; it is false again once every listener has had it. A click made by code never sets it
+    for (const kind of ['click', 'keydown']) {
+      window.addEventListener(kind, (e) => {
+        if (e.isTrusted !== true) return;
+        const R = NX.sys.roll;
+        R.pressed = true;
+        setTimeout(() => {
+          R.pressed = false;
+        }, 0);
+      }, true);
+    }
+    // The tools of a frame on a design's board. A page redrawn, a page approved and the design saved count only when a
+    // person pressed the tool: a press made by code is taken and nothing is done. A redrawn page deleted with its frame's
+    // tool is no longer one the server has. Every other call passes on
     nxOn('bdAct', (k, b, n) => {
-      if (CV.system && k === 'del' && n?.mig) NX.sys.roll.got.delete(n.mig.path);
+      if (!CV.system || !n?.sys) return undefined;
+      if ((k === 'migrate' || k === 'approve' || k === 'push') && !NX.sys.roll.pressed) return null;
+      if (k === 'del' && n.mig) NX.sys.roll.got.delete(n.mig.path);
       return undefined;
     });
     // "The prompt for the whole site" on the design's toolbar
