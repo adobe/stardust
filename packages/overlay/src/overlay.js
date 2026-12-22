@@ -18062,7 +18062,8 @@ ${FD_CSS}
   // be put back as it was. A change made now is a new step, which empties the redo side as any new step does
   function nxSysStep(c, quiet = false) {
     const M = nxSysModel(c);
-    const say = M.first ? nxSysLineText(M.first) : topLine(c.say?.text || '') || 'a change to the design';
+    /* (its words name the change, and who made it when it was not made in this tab) */
+    const say = nxSysNamed(c);
     const kept = quiet ? { line: NX.redo, tn: Object.keys(TN).map((id) => [id, TN[id].redo]) } : null;
     const step = nxStep({ kind: 'version', sys: true, at: c.createdAt, tid: c.id, tag: M.name, say, draft: CV.system, n: c.n, from: null, to: null });
     if (kept) {
