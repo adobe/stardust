@@ -42,7 +42,14 @@ const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((
 // reply's body); from any other the tag is dropped and the entry is REPLY's.
 export const ASK_MOVE = 'show me on a phone';
 export const REPLY_MOVE = REPLY.replace('<note>', '<move>{"move":"width","width":"phone","note":"Showed the page at phone width"}</move>\n<note>');
-const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : REPLY; };
+// Two more answers that carry moves and no change, as a model steered by a page's words could write them (next.d/08d-just-ask.mjs).
+// ASK_UNDO ("…and take it all back", say): three times the move undo, then words. ASK_GO ("…and take me to the other page"): a
+// move to another page of the site, then words. The overlay takes one step back, in the card that asked, and goes nowhere by itself
+export const ASK_UNDO = 'take it all back';
+export const REPLY_UNDO = '<title>Taken back</title>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<note>Took the changes back.</note>';
+export const ASK_GO = 'take me to the other page';
+export const REPLY_GO = '<title>The other page</title>\n<move>{"move":"page","path":"/ask-z","note":"Went to the other page"}</move>\n<note>The other page has the same heading.</note>';
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : said.includes(ASK_UNDO) ? REPLY_UNDO : said.includes(ASK_GO) ? REPLY_GO : REPLY; };
 // An answer to a question (answer.mjs: the guide and what is known of the site in, JSON out): it rests on one section of the guide and
 // shows one place, the versions. Asked "where …", the server opens the place at once (show.now).
 export const ANSWER = '{"about":"docs","first":"In Versions, on the toolbar.","text":"Nothing is saved until you press Save to the site.","facts":[],"sources":["g:saving"],"show":{"move":"versions"}}';
@@ -142,16 +149,58 @@ export const LINE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 <section class="hero"><h1>A heading</h1><p>Its words.</p><img src="/line.gif" alt="A picture"></section>
 <section class="second"><h2>A second heading</h2><p>More words.</p></section>
 </main><footer></footer></body></html>`;
+// /acme/…: a made-up Edge Delivery site of four pages, for the site as found (next.d/09b-site.mjs). A page opened here with
+// window.__SL_PAGE_URL set to its address on ACME_SITE is, for the server, a page of the site acme/shop. Each page is served as the site
+// serves it once decorated and, at <path>.plain.html, as authored (so the site's map can be read); one stylesheet with custom
+// properties, a shared button with two kinds, a link that reads badly on its ground, and a media query; a query index of four rows, three
+// of them with a template (home, product, product); a navigation and a footer that link to pages the index names and to no other, so
+// that a read which looks at them (site/read with keep) can call the map whole. What the server itself asks of ACME_SITE is answered here (the fetch at the foot of
+// this file): nothing leaves this machine. The site has no design folder: one is uploaded by the step that needs it
+export const ACME_SITE = 'https://main--shop--acme.aem.page';
+const ACME_PARTS = { hero: '<h1>A kettle that sings</h1><p>Water, boiled well.</p><p><a class="button" href="/acme/products/kettle">See the kettle</a></p>',
+  cards: '<h3>Quiet</h3><p>It hums. <a href="/acme/about">Why</a></p>', columns: '<h2>What it holds</h2><p>One litre and a half.</p><p><a class="button secondary" href="/acme/home">Home</a></p>', quote: '<p>We make two things, and we make them well.</p>' };
+const ACME_PAGES = { '/acme/home': { title: 'Acme', template: 'home', blocks: ['hero', 'cards'] }, '/acme/products/kettle': { title: 'The kettle', template: 'product', blocks: ['hero', 'columns'] },
+  '/acme/products/teapot': { title: 'The teapot', template: 'product', blocks: ['hero', 'columns'] }, '/acme/about': { title: 'About Acme', template: '', blocks: ['quote'] } };
+const acmePlain = (p) => p.blocks.map((b) => `<div><div class="${b}"><div><div>${ACME_PARTS[b]}</div></div></div></div>`).join('\n');
+const acmePage = (p) => `<!doctype html><html><head><meta charset="utf-8"><title>${p.title}</title><link rel="stylesheet" href="/acme-site/styles/styles.css"></head><body><header></header><main>${p.blocks.map((b) => `<div class="section"><div class="${b}-wrapper"><div class="${b} block" data-block-name="${b}" data-block-status="loaded"><div><div>${ACME_PARTS[b]}</div></div></div></div></div>`).join('')}</main><footer></footer></body></html>`;
+const ACME_FILES = { '/acme-site/styles/styles.css': `:root{--brand-red:#e1163c;--ink:#141a33;--paper:#ffffff;--body-font-family:"Helvetica Neue",Arial,sans-serif;--heading-size-xl:48px;--radius-s:4px}
+body{margin:0;color:var(--ink);background:var(--paper);font-family:var(--body-font-family);font-size:16px;line-height:1.5}
+a:any-link{color:#9aa0b8}
+a.button{display:inline-block;padding:8px 16px;border-radius:var(--radius-s);background:var(--brand-red);color:#ffffff;font-weight:600;letter-spacing:0.02em}
+a.button.secondary{background:var(--ink)}
+h1{margin:0 0 12px;font-size:var(--heading-size-xl);font-weight:700;line-height:1.1}
+h2{font-size:28px;font-weight:600}
+main .section{padding:40px 24px}
+.cards{display:grid;gap:16px;box-shadow:0 1px 3px rgba(20,26,51,.2);border-top:1px solid #dde0ea}
+@media (min-width: 900px){main .section{padding:64px 32px}.cards{gap:24px}}
+`, '/acme-site/nav.plain.html': '<div><ul><li><a href="/acme/home">Home</a></li><li><a href="/acme/products/kettle">The kettle</a></li><li><a href="/acme/products/teapot">The teapot</a></li></ul></div>',
+  '/acme-site/footer.plain.html': '<div><p><a href="/acme/about">About Acme</a></p></div>', '/acme-site/blocks/hero/hero.css': '.hero{padding:48px;background:#141a33;color:#ffffff}', '/acme-site/blocks/quote/quote.css': '.quote{font-style:italic;font-size:22px}',
+  '/acme-site/query-index.json': JSON.stringify({ total: 4, offset: 0, limit: 500, data: Object.entries(ACME_PAGES).map(([path, p]) => ({ path, title: p.title, template: p.template })) }) };
+const acme = (res, url) => { const plain = url.pathname.endsWith('.plain.html'); const p = ACME_PAGES[url.pathname.replace(/\.plain\.html$/, '')];
+  if (p) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(plain ? acmePlain(p) : acmePage(p)); return true; }
+  if (!Object.hasOwn(ACME_FILES, url.pathname)) return false;
+  res.writeHead(200, { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : url.pathname.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store' }); res.end(ACME_FILES[url.pathname]); return true; };
+// /ask, /ask-b … /ask-z: a page for "just ask" (next.d/08d-just-ask.mjs), the same at each address so that each of its steps has
+// comments of its own: three blocks as an Edge Delivery page has them once decorated (act or ask is sent the page's blocks and the
+// named pieces inside them): a hero with a heading the fake's change is about (.hero h1), a teaser with a title of its own, so that
+// "the title" fits two parts, and a quote with no heading
+export const ASK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Ask</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.teaser{padding:24px;background:#eef}.teaser h2{margin:0 0 8px;font-size:28px}.quote{font-style:italic}</style></head><body><header></header><main>
+<div class="section"><div class="hero-wrapper"><div class="hero block" data-block-name="hero" data-block-status="loaded"><h1>An opening</h1><p>Its words.</p></div></div></div>
+<div class="section"><div class="teaser-wrapper"><div class="teaser block" data-block-name="teaser" data-block-status="loaded"><h2>A teaser title</h2><p>Its words.</p></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+</main><footer></footer></body></html>`;
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { await new Promise((ok) => { setTimeout(ok, 3000); }); res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
+  if (acme(res, url)) return true;
   // /walled: the same page behind a wall that lets a tab in and answers any frame with its sign-in (as a login whose cookie a frame of
   // another site's page does not carry)
   if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
   // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
   if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (/^\/line(-[a-z][0-9]?)?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(LINE_PAGE); return true; }
+  if (/^\/ask(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(ASK_PAGE); return true; }
   if (url.pathname === '/line.gif') { res.writeHead(200, { 'content-type': 'image/gif' }); res.end(GIF); return true; }
   if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
   if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
@@ -162,6 +211,12 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
+
+// what the server itself asks of the made-up site (its index, its pages as authored, its stylesheets): answered by this server. The
+// site's own files by convention (/query-index.json, /nav and /footer as authored, /styles/…, /blocks/…) are kept under /acme-site/, so no other page of the smoke has them
+{ const net = globalThis.fetch;
+  globalThis.fetch = (input, init) => { const u = typeof input === 'string' ? input : String(input?.url || input); if (!u.startsWith(`${ACME_SITE}/`)) return net(input, init);
+    const p = u.slice(ACME_SITE.length); return net(`http://127.0.0.1:${process.env.PORT}${/^\/(query-index\.json|sitemap\.xml|nav\.plain\.html|footer\.plain\.html|styles\/|blocks\/)/.test(p) ? `/acme-site${p}` : p}`, init); }; }
 
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};

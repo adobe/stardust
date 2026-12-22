@@ -7,10 +7,14 @@ several people change, with its own versions and its alternatives side by side.
 ## The draft
 
 Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.mjs`, the "Redesign" part of the menu's Design system.
+In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and the root's card in the overlay.
 
 - **A named direction**: a copy of the site's `design/` folder (`DESIGN.md`, `PRODUCT.md`, `context.json`, `tokens/`, `components/`) and the
   CSS it drives. It starts from the site's design system as Stardust reads it (the repository with the person's token, what their browser
-  read, or the one uploaded for the site), or from an empty one when the site has none (asked first).
+  read, or the one uploaded for the site), or from an empty one when the site has none (asked first). In the new interface it starts
+  by itself, at the first change made on the site, named from that request. When the site has no design system it starts from an
+  empty one, and the site's standing line says so. When the site has one that could not be read, nothing starts: the site says why
+  and offers another token, or to start from nothing.
 - **Kept in the memory database** (D1 on a Worker, SQLite on a Node host: the tables `drafts`, `draft_versions`, `draft_blobs`), **shared by
   everyone signed in on the site** who can read it (`docs/security.md`, "Who sees a site's data"; otherwise a person's drafts are their own). A version is a row, never rewritten: a change inserts the next one, and when two changes take the same
   number at once, the second is made again on the first, so none is lost; the draft is its newest version. A version names its files by the
@@ -42,6 +46,10 @@ Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, 
 ## The board
 
 `?sl-system=<draft>` (the menu's Design system: Open its board): the board rooted on the draft design system node.
+
+In the new interface: `?sl-system` is the site as found, and `?sl-system=<draft>` the same board drawn with that draft. Both are
+entered in place, from the site's name in a page's board's address; the addresses also work as links. Its descendants are one page
+per page type and the site's blocks (those its map finds on a page; 24 are drawn, and the area's title says how many there are).
 
 - **The system node** (the root): its specimens, drawn from the draft's files: the colours (each token's swatch and name), the type (its
   font tokens, else the families `DESIGN.md`'s front matter names), the type sizes and corners, its blocks' looks and states (their
@@ -96,6 +104,11 @@ the site's system as Stardust reads it), made to hold for a system that is incom
   the ask at it. A request there, or a value alone typed there (a colour as it is written, one to four numbers with their
   units), is a card of the conversation. Nothing is said in a toast, and the system's card has no "last change".
 - **In the menu's Design system** the same view, read-only, for the site's current system.
+- **In the new interface, on the site** the root's card draws it, read again whenever the draft changes: Colour and Type open, the
+  other groups folded with their count (five more are read from the site's CSS: weights, line heights, letter spacing, gaps,
+  breakpoints; and the site's buttons), what could not be found last. It is the same card with no draft, read from the site. An
+  item is selected like a part of a page and asked at; what a request did is still the card's first part, until a request on the
+  design system is a card of the conversation.
 - **What an open reads.** The design folder is read once for each SHA: its text is kept beside the design files as read
   (`design.mjs` `sourceTexts`, `designtexts:<source>@<sha>`), so an open with a GitHub token makes one call, for the SHA. The site's
   CSS and what its stylesheets write are read from the site and stand for ten minutes, in the server's memory. A view that sends

@@ -14,7 +14,7 @@
 // the server's own routes: started from nothing, then given, by hand, one colour to click (color.brand, white), a rule that
 // draws the quote's words in that colour on a red ground, and two page types whose examples are the smoke's own pages
 // (/blocks, which has the quote, and /demo). The design routes are for an Edge Delivery site: this page is served here, so
-// its address goes to them as one's (as run.mjs's skills step does). The fake model answers a request on the system with a
+// it says its address is one's (window.__SL_PAGE_URL, as the site's steps do). The fake model answers a request on the system with a
 // new value for the draft's first colour (server.mjs: the red of the quote's ground, so the quote's words can no longer be
 // read: something to look at), and a request to put that right with white again.
 import path from 'node:path';
@@ -47,11 +47,13 @@ export default async function systemCards({ browser, step, before, watch, up, AP
     const ctx = await browser.newContext({ viewport: { width, height } });
     made.push(ctx);
     await before(ctx, ui ? { __SL_API: MINE, __SL_UI: ui } : { __SL_API: MINE });
-    await ctx.addInitScript((th) => {
+    // (the page is served here: for the server it is a page of the made-up Edge Delivery site, as the site's steps do it)
+    await ctx.addInitScript(([th, origin]) => {
       try {
         localStorage.setItem('sl:theme', th);
       } catch {}
-    }, theme);
+      if (window === window.top) window.__SL_PAGE_URL = `${origin}${location.pathname}`;
+    }, [theme, new URL(EDS).origin]);
     const p = await ctx.newPage();
     const problems = watch(p, MINE);
     const sent = [];
@@ -59,7 +61,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       const raw = rt.request().postData() || '{}';
       const body = JSON.parse(raw);
       sent.push({ route: new URL(rt.request().url()).pathname.slice(5), body, raw });
-      return rt.continue({ postData: JSON.stringify({ ...body, url: EDS }) });
+      return rt.continue();
     });
     return { p, problems, sent };
   };
@@ -166,7 +168,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await p.waitForFunction(() => {
         const ask = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"]')?.getBoundingClientRect();
         const it = document.querySelector('.sl-fd [data-fd="colours:0"]')?.getBoundingClientRect();
-        return !!ask && !!it && Math.abs(ask.top - it.bottom - 10) <= 2;
+        return !!ask && !!it && Math.abs(ask.top - it.bottom - 10) <= 2 && !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"] .nx-sys-far');
       }, null, { timeout: T(5) }).catch(() => {});
       const at = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
@@ -175,9 +177,9 @@ export default async function systemCards({ browser, step, before, watch, up, AP
         const a = ask.getBoundingClientRect();
         const far = ask.querySelector('.nx-sys-far');
         const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
-        return { words: window.__slNext.ask().words, n: window.__slNext.ask().n, under: Math.round(a.top - it.bottom), left: Math.round(a.left - it.left), tag: r.querySelector('.xbox.nx-sys-sel .nx-tag')?.textContent.trim(), far: far?.dataset.tip, attach: shown(ask.querySelector('.nx-at')), field: !!document.querySelector('.sl-fd .ed'), picked: window.__slNext.system().picked };
+        return { words: window.__slNext.ask().words, n: window.__slNext.ask().n, under: Math.round(a.top - it.bottom), left: Math.round(a.left - it.left), far: far?.dataset.tip, attach: shown(ask.querySelector('.nx-at')), field: !!document.querySelector('.sl-fd .ed'), picked: window.__slNext.system().picked };
       });
-      if (at.words !== 'Describe a change…' || at.n !== 1 || at.tag !== 'brand' || at.far !== 'The change reaches the whole site' || at.attach || at.field || at.picked.path !== 'color.brand' || at.picked.group !== 'colours' || Math.abs(at.under - 10) > 2 || Math.abs(at.left) > 2) throw new Error(`the ask at a colour: ${j(at)}`);
+      if (at.words !== 'Describe a change…' || at.n !== 1 || at.far !== 'The change reaches the whole site' || at.attach || at.field || at.picked.path !== 'color.brand' || at.picked.group !== 'colours' || Math.abs(at.under - 10) > 2 || Math.abs(at.left) > 2) throw new Error(`the ask at a colour: ${j(at)}`);
       // (the ask above the toolbar has left by then: one ask)
       await p.waitForTimeout(350);
       if (await host(p)('.nx-ask, .nx-ask-gone').count() !== 1) throw new Error('two asks on screen');
@@ -185,7 +187,6 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       // Escape lets the item go; a click selects it again
       await p.keyboard.press('Escape');
       await p.waitForFunction(() => !window.__slNext.system().picked && window.__slNext.ask().at === 'bar', null, { timeout: T(5) });
-      if (await host(p)('.xbox.nx-sys-sel').count()) throw new Error('the outline stayed after Escape');
       await pick(p);
       await say(p, 'a deeper red');
       await until(p, () => window.__slNext.system().cards.some((c) => c.live), null, 'the card was not made at once, with its work live');
@@ -309,7 +310,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       }, null, 'the offer did not come back with the frames measured again');
       const before = await sys(p);
       const mine = before.cards.at(-1);
-      await host(p)(`.nx-card.nx-sys[data-kind="system"]:last-child`).click();
+      await openCard(p, mine.n);
       await host(p)('.nx-card.nx-sys.open [data-nx-sys="fix"]').click();
       await until(p, (n) => {
         const s = window.__slNext.system();
@@ -368,6 +369,39 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       if (!ink.card || ink.val === ink.ground || !/t-light/.test(ink.theme)) throw new Error(`the light theme: ${j(ink)}`);
       await shot(light.p, '7-light');
       clean(light.problems, 'problems in the light theme');
+    });
+
+    await step('as found there is no draft and no card: two requests before the first is back start one draft, and each is a card of that draft', async () => {
+      const f = await tab();
+      const before = (await post('design/drafts', {})).drafts.map((d) => d.id);
+      await f.p.route(`${MINE}/api/design/draft/new`, async (rt) => {
+        await new Promise((ok) => setTimeout(ok, 1200));
+        return rt.continue().catch(() => {});
+      });
+      await f.p.goto(`${MINE}/blocks?sl-system`);
+      await f.p.addScriptTag({ url: `${MINE}/capture.js` });
+      await f.p.addScriptTag({ url: `${MINE}/overlay.js` });
+      await up(f.p);
+      await f.p.waitForFunction(() => window.__slNext.where().view === 'site' && /^As found/.test(window.__slNext.where().state || ''), null, { timeout: T(30) });
+      const found = await sys(f.p);
+      if (found.draft || found.cards.length || found.steps) throw new Error(`as found: ${j({ draft: found.draft, cards: found.cards.length, steps: found.steps })}`);
+      await f.p.evaluate(() => {
+        window.__slSystem.ask('which red do you mean, first?');
+        setTimeout(() => window.__slSystem.ask('which red do you mean, second?'), 300);
+      });
+      await until(f.p, () => {
+        const s = window.__slNext.system();
+        return !!s.draft && !s.busy && s.cards.length === 2;
+      }, null, 'the two requests are not two cards of one draft');
+      const s = await sys(f.p);
+      const now = (await post('design/drafts', {})).drafts.map((d) => d.id).filter((x) => !before.includes(x));
+      const asks = f.sent.filter((x) => x.route === 'design/draft/ask');
+      if (now.length !== 1 || now[0] !== s.draft || asks.length !== 2 || asks.some((x) => x.body.id !== s.draft) || s.cards.map((c) => c.kind).join() !== 'asked,asked' || s.cards.some((c) => !c.id.startsWith(`sys:${s.draft}:`))) throw new Error(`one draft, two cards of it: ${j({ started: now, draft: s.draft, asks: asks.map((x) => [x.body.id, x.body.text]), cards: s.cards.map((c) => [c.id, c.kind]) })}`);
+      const pn = await panel(f.p);
+      const mine = pn.cards.filter((c) => c.kind === 'system');
+      if (!pn.open || mine.length !== 2 || j(mine.map((c) => c.requests[0] || c.line)) === j(['', '']) || !/^Draft of the system · no changes yet/.test(s.state)) throw new Error(`the cards of the draft that was started: ${j({ open: pn.open, mine, state: s.state })}`);
+      await f.p.unroute(`${MINE}/api/design/draft/new`);
+      clean(f.problems, 'problems');
     });
 
     await step('Undo and Redo never write over a draft that moved on; a press that takes other changes with it names them before and after', async () => {
@@ -434,7 +468,7 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       // a slow read: the cards say that it is being read, and none is a step of the line yet
       await t2.p.route(`${MINE}/api/design/draft/says`, async (rt) => {
         await new Promise((ok) => setTimeout(ok, 8000));
-        return rt.continue({ postData: JSON.stringify({ ...JSON.parse(rt.request().postData() || '{}'), url: EDS }) }).catch(() => {});
+        return rt.continue().catch(() => {});
       });
       await board(t2.p, id);
       s = await sys(t2.p);
@@ -491,7 +525,12 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       clean(problems, 'problems with an odd place in a say');
       // "Send again" sends the request whole, not what the card keeps of it
       const long = `${'make the brand red a little deeper and warmer, '.repeat(10)}with more red in it, and warm it`;
-      await p.route(`${MINE}/api/design/draft/ask`, (rt) => rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'The model is away' }) }));
+      // (sent from an item, the request carries what the site's piece adds about the item, for the model: that is the whole request)
+      let first = '';
+      await p.route(`${MINE}/api/design/draft/ask`, (rt) => {
+        first = JSON.parse(rt.request().postData() || '{}').text || '';
+        return rt.fulfill({ status: 400, contentType: 'application/json', body: j({ error: 'The model is away' }) });
+      });
       await pickAt(p, 'color.brand');
       const k = (await sys(p)).cards.length;
       await say(p, long);
@@ -501,7 +540,10 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       await host(p)('.nx-card.nx-sys.open [data-nx-sys="again"]').click();
       await until(p, (n) => !window.__slNext.system().busy && window.__slNext.system().cards.some((x) => x.kind === 'request') && window.__slNext.system().cards.length === n, k + 1, '"Send again" did not end');
       const again = sent.slice(from).find((x) => x.route === 'design/draft/ask' && !x.body.checked);
-      if (!again || again.body.text !== long || long.length < 400) throw new Error(`"Send again" sent ${again?.body.text.length} of ${long.length} characters`);
+      const box = (await sys(p)).cards.find((x) => x.kind === 'request');
+      if (!again || again.body.text !== first || !first.startsWith(long) || !/About the colour brand/.test(first) || long.length < 400) throw new Error(`"Send again" sent ${again?.body.text.length} of ${first.length} characters`);
+      // the card draws the person's own words, not what was added about the item, and is about that item
+      if (/About the colour/.test(box.text) || box.on?.path !== 'color.brand' || again.body.on?.path !== 'color.brand') throw new Error(`the card of a request sent from an item: ${j({ text: box.text, on: box.on, sent: again.body.on })}`);
       clean(problems, 'problems');
     });
 

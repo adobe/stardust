@@ -516,7 +516,8 @@ export default async function byHand({ browser, page, $, step, open, tags, befor
       await page.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-hand-at').length === 2, null, { timeout: T(5) })
         .catch(async () => { throw new Error(`two pictures on their way wear ${await $('.nx-hand-at').count()} working tag(s)`); });
       // the first does not arrive: its tag goes, the second's stays until it is placed
-      await page.waitForFunction(() => (window.__nxToasts || []).some((x) => /did not upload/.test(x)), null, { timeout: T(10) }).catch(() => { throw new Error('the first picture\'s failure was not said'); });
+      // (said in a note beside the picture, now that the note is built; a toast before it)
+      await page.waitForFunction(() => { if (/did not upload/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-note-at')?.textContent || '')) window.__nxNoted = true; return window.__nxNoted || (window.__nxToasts || []).some((x) => /did not upload/.test(x)); }, null, { timeout: T(10) }).catch(() => { throw new Error('the first picture\'s failure was not said'); });
       await page.waitForTimeout(200);
       const mid = { tags: await $('.nx-hand-at').count(), steps: (await line()).steps.length, second: await page.evaluate(() => document.querySelector('.pic2').src) };
       if (mid.tags !== 1 || mid.steps !== 0 || !/line\.gif$/.test(mid.second)) throw new Error(`after the first picture failed, with the second still on its way: ${j(mid)}`);

@@ -134,7 +134,12 @@ Stardust may work its own interface in view, through a closed list (`moves.mjs`)
 `versions`, `undo`. A move is sent three ways and checked each time by `moveOf`: by act or ask, in code (`act.moves`); by an answer
 (`show`); by the agent, with the tool `move` on the engine or the tag `<move>` in the one call, as an entry of the thread (`move: {…}`,
 with one line of plain words) that the overlay runs and that stays as the record of what Stardust did in view. Three moves a request at
-most; each is a turn of the run.
+most; each is a turn of the run. A `page` move is a path of this site and nothing more: one with a query or a fragment is no move
+(words in an address can start work when the page opens). The overlay checks every move again before it runs it (`nxMoveOf`: the same
+rules, and the path on the page's own origin), gives a selector to `querySelector` only, and never points at one of its own pieces.
+Two moves are held closer in the overlay, because a page's words reach the reply's prompt: `undo` in a card's answer takes back
+that card's own last step and no other card's, once a request; `page` is never made without a press: in a card's answer it is a
+button (“Go to /path”), and the person goes.
 
 The agent is offered moves only when the overlay says it can run them (`moves: true` in the body of `reply`, which the new interface
 sends): the paragraph about them then joins the instructions after everything that does not change, and a move is taken. Without it
@@ -152,9 +157,11 @@ is short), and what is known of the site (the person's records, what is agreed f
 read, its map, this page's cards). The answer names the ids it used; an id that was not given is dropped in code, and an answer that
 names none says it speaks in general (`general`). Its words are plain text, 60 at most; its first sentence is kept apart for the
 card (`answer.first`). A question for visitors' numbers is answered by the usage agent, as before, and names the usage data as its
-source. An answer may carry one move (`show`, through `moveOf`); asked where a thing is, the place is opened at once (`show.now`).
-It changes nothing and is in no version. The question is kept as a record of the person's (action `question`, key `answer`), which
-the memory's view and a later answer read.
+source. An answer may carry one move (`show`, through `moveOf`), never `undo`: an answer changes nothing on the page. Asked where a
+thing is, the place is opened at once (`show.now`), unless the place is another page: that one is offered ("Show me") and the
+person goes. It changes nothing and is in no version. The question is kept as a record of the person's (action `question`, key
+`answer`), which the memory's view and the agent's `recall` read; a later answer is not given it, so a question asked before is
+never a source.
 
 `POST /api/answer { url, text, threadId?, refs? }` streams `{ type: 'thread', thread }`, `{ type: 'tool', label }`,
 `{ type: 'result', entry, thread }` or `{ type: 'error', message }`. `GET /api/guide` lists the guide's sections; with `id` it
