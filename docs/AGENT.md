@@ -94,6 +94,8 @@ Ask bar, or a comment's first request), and is read by the server before anythin
   a new block opens a new block's board with the request. In the new interface nothing moves the view without the creator's own move. A
   request made at full size that is made on the board (a changed page, variants, a new page) asks first, in the conversation:
   “Step out and make it”. On yes the board is entered in place and the run starts there; the request does not travel in the address.
+  Words that ask what to improve ask first too (“Step out and show it”: the usage data is shown on the board); only the press on
+  the usage data's own tool, or its key, steps out with no question, since the press is the move.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
   words in the ask answers too, in the place the question was asked (above the toolbar, or in the card it sits over; never at a
   part); in today's interface, in the Ask bar. Never about the reach: options lead to different outputs or intents, never the same thing wider.
