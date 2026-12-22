@@ -149,6 +149,36 @@ describe('the overlay\'s table of moves', () => {
   test('the runner holds a card\'s request to the list\'s three moves, and to one undo', () => {
     assert.equal(MAX_MOVES, 3); assert.match(src, /if \(C\.n >= 3\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/);
     assert.match(src, /if \(mv\.move === 'undo'\) \{\n {8}if \(C\.undo\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'One step is taken back a request, no more\.' \}, o\)\);\n {8}C\.undo = true;/); });
+  // What the seven call outside the marks. The list is closed: a new name here is a decision, read by a person. Each of those
+  // that could reach further (the undo line's, out and in's, going to a page, the width, the panel) is read too: its own text
+  // saves, publishes, deletes and signs nothing and calls no route. Versions is the one place whose text holds saves, behind its
+  // buttons: the move draws it and presses nothing (no click is made between the marks; the smoke opens it and sees no request
+  // that writes). Undo switches one change of the card off, which the page keeps (`show`): the smoke counts it, once
+  const body = (name) => { const at = src.search(new RegExp(`\\n {2}(async )?function ${name}\\(`)); if (at < 0) return null; let i = src.indexOf('{', src.indexOf(')', at)); let depth = 0;
+    for (let k = i; k < src.length; k += 1) { if (src[k] === '{') depth += 1; else if (src[k] === '}') { depth -= 1; if (!depth) return src.slice(i, k + 1); } } return null; };
+  const code = table.split('\n').filter((l) => !/^\s*(\/\/|\/\*)/.test(l)).join('\n');
+  const CALLS = ['$', 'String', 'URL', 'isDock', 'nxAskAt', 'nxGoPage', 'nxMoveWords', 'nxName', 'nxOpen', 'nxPanelOpen', 'nxPartEl', 'nxPathOk', 'nxSeam', 'nxStepIn', 'nxStepOut', 'nxUndoCard', 'nxWidth', 'nxWidthWhyNot', 'scrollToEl', 'setTimeout', 'versionsMenu', 'xrBox', 'xrOn'];
+  const FORBIDDEN = ['extWrites', 'saveVersion', 'extOp', 'deleteThread', 'saveDraft', 'pvSave', 'pvSaveCode', 'pvSaveVersion', 'npSave', 'npSaveNode', 'dsPushFrom', 'nxSysSave', 'applyView', 'signIn', 'signOut'];
+  const ROUTES = ['views/save', '/written', 'pages/', 'blocks/code', 'design/draft/pushed', 'elements/save', 'thread/delete', 'memory/site/'];
+  test('what the seven call outside the marks is a closed list', () => {
+    const own = new Set([...code.matchAll(/function (\w+)\(/g)].map((m) => m[1]));
+    const calls = [...new Set([...code.matchAll(/(^|[^\w.$])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[2]).filter((n) => !own.has(n) && !['if', 'for', 'while', 'switch', 'return', 'function', 'catch', 'typeof'].includes(n)))].sort();
+    assert.deepEqual(calls, [...CALLS].sort()); });
+  test('what they call saves, publishes, deletes and signs nothing, and calls no route', () => {
+    for (const name of ['nxUndoCard', 'nxLineQueue', 'nxLineBack', 'nxStepOut', 'nxStepIn', 'nxGoPage', 'nxWidth', 'nxPanelOpen', 'nxOpen', 'nxPartEl', 'nxPathOk', 'nxSeam']) { const text = body(name); assert.ok(text && text.length > 20, `${name} was not found`);
+      for (const bad of FORBIDDEN) assert.doesNotMatch(text, new RegExp(`\\b${bad}\\s*\\(`), `${name} calls ${bad}`);
+      for (const call of ['api', 'stream', 'fetch', 'apiFetch', 'viaBridge']) assert.doesNotMatch(text, new RegExp(`(^|[^\\w.])${call}\\s*\\(`), `${name} calls ${call}(`);
+      for (const route of ROUTES) assert.ok(!text.includes(route), `${name} names the route ${route}`); } });
+  test('Versions is opened and nothing in it is pressed; no click is made between the marks', () => {
+    assert.equal([...code.matchAll(/\bversionsMenu\s*\(/g)].length, 1); assert.match(code, /if \(!\(S\.menu && \$\('\.menu \.vm'\)\)\) versionsMenu\(\);/);
+    for (const press of [/\.click\s*\(/, /dispatchEvent\s*\(/, /\.submit\s*\(/, /\.onclick\b/, /\.requestSubmit\s*\(/]) assert.doesNotMatch(code, press); });
+  test('a part another piece adds for the move view is held to the same: it calls nothing that writes', () => {
+    assert.equal([...code.matchAll(/nxSeam\('move:view', view\)/g)].length, 1);
+    const parts = []; for (let at = src.indexOf("nxOn('move:view'"); at >= 0; at = src.indexOf("nxOn('move:view'", at + 1)) { let depth = 0; for (let k = src.indexOf('(', at); k < src.length; k += 1) { if (src[k] === '(') depth += 1; else if (src[k] === ')') { depth -= 1; if (!depth) { parts.push(src.slice(at, k + 1)); break; } } } }
+    for (const text of parts) { for (const bad of FORBIDDEN) assert.doesNotMatch(text, new RegExp(`\\b${bad}\\s*\\(`)); for (const route of ROUTES) assert.ok(!text.includes(route)); } });
+  test('another page is gone to on a press only, and an answer never shows undo', () => {
+    assert.match(src, /if \(mv\.move === 'page' && !o\.pressed\) \{/); assert.match(src, /return mv && mv\.move !== 'undo' \? mv : null;/);
+    assert.match(src, /if \(to && nxPathOk\(to\) && to === location\.pathname\)/); });
   test('undo is the card\'s own step, never the page\'s whole line', () => {
     assert.match(table, /return Promise\.resolve\(nxUndoCard\(t\)\)/); assert.doesNotMatch(table, /\bnxUndo\s*\(/); assert.doesNotMatch(table, /\bnxRedo\s*\(/);
     assert.match(table, /if \(!t\) return \{ ok: false, says: 'Stardust takes a step back only in the card that asked for it\.' \};/); });
