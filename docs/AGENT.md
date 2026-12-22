@@ -61,7 +61,8 @@ page, no design system"), the rules say nothing widens it, and memory never does
 
 ## Act or ask
 
-Any input goes in one place (the Ask bar, or a comment's first request) and is read by the server before anything is made
+Any input goes in one place, the ask (at a part, in a part's card, or above the toolbar when neither is there; in today's interface the
+Ask bar, or a comment's first request), and is read by the server before anything is made
 (`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, answer}`):
 
 - **Read in parts** (`readInput`, in code, no model): the intent; findings (figures, evidence in the creator's words); content (quoted
@@ -91,7 +92,7 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
   variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
   a new block opens a new block's board with the request.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
-  words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.
+  words in the ask answers too (in today's interface, in the Ask bar). Never about the reach: options lead to different outputs or intents, never the same thing wider.
 - **Memory**: an answer is recorded with its question (records, action `question`); a question whose answer holds (`REMEMBERED`:
   exploring or changing) is not asked again, its answer assumed and said; the memory brief lists the questions answered.
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
@@ -124,12 +125,13 @@ reach is: never from the findings, the memory or the agent.
 When the creator asks what to improve ("What should I improve here?", "Where are we losing visitors?") or brings data with no intent (a
 figure, a file of evidence, nothing asked), act or ask's first rule (`define`) opens the define stage, on the page's board (asked from the
 page itself, the board opens on it). Never in front of a clear request; not in a comment or on a block's board. The Usage data panel opens
-it too ("What could be better"). When nothing stands out in the page's findings (none yet), the Ask bar opens instead, ready for what the
-creator wants better ("What would you like better on this page?"); the board's usage data is waited for first, a while.
+it too ("What could be better"). When nothing stands out in the page's findings (none yet), the ask takes the cursor instead, its grey words
+"What would you like better on this page?" (in today's interface the Ask bar opens with them); the board's usage data is waited for
+first, a while.
 
 ## The entry points
 
-Shortcuts, never gates: the Ask bar or a comment can lead to every output.
+Shortcuts, never gates: the ask, wherever it is, can lead to every output (in today's interface, the Ask bar or a comment).
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request

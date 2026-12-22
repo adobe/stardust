@@ -79,7 +79,8 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   larger), and kept by the image store as SVG (`svgOnly`: scripts, handlers, script addresses, foreign content and frames taken out) so
   that a new page saved with it keeps the drawing.
 - **Attachments** are evidence or content: a toggle on each file, evidence by default for variants, content for a new page. Evidence is
-  read into findings the creator ticks before the run.
+  read into findings the creator ticks before the run. In the new interface (`NEXT.md`) the toggle is on the file's label in the new
+  page's form of the ask.
 
 ## Installing a skill
 
