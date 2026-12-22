@@ -2282,7 +2282,153 @@ the site" made and said, with nothing written, where it held it refused.
 
 ### the site's signals (`next-09d-site-signals`)
 
-Not built yet.
+The signals and the work in progress at the site's reach, on the site's board (`?sl-system`) and nowhere else. The server's half
+(`define/actions`, `define/split`, `define/do`, `define/decide`, `findings/attachments` and `findings` with `site: true`) is in
+`packages/server`; this is the overlay's.
+
+What a person sees, with the switch on:
+
+- **D, and “as it is used” on the toolbar, show the site's signals**: the panel's second face, its title the site's name, its
+  subtitle “Signals”. At the head the sources (“An audit · 5 findings”, a file by its name) and “Add a file”. Under them
+  “Suggested, from what the files say”: one row for each finding a file gave, with what to do in plain words, a label for where
+  it goes (“Change the design system”, “Fix the Hero block on every page”, “Change the page /contact”), where it comes from,
+  the finding itself behind the chevron, and “Not this”. With nothing read yet: “Nothing is suggested for this site yet.”
+- **A file** (an audit, a brief, a spreadsheet) is attached with “Add a file”. It is uploaded as any attached file is
+  (`attachFiles`, `board/save`) and goes nowhere else. It is read only when the person presses “Read this file”: today's
+  route `findings/attachments`, with `site: true`, one request to the model, said before the press. A read that fails says so
+  and keeps the file. What the read found is the site's suggested actions, read again.
+- **Text.** A file's name, a finding, what to do about it, a source's label: all drawn as text (`esc`), never as markup. A
+  page a file names is drawn as a way only when it is a path of this site, checked in the overlay again (`nxSsPath`: the
+  site's own pattern for a path, this origin, that very path); anything else reads “It names a page that is no page of this
+  site.”
+- **The selected action marks its place, and nothing else is marked**, only while the face is on screen (the panel closed:
+  no mark, and the toolbar's place is not lit): a dashed amber outline around the block's frame, around
+  the frame of the page type that holds the page, or around the item of the root's card its words name. A page of no page
+  type drawn, and words no item fits, mark nothing.
+- **Before “Do these” is pressed** the foot says, for what is ticked: where each goes (the server's sentence, `define/split`),
+  how far they reach (“Reaches every page type (2): 4 pages, …”: pages only when the server says the site's map is whole,
+  page types otherwise; a page's action always by its path, “Reaches the page /contact.”, whatever page type holds it) and what the press uses (“The press sends one request on the design
+  system: 1 to 3 of the requests you can make to the model in an hour. The first change starts a draft.”). The button is off
+  until the split is read.
+- **A tick, a rewording, a file read, a decline, a way and “Do these” take the person's own press** (`nxSsOwn`; a tick is
+  taken from the click on its box, never from the box's `change`, which the browser sends as its own also after a script's
+  `click()`): the browser's
+  own event, read while it is dispatched, begun on the control itself, the control in Stardust's own shadow root, no label
+  naming or holding it, a pointer's click inside its box. No flag outlives the event and nothing waits on a timer. A change or
+  a click a script makes, and a click on a label the page adds for the control, do nothing; a box a script ticked is put
+  back. The words of a row are the server's, or what the person typed into its field (what the browser says was typed): a
+  value a script writes there is not kept, drawn or posted. **What cannot be held:** the shadow root is open, so a script of
+  the page that moves the real control under the pointer gets a real press.
+- **“Do these”, once.** A second press while the first is kept does nothing. The press keeps what was ticked (`define/do`,
+  `site: true`, no model call) and starts one thing: everything of the design system's, as one request through `nxSiteAsk`
+  (the first change starts a draft). What is about one block or one page is **not started**: the face's first lines say how
+  many, and each such row carries its way (“Go to /contact”; “Open the Hero block”). A block that is on no page of the
+  site as Stardust read it has no board to open: its row says so and has no way. What could not be done is said in the face's first lines, before everything else.
+- **A row says only what is true.** The server keeps what was ticked when “Do these” was pressed (`chosen`). Such a row
+  reads “ticked before”; a block's or a page's reads “ticked before, not started” and carries its way for as long as it is
+  chosen, after a load too (the way is made from the row, which the server gives). “asked for” is said only of the design
+  system's, and only once its request was sent and answered in this document; while it is made, “its request is under way”;
+  refused (the hour is full, no draft), “ticked before, its request was not sent”, and the refusal is the face's first line.
+- **A way puts the request in the ask, unsent.** In place (the page this document is; a block's board once it is up) the
+  words never leave Stardust's memory: the cursor is in the ask and the toolbar's line says “From the site's signals: the
+  request is in the ask. Nothing is sent until you send it.” Where the way is a load, the words are kept for the tab in
+  `sessionStorage`, which the site's own scripts can write: **Stardust does not vouch for them**. They are taken only when
+  written before this document began and within the ten minutes before now (a time ahead is refused), for the very page or
+  block they name; put as one run of words (no empty lines), only when they are 700 characters at most and the field shows
+  them whole; the cursor is not put in the ask (Enter sends nothing); and the line says “Words carried from the site's page:
+  read them before you send”. A block's board that did not come, or came with no block on it, is said in the first lines,
+  and nothing is put anywhere. Back from where a way led brings the site with the face as it was.
+- **Nothing starts later.** An answer that comes after the site or the signals were left starts nothing, also when they
+  were turned on again meanwhile, and the face says so. After a load nothing is sent.
+- **“Not this” declines an action on the server** (`define/decide`, `site: true`, `dropped`): it is not suggested again, after
+  a load either. “1 declined before: not suggested again.” stands under the list.
+- **In progress, on the site.** Step 6's switch “Everything | In progress”. With it on, the frames that hold something not
+  saved yet, or saved lately, wear their state's pair, and the panel lists the same rows under “Not saved yet” and “Recent”
+  (a page's changes and drafts are one row; a look or a block; a new page; a draft of the design system; a migrated page). A
+  row pressed selects its frame. The list is read from `site/progress`. Until it answered the list says that it is reading;
+  “Nothing is in progress: everything Stardust knows of on this site is saved.” is said only on the server's word, and never
+  while a request on the design system is being made here or the answer is read again (the list is read again when the
+  draft on the board changes and when a request ended); a read
+  that failed says “What is in progress could not be read: …” with “Try again”, and nothing of an earlier answer stays. The
+  switch stands in the top bar, after the state (the part on `where:switch`), whole with the navigator open and shut.
+- **In the navigator, on the site.** “Signals” lists the sources by name with what each gave (“audit.pdf · 5 findings”); a
+  press shows the site's signals. They are read when the navigator first asks (`define/actions` with `site: true`, no model
+  call). “In progress”: pressed, it turns the switch and the list comes; while the switch is on and the site answered, its
+  count is the list's rows, so the navigator and the panel say the same number (a request being made here counts as one).
+  With the switch off the count is the navigator's own.
+
+With the switch off none of this exists: no face, no hook, no request with `site: true`, no read of `site/progress`.
+
+**Lines added to old functions, and to other pieces' sections.**
+
+| Where | The line |
+|---|---|
+| `nxLabelDraw` (the boards' conversation) | `const mark = CV.system ? nxSeam('progress:mark', n) \|\| null : nxProgMark(n.id);` (it was `CV.system ? null : …`): the new seam `progress:mark` |
+| `nxBarUsed` (the toolbar), first statement | `if (CV.on && CV.system) { nxSsToggle(from); return; }` |
+| `nxBarUsedWhy` (the toolbar), first statement | `if (CV.on && CV.system) return '';` |
+| `nxBarSync` (the toolbar) | `lit('used', !!NX.sig?.on \|\| nxSsShown() \|\| …)` |
+| `nxNavProgress` (the navigator), after its own read of `site/progress` | `const late = nxSeam('nav:progress');` and, when it answers a number, that count (seven lines): the seam is asked again when the read ends, so the count is the list's whichever read ended last |
+
+| `render` (today's function), its second statement | `if (XR && (XR.card \|\| XR.ghost) && !xrOn() && !(NEXT && nxFdAsked())) xrClear();` (the condition `&& !(NEXT && nxFdAsked())` added): a draw does not let go the ask at an item of the root's card. With the switch off the test is as it was |
+| “the site as found”, before `nxFdPick` | the new `nxFdAsked()`: the ask is at an item of the root's card that is still on the card |
+
+One line of today's interface is touched, `render`'s, and it is the same with the switch off; the other five are in sections
+of the new interface.
+
+**An item of the root's card stays chosen when Stardust draws again.** An item is chosen with pointing off, and `render` let
+go any ask at a part while pointing is off. So the draw `boot` makes 2.5 s after a load, and any draw an answer brings
+(the work in progress read again, a late read), let the item go while the person typed: the ask went back above the toolbar
+without its words and without the cursor, and the next Escape closed Stardust. Found at the join: the design system's
+cards' first step failed whenever its board came up in under 2.5 s. Now the item stays, with its words and the cursor, until
+Escape, a press elsewhere, a send, the card drawn again without it, or the site left.
+
+**Parts added with `nxOn`:** `slKeys` (D on the site), `progress:mark` (new: a frame's mark on the site, `{ kind, at }` or
+`null`), `where:switch` (the switch in the top bar's slot on the site), `where:wire`, `drawn`, `nav:signals`, `nav:signals:open`; and,
+put first in their lists so that they answer on the site before the parts that answer for a page and a block,
+`nav:progress` and `nav:progress:open`.
+
+**The section** “next: the site's signals” holds `NX.ss`; `nxSsUp`, `nxSsOwn`, `nxSsShown`, `nxSsPath`, `nxSsTypeNode`, `nxSsItem`, `nxSsPlaceOf`,
+`nxSsPlace`, `nxSsSelect`; `nxSsRead`, `nxSsSplit`; `nxSsReach`, `nxSsCost`, `nxSsOff`; the face (`nxSsBodyEl`, `nxSsRow`,
+`nxSsWayOf`, `nxSsSaidHtml`, `nxSsHeadHtml`, `nxSsHtml`, `nxSsFootHtml`, `nxSsDraw`, `nxSsClick`, `nxSsChange`); the files (`nxSsAttach`,
+`nxSsFilesRead`); `nxSsDrop`; `nxSsDo`, `nxSsDoRun`, `nxSsWay`, `nxSsGo`, `nxSsPut`, `nxSsHand`, `nxSsHandDrop`; `nxSsOpen`, `nxSsClose`, `nxSsToggle`,
+`nxSsSources`; in progress (`nxSsProgRead`, `nxSsProgNode`, `nxSsProgMarks`, `nxSsProgRows`, `nxSsProgHtml`, `nxSsProgCount`,
+`nxSsProgSync`, `nxSsBusy`, `nxSsNavTell`); `nxSsSync`. Its rules stand under its comment in `NX_CSS` (the face reuses the signals' rows, sources and
+foot: `.nx-sg-act`, `.nx-sg-srcs`, `.nx-sg-foot`) and in `NX_PAGE_CSS` (the one mark, `.nx-ss-place`).
+
+**For the pieces beside it.** `nxSsOpen(from)` shows the site's signals; `nxSsSources()` answers `[{ kind, label, n }]` as
+last read, or `null` before a read; `nxSsProgCount()` the number of rows not saved yet across the site, or `null` until the
+server answered. After each of its reads this piece calls the navigator's `nxNavProgress`, which asks `nav:progress` again.
+
+**Kept in the browser:** `sessionStorage['sl:nx-ss-hand']`, only between a press on a way that is a load and the arrival
+there: `{ path | block, text, at }`, read on that page or block's board of this tab and removed; a page that is not the one
+leaves it, and it is refused once ten minutes old. It puts words in the ask as words Stardust does not vouch for (above).
+It never sends.
+
+**For tests:** `window.__slNext.siteSignals()` (null where no site is up): `on`, `shown`, `title`, `sub`, `sources`, `files`,
+`rows` (`id`, `says`, `chip`, `from`, `tick`, `sel`, `before`, `label`, `way`, `whys`, `page`), `said`, `ways`, `first`, `split`, `reach`,
+`cost`, `note`, `go`, `doing`, `sent`, `place`, `lit`, `declined`, and `progress` (`on`, `answered`, `failed`, `where`,
+`listed`, `text`, `unsaved`, `saved`, `count`, `marks`). It starts nothing.
+
+**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, fifteen steps on the smoke's made-up site, with a server of its own. The
+files are read by the smoke's fake model (`SITE_FINDINGS` in `test/smoke/server.mjs`). It holds: D and the toolbar's place;
+a file read only on the press, with `site: true`, and never by a click a script makes; markup, a script, an address and a
+climbing path drawn as text and as no way; the three kinds of mark, none at rest and none with the panel closed; the reach
+(a page of a page type by its path) and the cost before the press; a tick and a rewording a script makes (a `change`, and `click()` on
+the box, after which the browser's own `change` says nothing of who pressed: the tick is taken from the press), and a click
+on a label the page adds, doing nothing, and the words posted being the words typed; one `define/do`, one draft and one request
+for a double press, none for a script's click; the block's and the page's not started, said first, each with its way on its
+row, still there after two loads; “asked for” only on the rows whose request was answered, “ticked before” after a load;
+a refused request said first and on its row; the request in the ask of the page gone to, unsent, the cursor not in it, the
+line not vouching for it; nothing started after a load; a declined action gone after a load; an answer that comes after
+the signals were left, and turned on again, starting nothing; a failed read of the work in progress, then the frames' pairs
+and the rows, then the server's “nothing”, and not “nothing” while a request is under way; words the page itself leaves
+(a time ahead refused, empty lines taken out, too long refused, Enter sending nothing); a block's way in place (its board
+with no load, the request in its ask, unsent and whole, Back to the site with the face as it was; a block on no page with
+no way); the navigator's Signals and In progress on the site, the same count in both, the switch in the top bar at 1,440
+and 860 px with the navigator open and shut; an item of the root's card chosen, words typed, the work in progress read
+meanwhile: the item, the words and the cursor stay, and Escape lets the item go without closing Stardust; the light theme; the switch off and
+a phone, on a page and on the site's address. One step of `07b-signals.mjs` reads
+the site's board anew: D and the place show the site's signals there, and the page's own stay off.
 
 ### a system request is a card (`next-10b-system-cards`)
 
