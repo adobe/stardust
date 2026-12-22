@@ -15,12 +15,13 @@
 // the same text. Public text: it names no customer and no site.
 // Its form: a section is "## Heading {#id}" and the paragraphs under it; 80 to 200 words, 1,500 characters at most; ids are unique.
 // A section says only what is built. The sections that wait for their step are not here yet, and are written with that step: by hand
-// (sliders, handles, words and pictures), taking things back, the board, the site, how the page is used.
+// (sliders, handles, words and pictures), taking things back, the board, the site, how the page is used. Until then "Keys" says in one
+// line each what B, D and Command Z do. The three verbs of a save ("Saving to the site") are the new interface's.
 export const GUIDE = `## What Stardust is, and what it never touches until you save {#what}
 
 Stardust is a design agent that works on the page you have open. You say what you want in your own words. It changes the page in front of you, and says what it did.
 
-Every change is a draft. It shows on this page, in your browser, and nowhere else. The site stays as it is, and its visitors see nothing of your work, until you save. You can take any change back.
+Every change is a draft. It shows on this page while Stardust is open. Stardust keeps it on its own server, with the page it belongs to. Nothing is written to the site: the site stays as it is, and its visitors see nothing of your work, until you save. You can take any change back.
 
 Your changes stay with their page. Close Stardust and open it again, and they are where you left them.
 
@@ -62,7 +63,7 @@ After a change Stardust checks it on the page. If the check finds something, the
 
 ## How far a change reaches {#reach}
 
-A change reaches as far as you say, and no further. Asked at a part, it changes that part on this page. To change the same thing everywhere, set the reach before you send: the small squares at the right of the ask. One square is this page. Several squares are every block of that kind, on every page that uses it. The card says how many pages that is.
+A change reaches as far as you say, and no further. Asked at a part, it changes that part on this page. To change the same thing everywhere, set the reach before you send: the small squares at the right of the ask. One square is this page. Several squares are every block of that kind, on every page that uses it. The card says how far that is: a number of pages where Stardust has read the whole site, a number of page types where it has not.
 
 Stardust never widens a change by itself, and never asks you to. If you want it wider afterwards, open the card and ask for the same change at a wider reach. The first change is taken back as the new one arrives.
 
@@ -78,9 +79,15 @@ Saving a version keeps your changes in Stardust. It does not change the site. Th
 
 ## Saving to the site {#saving}
 
-Nothing you do in Stardust changes the site until you save. Until then your changes are yours: they show on this page, in your browser, and you can take any of them back.
+Nothing you do in Stardust changes the site until you save. Until then your changes are yours: they show on this page, and you can take any of them back.
 
-Open Versions on the toolbar. A version is a point you can return to; saving one keeps your changes in Stardust. "Save to the site" is the step that reaches other people: it writes the page's content where the site keeps it. Before it writes, a card says who it reaches, where it goes and what is in it. You press the button. Stardust never presses it for you.
+Open Versions on the toolbar. A version is a point you can return to; saving one keeps your changes in Stardust.
+
+The step that reaches other people has three names. "Save to the site" puts your work in the site's preview, where others can open it, never on the public site. "Save for the developers" gives the site's developers a change to its code to review: nothing on the site changes until they take it in. "Keep as the page" keeps a draft of the whole page as the page's next version: the page people see stays as it is until the developers publish it.
+
+Before any of them writes, a card says who it reaches, where it goes and what is in it. You press the button. Stardust never presses it for you.
+
+On a site Stardust cannot save to, there is no save: your changes stay in Stardust.
 
 If the card asks you to sign in again, do that first: your changes stay where they are.
 
@@ -98,13 +105,13 @@ An answer about a site names the same things this view shows.
 
 ## What Stardust never does by itself {#never}
 
-Stardust never saves to the site. It never sends, approves or removes anything that other people would see. Those steps are yours: Stardust can bring you to the place, and you press the button.
+Stardust never saves to the site, and never saves anything for its developers. It never sends, approves or removes anything that other people would see. Those steps are yours: Stardust can bring you to the place, and you press the button.
 
 It never widens a change. A change reaches the part and the pages you said, and no others.
 
 It never changes your words or your pictures unless you ask for that.
 
-It never moves the view by itself. When you ask where something is, or when showing is better than telling, it may point at a part, open a card, show another width, open Versions or take back the last step. It does that only while it answers your own request, and it says each thing it does in one line.
+It never moves the view by itself. When you ask where something is, or when showing is better than telling, it may do one of seven things: point at a part, show another view, show the page at another width, open a card, go to another page of the site, open Versions, or take back the last step. Each happens only inside the answer to your own request, and it says each one in one line.
 
 It does not guess between two parts that fit your words equally well. It asks.
 
@@ -130,13 +137,13 @@ V switches between pointing at parts and using the page as a visitor does.
 
 C opens and closes the panel with your changes.
 
-B steps out to the board.
+B steps out to the board: the page, with what was made from it beside it. Pressed there, it steps back in.
 
-D shows the page as it is used.
+D shows the page as it is used: what visitors saw and clicked, marked on its parts and listed in the panel. Pressed again, it puts that away.
 
 Command K, or Control K, puts the cursor in the ask. Enter sends.
 
-Command Z takes back the last step.
+Command Z takes back the last step, whichever part it was on. With Shift, it brings the step back.
 
 Escape closes the nearest thing first: a menu, a card that stands over the page, a part you opened. Pressed again, it closes Stardust. Your changes stay with the page.
 `;

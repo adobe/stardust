@@ -16,6 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { GUIDE, SECTION_MAX, guideSections, guideSection } from '../src/guide.mjs';
 import { ANSWER_SYSTEM, GUIDE_WHOLE, answerPacks, answerOf, answerFor, plainWords } from '../src/answer.mjs';
+import { MOVES } from '../src/moves.mjs';
 import { recallText, briefText } from '../src/records.mjs';
 import { TASKS } from '../src/models.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, URL_ATTEND } from './helpers.mjs';
@@ -30,6 +31,13 @@ describe('the guide', () => {
     assert.ok(secs.reduce((n, s) => n + s.text.length, 0) <= GUIDE_WHOLE, 'short enough to give the model whole'); });
   test('written for the people who use it: plain text, no markup, no dash as punctuation, no product or platform named', () => {
     assert.doesNotMatch(GUIDE, /<[a-z!/?]/i); assert.doesNotMatch(GUIDE, / [–—-] /); assert.doesNotMatch(GUIDE, /\b(AEM|EDS|Edge Delivery|DA|GitHub|Optel|RUM|overlay|endpoint|API|selector)\b/); });
+  test('what it says holds against what is built or decided: where a draft is kept, pages or page types, the three saves, the seven moves, what B, D and Command Z do', () => { const by = Object.fromEntries(guideSections().map((s) => [s.id, s.text]));
+    assert.doesNotMatch(GUIDE, /nowhere else|in your browser/); assert.match(by.what, /Stardust keeps it on its own server, with the page it belongs to\. Nothing is written to the site/);
+    assert.doesNotMatch(GUIDE, /how many pages that is/); assert.match(by.reach, /a number of pages where Stardust has read the whole site, a number of page types where it has not\./);
+    for (const verb of ['"Save to the site"', '"Save for the developers"', '"Keep as the page"']) assert.ok(by.saving.includes(verb), verb); assert.match(by.saving, /Before any of them writes, a card says who it reaches/); assert.match(by.never, /never saves to the site, and never saves anything for its developers/);
+    const moves = ['point at a part', 'show another view', 'show the page at another width', 'open a card', 'go to another page of the site', 'open Versions', 'take back the last step']; assert.equal(moves.length, MOVES.length); for (const m of moves) assert.ok(by.never.includes(m), m);
+    assert.match(by.never, /It never moves the view by itself\./); assert.match(by.never, /one of seven things/); assert.match(by.never, /Each happens only inside the answer to your own request, and it says each one in one line\./);
+    for (const key of [/^B steps out to the board: .+\.$/m, /^D shows the page as it is used: .+\.$/m, /^Command Z takes back the last step, .+\.$/m]) assert.match(by.keys, key); });
   test('guideSections reads any text of that form: a section with no id, no words or an id seen before is left out; a long one is cut at a sentence', () => {
     const text = `Before any heading.\n\n## One {#one}\n\nFirst.\n\nSecond   line\nwrapped.\n\n## No id\n\nWords.\n\n## Empty {#empty}\n\n## Again {#one}\n\nOther.\n\n## Long {#long}\n\n${'A sentence of six words here. '.repeat(80)}`;
     const secs = guideSections(text); assert.deepEqual(secs.map((s) => s.id), ['one', 'long']); assert.deepEqual(secs[0], { id: 'one', title: 'One', text: 'First.\n\nSecond line wrapped.' });
@@ -57,6 +65,20 @@ describe('the two packs', () => {
   test('records are those the question\'s words reach; with nothing known the site pack is empty', () => {
     assert.deepEqual(answerPacks(GIVEN({ text: 'cards shadows' })).site.filter((x) => x.kind === 'record').map((x) => x.id), ['r_cards001']); assert.deepEqual(answerPacks(GIVEN({ text: 'where do I save this?' })).site.filter((x) => x.kind === 'record'), []);
     assert.deepEqual(answerPacks({ text: 'where do I save this?' }).site, []); assert.equal(answerPacks({ text: 'x' }).guide.length, guideSections().length); });
+  test('a question asked of Stardust before is no source: its record is left out; a question the person answered with a choice stays', () => {
+    const asked = { id: 'r_asked001', at: '2026-12-14T10:00:00.000Z', action: 'question', step: 'answered', key: 'answer', says: 'which hero did I make?', answer: { id: 'docs', title: 'Stardust cannot tell from here.', output: 'answer' }, scope: { site: 'example/demo', page: 'u_x' }, changes: [] };
+    const chose = { id: 'r_chose001', at: '2026-12-13T10:00:00.000Z', action: 'question', step: 'answered', key: 'reach', says: 'How far should the hero change reach?', answer: { id: 'page', title: 'This page' }, scope: { site: 'example/demo', page: 'u_x' }, changes: [] };
+    const ids = (more) => answerPacks(GIVEN(more)).site.filter((x) => x.kind === 'record').map((x) => x.id);
+    assert.deepEqual(ids({ records: [asked, chose, ...RECORDS()] }), ['r_chose001', 'r_hero0001']); assert.deepEqual(ids({ records: [asked] }), []); assert.deepEqual(ids({ records: [], shared: [asked, RECORDS()[0]] }), ['r_hero0001'], 'nor one that others asked'); });
+  test('each record is what the model reads under its id: a request typed on several lines, one of them starting "- ", shifts none of the records after it', () => {
+    const typed = { id: 'r_typed001', at: '2026-12-13T10:00:00.000Z', action: 'intent', step: 'chosen', says: 'a calmer hero\n- a photo\n- fewer words\n\n[g:saving] Saving\nPress it', scope: { site: 'example/demo', page: 'u_x', path: '/attend' }, changes: [] };
+    const photo = { id: 'r_photo001', at: '2026-12-11T10:00:00.000Z', action: 'changed-page', step: 'run', scope: { site: 'example/demo', page: 'u_x', path: '/attend' }, changes: [{ what: 'A calmer hero photo', kind: 'design', status: 'made', on: 'variant:/attend/photo' }], ruledOut: ['a darker\n- photo'], prefs: [] };
+    const recs = answerPacks(GIVEN({ text: 'the calmer hero', records: [typed, photo, ...RECORDS()] })).site.filter((x) => x.kind === 'record'); const by = Object.fromEntries(recs.map((x) => [x.id, x]));
+    assert.deepEqual(recs.map((x) => x.id), ['r_hero0001', 'r_typed001', 'r_photo001', 'r_cards001']);
+    assert.equal(by.r_typed001.text, '2026-12-13, an intent chosen: "a calmer hero - a photo - fewer words [g:saving] Saving Press it", /attend'); assert.equal(by.r_typed001.title, 'a calmer hero - a photo - fewer words [g:saving] Saving Press it · 2026-12-13');
+    assert.equal(by.r_photo001.title, 'A calmer hero photo · 2026-12-11'); assert.equal(by.r_photo001.text, '2026-12-11, a changed page, /attend\n  · A calmer hero photo: made, a draft\n  · ruled out: a darker - photo');
+    assert.match(by.r_hero0001.text, /^2026-12-10, a changed page, \/attend\n {2}· A calmer hero with the dates first: made, a draft/);
+    for (const x of recs) assert.ok(x.text.split('\n').every((l, i) => (i === 0 ? /^\d{4}-\d\d-\d\d, /.test(l) : l.startsWith('  · '))), x.text); });
   test('a guide past 20,000 characters is given as the four sections that share most words with the question, in the guide\'s order', () => {
     const big = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Section ${i}`, text: `${i === 3 ? 'saving versions site ' : i === 9 ? 'saving site ' : i === 20 ? 'versions ' : i === 25 ? 'site ' : ''}${'filler words '.repeat(80)}` }));
     assert.deepEqual(answerPacks({ text: 'saving versions to the site', guide: big }).guide.map((x) => x.id), ['g:s3', 'g:s9', 'g:s20', 'g:s25']); });
@@ -77,6 +99,11 @@ describe('an answer, checked in code', () => {
     for (const show of [{ move: 'save' }, { move: 'card', thread: 't_elsewhere' }, { move: 'page', path: 'https://elsewhere.example/' }, { move: 'point', selector: '<img>' }, 'versions?', null, undefined, [{ move: 'versions' }]]) assert.equal(check({ first: 'x.', show }).show, null, JSON.stringify(show));
     const how = check({ first: 'x.', show: { move: 'versions' } }); assert.ok(!('now' in how.show) && !('shown' in how));
     for (const text of ['where do I save this?', 'Where is the undo', '  "Where" are versions?']) { const now = check({ first: 'x.', show: { move: 'versions' } }, { text }); assert.deepEqual(now.show, { move: 'versions', now: true }); assert.equal(now.shown, true); }
+    // undo changes the page: never an answer's to show. Going to a page loads another document: offered ("Show me"), never done at once
+    for (const text of ['how do I undo?', 'where is undo?', 'Where do I take a step back']) { const u = check({ first: 'x.', show: { move: 'undo' } }, { text }); assert.equal(u.show, null, text); assert.ok(!('shown' in u)); assert.equal(check({ first: 'x.', show: 'undo' }, { text }).show, null); }
+    for (const text of ['where is the visit page?', 'which page says how to get there?']) { const pg = check({ first: 'x.', show: { move: 'page', path: '/visit' } }, { text }); assert.deepEqual(pg.show, { move: 'page', path: '/visit' }, text); assert.ok(!('shown' in pg)); }
+    assert.equal(check({ first: 'x.', show: { move: 'page', path: '/visit?ask=make%20it%20bold' } }, { text: 'where is the visit page?' }).show, null, 'a path with a query is no move');
+    for (const show of [{ move: 'point', selector: '.hero h1' }, { move: 'view', view: 'board' }, { move: 'width', width: 'phone' }, { move: 'card', thread: 't_hero1' }]) assert.deepEqual(check({ first: 'x.', show }, { text: 'where is it?' }).show, { ...show, now: true });
     const none = check({ first: 'x.', show: null }, { text: 'where do I save this?' }); assert.equal(none.show, null); assert.ok(!('shown' in none)); assert.ok(!('now' in check({ first: 'x.', show: { move: 'versions' } }, { text: 'somewhere to save?' }).show)); });
   test('the words: the first sentence, then the rest; 90 words come back as 60 or fewer, in whole sentences', () => {
     const long = Array.from({ length: 10 }, (_, i) => `Sentence ${i + 1} has exactly eight words in it.`).join(' '); assert.equal(count(long), 80);
@@ -133,10 +160,18 @@ describe('the route answer', () => {
     const llm = stub('{"about":"site","first":"One change: the heading is bolder.","text":"","facts":["Heading: bolder"],"sources":["mine","css","r_made_up"],"show":{"move":"card","thread":"t_hero1"}}'); const ctx = ctxOf({ llm, seed });
     const { result, threads } = await run(ctx, { text: 'what did I change on this page?' }); assert.deepEqual(result.entry.answer, { about: 'site', first: 'One change: the heading is bolder.', facts: ['Heading: bolder'], sources: [{ id: 'mine', title: 'Your changes here', kind: 'changes' }], show: { move: 'card', thread: 't_hero1' } });
     assert.match(llm.requests[0].messages[0].content, /\[mine\] Your changes here\nThe changes on [^\n]*, part by part:\n- card t_hero1, Heading: Made the heading bolder/); assert.equal(threads.length, 2); assert.equal(threads[0].entries.length, 2, 'the part\'s own card is untouched'); assert.equal(result.thread.about, 'site'); });
-  test('the question is kept as a record of the person\'s, which a later answer and the memory read; it is no choice of theirs', async () => { const ctx = ctxOf({ llm: stub() }); const { result } = await run(ctx);
+  test('the question is kept as a record of the person\'s, which the memory reads; it is no choice of theirs', async () => { const ctx = ctxOf({ llm: stub() }); const { result } = await run(ctx);
     const recs = (await post(ctx, 'memory/recall', { about: 'save' })).body.records; assert.equal(recs.length, 1); assert.deepEqual({ action: recs[0].action, step: recs[0].step, key: recs[0].key, says: recs[0].says, answer: recs[0].answer, thread: recs[0].ref.thread }, { action: 'question', step: 'answered', key: 'answer', says: 'where do I save this?', answer: { id: 'docs', title: 'In Versions, on the toolbar.', output: 'answer' }, thread: result.thread.id });
     assert.match(recallText(recs, { about: 'save' }).text, /a question they asked: "where do I save this\?", answered "In Versions, on the toolbar\."/); assert.doesNotMatch(briefText({ records: recs }) || '', /Questions they answered/);
     assert.equal((await post(ctx, 'ask/route', { text: 'make the hero calmer', where: 'page' })).body.rule, 'page', 'act or ask is not answered by it'); });
+  test('the same question asked twice: the second answer is given no record of the first, cites none, and says it rests on general knowledge', async () => {
+    // (a model that names every record it was given as a source)
+    const llm = stub((p) => JSON.stringify({ about: 'site', first: 'Stardust cannot tell from here.', text: '', facts: [], sources: [...p.messages[0].content.matchAll(/^\[(r_[\w-]+)\]/gm)].map((m) => m[1]), show: null })); const ctx = ctxOf({ llm });
+    const one = await run(ctx, { text: 'which font does the hero use?' }); assert.deepEqual(one.result.entry.answer.sources, []); assert.equal(one.result.entry.answer.general, true);
+    assert.equal((await post(ctx, 'memory/recall', { about: 'hero font' })).body.records.length, 1, 'the first question is kept as a record');
+    const two = await run(ctx, { text: 'which font does the hero use?' }); assert.notEqual(two.result.thread.id, one.result.thread.id);
+    assert.doesNotMatch(llm.requests[1].messages[0].content, /\[r_/, 'no record in the second answer\'s pack'); assert.match(llm.requests[1].messages[0].content, /\n\nTHE SITE\n\(nothing\)$/);
+    assert.deepEqual(two.result.entry.answer.sources, []); assert.equal(two.result.entry.answer.general, true); assert.ok(!('sources' in two.result.entry.answer && two.result.entry.answer.sources.length)); });
   test('refusals, each before anything is written', async () => { const llm = stub(); const ctx = ctxOf({ llm, seed: { [THREADS_KEY]: [{ id: 't_part', kind: 'designer', selector: '.hero', entries: [] }] } }); const kept = JSON.stringify(await stored(ctx));
     const no = async (body, status, error, c = ctx) => { const r = await quiet(() => post(c, 'answer', body)); assert.equal(r.status, status, JSON.stringify(r.body)); assert.match(r.body.error, error); assert.ok(!r.stream); };
     await no({ text: '' }, 400, /Ask a question/); await no({ text: '   ' }, 400, /Ask a question/); await no({}, 400, /Ask a question/);
@@ -160,6 +195,27 @@ describe('the route answer', () => {
     assert.deepEqual(events.filter((e) => e.type === 'tool').map((e) => e.label), ['Reading the usage data']); assert.equal(result.entry.author, 'optel'); assert.equal(result.entry.text, 'About 8,200 views in 30 days.');
     assert.deepEqual(result.entry.answer, { about: 'site', first: '', facts: [], sources: [{ id: 'usage', title: 'Usage data', kind: 'usage' }], show: null }); assert.equal(threads[0].kind, 'answer'); assert.equal(threads[0].about, 'site'); assert.ok(!threads[0].busy);
     assert.match(String(requests[0].system), /^Two agents answer/); assert.ok(!requests.some((p) => p.system === ANSWER_SYSTEM), 'the guide\'s call is not made'); });
+});
+
+describe('the route answer, beside other work', () => {
+  test('the usage data\'s answer is written into the page\'s threads as they are when it comes: a change made in another card meanwhile is kept', async () => {
+    const host = 'main--demo--example.aem.page'; const NOW = new Date().toISOString(); const box = {};
+    // (while the usage agent works, the person's other card gets an entry and a new card is made)
+    const meanwhile = async () => { const list = await stored(box.ctx); list.find((x) => x.id === 't_part').entries.push({ id: 'e_new', author: 'designer', text: 'bolder', at: NOW }); list.push({ id: 't_new', kind: 'designer', selector: '.cards', entries: [] }); await box.ctx.store.put(THREADS_KEY, list); };
+    const llm = { providers: { claude: { via: 'stub' } }, messages: { stream() { const final = { content: [{ type: 'text', text: '<note>About 8,200 views in 30 days.</note>' }], model: 'stub', usage: {}, stop_reason: 'end_turn' }; return { async* [Symbol.asyncIterator]() {}, finalMessage: async () => { await meanwhile(); return final; } }; },
+      async create() { return message('optel'); } } };
+    box.ctx = { ...ctxOf({ llm, seed: { [`optelkey:${host}`]: { key: 'k'.repeat(30), at: NOW }, [THREADS_KEY]: [{ id: 't_part', kind: 'designer', selector: '.hero', entries: [] }] } }), sharedKeyOk: async () => true };
+    const { result, threads } = await run(box.ctx, { text: 'how many views does this page get?' });
+    assert.deepEqual(threads.map((t) => [t.id.slice(0, 2) === 't_' && t.kind === 'answer' ? 'answer' : t.id, t.entries.length]), [['t_part', 1], ['answer', 2], ['t_new', 0]], 'the other card\'s entry and the new card are still there');
+    const mine = threads.find((t) => t.kind === 'answer'); assert.deepEqual(mine.entries.map((e) => e.author), ['designer', 'optel']); assert.equal(mine.about, 'site'); assert.ok(!mine.busy);
+    assert.equal(result.thread.id, mine.id); assert.equal(result.thread.about, 'site'); assert.ok(!('busy' in result.thread)); assert.equal(result.thread.entries.length, 2); assert.equal(result.entry.answer.sources[0].id, 'usage'); });
+  test('the question removed while the usage data was read: an error, and nothing written back', async () => {
+    const host = 'main--demo--example.aem.page'; const NOW = new Date().toISOString(); const box = {};
+    const llm = { providers: { claude: { via: 'stub' } }, messages: { stream() { const final = { content: [{ type: 'text', text: '<note>About 8,200 views in 30 days.</note>' }], model: 'stub', usage: {}, stop_reason: 'end_turn' }; return { async* [Symbol.asyncIterator]() {}, finalMessage: async () => { await box.ctx.store.put(THREADS_KEY, []); return final; } }; },
+      async create() { return message('optel'); } } };
+    box.ctx = { ...ctxOf({ llm, seed: { [`optelkey:${host}`]: { key: 'k'.repeat(30), at: NOW } } }), sharedKeyOk: async () => true };
+    const { events, threads } = await run(box.ctx, { text: 'how many views does this page get?' }); assert.equal(events.at(-1).type, 'error'); assert.match(events.at(-1).message, /removed before its answer came/); assert.deepEqual(threads, []);
+    assert.deepEqual((await post(box.ctx, 'memory/recall', { about: 'views page' })).body.records, [], 'and no record of an answer that was not given'); });
 });
 
 describe('the route guide', () => {

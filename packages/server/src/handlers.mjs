@@ -2152,7 +2152,8 @@ async function answer(ctx, page, body, url) { const pid = page.id; const text = 
       const e = { id: mkId('e'), author: 'stardust', text: said, at: now(), answer: ans }; ft.entries.push(e); ft.about = ans.about; if (!ft.title && ans.first) ft.title = clip(ans.first.replace(/[.!?]+$/, ''), 60);
       await saveThreads(ctx, pid, list); const { busy: _busy, ...asKept } = ft; // (the mark that an answer is being written is this request's own)
       yield { type: 'result', entry: e, thread: asKept };
-      // a record of the question, as any question answered is one (records.mjs): the memory's view and a later answer read the same row
+      // a record of the question, as any question answered is one (records.mjs): the agent's recall reads it; a later answer is not
+      // given it (answer.mjs answerPacks: an answer is no source of the next)
       await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: 'answer', says: clip(text, 600), answer: { id: ans.about, title: clip(ans.first || said, 160), output: 'answer' }, ref: { thread: t.id }, changes: [] });
     } catch (er) { console.error('[answer]', t.id, er?.message || er); yield { type: 'error', message: clip(er?.message || er, 300) }; } })() };
 }
@@ -2217,7 +2218,9 @@ export const chosenOf = (raw) => { if (!raw || typeof raw !== 'object' || raw.by
   const others = (Array.isArray(raw.others) ? raw.others : []).filter((o) => o && typeof o === 'object').map((o) => ({ label: say(o.label, 80), selectors: (Array.isArray(o.selectors) ? o.selectors : []).filter(sel).slice(0, 12).map((x) => x.trim()) })).filter((o) => o.label && o.selectors.length).slice(0, 3);
   return { by: 'words', words: say(raw.words, 120), others }; };
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
-// (more: what the entry carries besides, for an answer asked through the route answer: its sources)
+// (more: what the entry carries besides, for an answer asked through the route answer: its sources. A question is asked beside other
+// work, so there the page's threads are read again before the entry is written, as the guide's path does: a change made in another
+// card while the usage agent worked is kept. A reply in a thread writes them as it read them, as before.)
 async function* optelReply(ctx, page, body, t, threads, text, src, more = null) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
   const here = r ? { device, summary: r.summary, facts: { views: r.facts.estViews, deviceShare: r.facts.deviceShare, sampled: r.facts.bundles, days: r.facts.days, channels: r.facts.channels, bounce: r.facts.bounce, cookieBannerShown: r.facts.consentShown },
@@ -2229,6 +2232,8 @@ async function* optelReply(ctx, page, body, t, threads, text, src, more = null) 
     for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
       const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, ...(ev.figure ? { figure: ev.figure } : {}), ...(ev.shares ? { shares: ev.shares } : {}), ...(more ? more(ev) : {}), at: now() }; // (figure, shares: the answer's pictures, agents.mjs)
+      if (more) { const list = await loadThreads(ctx, page.id); const ft = list.find((x) => x.id === t.id); if (!ft) { yield { type: 'error', message: 'The question was removed before its answer came.' }; return; }
+        ft.entries.push(e); if (t.about) ft.about = t.about; await saveThreads(ctx, page.id, list); const { busy: _busy, ...asKept } = ft; yield { type: 'result', entry: e, thread: asKept }; continue; }
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };
     }
   } catch (e) { console.error('[optel]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; }

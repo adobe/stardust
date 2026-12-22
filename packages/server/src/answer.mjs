@@ -16,7 +16,8 @@
 // nothing and may carry one move (moves.mjs): never more than a move.
 //   answerPacks(given)                 the two packs from what the route gathered: { guide: [{ id, title, kind, text }], site: [...] }
 //   answerOf(raw, { packs, text, … })  the model's answer, checked: sources that were given (else dropped), general when none is
-//                                      left, show through moveOf, the words plain and held to 60 in whole sentences, show.now for "where"
+//                                      left, show through moveOf (never undo), the words plain and held to 60 in whole sentences,
+//                                      show.now for "where" (never for a page)
 //   answerFor(ctx, { text, thread, packs, attached, cards })  the one call (task stardust.answer) and its check
 import { params } from './models.mjs';
 import { guideSections } from './guide.mjs';
@@ -58,8 +59,13 @@ function guidePack(sections, text) {
 // Every item: { id, title, kind, text }. title is what a card says for the source, in the server's own words or the site's own.
 export function answerPacks({ text = '', guide = null, records = [], shared = [], items = [], content = [], pages = 0, foundation = null, threads = [], page = '' } = {}) {
   const site = []; const seen = new Set(); const put = (x) => { if (x.id && !seen.has(x.id) && x.text) { seen.add(x.id); site.push(x); } };
-  // the person's records on the site, and the site's own, ranked by the question's words (what the agent's recall reads)
-  const mine = recallText([...(records || []), ...(shared || [])], { about: text, max: 8 }); const chunks = [];
+  // the person's records on the site, and the site's own, ranked by the question's words (what the agent's recall reads). Left out: a
+  // question asked of Stardust before (the route answer's own record, key 'answer'): an answer is no source of the next, least of all
+  // one that rested on nothing. Each field on one line first: recallText writes a record as its "- " line and its own "  · " lines, and
+  // words typed on several lines would read as records of their own, so that a title would stand over another record's words
+  const asked = (r) => { const x = r?.data || r; return x?.action === 'question' && x?.key === 'answer'; };
+  const flat = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ') : Array.isArray(v) ? v.map(flat) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, flat(x)])) : v);
+  const mine = recallText([...(records || []), ...(shared || [])].filter((r) => !asked(r)).map(flat), { about: text, max: 8 }); const chunks = [];
   for (const l of mine.records.length ? mine.text.split('\n').slice(1) : []) { if (l.startsWith('- ')) chunks.push(l.slice(2)); else if (chunks.length) chunks[chunks.length - 1] += `\n${l}`; }
   mine.records.forEach((r, i) => { const what = r.changes?.[0]?.what || r.says || r.target || r.action; put({ id: String(r.id || ''), title: line(`${what}${r.at ? ` · ${dateOf(r.at)}` : ''}`, 80), kind: 'record', text: chunks[i] || '' }); });
   // what is agreed for the site: in its own words, with who agreed it
@@ -94,9 +100,10 @@ export function answerOf(raw, { packs, text = '', cards = [] } = {}) {
   const room = 60 - wordsIn(first); if (wordsIn(rest) > room) rest = room > 0 ? sentences(rest, room) : '';
   const whole = `${first} ${rest}`.trim() || 'Stardust has no answer to that.';
   const facts = (Array.isArray(j.facts) ? j.facts : []).map((f) => plainWords(f, 120)).filter(Boolean).slice(0, 4);
-  // show: one move of the list, or none; a card must be one of this page's. Asked where a thing is, the place is opened at once
-  let show = moveOf(j.show); if (show?.move === 'card' && !cards.includes(show.thread)) show = null;
-  if (show && /^\W*where\b/i.test(String(text))) show = { ...show, now: true };
+  // show: one move of the list, or none; a card must be one of this page's; never undo (an answer changes nothing on the page). Asked
+  // where a thing is, the place is opened at once: but never another page, which loads a document (the card offers "Show me")
+  let show = moveOf(j.show); if (show?.move === 'undo' || (show?.move === 'card' && !cards.includes(show.thread))) show = null;
+  if (show && show.move !== 'page' && /^\W*where\b/i.test(String(text))) show = { ...show, now: true };
   return { about, first, text: whole, facts, sources, show, ...(sources.length ? {} : { general: true }), ...(show?.now ? { shown: true } : {}) };
 }
 

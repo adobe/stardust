@@ -56,7 +56,8 @@ An answer in the conversation rests on things Stardust was given, and names them
 | The changes on this page | `mine` | "Your changes here" |
 | The page's usage data | `usage` | "Usage data", with the days it covers when the answer gives them |
 
-A finding keeps its own source as before; when an answer rests on a finding, the card names the finding's source.
+A finding keeps its own source as before. No finding is given to an answer, so an answer names none: what a finding rests on is said
+where the finding is shown. A question asked of Stardust before is kept as a record and is never a source of a later answer.
 
 ## Where things run
 
