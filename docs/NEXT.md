@@ -325,7 +325,47 @@ Not built yet.
 
 ### width (`next-03b-width`)
 
-Not built yet.
+The page at a phone's or a tablet's width, at full size. It is a still: the open page as it stands, with its changes, written as a
+document (`nxSnapPage`, made the way `bdSnapHtml` makes one of a page's frame) and drawn by `bdStill` in a frame 390 or 768 px wide,
+on a ground that covers the page, its name above it (“Phone · 390 px wide”). The site's styles lay it out again at that width. Its
+scripts do not run in it, so a layout a script makes does not follow, and the name's tooltip says so. Nothing in it can be pointed
+at. `bdStill`, `bdCss` and `bdSnapHtml` are used as they are.
+
+- The stub replaced, in “next: the stubs”: `nxWidth(w)`. `w` is `'phone'` or `'tablet'` (or `390`, `768`); `'desktop'` or `null`
+  leaves the view. It answers `true` when the page then shows as asked, `false` for a word that is no width and where the view cannot
+  show: on a board, while Stardust is hidden, at the sign-in gate, with the switch off.
+- The section “next: width” holds `NX_WIDTHS`, `NX.width`; `nxWidthOf`, `nxWidthName`, `nxWidthSays`, `nxWidthWhyNot`; `nxSnapPage`;
+  `nxWidthPath`, `nxWidthIn`, `nxWidthAt`, `nxWidthPlace`; `nxWidthDraw`, `nxWidthSwap`; `nxWidthShow`, `nxWidthOff`; `nxWidthTick`;
+  `nxWidthMenu`; one listener for Escape. Its rules are under “next: width” in `NX_CSS`; `NX_PAGE_CSS` has none (the view is not
+  for boards).
+- Added with `nxOn`: one part on `drawn`. The view is left where it cannot show, and a change that just landed is in the still at once.
+- No line was added to an old function. Called as they are: `bdStill`, `bdCss`, `pvHold` (the still's screen-height units are held
+  at one screen of the device: 844 px for the phone, 1024 px for the tablet), `openMenu`, `closeMenu`, `nxAskGone`, `xrDismiss`,
+  `nxBarSay`. Read: `patchedAt`, which `applyPatch` and `removePatch` set.
+- What the still keeps of the page: the head's stylesheets and styles, the changes' styles, the body without scripts, `noscript`,
+  frames and Stardust's own pieces, and what the page wrote on its `html` and `body` elements. In a still narrower than 900 px a
+  header's menu that the site's script opened for a desktop is closed (`header nav[aria-expanded]`), as that script leaves it there.
+- It opens where the person is on the page: a part that was in the window's upper half (the smallest under a few points) is as far
+  from the window's top in the view as it was on the page. At the page's top the view starts at its top.
+- It is made again when a change lands or is taken off while it shows, and once more 1.6 s later for what a change's script did.
+  One still is made at a time, and the one that shows stays until the next is drawn.
+- How it is left: Escape (before an open part and before Stardust closes; after a menu, the references, a start card, the first-time
+  card, a dialog, the memory view and Edit); `nxWidth(null)`; “As wide as the window” in its menu; Stardust hidden; a board; the
+  sign-in gate. A part that was pointed at is let go when the view comes, and the ask is above the toolbar again with its words. An
+  open card stays.
+- For the toolbar's place (the toolbar's piece): a press calls `nxWidthMenu(button)`, which opens “As wide as the window”,
+  “Tablet · 768 px wide”, “Phone · 390 px wide” with `openMenu`, the one that shows ticked. The place is lit while `NX.width.w` holds
+  a width. The line of words is `nxWidthSays()` (“Phone · 390 wide”, “Tablet · 768 wide”, or nothing). Where `nxWidthWhyNot()`
+  answers words (on a board) the place is drawn off, with those words in its tooltip. The view keeps to the room the panel leaves
+  through `--nx-room` on the host.
+- Tracked: `width`, with `w` (390, 768, or 0 when it is left).
+- `window.__slNext.width()` answers `{ w, name, line, h, why }`: the width that shows or `null`, the frame's name, the toolbar's
+  line, the frame's height, why it cannot show here. `width.show(w)` is `nxWidth(w)`; `width.menu()` is the place pressed.
+- Tests: `test/smoke/next.d/03-width.mjs`, four steps. A phone's width shows the page in one column with a change that is on, as tall
+  as the page, with a part 1.2 screens tall held at 1.2 of a phone's screen; no script, nothing of Stardust's; the pointer names no
+  part and a click follows no link. A change of styles and one of the page's parts land and leave while it shows. A tablet's width.
+  The menu's three rows. Escape closes the menu first, then the view, and Stardust stays open. With the page scrolled, a part keeps
+  its place. Hidden, it is left. Not on a board.
 
 ### the first-time card (`next-03c-first-time`)
 
