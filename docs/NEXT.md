@@ -848,6 +848,7 @@ handle on the part, words typed in place and a dropped picture are each a line o
 | `tnSet`, `tnSwap` | a gesture's item keeps its entry: `...(NEXT ? { eid: e.id } : {})`, carried through an undo |
 | `tnhSync` | a shadowed slider has no handle: `if (tn.off \|\| (NEXT && nxTunerShadowed(t, e, tn))) continue;` |
 | `tnWordsTuner` | the set that takes the words or the picture: `NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t)` |
+| `tnTextStart`, `tnImageDrop` | `if (NEXT && nxHandOff(true)) return;`: on a draft shown at full size nothing is changed by hand, and the toolbar's line says "A draft is changed by asking." (`nxHandOff` reads `nxDraftOn`, the piece "a draft at full size", only where that function is in the file; `nxTunerSets` answers none there too, so no rows, no handles, no box) |
 | `tnThreadFor` | the entry it adds: `{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }` |
 | `tnWordsTuner`, `tnImageDrop` | each of the eight toasts: `NEXT ? nxHandSay('<kind>', <element>, '<words>') : toast(…)` |
 | `tnKeep` | `...(NEXT ? { learn: true } : {})` in the body of `proposal/tune` |
