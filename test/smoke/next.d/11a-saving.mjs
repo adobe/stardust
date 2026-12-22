@@ -290,12 +290,42 @@ export default async function saving({ browser, step, problems, before, watch, o
       await shut(page);
     });
 
+    await step('a save that fails after the card was closed is said beside the Versions place, where it stays until Versions is pressed; the card then has it beside Save', async () => {
+      await request(page, '.hero h1', 'Make the heading larger');
+      await versions(page);
+      // the server's refusal comes after the card is closed
+      await page.route('**/api/views/save', async (r) => {
+        await new Promise((ok) => setTimeout(ok, 700));
+        await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'The version could not be kept.' }) });
+      }, { times: 1 });
+      await $in(page)('.menu [data-vs="save"]').click();
+      await shut(page);
+      await until(page, () => window.__slNext.notes().some((n) => n.at === 'bar:versions'), null, 'the failure beside the Versions place');
+      const said = async () => (await nx(page, 'notes')).find((x) => x.at === 'bar:versions');
+      const n = await said();
+      if (n.words !== 'The version could not be kept.' || apart(n.box, n.by) > 24) throw new Error(`the note: ${j(n)}`);
+      if ((await nx(page, 'versions')).open) throw new Error('the card opened by itself');
+      await shot(page, 'versions-failed-closed-dark');
+      // longer than a toast lasts, and a press elsewhere
+      await page.waitForTimeout(6000);
+      await press(page);
+      if (!(await said())) throw new Error('the note went before it was read');
+      if ((await nx(page, 'toasts')).includes('The version could not be kept.')) throw new Error('the failure was a toast');
+      // Versions pressed: the note goes, and the card has the sentence beside Save
+      const v = await versions(page);
+      const notes = await nx(page, 'notes');
+      if (!v.open || notes.length !== 1 || notes[0].at !== 'versions:save' || notes[0].words !== 'The version could not be kept.') throw new Error(`after Versions was pressed: ${j(notes)}`);
+      await $in(page)('.menu [data-vs="save"]').click();
+      await until(page, () => /^✓ Saved/.test(window.__slNext.versions().head), null, 'the head after the save that went');
+      await shut(page);
+    });
+
     await step('an add-on\'s act on a row, in words, wired by its hook; its note stands on the row; what is in a save, by part; Copy link', async () => {
       await page.evaluate(() => {
         window.__s11.row = true;
       });
       let v = await versions(page);
-      if (j(v.rows[0].acts) !== j(['Rename', 'Copy link', 'Save to the site']) || !/^to the site · 2$/.test(v.rows[0].sub)) throw new Error(`the open row with an add-on: ${j(v.rows)}`);
+      if (j(v.rows[0].acts) !== j(['Rename', 'Copy link', 'Save to the site']) || !/^to the site · 3$/.test(v.rows[0].sub)) throw new Error(`the open row with an add-on: ${j(v.rows)}`);
       await $in(page)(`.menu [data-eds="${first}"]`).click();
       if (j(await page.evaluate(() => window.__s11.pressed)) !== j([first])) throw new Error('the add-on\'s button was not wired by its hook');
       // its note: given the row's element, it is the row's own line, there after the card is drawn again

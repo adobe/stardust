@@ -17164,7 +17164,6 @@ ${FD_CSS}
   NX.toasts = [];
   NX.refs = {};
   const NX_VERS_SAVED = 'Saved as a version, named from what changed';
-  const NX_VERS_DRAFT = 'Versions are the page’s. Step out of the draft to open or save one.';
   const NX_VERS_W = 460;
 
   /* ---- the versions card ---- */
@@ -17199,11 +17198,9 @@ ${FD_CSS}
   function nxVersions() {
     const V = NX.vers;
     const N = V.notes;
-    /* a draft shown at full size has no versions: nothing opens, nothing is saved (a save there would empty the saved version) */
-    if (typeof nxDraftOn === 'function' && nxDraftOn()) {
-      nxNote(nxVersFrom(), NX_VERS_DRAFT);
-      return null;
-    }
+    /* a draft shown at full size has no versions: nothing opens, nothing is saved (a save there would empty the saved version).
+       The draft's own part on versionsMenu answers first and says why, once, on the toolbar's line: this lock says nothing */
+    if (typeof nxDraftOn === 'function' && nxDraftOn()) return null;
     if (V.typing?.isConnected && !V.typing.disabled) return null;
     V.typing = null;
     readFolderVersions();
@@ -17337,7 +17334,7 @@ ${FD_CSS}
     V.saved = { id: view?.id || '', at: Date.now() };
     V.notes.save = null;
     track('said', { where: 'versions', text: NX_VERS_SAVED });
-    if (menuOpen()) nxVersions();
+    if (menuOpen()) versionsMenu();
     else nxBarSay(`✓ ${esc(NX_VERS_SAVED)}`, 4000);
   }
   // A sentence at a place of the card: 'save' (beside Save), 'name' (under the open version's name), 'row' (on the row of
@@ -17358,7 +17355,11 @@ ${FD_CSS}
     if (text) track('said', { where: 'versions', text: text.slice(0, 300) });
     /* (where the versions are switched off there is no card: the sentence stands over the toolbar) */
     if (S.off?.has('versions')) return text ? nxNote(null, text) : false;
-    if (menuOpen() || (text && (place === 'row' || place === 'head'))) nxVersions();
+    /* said where the person is. The card open: in it. A row's and the head's: the card opens (through versionsMenu, so a part
+       that keeps the card shut, a draft's, says why itself). A save or a name that failed after the card was closed: beside the
+       Versions place, where it stays until Versions is pressed; the card then has it at its place */
+    if (menuOpen() || (text && (place === 'row' || place === 'head'))) versionsMenu();
+    else if (text) nxNoteAt('bar:versions', text);
     return !!text;
   }
   // the card is the last of the parts of versionsMenu, whatever was added after it: it stands where today's menu stood, so a
@@ -17396,7 +17397,11 @@ ${FD_CSS}
         const e = [...t.entries].reverse().find((x) => x.proposal && ids.has(x.proposal.id));
         if (!e) continue;
         const lines = nxLines(t, e).map((l) => String(l).replace(/\u00a0/g, ' '));
-        out.push({ name: nxName(t), what: lines.join(', ') || e.did || topLine(e.proposal.note || e.text) });
+        const what = lines.join(', ') || e.did || topLine(e.proposal.note || e.text);
+        /* (two comments at one part are one line: the part is named once) */
+        const same = out.find((l) => l.name === nxName(t));
+        if (!same) out.push({ name: nxName(t), what });
+        else if (!same.what.includes(what)) same.what = `${same.what}, ${what}`;
       }
     } else if (kind === 'drafts') {
       for (const v of o.variants || []) out.push({ name: v?.title || v?.name || v?.slug, what: v?.description || v?.why || v?.note || '' });
