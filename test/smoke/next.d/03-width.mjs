@@ -11,7 +11,8 @@
  */
 // The page at another width (docs/NEXT.md, "The pieces": width). At full size the page is shown at a phone's or a tablet's width as
 // a still of the page as it stands, with its changes, in a frame that wide on a ground that covers the page. Nothing in it can be
-// pointed at, its scripts do not run, it is made again when a change lands, and Escape leaves it before anything else closes.
+// pointed at, no script of the site runs for it (in the frame or, while the copy is made, in the page), it does not wait for a
+// picture that does not come, it is made again when a change lands, and Escape leaves it before anything else closes.
 // Until the toolbar has its Width place the view is started from window.__slNext.width (show(w) is nxWidth(w); menu() is the
 // place pressed). The changes are made-up ones put on the page the way every change is (window.__stardustLive.applyPatch), on
 // parts the smoke's fake model never touches, so the steps hold on a page that already has comments.
@@ -19,7 +20,10 @@ const STYLE = { id: 'smoke_width_style', ops: [{ op: 'style', css: '.features h2
 const LATER = { id: 'smoke_width_later', ops: [{ op: 'style', css: '.pricing h2 { letter-spacing: 5px; }' }] };
 const ADDED = { id: 'smoke_width_added', ops: [{ op: 'insert', parent: '.pricing', position: 'beforeend', html: '<p class="smoke-width-added">Added while the view shows</p>' }] };
 
-export default async function width({ page, $, step, open, ask, threads, API, T }) {
+// a picture that loads (1 px), for a page that counts its loads
+const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+export default async function width({ page, $, step, open, ask, focused, threads, API, T }) {
   // what the view is, read in one go: the hook, the layer, the frame that shows and the page drawn in it
   const view = () => page.evaluate(() => {
     const r = document.getElementById('stardust-host').shadowRoot;
@@ -27,14 +31,20 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     const fr = el ? el.querySelector('.nx-width-box iframe:not(.nx-next)') : null;
     let d = null;
     try { d = fr ? fr.contentDocument : null; } catch { d = null; }
-    const drawn = !!d && d.readyState === 'complete' && !!d.body && d.body.children.length > 0;
-    const cs = (q, k) => { const x = drawn ? d.querySelector(q) : null; return x ? d.defaultView.getComputedStyle(x)[k] : null; };
+    // (parsed: the still's own document is there with its parts; drawn: its pictures have come too)
+    const parsed = !!d && d.URL === 'about:srcdoc' && !!d.body && d.body.children.length > 0;
+    const drawn = parsed && d.readyState === 'complete';
+    const cs = (q, k) => { const x = parsed ? d.querySelector(q) : null; return x ? d.defaultView.getComputedStyle(x)[k] : null; };
+    const film = parsed ? d.querySelector('video') : null;
     const box = fr ? fr.getBoundingClientRect() : null;
     const name = el ? el.querySelector('.nx-width-name') : null;
     return {
       hook: window.__slNext.width(),
       layer: !!el,
+      parsed,
       drawn,
+      focus: !!el && r.activeElement === el,
+      pageY: Math.round(scrollY),
       frames: el ? el.querySelectorAll('iframe').length : 0,
       x: box ? Math.round(box.left) : 0,
       y: box ? Math.round(box.top) : 0,
@@ -49,14 +59,17 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
       nav: cs('header nav', 'display'),
       h2: cs('.features h2', 'letterSpacing'),
       later: cs('.pricing h2', 'letterSpacing'),
-      tall: drawn ? Math.round(d.querySelector('.pricing').getBoundingClientRect().height) : 0,
-      menuOpen: drawn ? d.querySelector('header nav').getAttribute('aria-expanded') : null,
-      mark: drawn ? d.documentElement.getAttribute('data-smoke-theme') : null,
-      added: drawn ? d.querySelectorAll('.smoke-width-added').length : -1,
-      scripts: drawn ? d.querySelectorAll('script, noscript, iframe').length : -1,
-      ours: drawn ? d.querySelectorAll('#stardust-host, [data-sl-chrome]').length + [...d.documentElement.classList, ...d.body.classList].filter((c) => /^sl-/.test(c)).length : -1,
-      base: drawn ? d.baseURI : '',
-      pageH: drawn ? d.documentElement.scrollHeight : 0,
+      tall: parsed ? Math.round(d.querySelector('.pricing').getBoundingClientRect().height) : 0,
+      menuOpen: parsed ? d.querySelector('header nav').getAttribute('aria-expanded') : null,
+      mark: parsed ? d.documentElement.getAttribute('data-smoke-theme') : null,
+      added: parsed ? d.querySelectorAll('.smoke-width-added').length : -1,
+      scripts: parsed ? d.querySelectorAll('script, noscript, iframe').length : -1,
+      extras: parsed ? d.querySelectorAll('object, embed, link:not([rel~="stylesheet"])').length : -1,
+      film: film ? `${film.getAttribute('preload')}${film.hasAttribute('autoplay') ? ' autoplay' : ''}` : null,
+      filled: [cs('.features p', 'letterSpacing'), cs('.plan .price', 'letterSpacing')].join(),
+      ours: parsed ? d.querySelectorAll('#stardust-host, [data-sl-chrome]').length + [...d.documentElement.classList, ...d.body.classList].filter((c) => /^sl-/.test(c)).length : -1,
+      base: parsed ? d.baseURI : '',
+      pageH: parsed ? d.documentElement.scrollHeight : 0,
       room: el ? el.scrollHeight - el.clientHeight : 0,
       scrolled: el ? Math.round(el.scrollTop) : 0,
       ground: el ? getComputedStyle(el).backgroundColor : '',
@@ -78,6 +91,25 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
   const show = (w) => page.evaluate((x) => window.__slNext.width.show(x), w);
   const patch = (p) => page.evaluate((x) => window.__stardustLive.applyPatch(x), p);
   const unpatch = (p) => page.evaluate((id) => window.__stardustLive.removePatch(id), p.id);
+  // a picture that never comes: its requests are held here until let go (then they fail), in the page and in the still alike
+  const held = [];
+  const hold = (route) => { held.push(route); };
+  const never = async (on) => {
+    if (on) {
+      await page.route('**/smoke-width-never.png', hold);
+      await page.evaluate(() => { const i = document.createElement('img'); i.className = 'smoke-width-never'; i.alt = ''; i.src = '/smoke-width-never.png'; document.querySelector('.features').append(i); });
+      return;
+    }
+    await page.evaluate(() => document.querySelectorAll('.smoke-width-never').forEach((x) => x.remove()));
+    await page.unroute('**/smoke-width-never.png', hold);
+    for (const r of held.splice(0)) await r.abort().catch(() => {});
+  };
+  // what the page and the still ask the site for, of the made-up things below (by the word after "smoke-width-")
+  const asked = [];
+  const onAsk = (rq) => { const m = /smoke-width-([a-z]+)\./.exec(rq.url()); if (m) asked.push(m[1]); };
+  const count = (...names) => asked.filter((n) => names.includes(n)).length;
+  const counted = () => page.evaluate(() => `${window.__smokeWidthLoads || 0} and ${window.__smokeWidthErrors || 0}`);
+  let before = 0;
   const rest = async () => {
     await open(page, `${API}/demo`);
     await $('.bar').waitFor({ state: 'attached', timeout: T(15) });
@@ -101,8 +133,9 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     if (hook !== 'function') throw new Error(`window.__slNext.width is ${hook}`);
     let v = await view();
     if (v.hook.w !== null || v.hook.name !== '' || v.hook.line !== '' || v.hook.why !== '' || v.layer) throw new Error(`at rest: ${JSON.stringify(v)}`);
-    // a word that is no width: nothing shows
-    if ((await show('wide')) !== false || (await view()).layer) throw new Error('a word that is no width showed something');
+    // a word that is no width: nothing shows, and there are words for why
+    const why = await page.evaluate(() => [window.__slNext.width.why('wide'), window.__slNext.width.why('phone'), window.__slNext.width.why(null)]);
+    if ((await show('wide')) !== false || (await view()).layer || why.join('|') !== 'Stardust shows a page as wide as the window, on a tablet or on a phone||') throw new Error(`a word that is no width: ${JSON.stringify(why)}`);
     // the page made harder for a still: a part taller than one screen by its own rule, a header's menu as a site's script leaves it
     // open at a desktop's width, words for a browser that runs no script, a mark of the page's own on its html element
     await page.addStyleTag({ content: '.pricing { min-height: 120vh; }' });
@@ -113,20 +146,52 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
       ns.textContent = '<p>This page needs scripts.</p>';
       document.body.prepend(ns);
     });
-    // one change that is on, then the phone's width
+    // two style elements a script fills rule by rule (they have no text), one in the head and one in the body
+    await page.evaluate(() => {
+      const a = document.createElement('style');
+      document.head.append(a);
+      a.sheet.insertRule('.features p { letter-spacing: 2px; }');
+      const b = document.createElement('style');
+      document.querySelector('.pricing').append(b);
+      b.sheet.insertRule('.plan .price { letter-spacing: 1px; }');
+    });
+    // a picture that counts its loads and one that counts its failures, as a site's own script would; and what a still has no use
+    // for and would only ask the site for again: an object, an embed, a link that is no stylesheet, a film that starts by itself
+    page.on('request', onAsk);
+    await page.evaluate((dot) => {
+      const box = document.createElement('div');
+      box.className = 'smoke-width-extras';
+      box.innerHTML = `<img alt="" src="${dot}" onload="window.__smokeWidthLoads = (window.__smokeWidthLoads || 0) + 1"><img alt="" src="/smoke-width-missing.png" onerror="window.__smokeWidthErrors = (window.__smokeWidthErrors || 0) + 1"><object data="/smoke-width-object.png" type="image/png"></object><embed src="/smoke-width-embed.png" type="image/png"><link rel="preload" as="image" href="/smoke-width-preload.png"><video src="/smoke-width-video.mp4" autoplay muted></video>`;
+      document.querySelector('.features').append(box);
+    }, DOT);
+    await page.waitForFunction(() => window.__smokeWidthLoads === 1 && window.__smokeWidthErrors === 1, null, { timeout: T(10) }).catch(() => { throw new Error('the page did not count its two pictures'); });
+    await page.waitForTimeout(500);
+    before = count('object', 'embed', 'preload', 'video');
+    // one change that is on, then the phone's width, while one of the page's pictures does not come
     await patch(STYLE);
     const n0 = await threads();
-    if ((await show('phone')) !== true) throw new Error("nxWidth('phone') did not say true");
+    await never(true);
+    try {
+      if ((await show('phone')) !== true) throw new Error("nxWidth('phone') did not say true");
+      // the first still does not wait for its pictures: within two seconds it is as tall as its page, with a part 1.2 screens
+      // tall held at 1.2 of a phone's screen, while that picture is still on its way
+      await until((x) => x.parsed && !x.drawn && x.w === 390 && x.h > 844 && Math.abs(x.h - x.pageH) <= 2 && Math.abs(x.tall - 1013) <= 2, 'the first still, a picture not come yet', T(2));
+    } finally {
+      await never(false);
+    }
     v = await until((x) => x.drawn && x.w === 390 && x.h > 844, "the page at a phone's width");
     // the hook, the frame's name with what it is, and the toolbar's line
     if (v.hook.w !== 390 || v.hook.name !== 'Phone · 390 px wide' || v.hook.line !== 'Phone · 390 wide') throw new Error(`the hook says ${JSON.stringify(v.hook)}`);
-    if (v.name.join(' · ') !== 'Phone · 390 px wide' || v.tip !== 'A picture of the page at this width: scripts do not run in it' || !/^Phone · 390 px wide: /.test(v.label)) throw new Error(`the frame is named ${JSON.stringify([v.name, v.tip, v.label])}`);
+    if (v.name.join(' · ') !== 'Phone · 390 px wide · a picture' || v.tip !== 'A picture of the page at this width: scripts do not run in it' || !/^Phone · 390 px wide: /.test(v.label)) throw new Error(`the frame is named ${JSON.stringify([v.name, v.tip, v.label])}`);
     // the page laid out again at that width by its own styles (one column, no menu in the header), with the change that is on
     if (v.cols !== 1 || v.nav !== 'none' || v.h2 !== '3px') throw new Error(`the page in the frame: ${JSON.stringify({ cols: v.cols, nav: v.nav, h2: v.h2 })}`);
     // what the page wrote on its html element is kept; a menu that a script opens at a desktop's width is closed at this one
     if (v.mark !== 'paper' || v.menuOpen !== 'false' || (await page.evaluate(() => document.querySelector('header nav').getAttribute('aria-expanded'))) !== 'true') throw new Error(`the page's own marks: ${JSON.stringify({ mark: v.mark, menuOpen: v.menuOpen })}`);
     // a picture: no script in it and none can run, nothing of Stardust's, its addresses the page's
     if (v.scripts !== 0 || v.ours !== 0 || v.sandbox !== 'allow-same-origin' || v.inert !== true || v.base !== `${API}/demo`) throw new Error(`the still: ${JSON.stringify({ scripts: v.scripts, ours: v.ours, sandbox: v.sandbox, inert: v.inert, base: v.base })}`);
+    // no object, no embed, no link that is no stylesheet; the film does not start and is not asked for; the rules a script wrote
+    // into its two style elements are in the still
+    if (v.extras !== 0 || v.film !== 'none' || v.filled !== '2px,1px') throw new Error(`what the copy leaves out and keeps: ${JSON.stringify({ extras: v.extras, film: v.film, filled: v.filled })}`);
     // one frame, as tall as the page at that width, in the middle of the window; the ground covers the page and scrolls; at the
     // page's top the view starts at its top
     const vw = await page.evaluate(() => innerWidth);
@@ -136,6 +201,13 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     await page.waitForTimeout(1200);
     const held = await view();
     if (Math.abs(held.tall - 1013) > 2 || held.h !== v.h || Math.abs(held.h - held.pageH) > 2) throw new Error(`a part 1.2 screens tall: ${JSON.stringify({ tall: held.tall, h: held.h, was: v.h, pageH: held.pageH })}`);
+    // the view has the focus: Page Down scrolls the view and the covered page stays where it was; Home brings it back
+    if (!v.focus) throw new Error('the view did not take the focus when it came');
+    await page.keyboard.press('PageDown');
+    const down = await until((x) => x.scrolled > 100, 'Page Down did not scroll the view', T(3));
+    if (down.pageY !== 0) throw new Error(`Page Down scrolled the covered page to ${down.pageY}`);
+    await page.keyboard.press('Home');
+    await until((x) => x.scrolled === 0, 'Home did not bring the view back to its top', T(3));
     // nothing in it can be pointed at: the pointer over the heading names no part, a click chooses none and follows no link
     await page.mouse.move(v.x + 120, v.y + 140, { steps: 4 });
     await page.waitForTimeout(400);
@@ -165,10 +237,45 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     await unpatch(ADDED);
     v = await until((x) => x.drawn && x.added === 0 && x.later !== '5px' && x.frames === 1, 'two changes were taken off and the still still holds them');
     if (v.h2 !== '3px' || v.hook.w !== 390) throw new Error(`after the changes: ${JSON.stringify(v)}`);
+    // a slider dragged: thirteen changes, 50 ms apart. The still follows, with far fewer stills than changes
+    const s0 = v.hook.stills;
+    await page.evaluate(async (p) => {
+      for (let i = 0; i < 12; i += 1) {
+        if (i % 2) window.__stardustLive.removePatch(p.id);
+        else window.__stardustLive.applyPatch(p);
+        await new Promise((ok) => { setTimeout(ok, 50); });
+      }
+      window.__stardustLive.applyPatch(p);
+    }, LATER);
+    v = await until((x) => x.drawn && x.later === '5px' && x.frames === 1, 'thirteen changes in a row and the still does not hold the last');
+    await page.waitForTimeout(400);
+    const made = (await view()).hook.stills - s0;
+    if (made < 1 || made > 7) throw new Error(`thirteen changes 50 ms apart made ${made} stills`);
+    await unpatch(LATER);
+    await until((x) => x.drawn && x.later !== '5px' && x.frames === 1, 'the last of the thirteen was taken off and the still still holds it');
+    // a still made again whose picture does not come: the one before stays, and after four seconds the new one shows as it is
+    await never(true);
+    try {
+      await patch(ADDED);
+      await page.waitForTimeout(1200);
+      v = await view();
+      if (v.added !== 0 || v.frames !== 2) throw new Error(`a still on its way, its picture not come: ${JSON.stringify({ added: v.added, frames: v.frames })}`);
+      await until((x) => x.parsed && x.added === 1 && x.frames === 1, 'a still whose picture does not come was not shown after four seconds', T(7));
+    } finally {
+      await never(false);
+    }
+    await unpatch(ADDED);
+    await until((x) => x.drawn && x.added === 0 && x.frames === 1, 'the change was taken off and the still still holds it');
+    // through all of it the page's own pictures were not loaded again and their handlers did not run again (the copy is made in
+    // a document of its own), and nothing was asked for the object, the embed, the link or the film
+    page.off('request', onAsk);
+    const pics = await counted();
+    const more = count('object', 'embed', 'preload', 'video') - before;
+    if (pics !== '1 and 1' || more !== 0) throw new Error(`the page's pictures counted ${pics} (1 and 1 before the view); ${more} more requests for what a still leaves out`);
     // a tablet's width, by its word: wider than the page's own turn to one column
     if ((await page.evaluate(() => window.__slNext.width.show('tablet'))) !== true) throw new Error("nxWidth('tablet') did not say true");
     v = await until((x) => x.drawn && x.w === 768 && x.frames === 1, "the page at a tablet's width");
-    if (v.hook.w !== 768 || v.hook.name !== 'Tablet · 768 px wide' || v.hook.line !== 'Tablet · 768 wide' || v.name.join(' · ') !== 'Tablet · 768 px wide') throw new Error(`the tablet's names: ${JSON.stringify([v.hook, v.name])}`);
+    if (v.hook.w !== 768 || v.hook.name !== 'Tablet · 768 px wide' || v.hook.line !== 'Tablet · 768 wide' || v.name.join(' · ') !== 'Tablet · 768 px wide · a picture') throw new Error(`the tablet's names: ${JSON.stringify([v.hook, v.name])}`);
     if (v.cols !== 2 || v.nav === 'none' || v.h2 !== '3px') throw new Error(`the page at a tablet's width: ${JSON.stringify({ cols: v.cols, nav: v.nav, h2: v.h2 })}`);
     // 'desktop' leaves it: the page is as wide as the window again, and Stardust is as it was
     if ((await show('desktop')) !== true) throw new Error("nxWidth('desktop') did not say true");
@@ -196,6 +303,21 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     await page.keyboard.press('Escape');
     v = await view();
     if (v.layer || v.hook.w !== null || !v.visible || (await ask()).at !== 'bar') throw new Error(`Escape with the view showing: ${JSON.stringify(v)}`);
+    // the cursor in the ask: the view comes and leaves the cursor there; Escape is the field's first (the cursor leaves it, the
+    // words stay, the view stays), and the next one leaves the view
+    await page.keyboard.press('Control+k');
+    if (!(await focused())) throw new Error('⌘K did not put the cursor in the ask');
+    await show('phone');
+    v = await until((x) => x.drawn && x.w === 390, 'the view with the cursor in the ask');
+    if (v.focus || !(await focused())) throw new Error('the view took the cursor out of the ask');
+    await page.keyboard.type('x');
+    await page.keyboard.press('Escape');
+    v = await view();
+    if (!v.layer || v.hook.w !== 390 || (await focused()) || (await ask()).text !== 'x') throw new Error(`Escape in the ask while the view shows: ${JSON.stringify({ layer: v.layer, w: v.hook.w, cursor: await focused(), text: (await ask()).text })}`);
+    await page.keyboard.press('Escape');
+    v = await view();
+    if (v.layer || v.hook.w !== null || !v.visible) throw new Error(`Escape after the field: ${JSON.stringify(v.hook)}`);
+    await $('.nx-ask textarea').fill('');
     // the view opens where the person is on the page: with the page scrolled to its prices, a part that was in the window's
     // upper half is as far from the window's top in the view as it was on the page (at the page's top the view starts at its top)
     const tops = (inView) => page.evaluate((v) => {
@@ -227,7 +349,8 @@ export default async function width({ page, $, step, open, ask, threads, API, T 
     await page.evaluate(() => window.__stardustLive.toggle());
     v = await view();
     if (v.layer || v.hook.w !== null || v.visible) throw new Error(`Stardust hidden: ${JSON.stringify(v)}`);
-    if ((await show('phone')) !== false || (await view()).layer) throw new Error('the view showed while Stardust is hidden');
+    const closed = await page.evaluate(() => window.__slNext.width.why());
+    if ((await show('phone')) !== false || (await view()).layer || closed !== 'Stardust is closed') throw new Error(`the view while Stardust is hidden: ${JSON.stringify(closed)}`);
     await page.evaluate(() => window.__stardustLive.toggle());
     v = await view();
     if (v.layer || v.hook.w !== null || !v.visible) throw new Error(`Stardust back: ${JSON.stringify(v)}`);
