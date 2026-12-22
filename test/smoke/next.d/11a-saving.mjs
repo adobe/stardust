@@ -46,21 +46,23 @@ const MINE = [
 const HANDED = ["toast(String(words || 'To save, sign in again.')"];
 // How many toasts are left that are neither: those of the pieces not built on this branch (a board's saves, the design system,
 // the block's board, by hand), of what the plan leaves as it is (the older redesign runs, today's tools the new interface does
-// not show), and the fall-backs inside the new interface's own functions. Each piece that lands lowers it; none may raise it
-const REST = 96;
+// not show), and the fall-backs inside the new interface's own functions. Each piece that lands lowers it and writes the new count here; the step
+// fails on any other number, more or fewer
+const REST = 89;
 
-export default async function saving({ browser, step, problems, before, watch, open, sweep, API, API_OFF, OUT, T, NAVY, WHITE }) {
+export default async function saving({ browser, step, problems, before, watch, open, sweep, API, API_OFF, OUT, T, NAVY, WHITE, PAGES_SPACE }) {
   const made = [];
   // a window of its own: the switch on (or `ui: null`, today's interface), a theme, and an add-on that keeps the kit and has the
   // three hooks of the versions menu, at rest until a step turns them on
-  const tab = async ({ api = API, ui = 'next', theme = 'dark' } = {}) => {
+  const tab = async ({ api = API, ui = 'next', theme = 'dark', space = '' } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     made.push(ctx);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
     await before(ctx, ui ? { __SL_API: api, __SL_UI: ui } : { __SL_API: api });
-    await ctx.addInitScript((th) => {
+    await ctx.addInitScript(([th, sp]) => {
       try {
         localStorage.setItem('sl:theme', th);
+        if (sp) localStorage.setItem('sl:space', sp);
       } catch {}
       window.__s11 = { row: false, menus: 0, saved: [], pressed: [] };
       (window.__slAddons = window.__slAddons || []).push({
@@ -83,7 +85,7 @@ export default async function saving({ browser, step, problems, before, watch, o
           };
         },
       });
-    }, theme);
+    }, [theme, space]);
     const p = await ctx.newPage();
     mode.set(p, !!ui);
     watch(p, api, problems);
@@ -282,8 +284,13 @@ export default async function saving({ browser, step, problems, before, watch, o
       await versions(page);
       if (!(await said())) throw new Error('the note was lost when the card closed');
       if ((await nx(page, 'toasts')).includes('The version could not be kept.')) throw new Error('the failure was a toast');
+      // Save pressed while the name's field is open: the field gives way, the card is drawn again
+      await $in(page)('.menu [data-nx-vers="rename"]').click();
+      await $in(page)('.menu .vr input').waitFor({ timeout: T(5) });
       await $in(page)('.menu [data-vs="save"]').click();
-      await until(page, (w) => window.__slNext.versions().head === w, SAVED, 'the head after the second save');
+      // (Save over a version the person named: the head says that name, not "named from what changed")
+      await until(page, () => window.__slNext.versions().head === '✓ Saved “Spring”', null, 'the head after Save over a named version, pressed while its name was being typed');
+      if (await $in(page)('.menu .vr input').count()) throw new Error('the name\'s field stayed after Save');
       if (await said()) throw new Error('the note stayed after a save that went');
       v = await nx(page, 'versions');
       if (v.rows.length !== 2 || v.rows[0].id !== first || !/^2 changes · /.test(v.rows[0].sub)) throw new Error(`Save wrote over the open version: ${j(v.rows)}`);
@@ -569,6 +576,8 @@ export default async function saving({ browser, step, problems, before, watch, o
         return new Promise((ok) => setTimeout(() => ok([...w.querySelectorAll('.gt')].map((t) => [...t.querySelectorAll('span')].map((x) => `${x.className}:${x.textContent}`))), 60));
       });
       await page.evaluate(() => window.__slNext.saving.refSaid('ref_smoke1', 'Picture only: the site no longer shows it'));
+      // (kept with the gallery closed: no tile is drawn, so the toolbar's line says it once)
+      if ((await bar(page)).words !== 'Picture only: the site no longer shows it') throw new Error(`with no tile drawn the line says: ${j((await bar(page)).words)}`);
       const want = [[':A quiet header', 'nx-ref-said:Picture only: the site no longer shows it'], [':A loud footer']];
       if (j(await tiles()) !== j(want)) throw new Error(`the tile's line: ${j(await tiles())}`);
       if (j(await tiles()) !== j(want)) throw new Error('the line was not put back when the tiles were drawn again');
@@ -593,6 +602,13 @@ export default async function saving({ browser, step, problems, before, watch, o
       await scroll(page, -10);
       await page.waitForFunction(() => !window.__slNext.notes().length, null, { timeout: T(5) }).catch(() => { throw new Error('the note stayed after its tile was gone'); });
       if ((await nx(page, 'toasts')).some((t) => /Picture only|no page to open/.test(t))) throw new Error('a toast was raised');
+      // with its tile drawn the line is not used for it
+      await tiles();
+      await page.evaluate(() => window.__slNext.saving.refSaid('ref_smoke2', 'From the site: A loud footer'));
+      if ((await bar(page)).words === 'From the site: A loud footer') throw new Error('the line said what the tile says');
+      await page.evaluate(() => {
+        document.getElementById('stardust-host').shadowRoot.querySelector('.galwrap').innerHTML = '';
+      });
     });
 
     await step('the card that frames a save card: 460 px wide on the ground, centred over the toolbar, its frame inside it; "Details" folds a result\'s paths away', async () => {
@@ -662,6 +678,26 @@ export default async function saving({ browser, step, problems, before, watch, o
       await shot(light, 'save-card-frame-light');
     });
 
+    await step('at a draft shown at full size Versions does not open: one sentence on the toolbar\'s line, said once, whoever asks for the card', async () => {
+      const WHY = 'Versions are the page\'s. Step out of the draft to open or save one.';
+      const d = await tab({ space: PAGES_SPACE });
+      await open(d, `${API}/blocks?sl-draft=vs_aaaaa1:quote-first`);
+      await d.waitForFunction(() => window.__slNext.where?.()?.view === 'draft' || /draft/i.test(JSON.stringify(window.__slNext.where?.() || {})), null, { timeout: T(15) }).catch(async () => { throw new Error(`the draft did not show: ${j(await d.evaluate(() => window.__slNext.where?.()))}`); });
+      const state = () => d.evaluate(() => ({ card: !!document.getElementById('stardust-host').shadowRoot.querySelector('.menu'), line: window.__slNext.bar().words, notes: window.__slNext.notes().map((n) => n.words), toasts: window.__slNext.toasts() }));
+      await $in(d)(VERSIONS(d)).click();
+      await d.waitForFunction((w) => window.__slNext.bar().words === w, WHY, { timeout: T(5) }).catch(async () => { throw new Error(`Versions pressed at a draft: ${j(await state())}`); });
+      let s = await state();
+      if (s.card || s.notes.length || s.toasts.includes(WHY)) throw new Error(`said more than once, or the card opened: ${j(s)}`);
+      // a sentence for the card's head, and one for a row: the card stays shut, the same sentence, nothing beside it
+      await d.evaluate(() => {
+        window.__slNext.saving.note('versions:head', 'That version is no longer on this page.');
+        window.__slNext.saving.note('versions:row', 'That redesign is no longer stored.', { version: 'v_none' });
+        window.__s11.kit.versions.redraw();
+      });
+      s = await state();
+      if (s.card || s.line !== WHY || s.notes.length || s.toasts.includes(WHY)) throw new Error(`a note that opens the card, at a draft: ${j(s)}`);
+    });
+
     await step('the toasts that stay: every toast the served overlay still raises with no word of the switch on its statement is one that stays, or another piece\'s', async () => {
       const text = await (await fetch(`${API}/overlay.js`)).text();
       // every call of toast(: not its own definition, not a name in a list (the kit's), not a property (toast.t)
@@ -694,7 +730,7 @@ export default async function saving({ browser, step, problems, before, watch, o
       // what is left is counted: a toast added without a seam is seen
       const rest = plain.filter((f) => ![...STAY, ...HANDED].some((w) => has(f, w)));
       console.log(`    toast(: ${found.length} calls; ${found.length - plain.length} with a seam, ${plain.length - rest.length} that stay or are handed over, ${rest.length} left to other pieces`);
-      if (rest.length > REST) throw new Error(`${rest.length} toasts have no seam and are not among those that stay (${REST} when this step's first part was built): one was added without a seam. ${j(rest.slice(-3).map((f) => f.call.slice(0, 60)))}`);
+      if (rest.length !== REST) throw new Error(`${rest.length} toasts have no seam and are not among those that stay, and this file says ${REST}. More: a toast was added without a seam. Fewer: a piece gave some a seam, or took them out; set REST to the new count in the same commit. The last three: ${j(rest.slice(-3).map((f) => f.call.slice(0, 60)))}`);
     });
 
     await step('with the switch off: today\'s versions menu, today\'s toasts, and a save writes what it wrote', async () => {

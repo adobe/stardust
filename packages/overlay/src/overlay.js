@@ -422,7 +422,7 @@
   // either: a no in that card answers not_confirmed, and ends the save as quietly)
   const heldNo = (w) => w?.code === 'not_confirmed';
   async function extWrites(plan) { if (!BR) return { server: true }; const c = await extOp('confirmWrites', { plan });
-    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); else if (NEXT) nxSetupOff('signin'); if (c.error) return { error: c.error, code: c.code || '' };
+    if ((c.error && EXT_NOOP.test(c.error)) || EXT_TO_SERVER.test(c.code || '')) return { server: true }; if (c.code === 'no_token') signInAgain(c.error); else if (NEXT && (!c.error || c.code === 'not_confirmed')) nxSetupOff('signin'); if (c.error) return { error: c.error, code: c.code || '' };
     return { grant: c.grant, branch: c.branch || null, ...(c.version ? { version: c.version } : {}), op: (name, args) => extOp(name, { grant: c.grant, ...args }) }; }
   // the site's design system read by the extension with its own GitHub token, once in a while: a run started meanwhile waits for it (a while)
   let designAt = 0, designP = null; const designRead = () => { if (!BR) return Promise.resolve(null); if (designP && Date.now() - designAt < 10 * 60e3) return designP; designAt = Date.now(); designP = extOp('design').catch(() => null);
@@ -3442,7 +3442,7 @@
   async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return NEXT ? nxNoteAt('versions:save', r.error) : toast(r.error, 4000);
     S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); if (NEXT) nxEach('saveVersion:saved', r.view); render();
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
-    const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) NEXT ? nxVersSaved(r.view) : toast(said, 3500); return r.view; }
+    const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) NEXT ? nxVersSaved(r.view, over) : toast(said, 3500); return r.view; }
   /* ---------- the plan: a version's changes sorted into the site's code ----------
      Made here, from the page with the changes applied: each op translated by layer. CSS rules are rebased to the block's own selectors
      (the block class in the rule's text when Stardust wrote it, else the shortest selector inside the block that picks the same elements);
@@ -3777,7 +3777,7 @@
       const inp = w.querySelector('input'); if (!TOUCH()) setTimeout(() => inp.focus({ preventScroll: true }), 30);
       // the search is Stardust's: it reads what the designer asks for against each reference's design (indexed when it was saved), as they type
       const search = async () => { clearTimeout(g.t); const q = g.q.trim(); if (!q) { g.ids = null; g.busy = false; return galleryDraw(); } const n = (g.n = (g.n || 0) + 1); g.busy = true; galleryDraw();
-        const r = await api('board/search', { q }).catch((x) => ({ error: x.message })); if (forwardedOut || S.gal !== g || n !== g.n) return; g.busy = false; if (r.error) NEXT ? nxNoteAt(inp, r.error) : toast(r.error, 4000); else g.ids = r.ids; galleryDraw(); };
+        const r = await api('board/search', { q }).catch((x) => ({ error: x.message })); if (forwardedOut || S.gal !== g || n !== g.n) return; g.busy = false; if (r.error) NEXT ? nxNoteAt(inp, r.error, { until: () => g.busy || !!g.ids || !g.q.trim() }) : toast(r.error, 4000); else g.ids = r.ids; galleryDraw(); };
       inp.oninput = () => { g.q = inp.value; clearTimeout(g.t); g.t = setTimeout(search, 600); if (!g.q.trim()) search(); };
       inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') return galleryClose(); if (e.key === 'Enter') search(); };
       const row = w.querySelector('.gr'); row.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); row.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; }, { passive: false }); }
@@ -17216,6 +17216,7 @@ ${FD_CSS}
     if (N.head) N.head.seen = true;
     const base = curView();
     const ed = edited();
+    if (!ed) N.save = null;
     const name = (v) => (v ? v.name : 'Original');
     const unsaved = S.views.find((v) => v.kind === 'unsaved');
     /* what Save writes over: the version open, or the one the Unsaved changes started from */
@@ -17247,7 +17248,7 @@ ${FD_CSS}
       const keep = S.off?.has('versions') ? '' : `${over ? `<button data-vs="save"${dis}>Save</button>` : ''}<button data-vs="new"${dis}>Save as new</button>`;
       head = `<div class="vh"><span>Not saved yet${n ? ` · ${n} part${n === 1 ? '' : 's'} changed` : ''}</span>${keep}</div>${nxVersLine('save', N.save?.words)}`;
     } else if (V.saved && V.saved.id === (S.viewId || '')) {
-      head = `<div class="vh nx-vers-saved"><span>✓ ${NX_VERS_SAVED}</span></div>`;
+      head = `<div class="vh nx-vers-saved"><span>✓ ${esc(V.saved.words)}</span></div>`;
     }
     head += nxVersLine('head', N.head?.words, N.head?.grey);
     if (head) head += '<hr>';
@@ -17261,6 +17262,7 @@ ${FD_CSS}
       m.querySelectorAll('[data-v]').forEach((b) => {
         b.onclick = async (e) => {
           const id = b.dataset.v;
+          V.typing = null;
           delete N.row[id];
           const cv = S.views.find((x) => x.id === id && x.kind === 'changed');
           if (cv) {
@@ -17283,6 +17285,7 @@ ${FD_CSS}
       m.querySelectorAll('[data-vs]').forEach((b) => {
         b.onclick = async () => {
           N.save = null;
+          V.typing = null;
           b.disabled = true;
           b.textContent = 'Saving…';
           const v = await saveVersion(b.dataset.vs === 'save' ? over.id : null);
@@ -17335,13 +17338,16 @@ ${FD_CSS}
   }
   // After a save in Stardust: the card's head says it (in place of the toast "Saved as …"), until another version opens, the page
   // changes or the card is opened again later. With the card closed the toolbar's line says it once
-  function nxVersSaved(view) {
+  function nxVersSaved(view, over) {
     const V = NX.vers;
-    V.saved = { id: view?.id || '', at: Date.now() };
+    /* (only a new version is named from what changed: Save over a version keeps the name it has) */
+    const words = over ? `Saved “${view?.name || ''}”` : NX_VERS_SAVED;
+    V.saved = { id: view?.id || '', at: Date.now(), words };
     V.notes.save = null;
-    track('said', { where: 'versions', text: NX_VERS_SAVED });
+    nxNoteDrop('bar:versions');
+    track('said', { where: 'versions', text: words.slice(0, 300) });
     if (menuOpen()) versionsMenu();
-    else nxBarSay(`✓ ${esc(NX_VERS_SAVED)}`, 4000);
+    else nxBarSay(`✓ ${esc(words)}`, 4000);
   }
   // A sentence at a place of the card: 'save' (beside Save), 'name' (under the open version's name), 'row' (on the row of
   // o.version), 'head' (at its head; o.grey: one grey line, no icon). It is part of the card, so it is there each time the card
@@ -17670,8 +17676,12 @@ ${FD_CSS}
     NX.refs[id] = String(words);
     track('said', { where: 'note', text: String(words).slice(0, 300) });
     nxRefDraw();
+    /* (parts are kept with the gallery closed: where the tile is not drawn, the toolbar's line says it once) */
+    if (!$(`.gal .gt[data-gm="${CSS.escape(String(id))}"]`)) nxBarSay(esc(words), 6000);
   }
   function nxRefDraw() {
+    /* (the gallery draws its tiles without a draw of the rest: a note at its find field or at a tile is looked at again here) */
+    nxNoteSync();
     for (const tile of root.querySelectorAll('.gal .gt[data-gm]')) {
       const words = NX.refs[tile.dataset.gm];
       if (!words || tile.querySelector('.nx-ref-said')) continue;
@@ -17809,7 +17819,7 @@ ${FD_CSS}
   // too, said there, so each place where boot leaves because the gate came (forwardedOut) has said it already, and nothing takes it back
   const bootDone = (why = null) => { mounted.stopped = forwardedOut ? 'signed-out' : why; mounted.ready = true; };
   async function boot(again, retry) { const firstStart = !again || retry; if (!AUTHOR.name && MODE !== 'viewer' && !BR) await askName(); if (!AUTHOR.name && !again) chameleon.watch();
-    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); if (!NEXT) toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); if (NEXT) nxSetupServer(); if (!NEXT || API_LOCAL) startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
+    if ((window.__SL_START === 'save' || /[#&]sl-model\b/.test(location.hash)) && !again) { const at = window.__SL_AT || new URLSearchParams(location.hash.slice(1)).get('sl-at'); window.__SL_START = ''; window.__SL_AT = ''; if (/sl-model/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); setSave(true); render(); NEXT ? nxBarSay('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000) : toast('Drag anything from here into the page beside. ↑ ↓ pick a bigger or smaller part.', 5000); if (at) markSaved(at); } let r; try { r = await api('identify', {}); } catch { bootDone('no-server'); if (FORWARDED) return cannotStart('The API could not be reached.', firstStart); if (NEXT) nxSetupServer(); if (!NEXT || API_LOCAL) startCard(`<p>Stardust cannot reach its API at ${esc(API)}.</p><p>Start it (<code>npm start</code>, or <code>node packages/node/server.mjs</code>) or set the server in the extension options.</p>`); return; }
     if (forwardedOut) return; if (isSignIn(r?.error)) { if (NEXT && Array.isArray(r.off) && r.off.includes('next') && nxRefuse()) return; bootDone('signed-out'); signedOut(); return; } if (FORWARDED && r?.error) { bootDone('no-start'); return cannotStart(r.error, firstStart); } maybeTour();
     loadBoard();
     S.page = r.page; if (BR) memAccess(); if (!again) memAsk(); forwardedProblemShow(); S.off = new Set([...(Array.isArray(r.off) ? r.off : []), ...(Array.isArray(O.off) ? O.off : [])]);
