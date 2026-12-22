@@ -18,7 +18,7 @@
 // The page is the demo page at http://localhost:<port>/demo: the same page as the other steps' /demo, but another host, so the server
 // keeps it as a page of its own and the comments the steps before left on /demo are not on it. Before the overlay comes, the page is
 // given a picture with two sources and one element with an inline !important style (what a tuner cannot beat).
-export default async function patchChecks({ page, $, step, tags, ask, API, T }) {
+export default async function patchChecks({ page, browser, $, step, tags, open, before, ask, API, API_OFF, T }) {
   const HERE = API.replace('127.0.0.1', 'localhost');
   const ADDRESS = `${HERE}/demo`;
 
@@ -719,5 +719,222 @@ export default async function patchChecks({ page, $, step, tags, ask, API, T }) 
     const t = await diff('s0');
     if (t.length) found.push(`one change that sets an attribute twice, taken off: ${t[0]}`);
     said(found);
+  });
+
+  // ---- 12. a change that rests on its own earlier op ----
+  // X sets an attribute of a page element, puts an element in, and sets an attribute of that element. Before it is on, a look at the
+  // page finds no such element: it must be judged whole from what the apply did. Y, later, rests on X's element and on the page element
+  await run('a change that rests on its own op goes back on whole, is not marked, and settles with one that rests on it', async () => {
+    await load();
+    const got = await page.evaluate((tag) => {
+      const L = window.__stardustLive;
+      const pc = window.__pc;
+      const P = window.__slPatches;
+      const [a, x, y, z, z2] = ['a', 'x', 'y', 'z', 'zz'].map((k) => `pc_${k}${tag}`);
+      const opsA = [{ op: 'attr', target: '.hero .button', set: { 'data-pc-o': 'A' } }];
+      const opsX = [{ op: 'attr', target: '.hero .button', set: { 'data-pc-o': 'X' } }, { op: 'insert', parent: '.hero', html: '<div class="pc-own">Its own</div>' }, { op: 'attr', target: '.hero .pc-own', set: { title: 'On its own element' } }];
+      const opsY = [{ op: 'attr', target: '.hero .pc-own', set: { class: 'pc-own more' } }, { op: 'attr', target: '.hero .button', set: { 'data-pc-o': 'Y' } }];
+      const style = (css) => [{ op: 'style', css }];
+      const found = [];
+      const lost = () => Object.values(P).filter((r) => r.lost).map((r) => r.id.slice(0, 4));
+      const must = (name, what) => {
+        const d = pc.diff(name);
+        if (d.length) found.push(`${what}: ${d[0]}`);
+      };
+      pc.snap('t');
+      // the references: X alone, then X and Y
+      L.applyPatch({ id: x, ops: opsX }, true);
+      if (!document.querySelector('.hero .pc-own[title]')) return ['X alone did not come on whole'];
+      pc.snap('x');
+      L.applyPatch({ id: y, ops: opsY });
+      pc.snap('xy');
+      L.removePatch(y);
+      L.removePatch(x);
+      must('t', 'X and Y on, taken off last first');
+      // A, then X: A taken off, X goes back on
+      L.applyPatch({ id: a, ops: opsA });
+      L.applyPatch({ id: x, ops: opsX }, true);
+      L.removePatch(a);
+      must('x', 'A taken off, the page is not X alone');
+      if (lost().length) found.push(`A taken off, marked lost though all of it is on: ${lost()}`);
+      // an unrelated change comes on: X's element is not made again
+      let own = document.querySelector('.hero .pc-own');
+      L.applyPatch({ id: z, ops: style('footer { color: rgb(150, 30, 30); }') });
+      if (document.querySelector('.hero .pc-own') !== own) found.push('X was taken off and on again when an unrelated change came on');
+      L.removePatch(z);
+      // Y on; X taken off and applied again, as a slider does: Y goes off and on with it, and the two are as they were
+      L.applyPatch({ id: y, ops: opsY });
+      L.removePatch(x);
+      L.applyPatch({ id: x, ops: opsX }, true);
+      must('xy', 'X taken off and on again under Y, the page is not X and Y');
+      if (lost().length) found.push(`X taken off and on again under Y, marked lost: ${lost()}`);
+      // … and they settle: two more unrelated changes make nothing again
+      own = document.querySelector('.hero .pc-own');
+      let made = 0;
+      const mo = new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('pc-own')) made += 1; });
+      mo.observe(document.body, { childList: true, subtree: true });
+      L.applyPatch({ id: z2, ops: style('footer { letter-spacing: 2px; }') });
+      L.removePatch(z2);
+      for (const m of mo.takeRecords()) for (const n of m.addedNodes) if (n.classList?.contains('pc-own')) made += 1;
+      mo.disconnect();
+      if (made || document.querySelector('.hero .pc-own') !== own) found.push(`X and Y do not settle: X's element made ${made} more times by an unrelated change`);
+      L.removePatch(x);
+      L.removePatch(y);
+      must('t', 'all taken off, X before Y');
+      return found;
+    }, rand());
+    if (got.length) throw new Error(got.join(' || '));
+  });
+
+  // ---- 13. changes with a script ----
+  await run('a change with a script that goes back on records its own work only; a script on an element made again hears it; several switched off together run nothing again', async () => {
+    await load();
+    const found = [];
+    const [d, a, b] = ['d', 'a', 'b'].map((k) => `pc_${k}${rand()}`);
+    // B's script sets an attribute of a page element and puts an element in, with nothing of its own to take them back: the record does
+    const opsB = [{ op: 'attr', target: '.hero h1', set: { title: 'B' } }, { op: 'script', js: "window.__pcRuns = (window.__pcRuns || 0) + 1; document.querySelector('.hero .button').setAttribute('data-pc-s', '1'); var i = document.createElement('i'); i.className = 'pc-s'; document.querySelector('.hero').appendChild(i);" }];
+    await snap('s0');
+    await apply({ id: b, ops: opsB });
+    await page.waitForFunction(() => !!document.querySelector('.hero .pc-s'), null, { timeout: T(5) });
+    await snap('b');
+    await remove(b);
+    await same('s0', 'the change with a script, alone, taken off');
+    await apply({ id: d, ops: [{ op: 'attr', target: '.hero p', set: { 'data-pc-d': '1', title: 'D' } }] });
+    await apply({ id: a, ops: [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }] });
+    await apply({ id: b, ops: opsB });
+    // A off: B goes back on (its script runs again). Then D, elsewhere, off at once, while B would still be watching the page
+    await remove(a);
+    await remove(d);
+    const mid = await diff('b');
+    if (mid.length) found.push(`A and D taken off, the page is not the script's change alone: ${mid[0]}`);
+    await page.waitForTimeout(300);
+    await remove(b);
+    const end = await diff('s0');
+    if (end.length) found.push(`the script's change taken off after it went back on, the page is not as it was: ${end[0]}`);
+    const runs = await page.evaluate(() => window.__pcRuns);
+    if (runs !== 3) found.push(`the script ran ${runs} times, not 3 (alone, with A, back on)`);
+    if (end.length) {
+      await load();
+      await snap('s0');
+    }
+    // a later change that is only a script, listening on an element another change put in; an earlier change that meets that one goes off
+    const heard = await page.evaluate((tag) => {
+      const L = window.__stardustLive;
+      window.__pcHeard = 0;
+      const ping = () => document.querySelector('.pc-next').dispatchEvent(new Event('pcping'));
+      L.applyPatch({ id: `pc_ca${tag}`, ops: [{ op: 'attr', target: '.features article', set: { title: 'A' } }] });
+      L.applyPatch({ id: `pc_cb${tag}`, ops: [{ op: 'wrap', target: '.features article', html: '<div class="pc-track"></div>' }, { op: 'insert', parent: '.features', html: '<button class="pc-next">Next</button>' }] });
+      L.applyPatch({ id: `pc_cs${tag}`, ops: [{ op: 'script', js: "var b = document.querySelector('.pc-next'); var f = function () { window.__pcHeard += 1; }; b.addEventListener('pcping', f); window.__slStop[PATCH_ID] = function () { b.removeEventListener('pcping', f); };" }] });
+      ping();
+      const before = window.__pcHeard;
+      L.removePatch(`pc_ca${tag}`);
+      ping();
+      const after = window.__pcHeard - before;
+      L.removePatch(`pc_cs${tag}`);
+      ping();
+      const off = window.__pcHeard - before - after;
+      L.removePatch(`pc_cb${tag}`);
+      return { before, after, off };
+    }, rand());
+    if (heard.before !== 1 || heard.after !== 1 || heard.off !== 0) found.push(`a script listening on an element another change put in: heard ${heard.before} time before an earlier change went off, ${heard.after} after, ${heard.off} once it was off itself (1, 1 and 0)`);
+    const c = await diff('s0');
+    if (c.length) {
+      found.push(`the three taken off, the page is not as it was: ${c[0]}`);
+      await load();
+      await snap('s0');
+    }
+    // six changes on one element, each with an element put in and a script, switched off together through the Show switches' own
+    // function, oldest first in what it is given: they go last first, so no script runs again
+    const six = await page.evaluate(async (tag) => {
+      window.__pcRun = {};
+      window.__pcStop = {};
+      const ids = [];
+      for (let i = 0; i < 6; i += 1) {
+        ids.push(`pc_r${i}${tag}`);
+        window.__stardustLive.applyPatch({ id: ids[i], ops: [{ op: 'attr', target: '.hero h1', set: { title: `t${i}` } }, { op: 'insert', parent: '.hero', html: `<i class="pc-r">${i}</i>` }, { op: 'script', js: `window.__pcRun[${i}] = (window.__pcRun[${i}] || 0) + 1; window.__slStop[PATCH_ID] = function () { window.__pcStop[${i}] = (window.__pcStop[${i}] || 0) + 1; };` }] });
+      }
+      await window.__pcKit.setShown(Object.fromEntries(ids.map((id) => [id, false])));
+      return { runs: Object.values(window.__pcRun).join(' '), stops: Object.values(window.__pcStop).join(' '), left: ids.filter((id) => window.__slPatches[id]).length };
+    }, rand());
+    if (six.runs !== '1 1 1 1 1 1' || six.stops !== '1 1 1 1 1 1' || six.left) found.push(`six switched off together: runs ${six.runs}, stops ${six.stops}, ${six.left} left on (each once, none left)`);
+    const e = await diff('s0');
+    if (e.length) found.push(`six switched off together, the page is not as it was: ${e[0]}`);
+    said(found);
+  });
+
+  // ---- 14. a save's plan, on a page of blocks ----
+  // The plan takes a change off and replays it op by op (a wrap, then two ops on its wrapper). A later change that rests on the wrapper
+  // must not be back on the page while the ops after the wrap are planned: its class would be in their selectors, and on the site, where
+  // the ops run in order, that class is not there yet
+  await run("a save's plan of a change is made on a page without the later change that rests on it", async () => {
+    await page.goto(`${HERE}/eds`);
+    await tags(page, API);
+    await page.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3, null, { timeout: T(15) });
+    await page.waitForTimeout(500);
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const P = window.__slPatches;
+      // (the first change on a page of sections numbers them, data-sl-n: not part of what a change leaves)
+      const main = () => document.querySelector('main').outerHTML.replace(/ data-sl-n="\d+"/g, '');
+      const p1 = { id: 'pc_plan_p', ops: [{ op: 'wrap', target: '.cards > div', html: '<div class="track"></div>' }, { op: 'attr', target: '.cards .track', set: { 'data-y': '1' } }, { op: 'attr', target: '.cards .track > div', set: { 'data-z': '1' } }] };
+      const l = { id: 'pc_plan_l', ops: [{ op: 'attr', target: '.cards .track', set: { class: 'fancy track' } }, { op: 'attr', target: '.cards .cards-card', set: { 'data-l': '1' } }] };
+      const start = main();
+      L.applyPatch(p1, true);
+      L.applyPatch(l, true);
+      const before = main();
+      const plan = window.__slSitePlan({ patches: [p1, l] });
+      const out = { ui: L.ui, ops: (plan.code?.cards?.ops || []).map((o) => `${o.op} ${o.target}${o.set ? ` ${Object.keys(o.set)}` : ''}`), left: plan.left };
+      out.same = main() === before;
+      out.on = Object.values(P).filter((r) => /^pc_plan/.test(r.id)).sort((a, b) => a.n - b.n).map((r) => `${r.id.slice(8)}${r.lost ? ' (lost)' : ''}`).join(', ');
+      // two unrelated changes after the save: nothing of the two is made again
+      let made = 0;
+      const count = (list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains('track')) made += 1; };
+      const mo = new MutationObserver(count);
+      mo.observe(document.body, { childList: true, subtree: true });
+      L.applyPatch({ id: 'pc_plan_z', ops: [{ op: 'style', css: 'footer { color: red; }' }] });
+      L.removePatch('pc_plan_z');
+      count(mo.takeRecords());
+      mo.disconnect();
+      out.made = made;
+      L.removePatch('pc_plan_l');
+      L.removePatch('pc_plan_p');
+      out.end = main() === start;
+      return out;
+    });
+    const y = got.ops.find((o) => /data-y/.test(o)) || '';
+    if (got.ui !== 'next' || !y || /fancy/.test(y) || got.left.length) throw new Error(`the plan: ${JSON.stringify(got.ops)}, left ${JSON.stringify(got.left)} (the op that sets data-y names the wrapper without the later change's class)`);
+    if (!got.same || got.on !== 'p, l' || got.made || !got.end) throw new Error(`after the plan: the page ${got.same ? 'as before it' : 'not as before it'}, on in this order: ${got.on} (p, l), wrappers made by an unrelated change: ${got.made}, at the end ${got.end ? 'as it was' : 'not as it was'}`);
+  });
+
+  // ---- 15. with the switch off ----
+  // Changes taken off in any order are behind the switch. In today's interface a change is taken off as before this piece: the later
+  // changes are not touched, a record carries no order and no list of what its ops missed, an element's markup is kept as text only.
+  // (What that leaves on the page when changes meet is today's fault, written down here as it is: it changes when the switch is lifted)
+  await run('with the switch off a change is taken off as before: the later ones are not touched, the records are as they were', async () => {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      await before(c, { __SL_API: API_OFF });
+      const p = await c.newPage();
+      await open(p, `${API_OFF}/demo`);
+      const got = await p.evaluate(() => {
+        const L = window.__stardustLive;
+        const P = window.__slPatches;
+        const h1 = document.querySelector('.hero h1');
+        L.applyPatch({ id: 'pc_off_a', ops: [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }] });
+        L.applyPatch({ id: 'pc_off_b', ops: [{ op: 'attr', target: '.hero h1', set: { title: 'B' } }, { op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p class="pc-in">B</p>' }, { op: 'content', target: '.hero .card .tag', html: '<b>B</b>' }, { op: 'attr', target: '.no-such-element', set: { title: 'B' } }] }, true);
+        const node = document.querySelector('.pc-in');
+        const out = { ui: L.ui, keys: Object.keys(P.pc_off_b).sort().join(' '), content: Object.keys(P.pc_off_b.content[0]).sort().join(' ') };
+        L.removePatch('pc_off_a');
+        out.same = node === document.querySelector('.pc-in');
+        out.mid = h1.getAttribute('title');
+        L.removePatch('pc_off_b');
+        out.end = h1.getAttribute('title');
+        return out;
+      });
+      const want = { ui: 'now', keys: 'added attrs content id level mut nodes patch stopObserving', content: 'el html viewBox', same: true, mid: null, end: 'A' };
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`with the switch off: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    } finally {
+      await c.close();
+    }
   });
 }
