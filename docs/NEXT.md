@@ -1294,10 +1294,12 @@ What a person sees, with the switch on:
   nothing. Where the site's stylesheets could not be read the card says so in its first line.
 - **An item of the card** is chosen like a part of a page: the outline, its tag, the one ask at it. Sent, the request goes to
   the site with the item named, and never becomes a comment of the page.
-- **The areas.** A title over each grid: “Page types · 12 · 22 of 38 pages” with, under it, how the types were found (“As the
-  design system names them”, “From the pages' templates”, “Grouped by the blocks they use”, or “No page types found: this page
-  stands for the site”), and “Blocks · 24 of 61 · the others are in the navigator”. A page type's frame is named by the type; its
-  pages are its grey word (`word` on the node, for the piece that draws the row above a frame) and are in its state's tooltip.
+- **The areas.** A title over each grid. “Page types · 12 · 22 of 38 pages” where the site's map is whole (the server's own
+  word, `pages.whole`); where it is not, “Page types · 12”, with no count of pages. Under it, in grey, how the types were found:
+  “As the design system names them”, “From the pages' templates”, “Grouped by the blocks they use”, or “No page types found: this
+  page stands for the site”; it ends “, among the pages read” where the map is not whole. “Blocks · 24 of 61 · the others are in
+  the navigator”. A page type's frame is named by the type; its pages are its grey word (`word` on the node, for the piece that
+  draws the row above a frame) and are in its state's tooltip, both only where the map is whole.
 - **The standing line**, only when the design system itself was not read. It stands on the toolbar's line (`nxBarStand`, key
   `site`): the slot is 268 px, so the line holds short words and its one button, and the whole sentence is its tooltip and the
   first line of the root's card in the panel. No design folder: “No design folder” (“This site has no design folder. Stardust
@@ -1308,8 +1310,14 @@ What a person sees, with the switch on:
 - **The first change.** A request on the site as found first makes a draft (`design/draft/new`, named from the request's first
   six words), then changes it with today's `sysAsk`. The address becomes `?sl-system=<draft>`, the draft is remembered as the one
   open in this browser, the root keeps its element under its new id, the arrangement people made is carried to the draft's board
-  with one save, and every frame is given the draft's CSS in place. A site with no design system starts from nothing. Where a
+  with one save, and every frame is given the draft's CSS in place. One draft is started at a time: a request sent while it
+  is on its way waits for it and goes to the same draft, in the order sent. A site with no design system starts from nothing. Where a
   design system exists and could not be read, nothing starts: the standing line says why, with “Start from nothing”.
+- **Nothing acts on a draft the screen does not show.** As found the root has Ask only, a page type Ask and Open (no
+  Migrate), and `sysProject()` on the system's board is the draft on screen or none, never the one the browser remembers. A
+  request in the address (`?sl-system&sl-ask=…`) is put in the ask, unsent: an address never starts work.
+- **A site that could not be read** says so: “As found · the site could not be read”, the same under the area's title and on
+  the root's card, and “Try again” on the toolbar's line. A re-read that fails is said over what was read before.
 - **The site's menu**: “As found”, then the drafts, each with its version, who and when, and “an alternative to …”. A press draws
   the same board with that draft, or with none, with no frame loaded again. Behind a draft's “more”: “An alternative” and
   “Remove” (a second press within four seconds). Its button stands in the top bar after the state until the navigator's head
@@ -1351,7 +1359,8 @@ The lines added to old functions (`packages/overlay/src/overlay.js`; none is in 
 | `fdLoad`, first statement | `if (NEXT) return nxFdLoad();` |
 | `sysNodeEl`, the root's branch | `if (NEXT) return nxSiteRootEl(el, n, box);` |
 | `sysPlace`, last statement | `if (NEXT) nxSiteAreas(P);` |
-| `bdKind` | `NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : …`, with `found: ['ask']` in `BD_TOOLS` |
+| `bdKind` | `NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : …`, with `found: ['ask']` and `typefound: ['ask', 'open']` in `BD_TOOLS` |
+| `sysProject`, `sysMigrate` | `if (CV.system) return sysDraft();` (on the system's board the project is the draft on screen); `if (!sysDraft()) return;` |
 | the start, before the draft's board | `else if (NEXT && /[?&]sl-system(?=[&#=]\|$)/.test(location.search)) nxSiteMount(nxSiteIdIn(location.search), { start: true });` |
 | `dsOpen`, first statement | `if (NEXT) return nxSiteOpen();` |
 | `dsPushFrom`, first statement | `if (NEXT) return nxSitePush(id, name);` |
@@ -1394,10 +1403,11 @@ For the pieces after this one:
 
 Tests: `test/smoke/next.d/09b-site.mjs`, on a made-up Edge Delivery site of the smoke's server (`/acme/…`: four pages, a query
 index with two templates, a navigation and a footer, one stylesheet; `window.__SL_PAGE_URL` names the page's address on that
-site, and what the server asks of the site is answered by the same server). Twelve steps: the site as found; the foundations;
+site, and what the server asks of the site is answered by the same server). Eighteen steps: the site as found; the foundations;
 an item and the first change; the site's menu; the root's card and the upload; a draft's versions; a draft that is gone; a
-design system that could not be read; out and in ten times; into a page; a host that is not Edge Delivery; what a board cannot
-draw; the switch off and a phone. Three checks of `05a-where.mjs` follow: on a page's board the site's name is a way now (a link to
+design system that could not be read; out and in ten times (frames, nodes and listeners counted); into a page; a host that is
+not Edge Delivery; what a board cannot draw; and, after the review: the tools as found; a request in the address; two requests
+before the first draft is back; a map that is not whole; a site that could not be read; then the switch off and a phone. Three checks of `05a-where.mjs` follow: on a page's board the site's name is a way now (a link to
 `?sl-system`), where it was drawn and no way.
 
 #### Step 9's spike: what it costs to draw the site with no draft (22 December 2026)
