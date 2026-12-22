@@ -94,17 +94,53 @@ is under way; a request that did not go is said under the words, in the ask.
 
 A click on a part that is the one part of a comment not resolved opens that comment's card. It does not start a second comment.
 
+On the ask's row, from the start: attach, the tools an add-on brings for the part, the words, the reach, send.
+
+- Attach (+) opens the file chooser at once. Where the references are on (the feature `gallery`) it opens a small list: “A file”,
+  “A reference” (the references open for this ask; at a part the part is kept while one is chosen), and with the extension “Save a
+  part of this page as a reference” (Save mode). What is attached shows as a label before the words. A file still being read has a
+  small spinner, and send waits and says so. A file that cannot be taken (a kind that cannot be read, too large, an upload that
+  failed) is said in the ask and never in a toast: its label stays, struck through, with the sentence under the words, until attach is
+  used again or its × is pressed. `attachFiles` takes a fifth argument for this, `onRefuse(name, sentence)`; it is shared code, changed
+  in place, and holds no check of `NEXT`: called without it, the three toasts are today's.
+- The add-ons' tools come right after attach wherever the ask has a part: at a part the hook is `partTools(el)`, in a card
+  `partTools(el, thread)`. Each button is `button[data-tool="<id>"]`. A press at a part makes the part a comment at once, no words and
+  no model call, and opens the add-on's `handoff()` of that id on it (`xrTool`; with parts added or a reach chosen the comment holds
+  them); in a card it opens on the card's comment. Above the toolbar there is no part and no such button.
+- The reach is one icon before send, at a part and in a card, only where a wider reach exists (`libHas`). One square: this page; four:
+  a wider reach is set. It opens a list headed “The change reaches”: This page; Blocks with this look, when the block has classes of
+  its own; All blocks of the name, with the pages they are on where the site's map says (30 a block at most: at that limit “30 pages
+  or more”; unknown, no number; the look has none); on the block's own board, A new look. The choices and their tooltips are the
+  card's switch's (`reachOf`, `reachHtml`). At a part with no comment the choice waits in `NX.ask.reach`; in a card it holds for the
+  comment and, where the comment has a change, asks for the same change at the new reach (`rescope`). A row under the pointer outlines
+  what it reaches on this page.
+- The lists are drawn inside the piece, one at a time. Escape closes a list before anything else hears the key; so does a press outside it.
+
+The new page's form. A new page asked for in words does not start at once: where act or ask answers a new page, or its question about
+the path, the ask above the toolbar becomes the form, the words and the files kept. A row above the words holds “New page” with × to
+leave the form, the path as a field (the one the words named, else under this page from the first line, which it follows until it is
+edited), and each file with its role (a click switches content and evidence; twenty files at most). A tall picture says under them that
+it is read in parts. One more Enter starts the page (`npStart`). A path that does not pass is said beside the field. Escape leaves the
+form; the words and the files stay.
+
+On a board the ask above the toolbar is about the frame selected, else about the board's root: the frame's name is a label in the row
+above, with × to let it go (none for the root). While a run goes on (`xrAskRun`) the label says what is being made, the request stays,
+read only, send is Stop (`bdStop`), and a thin line runs along the foot, still under reduced motion. Until step 6 a request on a
+block's board is a comment whose card takes the ask: there send is Stop too while that comment's run goes on.
+
 For tests, `window.__slNext.ask()` answers `{ at, words, label, files, form, n }`: the place (`'part'`, `'panel'`, `'bar'` or `null`), the
 grey words shown, the labels in the row above, the names of what is attached, the form, and how many asks are in the shadow root (never
-more than 1). It also answers `text` (what is typed), `send` (`'off'` or `'send'`), `fading` (a piece is fading out), and three counts:
-`ticks` (the syncs asked for: every draw asks for one), `syncs` (the ones run), `draws` (the ones that changed the screen).
+more than 1). It also answers `text` (what is typed), `send` (`'off'`, `'send'` or `'stop'`), `refused` (the files that could not be
+taken), `note` (the sentence under the words), `path` (the form's), `tools` (the ids of the add-ons' buttons), `reach` (the reach that is
+set, where the icon is shown), `menu` (the list that is open: `'attach'`, `'reach'` or `null`), `fading` (a piece is fading out), and
+three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (the ones run), `draws` (the ones that changed the screen).
 
 ## The sections
 
 | Section | Holds | Since |
 |---|---|---|
 | next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
-| next: the one ask | `NX.ask`; `nxAskWhere`, `nxAskSync`, `nxAskTick`, `nxAskLeave`; `nxAskEl`, `nxAskWords`; `nxAskPlace`, `nxAskUnder`; `nxAskSend`, `nxAskAnswer`, `nxAskHere`, `nxAskNote`; `nxAskFocus`; `nxAskAt`, `nxAskLevel`, `nxAskGo`; `nxAskAdd`, `nxAskDrop`, `nxAskOver`; `nxPathPlace`; `window.__slNext.ask`; the observers. Its rules are in `NX_CSS`, under “step 1: the one ask” | step 1 |
+| next: the one ask | `NX.ask`; `nxAskWhere`, `nxAskSync`, `nxAskTick`, `nxAskLeave`; `nxAskEl`, `nxAskWords`; `nxAskPlace`, `nxAskUnder`; `nxAskSend`, `nxAskAnswer`, `nxAskHere`, `nxAskNote`; `nxAskForm`, `nxAskFormOff`; `nxAskFocus`; `nxAskAt`, `nxAskLevel`, `nxAskThread`, `nxAskGo`, `nxAskTool`; `nxAskAdd`, `nxAskDrop`, `nxAskOver`; `nxAskReachT`, `nxAskReachRows`, `nxAskCount`; `nxAskRunSays`; `nxAskKeep`; `nxPathPlace`; `window.__slNext.ask`; the observers and the two listeners that close a list. Its rules are in `NX_CSS`, under “step 1: the one ask” | step 1 |
 
 ## The seams
 
@@ -131,12 +167,18 @@ more than 1). It also answers `text` (what is typed), `send` (`'off'` or `'send'
 | `inTuner`, in its condition | `\|\| (NEXT && n?.localName === 'textarea' && !n.value && !!n.closest?.('.nx-ask'))` (⌘Z in an empty ask is the sliders') | step 1 |
 | `bdAct`, the Ask menu's callback, after the menu closes | `if (NEXT && m !== 'block') return nxAskFocus({ start: m, name: n.name });` (the menu's words reach the ask) | step 1 |
 | `render`, first statement | `if (NEXT) nxAskTick();` (the ask follows every change of what is open) | step 1 |
+| the window's `pointerdown` listener that dismisses the ask card (a press elsewhere in Stardust) | `if (p.some(ours) && !(NEXT && nxAskKeep(p))) xrDismiss();` (a press in the references opened for the ask at a part does not let the part go) | step 1 |
 
 ## The tests
 
 `npm run smoke:next` in `test/smoke` runs the overlay with the switch on, on a server of its own with `SL_ON=next`. It reads the colours
 as they are drawn, in both themes and on a board, and sweeps every piece it opens for words in the colour of their own ground. From
 step 1 it also holds the ask's rules: where it is at rest, while pointing, at a part and in a card; that there is exactly one, and none
-of today's three places to type; that a still page asks for next to no sync and draws none.
+of today's three places to type; that a still page asks for next to no sync and draws none; that attach is first on the row and an
+add-on's tool comes right after it, at a part and in its card; that a press on it at a part makes the comment and calls the add-on's
+hand-off with no model call; that a file that cannot be read is said in the ask and raises no toast.
+`npm run smoke:forwarded` runs both ways (`E2E_UI=next`): its steps reach the ask, the ask at a part, the references and Edit through
+helpers that know both interfaces. `packages/figma/test/ui.test.mjs` holds the Figma button's part: the same button whatever
+`partTools` is given, and the hand-off lighting the one on the ask.
 `packages/extension/test/ui.test.mjs` holds the build's and the options page's part. `packages/server/test/seams.test.mjs` holds the
 not-ready list.
