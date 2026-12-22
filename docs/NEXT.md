@@ -1272,13 +1272,21 @@ boards are the next piece).
   share is drawn with the other parts of its whole, and the parts add to the whole the server gave: whole percent where they add
   to 100 so, else one place, else two (`nxSgPcts`). A part under 1% is never said as a whole percent (0.8% is “0.8%”), nothing is
   “0%”, and a share that is not the whole is never “100%” (`nxSgPct`). What the parts fall short of the whole is “Other”; parts
-  that run over it by more than 0.01 are not drawn. What is not known is an empty track and “?”. Fewer than 40 sampled visits:
-  the panel says so in words and draws no figure, no picture and no mark. No usage data: “This page has no usage data yet.” and,
-  where a key is missing, “Connect usage data”.
+  that run over it by more than 0.01 are not drawn, and a share over 1 is no share. What is not known is an empty track and “?”.
+  Fewer than 40 sampled views, where the view gives that count: the panel says so in words and draws no figure, no picture and
+  no mark; a view that gives no count is not called thin, and no count is said of it.
+- A read with no data, in words (`nxSgNoData`). “This page has no usage data yet.” only when that was the answer: no key (with
+  “Connect usage data”), or a view that counts no view. A read that failed (an error the server said, an answer that is none, a
+  request with no answer) says “The usage data could not be read: <why>” with “Read again”, in the panel and under “Usage
+  data”. A read that throws is caught: the work line ends and the suggested actions are read all the same.
+- The unit of each whole stands in its head: “What they do” and “Where they come from” are of visits, “What they click” a
+  share of views, the large figure views.
 - Text, never markup. A name from the server, a file or the page goes through `esc`. An address is shown as text and is never a
   link. A selector the visits recorded is never used: a block is found by its place in the page's own list and its name, a clicked
   thing by its address in the server's own form (`nxSgLinkKey`, as `place.mjs` `linkKey`), a part whose clicks do nothing by its
-  block and the read's word for the part.
+  block and the read's word for the part. The list of blocks is `uxIndex`'s own, the one the sections' places count in: each
+  of its blocks carries the selector this browser just made for it, and the element is the one that selector finds, when it
+  finds one only (`nxSgBlocks`, kept two seconds, dropped when a size changes on the page).
 - The section “next: the signals” holds `NX.sig`, `NX_SG_ASK`, `NX_SG_THIN`, `NX_SG_MARKS_CSS`; the numbers (`nxSgNum`, `nxSgPct`,
   `nxSgPcts`, `nxSgWhole`, `nxSgSaw`, `nxSgHue`); the nine drawings (`nxSgFigure`, `nxSgParts`, `nxSgPie`, `nxSgRuler`,
   `nxSgSplit`, `nxSgDots`, `nxSgBefore`, `nxSgSure`, `nxSgFlow`); on and off (`nxSigOpen`, `nxSigClose`, `nxSigToggle`,
@@ -1295,13 +1303,15 @@ boards are the next piece).
   `nx-sg-on` hides the list, the list by day and the head's tools; the subtitle says “As it is used”; `nx-sg-wide` makes the panel
   640 px only while the flow shows, and the toolbar centres in the room that is left. The panel goes wide only where the window
   leaves the toolbar its places beside it (1,120 px or more: `nxSgRoomy`); in a narrower window the flow is drawn in the panel as
-  wide as it is, at its own size, scrolled sideways, and the panel says so. When the panel's width changes the chip that says
+  wide as it is, at its own size, scrolled sideways, and the panel says so: the flow never moves the toolbar there. When the panel's width changes the chip that says
   where one is is placed again (`nxChipPlace`, the piece “where you are”), beside the toolbar or above it. The ask's grey words
   are “Ask about how this page is used…”, set through `NX.ask.ph` (at a draft the ask keeps the draft's own words).
 - What is read when the signals turn on, in this order, none of it a call to the model: the site's evidence skills (the extension's
   operation `evidence`, kept with `findings/keep`; an audiences skill's view with `variants/audiences`), the page's data view
   (`uxData`), the friction (`pvFriction`), the suggested actions (`define/actions`, with its `sources`). They fill the stores the
-  runs read (`PV.data`, `PV.failed`, `AC`). One work line while it reads. Read once for a page; “Read again” under “Usage data”.
+  runs read (`PV.data`, `PV.failed`, `AC`). One work line while it reads. A read that gave data is not made again when the
+  signals are turned on again on the same page (“Read again” under “Usage data”); one that gave none, or failed, is made again
+  at the next turn on, and “Read again” stands under the failure.
 - The body, in order: the one large figure (22/28), the sources as small labels, “On what”, “What they do”, “Where they come
   from” (a pie), “How far they get” (the ruler), “What they click”, the line “How visits flow”, the suggested actions, “Look closer
   at each section”. With a part selected, its block first: who saw it, who clicked in it, phones against desktop where they differ
@@ -1312,8 +1322,16 @@ boards are the next piece).
 - The marks, at full size only: a layer of its own in the page's document, with a shadow root, marked `data-sl-chrome` and
   `data-nx-sg`. A 24 px strip down the left edge; a bar for each block whose reach is known, as wide as the share of views that
   saw it, paler to “at most”, with a navy chip; a circle on each thing clicked, its area the share of views; a dashed ring where a
-  click does nothing; a dashed amber outline at the selected action's place. Measured at every draw, never kept. Pointing passes
-  through; resting the pointer on a mark shows its sentence.
+  click does nothing; a dashed amber outline at the selected action's place. Pointing passes through; resting the pointer on a
+  mark shows its sentence. Not shown at another width (the page is a still there): the panel says so.
+- Where the marks are. Each is placed from its part's own box against the layer's own corner (not the document's), so a `body`
+  that is positioned and set off (centred, pushed down, moved by a transform) and a page that scrolls inside a container are
+  right; the strip, its bars and their chips stand at the document's left edge, seen from the layer, and the strip runs down
+  the page's `main`. Measured at every draw (each scroll frame, a resize, a press), never kept; and when the page's layout moves
+  with no scroll: a `ResizeObserver` on the document, its `body`, its `main` and every marked block measures them again at the
+  next frame (`nxSgWatch`). At rest nothing is measured. Measuring 40 marks (20 bars, 20 circles) took 0.08 ms, and 0.5 ms
+  when the list of blocks is made again (the smoke's machine, headless). A part that moves with no size changing anywhere is
+  followed at the next scroll or draw. Without a `ResizeObserver`: twice a second.
 - At a draft shown at full size (`nxDraftOn`) the signals are the page's own, and the panel says so first: “These are the signals
   of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.” What was read on the page shows;
   nothing is marked on the draft; no part of the draft is a block of the page; “Look closer” is not offered; “Do these” is off,
@@ -1335,7 +1353,9 @@ boards are the next piece).
 - “Look closer at each section” is today's read section by section (`optel/read` or the operation `pack`, `frameFor`, `settle`,
   `placeVisits`, `optel/issues`: one call to the model), asked for by a press. The device is the one most visits use, never the
   window's. Its progress is the panel's work line; nothing is tinted and no card is drawn over the page; what it finds joins the
-  suggested actions.
+  suggested actions. “Stop” stands under its row until the model is asked (the visits pulled, the page drawn and placed:
+  nothing has cost anything yet). Once the model is asked the call cannot be ended from the page (a stream has no way to end
+  one, as today's “Read” has none): Stop is no longer offered, and the row says so.
 - An answer of the usage data in a card: one line in `nxNeed` (the card's section) calls `nxSgVoice(e)`, which draws the entry's
   `figure` large, once, as given (with `%` the value is the percentage), its `shares` as a bar, a pie or a ruler, and “Show me”.
   “Show me” goes through `nxMove` where just ask has built it, else it turns the signals on.
@@ -1357,12 +1377,16 @@ boards are the next piece).
 - `window.__slNext.signals()` answers what is on screen: `on`, `face`, `reach`, `wide`, `width`, `sub`, `figure`, `sources`,
   `charts` (each with its parts as drawn; the flow its three columns), `rows`, `split`, `note`, `go`, `heads`, `none`, `work`,
   `part`, `look`, `marks` (`bars`, `circles`, `rings`, `place`, `chips`, `text`), `screen`, `reading`.
-- Tests: `test/smoke/next.d/07b-signals.mjs`, nine steps (the last three: the wide panel beside the toolbar and the chip at 1,440
-  and 860 px; a draft at full size; the switch off). The smoke's server has no usage data key, so a made-up view is sent to
-  the server's own `variants/data/keep` and what the server answers is what the page's read is given. D and the toolbar where one
-  stands, every figure set against the server's, the marks, names drawn as text, D again; too few visits and no usage data in
-  words; a part selected and the flow at 640 px; an action selected, ticked, reworded, and “Do these” stepping out; a file and
-  the skills; the keys, a request for a change, the light theme; and the switch off. Not held by the smoke: “Look closer” (it
+- Tests: `test/smoke/next.d/07b-signals.mjs`, twelve steps. The smoke's server has no usage data key, so a made-up view is sent to
+  the server's own `variants/data/keep` and what the server answers is what the page's read is given (the kept view is the sent
+  one, checked and trimmed: the steps hold that what is drawn is what was kept, not that the server's numbers are right). D and
+  the toolbar where one stands: the large figure, the three wholes, the ruler, the rows of “What they click” and the chips on
+  the page against the kept view; the marks; names drawn as text; D again. Too few views, awkward shares (0.4% beside 99.6%,
+  0.04% beside 99.96%, a block 99.6% saw, one under half a percent saw) and no usage data, in words. A part selected, its facts
+  against the kept section; the flow at 640 px, each column against the kept paths. An action selected, ticked, reworded, and
+  “Do these” stepping out. A file and the skills. The keys, a request for a change, the light theme. The wide panel beside the
+  toolbar and the chip at 1,440, 860, 820 and 720 px. A draft at full size. A read that fails three ways. A layout that moves
+  with no scroll. A `body` set off three ways and a page that scrolls inside a container. The switch off. Not held by the smoke: “Look closer” (it
   needs a key and the model), the extension's reads, “Connect usage data” with the extension.
 
 ### the signals on boards (`next-07c-signals-boards`)

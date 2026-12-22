@@ -165,6 +165,10 @@ export default async function signals({ browser, page, $, step, problems, before
       // how far they get: a number, a range, and "?" where it is not known; never a zero
       const want = k.sections.map((x) => (x.saw == null ? '?' : x.most != null ? `${Math.round(x.saw * 100)}–${Math.round(x.most * 100)}%` : `${Math.round(x.saw * 100)}%`));
       if (ruler.parts.join() !== want.join()) throw new Error(`"How far they get" says ${j(ruler.parts)}, the server ${j(want)}`);
+      // what they click: the five most clicked things of the server's sections, with the server's shares
+      const top = k.sections.flatMap((x) => x.targets || []).sort((a, b) => b.share - a.share).slice(0, 5).map((x) => `${x.text}|${Math.round(x.share * 100)}%`);
+      const rowsNow = await $('.nx-sg-main .nx-sg-key + .nx-sg-row, .nx-sg-main .nx-sg-row + .nx-sg-row').evaluateAll((els) => els.filter((el) => !el.closest('.nx-sg-chart')).map((el) => `${el.querySelector('.nx-sg-rn').firstChild.textContent.trim()}|${el.querySelector('b').textContent}`));
+      if (rowsNow.join('\n') !== top.join('\n')) throw new Error(`"What they click" says ${j(rowsNow)}, the server ${j(top)}`);
       const words = await $('.nx-sg-main').innerText();
       zero(words, 'the panel');
       zero(s.marks.text, 'the page');
@@ -238,9 +242,29 @@ export default async function signals({ browser, page, $, step, problems, before
       await page.keyboard.press('d');
       await read('the signals did not come');
       let s = await sig();
-      if (s.figure || s.charts.length || s.marks.bars || s.marks.circles || s.marks.rings || s.none !== 'Only 12 visits to this page were sampled in 30 days. That is too few to draw from, so nothing is drawn.' || s.look) throw new Error(`with 12 visits sampled: ${j(s)}`);
+      if (s.figure || s.charts.length || s.marks.bars || s.marks.circles || s.marks.rings || s.none !== 'Only 12 views of this page were sampled in 30 days. That is too few to draw from, so nothing is drawn.' || s.look) throw new Error(`with 12 visits sampled: ${j(s)}`);
       zero(await $('.nx-sg-main').innerText(), 'the panel, with too few visits');
       if (await page.locator('[data-nx-sg]').count()) throw new Error('with too few visits something is marked on the page');
+      // awkward shares: 0.4% beside 99.6%, 0.04% beside 99.96%, a block nearly all saw, one under half a percent saw: none
+      // is "0%", none is "100%", and each whole still adds to 100
+      await fresh(`${API}/used-p`, { ...VIEW, facts: { ...VIEW.facts, devices: [{ device: 'mobile', share: 0.996 }, { device: 'desktop', share: 0.004 }], does: [{ key: 'left', share: 0.9996 }, { key: 'went', share: 0.0004 }], channels: [{ name: 'direct visits', share: 1 }] },
+        sections: [{ block: 'hero', at: 0, text: 'A place to start', saw: 0.996, clicked: 0.004, devices: {} }, { block: 'cards', at: 1, text: 'Three ways', saw: 0, clicked: 0.01, devices: {} }, { block: 'quote', at: 2, text: 'A quote.', saw: null, clicked: 0.02, devices: {} }] });
+      await blur();
+      await page.keyboard.press('d');
+      await read('the signals did not come');
+      s = await sig();
+      const kf = state.kept.facts;
+      const ks = state.kept.sections;
+      const [onW, doesW, fromW, far] = s.charts;
+      if (onW.parts.join() !== `${kf.devices[0].share * 100},${Math.round(kf.devices[1].share * 1000) / 10}` || doesW.parts.join() !== '99.96,0.04' || fromW.parts.join() !== '100') throw new Error(`awkward shares are drawn ${j(s.charts)}, the server kept ${j(kf)}`);
+      [onW, doesW, fromW].forEach((c, i) => whole(c.parts, `awkward whole ${i + 1}`));
+      const wantFar = ks.map((x) => (x.saw == null ? '?' : x.saw === 0 ? 'under 1%' : x.saw === 0.996 ? '99.6%' : `${Math.round(x.saw * 100)}%`));
+      if (far.parts.join() !== wantFar.join() || far.parts.includes('100%') || far.parts.includes('0%')) throw new Error(`"How far they get" with awkward shares says ${j(far.parts)}, the server kept ${j(ks.map((x) => x.saw))}`);
+      zero(await $('.nx-sg-main').innerText(), 'the panel, with awkward shares');
+      zero(s.marks.text, 'the page, with awkward shares');
+      if (/100%/.test(s.marks.text)) throw new Error(`a block 99.6% saw is marked ${s.marks.text}`);
+      await page.keyboard.press('d');
+      await off('D did not turn the signals off');
       // no usage data (no key): the line, the way to connect, the other sources and "Add a source" still there
       await fresh(`${API}/used-c`, null);
       await blur();
@@ -274,7 +298,9 @@ export default async function signals({ browser, page, $, step, problems, before
       await until(() => window.__slNext.signals().reach === 'part', null, 'a part chosen: the panel did not follow');
       let s = await sig();
       const facts = await $('.nx-sg-main .nx-sg-fact').allInnerTexts();
-      if (s.part !== 'Cards Three ways' || facts.join('|') !== '38–46% saw this|5% of views clicked in it' || s.heads.slice(0, 3).join('|') !== 'Phones against desktop|Suggested for this block|On what' || !(await $('.nx-sg-main .nx-sg-rule').count()) || s.figure?.large !== 1) throw new Error(`with a part chosen: ${j({ part: s.part, facts, heads: s.heads, figure: s.figure })}`);
+      const sec = state.kept.sections.find((x) => x.block === 'cards');
+      const wantFacts = `${Math.round(sec.saw * 100)}–${Math.round(sec.most * 100)}% saw this|${Math.round(sec.clicked * 100)}% of views clicked in it`;
+      if (s.part !== 'Cards Three ways' || facts.join('|') !== wantFacts || s.heads.slice(0, 3).join('|') !== 'Phones against desktop|Suggested for this block|On what' || !(await $('.nx-sg-main .nx-sg-rule').count()) || s.figure?.large !== 1) throw new Error(`with a part chosen: ${j({ part: s.part, facts, heads: s.heads, figure: s.figure })}`);
       // the hero: phones against desktop where they differ, and its clicks that do nothing as a bar in two
       await page.keyboard.press('Escape');
       await choose(page.locator('.hero h1'));
@@ -294,6 +320,25 @@ export default async function signals({ browser, page, $, step, problems, before
       const flow = s.charts.find((c) => c.kind === 'flow');
       if (!flow || flow.parts.length !== 3) throw new Error(`the flow: ${j(flow)}`);
       flow.parts.forEach((c, i) => whole(c, `the flow's column ${i + 1}`));
+      // each column is the server's paths, summed by where they came from, what they did and where they went, what is under
+      // 4% folded into one "Other"
+      const col = (key) => {
+        const m = new Map();
+        for (const x of state.kept.flow.paths) m.set(key(x), (m.get(key(x)) || 0) + x.value);
+        let other = 0;
+        const out = [];
+        for (const [name, v] of m) {
+          if (v < 0.04 && name !== 'left' && name !== 'left without a click') other += v;
+          else out.push(v);
+        }
+        if (other) out.push(other);
+        return out.map((v) => Math.round(v * 1000) / 10).sort((a, b) => a - b);
+      };
+      const wantCols = [col((x) => x.from), col((x) => x.did), col((x) => (x.to == null ? 'left' : x.to))];
+      flow.parts.forEach((c, i) => {
+        const got = [...c].sort((a, b) => a - b);
+        if (got.length !== wantCols[i].length || got.some((v, n) => Math.abs(v - wantCols[i][n]) > 0.5)) throw new Error(`the flow's column ${i + 1} is ${j(got)}, the server's paths give ${j(wantCols[i])}`);
+      });
       const drawn = await page.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
         const svg = r.querySelector('.nx-sg-flow svg');
@@ -512,8 +557,8 @@ export default async function signals({ browser, page, $, step, problems, before
       await shot('07b-flow-light', p);
     });
 
-    await step('the wide panel beside the toolbar and the chip that says where one is, at 1,440 and 860 px', async () => {
-      for (const width of [1440, 860]) {
+    await step('the wide panel beside the toolbar and the chip that says where one is, at 1,440, 860, 820 and 720 px', async () => {
+      for (const width of [1440, 860, 820, 720]) {
         const c = await browser.newContext({ viewport: { width, height: 900 } });
         made.push(c);
         await before(c, { __SL_API: API, __SL_UI: 'next' });
@@ -529,6 +574,8 @@ export default async function signals({ browser, page, $, step, problems, before
         await blur(p);
         await p.keyboard.press('d');
         await until(() => { const x = window.__slNext.signals(); return x.on && !x.reading && !x.work; }, null, `the signals did not come at ${width} px`, p);
+        await p.waitForTimeout(400);
+        const bar0 = await p.evaluate(() => { const b = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar').getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)].join(); });
         await $p('.nx-sg-main [data-sg="flow"]').click();
         await until(() => window.__slNext.signals().charts.some((x) => x.kind === 'flow'), null, `the flow did not open at ${width} px`, p);
         await p.waitForTimeout(500);
@@ -543,11 +590,14 @@ export default async function signals({ browser, page, $, step, problems, before
         const over = (a, b) => !!a && !!b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
         // the flow is drawn at its own size, each column adding to its whole; the toolbar is whole in the window and clear of
         // the panel; the chip that says where one is lies on neither
-        if (g.svg?.w !== 608 || g.cols.join() !== '100,100,100' || !g.bar || g.bar.l < 0 || g.bar.r > g.panel.l || over(g.chip, g.bar) || over(g.chip, g.panel)) throw new Error(`at ${width} px, with the flow: ${j(g)}`);
-        // 1,440 px: the panel is 640 px wide. 860 px: the window cannot hold the wide panel and the toolbar, so the panel stays
-        // 360 px, the flow is scrolled sideways in it, and the panel says so
-        if (width === 1440 && (!g.wide || g.panel.w !== 640 || g.scrolls || g.says)) throw new Error(`at 1,440 px the panel is ${j(g)}`);
-        if (width === 860 && (g.wide || g.panel.w !== 360 || !g.scrolls || !g.says)) throw new Error(`at 860 px the panel is ${j(g)}`);
+        if (g.svg?.w !== 608 || g.cols.join() !== '100,100,100' || !g.bar || over(g.chip, g.bar) || over(g.chip, g.panel)) throw new Error(`at ${width} px, with the flow: ${j(g)}`);
+        // 1,440 px: the panel is 640 px wide, the toolbar whole in the window and clear of it. Under 1,120 px the window cannot
+        // hold the wide panel and the toolbar: the panel stays 360 px, the flow is scrolled sideways in it, the panel says so,
+        // and the toolbar is where it was before the flow opened (at 860 and 820 px whole in the window and clear of the panel;
+        // at 720 px the 360 px panel alone leaves it less than its places, which is the panel's and the toolbar's own matter)
+        if (width === 1440 && (!g.wide || g.panel.w !== 640 || g.scrolls || g.says || g.bar.l < 0 || g.bar.r > g.panel.l)) throw new Error(`at 1,440 px the panel is ${j(g)}`);
+        if (width < 1120 && (g.wide || g.panel.w !== 360 || !g.scrolls || !g.says || [g.bar.l, g.bar.r].join() !== bar0)) throw new Error(`at ${width} px the panel is ${j(g)}, the toolbar was at ${bar0}`);
+        if (width >= 820 && (g.bar.l < 0 || g.bar.r > g.panel.l)) throw new Error(`at ${width} px the toolbar is out of reach: ${j(g)}`);
       }
     });
 
