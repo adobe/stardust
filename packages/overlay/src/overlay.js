@@ -2927,10 +2927,12 @@
     const sized = tag ? text.replace(tag, tag.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi, '').replace(/<svg\b/i, `<svg width="${w}" height="${h}"`)) : text; const blob = new Blob([sized], { type: 'image/svg+xml' });
     try { return await createImageBitmap(blob); } catch {}
     const url = URL.createObjectURL(blob); try { const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('this SVG cannot be drawn')); im.src = url; }); const cv = document.createElement('canvas'); cv.width = Math.round(w); cv.height = Math.round(h); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); return await createImageBitmap(cv); } finally { URL.revokeObjectURL(url); } }
-  async function attachFiles(t, files, max = 3, onDraw = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); };
+  // (onRefuse, when given, is told the file's name and the sentence in place of each of the three toasts: a kind that cannot be read, a
+  // file too large, an upload that failed; with none, the toasts)
+  async function attachFiles(t, files, max = 3, onDraw = null, onRefuse = null) { S.files = S.files || {}; const redraw = () => { const n = cardNodes.get(t.id); if (n) n.key = ''; render(); onDraw?.(); }; const refuse = (name, text) => (onRefuse ? onRefuse(name, text) : toast(text, 4000));
     for (const f of files.slice(0, max)) { const svg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name); const kind = svg || /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : /^text\//.test(f.type) || TEXT_EXT.test(f.name) ? 'text' : null;
-      if (!kind) { toast(`Can't read ${f.name}: attach an image, a PDF or a text file.`, 4000); continue; }
-      if (f.size > (kind === 'pdf' ? 6e6 : kind === 'text' ? 1e6 : 15e6)) { toast(`${f.name} is too large to attach.`, 4000); continue; }
+      if (!kind) { refuse(f.name, `Can't read ${f.name}: attach an image, a PDF or a text file.`); continue; }
+      if (f.size > (kind === 'pdf' ? 6e6 : kind === 'text' ? 1e6 : 15e6)) { refuse(f.name, `${f.name} is too large to attach.`); continue; }
       const id = `r_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; S.files[id] = { id, label: f.name, mime: f.type || kind, thumb: '', pending: true }; S.attach[t.id] = [...(S.attach[t.id] || []), id].slice(-max); redraw();
       const stopped = () => { if (!forwardedOut) return false; S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; return true; };
       try { const ref = { id, attach: true, label: f.name, mime: f.type || kind };
@@ -2945,7 +2947,7 @@
         else if (kind === 'pdf') { ref.pdf = b64of(new Uint8Array(await f.arrayBuffer())); if (stopped()) return; }
         else { ref.text = await f.text(); if (stopped()) return; }
         const r = await api('board/save', { ref }); if (stopped()) return; if (!r.entry) throw new Error(r.error || 'not attached'); S.files[id].pending = false;
-      } catch (e) { toast(`${f.name}: ${e.message}`, 4000); S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; }
+      } catch (e) { refuse(f.name, `${f.name}: ${e.message}`); S.attach[t.id] = (S.attach[t.id] || []).filter((x) => x !== id); delete S.files[id]; }
       redraw(); } }
   const b64of = (bytes) => { let bs = ''; for (let i = 0; i < bytes.length; i += 32768) bs += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(bs); };
   const hashOf = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 16).map((x) => x.toString(16).padStart(2, '0')).join('');
