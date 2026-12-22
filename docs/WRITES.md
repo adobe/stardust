@@ -70,8 +70,11 @@ they say yes: a script runs in the browser of everyone who opens a page that use
 
 What a card says, and in which order. The plan may carry `says`: up to six lines, each a name and a few words, that say what is in the
 save as the person knows it (“Heading · weight 300 → 500”). They come from the page, like the name of a version, and a card draws them
-as text. The background passes them on clipped (six lines, a name of 60 characters, 140 of words, strings only, no control or direction
-characters). A card built for the new interface (`NEXT.md`) asks first who the save reaches, then shows what is in it, then as whom;
+as text. Any script of the page can send a plan through the bridge, so the words are the page's and never a fact: the background
+passes them on only in a build that has the new interface's switch (the published build drops them), clipped by one function
+(`writes.js` `sayOf`: six lines, a name of 60 characters, 140 of words, strings only; controls become a space; direction, zero-width
+and other invisible characters, tag characters and half a surrogate pair are taken out). What a person can trust on the card is the
+extension's own: the counts, the scripts' flag and everything behind “Details”. A card built for the new interface (`NEXT.md`) asks first who the save reaches, then shows what is in it, then as whom;
 where it goes exactly (each path, the branch, the repository, the files, what each file gets) stands behind one fold, “Details”, word
 for word as before. The scripts a save adds or changes are flagged outside the fold: a script runs in the browser of everyone who opens
 a page that uses it. What the background checks, pins and writes does not depend on `says`: a plan without it is shown, granted and
