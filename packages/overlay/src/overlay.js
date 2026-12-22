@@ -14412,9 +14412,14 @@ ${FD_CSS}
       const inner = `<span class="nx-fold-row">${mark}<span class="nx-fold-name">${esc(x.name)}</span>${x.count ? `<span class="nx-fold-count">${esc(x.count)}</span>` : ''}</span>${x.line ? `<span class="nx-fold-line">${x.line}</span>` : ''}`;
       return x.go ? `<button type="button" class="nx-prog-row" data-row="${g}${i}">${inner}</button>` : `<div class="nx-prog-row still${x.far ? ' far' : ''}">${inner}</div>`;
     };
-    const none = NX.prog.asking && !NX.prog.got && CV.on && !CV.page ? 'Reading what is not saved yet…' : 'Nothing: everything here is saved.';
+    /* (before the site has answered nothing is said to be saved: the list says it is reading; an answer that did not come is
+       said too) */
+    const G = NX.prog;
+    const reading = !G.got && (G.asking || !G.asked);
+    const none = G.got ? 'Nothing: everything here is saved.' : reading ? 'Reading what is not saved yet…' : 'What is not saved yet could not be read from the site.';
+    const lately = G.got ? 'Nothing saved here yet.' : reading ? 'Reading what was saved lately…' : 'What was saved lately could not be read from the site.';
     const un = R.unsaved.length ? R.unsaved.map((x, i) => one(x, i, 'u')).join('') : `<p class="nx-prog-none">${none}</p>`;
-    const sv = R.saved.length ? R.saved.map((x, i) => one(x, i, 's')).join('') : '<p class="nx-prog-none">Nothing saved here yet.</p>';
+    const sv = R.saved.length ? R.saved.map((x, i) => one(x, i, 's')).join('') : `<p class="nx-prog-none">${lately}</p>`;
     const note = R.partial ? '<p class="nx-prog-note">This page and this board only.</p>' : '';
     return `<p class="nx-prog-h"><i class="nx-prog-dot unsaved" aria-hidden="true"></i>Not saved yet</p>${un}<p class="nx-prog-h"><i class="nx-prog-dot saved" aria-hidden="true"></i>Recent</p>${sv}${note}`;
   }
@@ -14550,6 +14555,8 @@ ${FD_CSS}
   function nxProgDraw(fit) {
     const G = NX.prog;
     G.now = null;
+    /* (the switch kept on for the tab, the page loaded again: the site is asked once more, as when the switch is turned on) */
+    if (G.on && !G.asked) nxProgAsk();
     nxLabelAll();
     nxProgList();
     nxProgMarks();

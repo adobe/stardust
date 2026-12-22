@@ -517,6 +517,46 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       clean(problems, 'problems');
     });
 
+    await step('In progress, kept for the tab, asks the site again after a reload, and never says everything is saved before the site answered', async () => {
+      const { p, problems } = await tab({ space: ASKS });
+      const blockBoard = async () => {
+        await open(p, '/blocks?sl-component=teaser');
+        await until(p, () => (window.__slBoard?.nodes() || []).some((n) => n.kind === 'look'), null, 'the look made by the step before is not on the board');
+        await p.waitForTimeout(800);
+      };
+      await blockBoard();
+      await panelOn(p);
+      await p.locator('.sl-cv-bar .nx-seg [data-nx-prog="1"]').click();
+      await until(p, () => { const g = window.__slNext.progress(); return g.asked >= 1 && g.unsaved.length === 1; }, null, 'In progress did not list the look');
+      const look = (await nx(p, 'progress')).unsaved[0];
+      if (look.kind !== 'look') throw new Error(`not saved yet on the block's board: ${j(look)}`);
+      // the page loaded again, the site's answer held back: the switch is still on, and the list waits for the answer
+      let release = null;
+      const gate = new Promise((ok) => {
+        release = ok;
+      });
+      await p.route('**/api/site/progress', async (route) => {
+        await gate;
+        await route.continue().catch(() => {});
+      });
+      await blockBoard();
+      await panelOn(p);
+      const text = () => host(p)('.nx-prog-list').evaluate((el) => el.innerText.replace(/\s+/g, ' ').trim()).catch(() => '');
+      const held = { g: await nx(p, 'progress'), list: await text() };
+      if (!held.g.on || /everything here is saved/.test(held.list) || !/Reading what is not saved yet…/.test(held.list)) throw new Error(`before the site answered: ${j({ on: held.g.on, asked: held.g.asked, list: held.list })}`);
+      release();
+      await p.waitForFunction(() => { const g = window.__slNext.progress(); return g.asked >= 1 && g.unsaved.length === 1; }, null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`after a reload In progress did not ask the site: ${j({ g: await nx(p, 'progress'), list: await text() })}`);
+      });
+      await p.waitForTimeout(400);
+      const g = await nx(p, 'progress');
+      const marks = (await nx(p, 'board')).frames.filter((f) => f.mark).map((f) => `${f.id} ${f.mark}`);
+      const list = await text();
+      if (g.unsaved[0].on !== look.on || j(marks) !== j([`${look.on} unsaved`]) || /everything here is saved/.test(list) || !/a look/.test(list)) throw new Error(`after the reload and the answer: ${j({ unsaved: g.unsaved, marks, list })}`);
+      await p.unroute('**/api/site/progress');
+      clean(problems, 'problems');
+    });
+
     await step('In progress: the list is what is not saved, the marked frames are the list, saving moves a row to the top of Recent, nothing is faded', async () => {
       const { p, problems } = await tab({ space: PROG });
       await open(p, '/blocks');
