@@ -232,6 +232,12 @@ const blockReadNote = (kept) => (kept?.at ? (kept.window?.says || '') : kept?.tr
 const blockAt = (site, block) => ({ pid: `block:${site}:${block}`, pages: `blockpages:${site}:${block}` });
 // the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
 const OUTPUTS = ['variants', 'changed-page'];
+// several runs started by one press (the new interface: what "Do these" starts is told as one card): the overlay makes the group's id and
+// sends it with each run; kept on the run's thread as sent, { id, n, says }: an id of 40 characters at most, how many runs the group
+// has, and what this run is of it in a sentence. Anything else is no group. Today's interface sends none and reads none.
+export const runGroup = (g) => { if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(g.id)) return null;
+  const n = Number.isInteger(g.n) && g.n >= 1 ? Math.min(g.n, 24) : null; const says = typeof g.says === 'string' ? g.says.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  return { id: g.id, ...(n ? { n } : {}), ...(says ? { says } : {}) }; };
 // (what a draft is called in a record: its name, the request's words for a changed page, its plan's for a variant; a draft made before it
 // had one, its page's title. For a group only when the draft is: the request's to say, designer.mjs whoOf)
 const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.name || v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
@@ -833,7 +839,8 @@ async function variantsMake(ctx, page, body) {
   const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   // (the run's first entry is what the person asked, in their words only: what they gave with it, the usage data's box, their notes, is kept
   // beside it as given, never added to their words: a run's title is its request)
-  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  const group = runGroup(body.group);
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(group ? { group } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
