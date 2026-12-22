@@ -3275,9 +3275,9 @@
     for (const x of v?.patches || []) if (!proposals().some((pr) => pr.id === x.id)) applyPatch({ id: x.id, ops: x.ops });
     // the site's changes made on other pages follow the version too (Original shows none of them)
     for (const c of S.site) { if (proposals().some((pr) => pr.id === c.proposalId)) continue; if (ids.has(c.proposalId)) applyPatch({ id: c.proposalId, ops: c.ops }); else removePatch(c.proposalId); }
-    await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); if (NEXT) nxSeam('applyView:opened', prev?.id || null, v ? v.id : null); render(); }
+    await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); if (NEXT) nxEach('applyView:opened', prev?.id || null, v ? v.id : null); render(); }
   async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return toast(r.error, 4000);
-    S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); if (NEXT) nxSeam('saveVersion:saved', r.view); render();
+    S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); if (NEXT) nxEach('saveVersion:saved', r.view); render();
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
     const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) toast(said, 3500); return r.view; }
   /* ---------- the plan: a version's changes sorted into the site's code ----------
@@ -8053,9 +8053,10 @@ ${FD_CSS}
   function nxFail(t, o) {
     nxTell(t, { failed: o?.failed ?? o }, 6000);
   }
-  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup
+  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup (its tags taken out,
+  // and what the markup had to escape read back as written: the toast escapes its own words)
   function nxBarSay(html, ms) {
-    const words = String(html ?? '').replace(/<[^>]+>/g, '');
+    const words = String(html ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     if (words) toast(words, ms);
   }
   // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
@@ -8318,20 +8319,25 @@ ${FD_CSS}
   // a gesture ended (tnScrubOff, the one place every change by hand passes): its group is on its comment's stack, and it is a step.
   // Its sliders keep where the hand was (by): the page for a handle, words typed in place and a dropped picture, the card otherwise.
   // The change the gesture edits, or made, is the gesture's: the line knows it from here
+  // It stands in tnScrubOff before the gesture's saves are scheduled: whatever fails here, the gesture is still kept
   function nxHandStep(t, sc) {
-    const T = TN[t.id];
-    const g = T.undo[T.undo.length - 1];
-    const by = /^(handle|words$|drop$)/.test(String(sc.src || '')) ? 'page' : 'card';
-    const pids = [];
-    for (const it of sc.items) {
-      const e = tnOwner(t, it.key);
-      const tn = e?.tuners.find((x) => tnKey(x) === it.key);
-      if (tn) tn.by = by;
-      const pr = e ? tnProposal(t, e) : null;
-      if (pr && !pids.includes(pr.id)) pids.push(pr.id);
+    try {
+      const T = TN[t.id];
+      const g = T.undo[T.undo.length - 1];
+      const by = /^(handle|words$|drop$)/.test(String(sc.src || '')) ? 'page' : 'card';
+      const pids = [];
+      for (const it of sc.items) {
+        const e = tnOwner(t, it.key);
+        const tn = e?.tuners.find((x) => tnKey(x) === it.key);
+        if (tn) tn.by = by;
+        const pr = e ? tnProposal(t, e) : null;
+        if (pr && !pids.includes(pr.id)) pids.push(pr.id);
+      }
+      for (const id of pids) NX.lineKnown.set(id, !!P[id]);
+      nxStep({ kind: 'hand', tid: t.id, tag: nxLineTag(t), say: nxHandMade(t, sc.items), g, pids, by });
+    } catch (err) {
+      console.warn('[stardust live] the undo line: a gesture is no step', err?.message || err);
     }
-    for (const id of pids) NX.lineKnown.set(id, !!P[id]);
-    nxStep({ kind: 'hand', tid: t.id, tag: nxLineTag(t), say: nxHandMade(t, sc.items), g, pids, by });
   }
   // the gestures made on changes that a new change took the place of are no longer steps of their own: they leave the line and their
   // comment's stack (taking the new change back brings the earlier one back as it was, tuning included)
@@ -8383,6 +8389,7 @@ ${FD_CSS}
     if (NX.lineView) {
       if (Date.now() - NX.lineView.at < 30000) return;
       NX.lineView = null;
+      nxLineSync(null);
     }
     const known = NX.lineKnown;
     const seen = new Set();
@@ -8463,8 +8470,20 @@ ${FD_CSS}
     }
     return false;
   }
-  // a step taken back (back) or put back, by what its kind rests on. `after` is called the moment the page has followed; the
-  // promise ends when the server has heard (a switch is posted), with true when the page followed
+  // the server is given 4 seconds to hear a step: a post that stalls must not make every later step wait, and one that fails does
+  // not undo what the page did (as with today's Show switch, a reload then shows what the server holds)
+  function nxLineHeard(sent) {
+    const heard = Promise.resolve(sent).catch((err) => {
+      console.warn('[stardust live] the undo line: the server did not hear a step', err?.message || err);
+    });
+    const late = new Promise((ok) => {
+      setTimeout(ok, 4000);
+    });
+    return Promise.race([heard, late]);
+  }
+  // a step taken back (back) or put back, by what its kind rests on. `after` is called the moment the page has followed. The promise
+  // is of true when the page followed, whatever the server answered, and of false when it did not; it ends when the server has
+  // heard, or after 4 seconds
   async function nxStepRun(step, back, after) {
     if (step.kind === 'hand') {
       const t = nxLineThread(step.tid);
@@ -8493,19 +8512,32 @@ ${FD_CSS}
       for (const [id, v] of Object.entries(map)) NX.lineKnown.set(id, v);
       const sent = setShown(map);
       after?.();
-      await sent;
+      await nxLineHeard(sent);
       return true;
     }
     if (step.kind === 'version') {
       const go = back ? step.from : step.to;
+      const there = () => (S.viewId || null) === (go || null);
+      let run = null;
       NX.lineOwn = true;
       try {
-        await applyView(go, false);
+        run = applyView(go, false);
       } finally {
         NX.lineOwn = false;
       }
-      if ((S.viewId || null) !== (go || null)) return false;
+      // (a version with a redesign under it shows that first, which takes as long as it takes: it is the open one only then)
+      if (!there()) await Promise.resolve(run).catch(() => {});
+      if (!there()) {
+        if (NX.lineView?.own) NX.lineView = null;
+        return false;
+      }
+      // every switch is made by now and what is left is the post: the line's memory follows the page, and the words are said at once
+      if (NX.lineView?.own) {
+        NX.lineView = null;
+        nxLineSync(null);
+      }
       after?.();
+      await nxLineHeard(run);
       return true;
     }
     return false;
@@ -8532,12 +8564,14 @@ ${FD_CSS}
       if (!t) nxLineSays('Nothing to take back on this page');
       return false;
     }
-    NX.line = NX.line.filter((s) => s !== step);
-    return step.undo(() => {
+    const ok = await step.undo(() => {
+      NX.line = NX.line.filter((s) => s !== step);
       NX.redo.push(step);
       nxLineSay(step, true);
       track('undo', { kind: step.kind, back: true, card: !!t }, step.tid ? { thread: step.tid } : {});
     });
+    if (!ok) nxLineStays(step, true);
+    return ok;
   }
   // the step taken back last is put back
   async function nxLineForth() {
@@ -8553,18 +8587,32 @@ ${FD_CSS}
       nxLineSays('Nothing to put back on this page');
       return false;
     }
-    NX.redo = NX.redo.filter((s) => s !== step);
-    return step.redo(() => {
+    const ok = await step.redo(() => {
+      NX.redo = NX.redo.filter((s) => s !== step);
       NX.line.push(step);
       nxLineSay(step, false);
       track('undo', { kind: step.kind, back: false, card: false }, step.tid ? { thread: step.tid } : {});
     });
+    if (!ok) nxLineStays(step, false);
+    return ok;
+  }
+  // a step that passed its check and still did not move the page. A version that could not be opened stays where it was, on the
+  // line or on the redo side, and the line says so: the same key tries again. Any other step cannot run, and leaves
+  function nxLineStays(step, back) {
+    if (step.kind !== 'version') {
+      nxLineDrop(step);
+      return;
+    }
+    nxLineSays(`Could not open ${esc(nxViewName(back ? step.from : step.to))}: nothing was ${back ? 'taken back' : 'put back'}`);
   }
   // a version was opened (applyView, once it is shown): one step, whatever it switched. Taking it back opens what was open before:
   // the version that held the work in progress, which is the Unsaved entry when that work was kept as one
   function nxLineView(from, to) {
     const open = NX.lineView;
-    NX.lineView = null;
+    // (another opening began before this one ended: its note stays for its own end)
+    const mine = !!open && (open.to || null) === (to || null);
+    if (mine || !open) NX.lineView = null;
+    if (!mine && open) return;
     nxLineSync(null);
     if (!open || open.own) return;
     const ids = (v) => (v?.patches || []).map((x) => x.id);
@@ -8603,7 +8651,8 @@ ${FD_CSS}
   }
   // the toolbar's passing line (nxBarSay: the toolbar's piece draws it; a toast until then), and what was said last, for tests
   function nxLineSays(html) {
-    NX.lineSaid = String(html).replace(/<[^>]+>/g, '');
+    const words = String(html).replace(/<[^>]+>/g, '');
+    NX.lineSaid = words.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     nxBarSay(html, 3500);
   }
   // after a step: the toolbar's line says what and where, the part pulses once, and its card opens if the panel is open
@@ -8626,12 +8675,18 @@ ${FD_CSS}
     setTimeout(() => ring.remove(), 750);
   }
   // Command-Z and Shift-Command-Z, anywhere but in a field where words are typed: there the keys are the field's, and the browser's
-  // own undo stays. A slider's value field and an empty ask are the line's, as today (inTuner). True when the key was the line's
+  // own undo stays. A slider's value field and an empty ask are the line's, as today (inTuner). The key is taken from the page only
+  // when the line has a step to move, or a gesture is running (it becomes one): with nothing to move the key stays the page's, as
+  // today, and the line only says that there is nothing. True when the key was taken
   function nxUndoKey(e) {
     if (!S.visible || S.edit) return false;
     if (typing(e) && !inTuner(e)) return false;
-    e.preventDefault();
-    e.stopPropagation();
+    const running = S.threads.some((t) => !!TN[t.id]?.scrub);
+    const taken = running || (e.shiftKey ? NX.redo.length : NX.line.length) > 0;
+    if (taken) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     const at = e.composedPath()[0];
     const field = inTuner(e) && at.localName !== 'textarea' ? at : null;
     const done = e.shiftKey ? nxRedo() : nxUndo();
@@ -8643,14 +8698,14 @@ ${FD_CSS}
       tnRefresh(t);
       field.focus({ preventScroll: true });
     });
-    return true;
+    return taken;
   }
-  // the keys (the capture listener that holds today's two undo branches): with the switch on Command-Z is the line's or nobody's, so
-  // the part takes every such key and today's branches run only with the switch off
+  // the keys (the capture listener that holds today's two undo branches): the part answers only for a Command-Z it took. Any other
+  // key, and a Command-Z it left alone, goes on to the parts after it and to today's code (whose two branches then find nothing to
+  // take back: the comments' stacks hold what the line holds)
   if (NEXT) nxOn('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || String(e.key).toLowerCase() !== 'z') return undefined;
-    nxUndoKey(e);
-    return null;
+    return nxUndoKey(e) ? null : undefined;
   });
   // every draw: what changed on the page since the last one
   if (NEXT) nxOn('drawn', () => {
@@ -8658,8 +8713,8 @@ ${FD_CSS}
   });
   // a version opens: from here to "applyView:opened" the line adopts nothing. What is on the page now is what taking the step back
   // must bring back. The part passes the call on
-  if (NEXT) nxOn('applyView', () => {
-    NX.lineView = { from: S.viewId || null, work: working(), at: Date.now(), own: NX.lineOwn };
+  if (NEXT) nxOn('applyView', (id) => {
+    NX.lineView = { from: S.viewId || null, to: id || null, work: working(), at: Date.now(), own: NX.lineOwn };
     return undefined;
   });
   if (NEXT) nxOn('applyView:opened', (from, to) => {
