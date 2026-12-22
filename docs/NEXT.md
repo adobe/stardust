@@ -1183,7 +1183,7 @@ The words, by view:
 |---|---|---|
 | the live page at full size | Site, the page | “Live page”, then “n changes”: the parts with a change that is on |
 | a draft at full size (`?sl-draft`) | Site, the page, the draft | “Draft”, or “Saved” once it is written |
-| a new page's draft at full size (`?sl-np`) | Site, the last part of its path | “Draft · new page”, or “Saved · new page” |
+| a new page's draft at full size (`?sl-np`) | Site, the page it was asked from (the way out to its board), the last part of its path | “Draft · new page”, or “Saved · new page” |
 | a migrated page (`?sl-mig`) | Site, the page, the design's name | “Draft of the system”, then “approved” |
 | a page's board | Site, the page | “Live page”, the changes, then what the board holds, each kind by its name, with “, n saved” after a kind |
 | a page's board that starts on a variant | Site, the page, the variant | the variant's own state, then what was made from it |
@@ -2930,3 +2930,24 @@ board's tools, `says` in each plan, `nxSaved` and `nxDetails` after each save, t
 ### a board's saves (`next-11b-board-saves`)
 
 Not built yet.
+
+### small faults of the overlay (`next-small-overlay`)
+
+Six small things the end-to-end drivers and the reviews showed, and one mark for the server. Each is mended in the function that
+had it; each has a step in the smoke file of the piece it belongs to.
+
+| What a person saw | What changed | Where | The smoke's step |
+|---|---|---|---|
+| What an add-on said (`kit.say`) to a comment whose card was folded was nowhere on screen | The folded row says it in place of its own line: a line of work while it is live, with the spinner; one small line or a result until the card is opened. With the panel closed the toolbar's line says it too, 6 s at most (a toast where the line cannot be read); a line of work leaves the line when the work ends | `nxTell` (two calls of `nxToldUnseen`), `nxFoldHtml`, `nxCardKey`; new under the card's anchor: `NX.unseen`, `NX.unseenBar`, `nxToldUnseen`, `nxFoldTold`, a part of `drawn`; new under the toolbar's: `nxBarUnsay` | `02b-card`, “what a card is told while nobody sees it is still seen …” |
+| “Chosen from your words, ““Our products””.” | Words that carry their own quotes are not quoted again | `nxChosenLine` | `08d-just-ask`, “a part found from quoted words …” |
+| At 720 px the open panel pushed the toolbar off the left edge, and lay over its right end | Where the room beside the panel is less than the folded toolbar (432 px) and 8 px each side, the panel ends 8 px above the toolbar and the toolbar keeps the whole width. At 820 px and wider nothing changes; `--nx-room` is not changed | `nxBarSync` (two lines); new under the toolbar's anchor: `nxBarOver`, `NX_BAR_FOLDED`, the host's `data-nx-over`, two rules in `NX_CSS` | `03a-toolbar`, “every place of the toolbar can be reached at 860, 820, 720 and 640 px …” |
+| On the site the navigator listed no “Colours and type” when it was open before they were read | The navigator is drawn again when the site's foundation is read, or fails | `nxFdLoad` (`CV.navDraw?.()`, twice) | `09c-navigator-block`, “the navigator open on the site before the colours and type are read …” |
+| A new page's draft at full size read Site › the new page | Site › the page › the new page, the page the way out to its board, as for a draft | `nxWhereFull` (one line) | `05a-where`, “a draft and a new page's draft opened by their address …” |
+| A draft's CSS still said a value typed at a token after version 1 was brought back | Nothing in the overlay: the draft was clean, and the one line was the CSS's head comment, which named the draft (a draft started by a value typed is named from the token and the value). Named designs took the name out of that head (`draft.mjs`, `draftCss`); the step holds it | none | `09b-site`, “a draft started by a value typed at a token …” |
+
+**The mark `outsideQuotes: true`.** The server reads quoted words in a request as content only for a request that carries it.
+With the switch on every request to `ask/route`, `define/actions`, `define/split` and `define/do` carries it: `askRoute` (the one
+caller of act or ask), `pvActs`, `pvActsSplit`, `pvDoThese` (each `...(NEXT ? { outsideQuotes: true } : {})`), `nxSgActs`, and the
+board's and the site's own calls (`nxSgb…`, `nxSs…`). With the switch off the bodies are today's, byte for byte. The smoke
+(`07b-signals`, “act or ask and the suggested actions are sent the mark …”) compares one body of each route both ways and names
+any line of the overlay that asks one of the four routes without the mark: **a piece that adds a caller adds the mark.**
