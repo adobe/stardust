@@ -12423,8 +12423,8 @@ ${FD_CSS}
   // nothing, that matches outside the part, or that would frame a picture whose frame does not clip is left out. Then the card shows
   // the sliders at the page's own values and one grey line; with nothing to tune it says why. Nothing is stored until the first
   // gesture: when it ends (tnSched's seam) the draft is saved, an entry of kind hand is added to it, the set and its change move
-  // onto that entry, the comment's stack and its steps on the line follow the new id, and the set is kept as any tuning is
-  // (nxQuickKeep). A part left with nothing moved leaves no card (dropDrafts' seam: nxQuickIdle).
+  // onto that entry, the comment's stack and its steps on the line follow the new id and the new entry, and the set is kept as any
+  // tuning is (nxQuickKeep). A part left with nothing moved leaves no card (dropDrafts' seam: nxQuickIdle).
   // The state is on the entry itself: choosing while the call runs, keeping while its first keep runs, kept once it moved to a stored
   // entry. NX.quick.of keeps, for each comment, the set it was last given, for the one case where the draft is saved by someone
   // else before a slider moved (words typed in place, a dropped picture): the sliders then join the entry made for that change
@@ -12640,6 +12640,13 @@ ${FD_CSS}
       }
       holder.tuners = e.tuners;
       if (e.proposal) holder.proposal = e.proposal;
+      /* (a gesture's items keep the entry they were made on, 4d's nxTunerOwner: they follow the set to its stored entry) */
+      const T = TN[t.id];
+      for (const g of [...(T?.undo || []), ...(T?.redo || []), T?.scrub?.items || []]) {
+        for (const it of g) {
+          if (it.eid === e.id) it.eid = holder.id;
+        }
+      }
       e.kept = true;
       NX.quick.of.delete(t);
       tnAdopt(t, r.thread);
