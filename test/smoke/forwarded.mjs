@@ -823,7 +823,9 @@ try {
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
     await settle(x); if (await whoShown(x)) fail('the person is visible after auth/me 404');
     state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill('Try'); await input.press('Enter');
-    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
+    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503');
+    // (E2E_UI=next: what a request says back is said in its card, as in "later 503s toast each time …" above)
+    if (!/later unavailable/i.test(await x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
     if (await whoShown(x)) fail('the later 503 showed the person hidden by auth/me 404');
   });
 
