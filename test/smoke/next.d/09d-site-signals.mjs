@@ -319,6 +319,11 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       let s = await ss(A.p);
       must(!s.rows.find((r) => r.id === ids.red).tick && s.go === 'off' && count(A.asked, 'define/split') === n0, `a tick made by a script was taken: ${j({ go: s.go, split: s.split })}`);
       must(!(await row(A.p, ids.red).locator('input[type="checkbox"]').isChecked()), 'the box a script ticked stayed ticked');
+      // click() on the box, by a script: the browser then says "changed" as its own event; the tick is taken from the press, so not this one
+      await scripted(A.p, `.nx-ss .nx-sg-act[data-id="${ids.red}"] input[type="checkbox"]`);
+      await frames(A.p);
+      s = await ss(A.p);
+      must(!s.rows.find((r) => r.id === ids.red).tick && s.go === 'off' && count(A.asked, 'define/split') === n0 && !(await row(A.p, ids.red).locator('input[type="checkbox"]').isChecked()), `a script's click on the box ticked it: ${j({ go: s.go, split: s.split })}`);
       // Reword pressed by a script opens no field
       await press(row(A.p, ids.red).locator('.nx-sg-say'), 'the row');
       await scripted(A.p, `.nx-ss .nx-sg-act[data-id="${ids.red}"] [data-ss="reword"]`);
@@ -733,6 +738,44 @@ export default async function siteSignals({ browser, step, before, watch, up, OU
       await navTo(false);
       await panel(A.p, false);
       clean(A.problems, 'the navigator on the site');
+    });
+
+    await step('an item of the root’s card stays chosen, with its words and the cursor, when Stardust draws again while the person types (the work in progress, read meanwhile); Escape then lets the item go and Stardust stays', async () => {
+      let release = null;
+      const held = new Promise((ok) => {
+        release = ok;
+      });
+      await A.p.route('**/api/site/progress', async (route) => {
+        await held;
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ unsaved: [], saved: [] }) }).catch(() => {});
+      });
+      await press(A.p.locator('.sl-cv-bar [data-nx-prog="1"]'), 'In progress');
+      await until(A.p, () => window.__slNext.siteSignals().progress.on && window.__slNext.siteSignals().progress.reading, null, 'the work in progress is not being read');
+      await press(A.p.locator('.nx-fd [data-fd="colours:0"]'), 'the first colour');
+      await A.p.waitForFunction(() => window.__slNext.ask().at === 'part', null, { timeout: T(10) });
+      await A.p.keyboard.type('a deeper red');
+      const draws0 = await A.p.evaluate(() => window.__slNext.ask().ticks);
+      release();
+      await until(A.p, () => window.__slNext.siteSignals().progress.answered, null, 'the read did not end');
+      await A.p.waitForFunction((n) => window.__slNext.ask().ticks > n, draws0, { timeout: T(10) });
+      await frames(A.p);
+      const at = await A.p.evaluate(() => ({ at: window.__slNext.ask().at, text: window.__slNext.ask().text, focus: document.getElementById('stardust-host').shadowRoot.activeElement?.localName || null, shown: window.__stardustLive.state.visible }));
+      must(at.at === 'part' && at.text === 'a deeper red' && at.focus === 'textarea' && at.shown, `after Stardust drew again the item's ask: ${j(at)}`);
+      await A.p.keyboard.press('Escape');
+      await A.p.waitForFunction(() => window.__slNext.ask().at === 'bar', null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`Escape at an item: ${j(await A.p.evaluate(() => ({ ask: window.__slNext.ask().at, shown: window.__stardustLive.state.visible })))}`);
+      });
+      must(await A.p.evaluate(() => window.__stardustLive.state.visible === true), 'Escape at an item closed Stardust');
+      await A.p.evaluate(() => {
+        const ta = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask textarea');
+        ta.value = '';
+        ta.dispatchEvent(new Event('input'));
+      });
+      await press(A.p.locator('.sl-cv-bar [data-nx-prog="0"]'), 'Everything');
+      await until(A.p, () => !window.__slNext.siteSignals().progress.on, null, 'the switch stayed on');
+      await A.p.unroute('**/api/site/progress');
+      must((await site(A.p)).state === 'found', 'a draft was started');
+      clean(A.problems, 'an item stays chosen');
     });
 
     await step('words the page itself leaves for the ask are words Stardust does not vouch for: a time ahead is refused; else they are put whole and in sight, the cursor not in the ask, the line says to read them; too long, nothing is put', async () => {
