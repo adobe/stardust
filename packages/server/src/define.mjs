@@ -18,7 +18,7 @@
 //                    declined before is not proposed again; one already chosen is marked so.
 //   decideOf         what the creator chose: one intent → a changed page; several → variants, one for each (competing intents); none → nothing.
 // Findings of the page's traffic and flow are context (a baseline, a size), not opportunities; outcomes weigh the ranking.
-import { intentId, STOP } from './findings.mjs';
+import { intentId, STOP, SOURCE_KINDS } from './findings.mjs';
 import { rankByOutcomes, probeLabel } from './measures.mjs';
 
 const clip = (s, n = 300) => String(s ?? '').slice(0, n);
@@ -127,6 +127,15 @@ function actionWords(o, fs) { const w = blockSaid(o.where); const cliff = fs.map
   if (f.kind === 'friction' && f.where?.part) return { does: `Make the ${unquote(f.where.part)} in ${w} do what it seems to promise, or look like what it is.`, because: unquote(f.says), aim: 'click', part: f.where.part };
   return { does: unquote(o.says), because: '', aim: 'other' };
 }
+// What the page's findings rest on, by name: one row for each source they name, { kind, label, at, n, id? }. kind: one of the findings'
+// source kinds; n: how many findings it gave; at: the day of its newest. Usage data is one row whatever read it (the data view, the
+// friction, a reading of the page); the creator's own words one row; a file and a skill a row each, by their own name (id: which one)
+const SOURCE_LABEL = { optel: 'Usage data', words: 'Your notes', audit: 'An audit', outcome: 'Measured outcomes' };
+export function sourcesOf(findings = []) { const rows = new Map();
+  for (const f of findings || []) { const s = f?.source; if (!s || !SOURCE_KINDS.includes(s.kind)) continue; const own = s.kind === 'skill' || s.kind === 'attachment'; const k = own ? `${s.kind}\u0000${s.id || s.label || ''}` : s.kind;
+    const r = rows.get(k) || { kind: s.kind, label: clip(own ? s.label || s.id || (s.kind === 'skill' ? 'A skill' : 'A file') : SOURCE_LABEL[s.kind], 80), at: '', n: 0, ...(own && s.id ? { id: clip(s.id, 160) } : {}) };
+    r.n += 1; const at = clip(s.at, 40); if (at > r.at) r.at = at; rows.set(k, r); }
+  return [...rows.values()].sort((a, b) => SOURCE_KINDS.indexOf(a.kind) - SOURCE_KINDS.indexOf(b.kind) || a.label.localeCompare(b.label)).slice(0, 24); }
 // issues: the page's open issues, each { id, title, fix, text, selector, block } (selector: its section; block: the block that section
 // holds, when the read that found the issue says); route(text) → the output act or ask gives those words
 export function actionsOf(findings = [], { pid = '', page = '/', outcomes = [], intents = [], issues = [], route = null, max = MAX_OPPORTUNITIES } = {}) {

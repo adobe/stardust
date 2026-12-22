@@ -14,7 +14,7 @@
 // a review: a run's title read "try a bolder hero From this page's usage dat…", the box's text added to the request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { engineHost } from '../src/handlers.mjs';
+import { engineHost, runGroup } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY } from './helpers.mjs';
 
@@ -39,3 +39,17 @@ test('a run\'s first entry is the request, in the person\'s words only; what the
     assert.equal(e.author, 'designer'); assert.equal(e.text, 'try a bolder hero', 'the title: their words'); assert.equal(e.given, GIVEN); assert.equal(r.first.text, 'try a bolder hero', 'as the board is told at once');
     assert.equal(r.set.followUp, 'try a bolder hero'); assert.equal(r.set.context, GIVEN); assert.match(r.calls[0].input, /Content and context the creator gave[\s\S]*Phone visitors from ads: 79% of visits/, 'the run still has what was given'); } });
 test('nothing given: no such field', async () => { const r = await run({ followUp: 'try a bolder hero', output: 'changed-page' }); assert.equal(r.thread.entries[0].text, 'try a bolder hero'); assert.equal('given' in r.thread.entries[0], false); });
+
+// several runs started by one press are told as one card (the new interface): each run's thread keeps the group it was sent with
+test('a run keeps the group it was sent with on its thread, beside its set; a run sent with none has none', async () => {
+  const group = { id: 'g_k3x9a2', n: 2, says: 'These 2 go into the page itself, together, as one changed page.' };
+  for (const output of ['changed-page', undefined]) { const r = await run({ followUp: 'try a bolder hero', group, ...(output ? { output } : { n: 1 }) });
+    assert.deepEqual(r.thread.variants, { setId: r.set.id, ...(output ? { output } : {}), group }); assert.deepEqual(r.first.text, 'try a bolder hero'); assert.ok(!('group' in r.set), 'the set is as it was'); }
+  const none = await run({ followUp: 'try a bolder hero', output: 'changed-page' }); assert.deepEqual(none.thread.variants, { setId: none.set.id, output: 'changed-page' });
+  const bad = await run({ followUp: 'try a bolder hero', group: { id: 'not an id', n: 2 } }); assert.ok(!('group' in bad.thread.variants)); });
+test('a group as kept: its id (40 characters at most), its count, its sentence (300 characters)', () => {
+  assert.deepEqual(runGroup({ id: 'g_k3x9a2', n: 3, says: '  One  of\nthree. ', extra: 'x' }), { id: 'g_k3x9a2', n: 3, says: 'One of three.' });
+  assert.deepEqual(runGroup({ id: 'g_k3x9a2' }), { id: 'g_k3x9a2' }); assert.equal(runGroup({ id: 'a'.repeat(40) }).id.length, 40); assert.equal(runGroup({ id: 'g_1', says: 'x'.repeat(400) }).says.length, 300);
+  for (const n of [0, -1, 1.5, '2', null, NaN]) assert.ok(!('n' in runGroup({ id: 'g_1', n })), JSON.stringify(n)); assert.equal(runGroup({ id: 'g_1', n: 99 }).n, 24);
+  for (const says of [5, null, '', '   ', ['x']]) assert.ok(!('says' in runGroup({ id: 'g_1', says })), JSON.stringify(says));
+  for (const g of [undefined, null, 'g_1', 5, [], {}, { id: '' }, { id: 'a'.repeat(41) }, { id: 'g 1' }, { id: 'g<1>' }, { id: 7 }, { n: 2, says: 'x' }]) assert.equal(runGroup(g), null, JSON.stringify(g)); });

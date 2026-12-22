@@ -61,10 +61,15 @@
   function nxOn(name, fn) {
     (NXS[name] || (NXS[name] = [])).push(fn);
   }
+  /* an event for every piece (something happened: a view was opened, a version saved, the address drawn): each part runs,
+     whatever one of them returns */
+  function nxEach(name, ...a) {
+    for (const fn of NXS[name] || []) fn(...a);
+  }
   function nxSeam(name, ...a) {
-    /* 'drawn' is an event for every piece (render has drawn): each part runs, whatever one of them returns */
+    /* 'drawn' is such an event too (render has drawn), called through nxSeam by the pieces that came first */
     if (name === 'drawn') {
-      for (const fn of NXS.drawn || []) fn(...a);
+      nxEach('drawn', ...a);
       return undefined;
     }
     for (const fn of NXS[name] || []) {

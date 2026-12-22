@@ -177,6 +177,8 @@ The rules:
    a stub calls `drawn` from `render`'s seam, before today's column is drawn; from then on it is called at the end of the card's
    draw. It also runs while Stardust is hidden and while neither pointing nor the panel is on, so a part reads the state, never
    the column's nodes. A part that throws is not caught: it stops the draw, and the smoke sees it.
+   An event with another name (a view was opened, a version was saved, the address was drawn) is called with `nxEach(name, …)`,
+   which runs every part: `nxSeam` stops at the first part that answers, and is for a call that one part takes over.
 5. A piece that must enter an old function at another point adds a line of its own there, named for the point
    (`nxSeam('saveVersion:saved', r.view)`) when another piece will enter there too, in the plain form when not. It lists the line
    under its own heading below.
