@@ -397,7 +397,9 @@ export default async function card({ page, browser, problems, before, watch, $, 
   await step('a second request typed while the first works waits, and is sent in order; the panel moves only on a request or C', async () => {
     const tid = await openId();
     const was = (await entries(tid)).length;
-    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 1500); }); await r.continue(); });
+    // (a request held back here may be gone by the time it is let on, when the step failed meanwhile: that late answer is caught,
+    // so a failure here is one failed step and the run goes on; the route is taken off in the finally below)
+    await page.route(`${API}/api/reply`, async (r) => { await new Promise((ok) => { setTimeout(ok, 1500); }); await r.continue().catch(() => {}); });
     const vals = calls('proposal/values');
     try {
       await send('First of two');
