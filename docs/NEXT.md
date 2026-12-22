@@ -571,7 +571,102 @@ and after, no load, no error.
 
 ### a draft at full size (`next-05c-draft-at-full-size`)
 
-Not built yet.
+A draft is opened at full size and left again in place: no document is loaded and no tab is opened. From its frame on a page's
+board (the Open tool, whose tip reads “Open at full size” there; a press on the frame that wears the selection; Enter) the frame
+grows to the window in 430 ms and the draft is the page. Stepping out (B, the page's name in the chip, Back) comes back to the
+board with the draft's frame selected, the draft shrinking into its frame in 480 ms. The address and the state say the draft: the
+chip reads Page, the draft's name, “Draft” (or “Draft · new page”), and the address carries `sl-draft=<set>:<slug>` or
+`sl-np=<thread>` as a history entry of its own, so a reload stays and Back and Forward move between the page, its board and the
+draft. Stepping out goes back over that entry; a draft opened by its address (a link, a reload) has nothing to go back over, and
+its entry becomes the board's.
+
+How a draft stands in the document (the way the spike chose, below under “out and in”):
+
+- It is drawn in a `main` of its own, put before the page's `main`, by the function that draws a draft today (`pvDrawDoc`, which
+  takes the document's first `main`; not changed). The page's `main` stays in the document, drawn and not seen
+  (`data-sl-nx-kept`, and `inert`), so what the site runs on it keeps running. An `id` on the page's `main` is worn by the
+  draft's meanwhile, so it stays the only one of its name. Stepping out removes the draft's `main` and the page is as it was.
+- From a board the draft is drawn under the board while its frame grows, so when the board goes from under the frame the draft
+  is there.
+- The page's changes that are on are taken off (`removePatch(id, true)`) and put back after, in the order they were applied
+  (`applyPatch(patch, true)`): their selectors would find the draft's parts. A change of the page that arrives meanwhile (an
+  answer that lands, a version applied) is kept for the page and drawn when it comes back.
+- The page's comments are set aside (`S.threads`), so no pin, card or number of the page is drawn on the draft, and a press on a
+  part of the draft never opens a comment of the page. They are the same objects when they come back.
+- What was added for the draft leaves with it: its style for the looks and blocks made in its run (`#sl-pv-made`), a look's
+  script, the scripts the overlay used to import the site's code, the page's title where a new page's draft set its own. What
+  the site's own code added while decorating the draft (a block's stylesheet it had not loaded yet) is the site's, and stays.
+- A draft opened by its address is drawn the same way (two seams at the start), once the start has drawn the page's own
+  comments and changes; so stepping out from it loads nothing either.
+
+Nothing asked at a draft becomes a comment of the page (the plan's default: a change asked of a draft makes a draft from it).
+A request sent there, at a part or above the toolbar, asks first, as every request that is made on the board does: “This makes a
+draft from this one. Drafts live on the board, beside the page.”, with “Step out and make it” and “Not now”. On yes the board
+is entered in place with the draft's frame selected and the run starts from the draft (`pvRun({ from })`), the part the ask was
+at named in the request's words (“About this part of the draft: …” with its name and its selector). “Not now” keeps the words
+where they were typed. Act or ask is not called at a draft. A new page's draft has nothing made from it yet: the ask says “A new
+page's draft cannot be changed by asking yet.” and keeps the words. Changes by hand are off on a draft: words typed in place and
+a picture dropped on the page are taken before today's listeners see them, a press with Comments on makes no comment, and the
+ask says the one line, “A draft is changed by asking.” (the ask at a part of a draft carries it from the start). A piece that
+draws sliders or handles asks `nxDraftOn()` first.
+
+A draft that is written has an address of its own: the frame grows, then the tab goes there (a load, in the same tab; with no
+extension the address names this server, as a tab opened from the board does). Back returns to the board's address. With the
+extension, a document the browser brings back from its own cache came with a port the browser had closed: the extension's
+bridge (`packages/extension/bridge.js`) lets that port go on `pageshow` when the page was kept, so the next message connects
+again. No message and no permission is new.
+
+With the switch off, and on a phone, nothing changes: the Open tool reads “Open in a tab” and opens one, and `?sl-draft` draws
+the draft over the page's own `main` with today's toast.
+
+The lines added to old functions (seven; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `applyPatch`, first statement | `if (NEXT && nxDraftHolds(patch)) return;` (a change of the page that arrives while a draft stands is kept for the page) |
+| `removePatch`, first statement | `if (NEXT) nxDraftLets(id);` (one switched off meanwhile is not put back) |
+| `newThread`, first statement | `if (NEXT && nxDraftNoComment()) return;` (at a draft no comment of the page is made) |
+| `nxAskSend` (the one ask), a line of its own before the ask at a part sends | `{ const r = nxSeam('askSend', at, x); if (r !== undefined) return r; }` |
+| `bdTools`, the Open tool's tip | `NEXT && CV.page ? 'Open at full size' : 'Open in a tab'` |
+| the start, `sl-draft`, before the draft is drawn | `if (NEXT) return nxDraftStart({ kind: 'draft', set: dr[1], slug: dr[2] }, x);` |
+| the start, `sl-np`, before the draft is drawn | `if (NEXT) return nxDraftStart({ kind: 'newpage', thread: nt }, x);` |
+
+The two at the start leave the earlier piece's two (`NEXT ? nxAt(…) : toast(…)`) unreached with the switch on: `nxDraftStart`
+says the same through `nxAt` once the draft is drawn. Outside the overlay: the one listener in `bridge.js`.
+
+The parts added with `nxOn`: `stepIn` (a frame that is a draft's), `stepOut` (from a draft, its own way out), `pop` (Back and
+Forward: the address names a draft, or names none while a draft is the view), `bdAct` (Open on a page's board steps in: the
+page's frame to the page, a draft's to the draft; anything else there keeps today's Open), `pvPanels` (a page's board mounted
+by another way while a draft is the view: the page is put back first, in the same turn), and `askSend`.
+
+One seam of the new interface's own, for the pieces after this one: `askSend`, given the ask's place (`'part'`, `'panel'`,
+`'bar'`) and the ask's own object, when the ask is sent and before it becomes a comment or a routed request. A part that takes
+the request returns `null`; one that passes returns nothing.
+
+What the boards' conversation calls for “Open at full size” and “Open the draft” on a frame's card: `nxStepIn(n.id, { el })`,
+with the frame's node id and the control pressed. It answers true when the step is taken; a note beside the control says why
+not while a draft is being made.
+
+The section “next: a draft at full size” holds: `NX_DRAFT_CSS` (the one rule for the page's kept `main`, put in the page's
+head as `#sl-nx-kept` only while a draft is the view: the board's sheet leaves the head with the board), `nxDr`, `nxDraftOn`;
+`nxDraftOf`, `nxDraftNamed`, `nxDraftSame`, `nxDraftAddress`, `nxDraftDoc`, `nxDraftSig`; `nxDraftDraw`, `nxDraftDress`,
+`nxDraftShow`, `nxDraftAway`; `nxDraftHolds`, `nxDraftLets`, `nxDraftNoComment`; `nxDraftStart`; `nxDraftZoomIn`, `nxDraftIn`,
+`nxDraftInRun`, `nxDraftGo`; `nxDraftAddressOut`, `nxDraftFrameIs`, `nxDraftZoomOut`, `nxDraftOutRun`, `nxDraftToPage`; the
+three listeners for changes by hand and the ask's line; `window.__slNext.draft`. `NX.where` gains `draft`: what is kept while a
+draft stands in the document.
+
+For tests: `window.__slNext.draft()` answers null, or `{ kind, node, shown, drawn, pushed, off: [ids of the page's changes kept],
+kept: the count of the page's comments set aside }`.
+
+The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, eight steps, on a server of its own with the smoke's seeded pages (the
+third port after the three of `next.mjs`). Three rounds in and out of a draft, by each way in and each way out, with the page at
+its middle and a part selected: no load, the address and the state at each stop, the two `main`s and how the page's is kept, the
+page's change off under the draft, the motion read at every frame, the page equal after each round with its change on and its
+part selected again. A draft its site decorates, five rounds. A request at a part of a draft: the line, the question, “Not
+now”, then the run asked from the draft on the board, and no call that makes or answers a comment. Above the toolbar, with
+Comments on, and at a new page's draft. Back and Forward across the three views, a reload, and a draft opened by its address
+left with no load. A new page's draft, and reduced motion. A change that arrives at a draft, and a written draft. The switch off
+and a phone.
 
 ### the boards' conversation (`next-06b-board-cards`)
 
