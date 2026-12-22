@@ -17,7 +17,10 @@ A window narrower than 600 px at start keeps today's interface.
 
 A server can keep it off. `next` is on the not-ready list (`UNREADY`, `packages/server/src/handlers.mjs`), so `identify` answers `off`
 with `next` unless the server's `SL_ON` names it. An overlay that started in the new interface and reads that starts again in today's,
-once, and remembers it for the site.
+once, and remembers it for the site. `identify`'s refusal of someone signed out carries the same `off`, so the lock holds on the sign-in
+card too; a server from before that sends none there, and the overlay then stays as it started. Where the server cannot be reached
+nothing can be asked: the one card that says so is shown in the interface the overlay started in. In forwarded mode a refusal for want
+of a sign-in ends the overlay at its gate, also as it started.
 
 The extension's build: `--ui switch` shows “The new interface” on the options page; `--ui next` also makes it the build's default (test
 runs); with no flag the build has no switch.
@@ -25,7 +28,8 @@ runs); with no flag the build has no switch.
 While it is on: the overlay's host carries `data-ui="next"`, `<html>` carries the class `sl-nx`, `window.__slNext` exists, and the
 add-ons' kit says `next: true`. In both interfaces `window.__stardustLive.ui` is `'now'` or `'next'`, and `window.__stardustLive.ready`
 is true once boot has drawn. Where boot stops on a card instead, `ready` is true too and `window.__stardustLive.stopped` says which:
-`'no-server'`, `'signed-out'`, `'no-page'`, or `'no-start'` in forwarded mode.
+`'no-server'`, `'signed-out'`, `'no-page'`, or `'no-start'` in forwarded mode. In forwarded mode the host's sign-in can end at any
+moment, during boot or after it: the overlay ends at its gate for good, and from then on `ready` is true and `stopped` is `'signed-out'`.
 
 ## How it is housed
 
@@ -57,7 +61,7 @@ is true once boot has drawn. Where boot stops on a card instead, `ready` is true
 | the `start` event | `ui: NEXT ? 'next' : 'now'` | step 0 |
 | where the host is made, and `setTheme` | `data-ui`, the class `sl-nx`, the theme's class | step 0 |
 | `addonKit` | `next: NEXT` | step 0 |
-| `boot`, after `off` is read | start again when the server says no; forget a refusal the server took back | step 0 |
+| `boot`, at `identify`'s refusal of someone signed out and after `off` is read | start again when the server says no (`nxRefuse`, in the section); forget a refusal the server took back | step 0 |
 | `window.__stardustLive` | `ui` | step 0 |
 
 ## The tests

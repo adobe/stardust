@@ -200,6 +200,8 @@ Every setting is an environment variable; `.env.example` lists them (`node --env
 ```sh
 npm test                                   # the API: unit tests
 cd test/smoke && npm install && npm run smoke   # the overlay on the demo page, headless
+npm run smoke:forwarded                    # (in test/smoke) the overlay in forwarded mode
+npm run smoke:next                         # (in test/smoke) the interface being built, with its switch on (docs/NEXT.md)
 ```
 
 The smoke test answers with a fixed fake model (`test/smoke/server.mjs`): no key, nothing billed, the same answer every time.
