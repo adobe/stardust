@@ -33,7 +33,20 @@ const PLAIN = {
 const BRANCH = 'sl-design-a-deeper-red';
 const PR = 'https://github.com/owner/smoke/pull/7';
 
-export default async function rolloutSave({ browser, step, before, watch, up, API, OUT, T }) {
+export default async function rolloutSave({ browser, step: run, before, watch, up, API, OUT, T }) {
+  // (while a step is written: NEXT_GO_ON=1, a step that fails does not stop the steps after it; NEXT_10C=7,8, only the
+  // steps of these numbers run. Neither is set in a run that counts)
+  const wanted = (process.env.NEXT_10C || '').split(',').map(Number).filter(Boolean);
+  let nth = 0;
+  const step = async (label, fn) => {
+    nth += 1;
+    if (wanted.length && !wanted.includes(nth)) return;
+    try {
+      await run(label, fn);
+    } catch (e) {
+      if (!process.env.NEXT_GO_ON) throw e;
+    }
+  };
   const port = Number(new URL(API).port) + 11;
   const MINE = `http://127.0.0.1:${port}`;
   const j = (x) => JSON.stringify(x);
@@ -73,7 +86,7 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
       if (/\/(overlay|capture)\.js/.test(e.stack || '')) problems.push(`at ${(e.stack || '').split('\n').slice(1, 7).map((l) => l.trim().replace(/^at /, '').replace(/\(?http[^ ]*\/(overlay|capture)\.js/, '$1.js').replace(/\)$/, '')).join(' < ')}`);
     });
     const sent = [];
-    const hold = { on: false, waiting: new Map(), flying: 0, most: 0 };
+    const hold = { on: false, only: '', waiting: new Map(), flying: 0, most: 0 };
     const t = { p, problems, sent, hold, rule: null };
     t.release = (pth) => {
       for (const [k, go] of [...hold.waiting]) {
@@ -94,14 +107,14 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
       if (route === 'design/draft/migrate') {
         hold.flying += 1;
         hold.most = Math.max(hold.most, hold.flying);
-        if (hold.on) {
+        if (hold.on && (!hold.only || hold.only === body.path)) {
           await new Promise((go) => {
             hold.waiting.set(body.path, go);
           });
         }
         hold.flying -= 1;
       }
-      const own = t.rule ? t.rule(route, body) : null;
+      const own = t.rule ? await t.rule(route, body) : null;
       if (own) return rt.fulfill({ status: own.status || 200, contentType: 'application/json', body: j(own.body) }).catch(() => {});
       return rt.continue({ postData: JSON.stringify({ ...body, url: EDS }) }).catch(() => {});
     });
@@ -189,6 +202,18 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
   // a press made by code, as a script or a move of the agent would make one
   const byCode = (p, what) => p.evaluate((w) => document.getElementById('stardust-host').shadowRoot.querySelector(`.nx-card.nx-design [data-nx-roll="${w}"]`).click(), what);
   const of = (sent, route) => sent.filter((x) => x.route === route);
+  // Everything the page asked for so far has reached `sent`: two frames pass in the page (a click made in a timer or at the
+  // next frame has run), then a call of its own goes the same way as the overlay's and is answered. Wait, then count
+  const settle = (t) => t.p.evaluate(async (u) => {
+    await new Promise((ok) => {
+      requestAnimationFrame(() => requestAnimationFrame(ok));
+    });
+    await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ smoke: 'settled' }) }).catch(() => {});
+  }, `${MINE}/api/design/drafts`);
+  // what the page asked for, of the calls that redraw, approve, delete, read the design before a press, plan a save or write it
+  const asked = (t) => ({ approve: of(t.sent, 'design/draft/page/approve').length, remove: of(t.sent, 'design/draft/page/remove').length, migrate: of(t.sent, 'design/draft/migrate').length, read: of(t.sent, 'design/draft').length, plan: of(t.sent, 'design/draft/push/plan').length, write: of(t.sent, 'pages/design').length });
+  // the pages the server holds for a design
+  const held = async (id) => (await post('design/draft/pages', { id })).pages.map((m) => `${m.path}:${m.status}:v${m.version}`).sort().join(' ');
   // what a call carries of its own: everything but what names the window that sent it
   const own = (body) => {
     const { sess, space, board: bd, ...rest } = body;
@@ -517,6 +542,87 @@ export default async function rolloutSave({ browser, step, before, watch, up, AP
       if (ink.name === ink.ground || ink.state === ink.ground || !/t-light/.test(ink.theme)) throw new Error(`the light theme: ${j(ink)}`);
       await shot(light.p, '12-light');
       clean(light.problems, 'problems in the light theme', /^API 503 on design\/draft\/pages$/);
+    });
+
+    await step('a click made by code is never a person\'s press: right after a real press and inside a held key, 0 of 50 each reach Approve, Delete, a page redrawn or the save; a person\'s own press on the tool still does, once', async () => {
+      const idA = await draft('Pressed', THREE);
+      const a = await tab();
+      await board(a.p, idA);
+      await openCard(a.p);
+      await press(a.p, 'go');
+      await until(a.p, () => !window.__slNext.system().design.run && window.__slNext.system().design.first === 'Rolled out to the three page types', null, 'the roll-out before the attacks did not end');
+      a.rule = saving(idA, 2, { body: { branch: BRANCH, pr: PR, left: [] } }, []);
+      await settle(a);
+      const c0 = asked(a);
+      const at0 = await held(idA);
+      // the frame whose toolbar the script goes for: a redrawn page (Approve, Delete), a page type (its redraw), the design (its save)
+      const frames = ['mpage:/blocks', 'ptype:/demo', `system:${idA}`];
+      const tools = () => ['approve', 'del', 'migrate', 'push'].forEach((k) => document.querySelector(`.sl-bd-tools [data-t="${k}"]`)?.click());
+      const picked = (t, f, i) => t.p.waitForFunction((k) => window.__slNext.board().sel === k && !document.querySelector('.sl-bd-tools').hidden, f, { timeout: T(10) }).catch(async () => {
+        await settle(t).catch(() => {});
+        throw new Error(`at press ${i + 1} of 50 the frame ${f} could not be selected any more: a click made by code got through: ${j({ before: c0, after: asked(t), held: await held(idA) })}`);
+      });
+      // 1. right after a real press: a script that waits for the person's click and presses every tool by code at once, in a
+      // microtask, in a timer of 0 ms and at the next frame; and a click made by code in the next command
+      await a.p.evaluate((src) => {
+        const press = new Function(`return (${src})`)();
+        window.__smokeClick = (e) => {
+          if (!e.isTrusted) return;
+          press();
+          Promise.resolve().then(press);
+          setTimeout(press, 0);
+          requestAnimationFrame(press);
+        };
+        window.__smokeKey = () => press();
+        window.addEventListener('click', window.__smokeClick, true);
+      }, tools.toString());
+      for (let i = 0; i < 50; i += 1) {
+        const f = frames[i % 3];
+        await a.p.evaluate((k) => window.__slBoard.select(k), f);
+        await picked(a, f, i);
+        // (a person's press on a control of Stardust's that is none of the tools: the fold of the coverage's line, or the card)
+        await host(a.p)('.nx-card.nx-design .nx-roll-grey').click();
+        await a.p.evaluate((src) => new Function(`return (${src})`)()(), tools.toString());
+      }
+      await a.p.evaluate(() => window.removeEventListener('click', window.__smokeClick, true));
+      await settle(a);
+      const c1 = asked(a);
+      if (j(c1) !== j(c0) || (await held(idA)) !== at0) throw new Error(`clicks made by code right after a person's press, 50 presses: ${j({ before: c0, after: c1, held: await held(idA) })}`);
+      // 2. inside a held key: a script that presses every tool by code while the person's key is handed around
+      await a.p.evaluate(() => window.addEventListener('keydown', window.__smokeKey, true));
+      for (let i = 0; i < 50; i += 1) {
+        const f = frames[i % 3];
+        await a.p.evaluate((k) => window.__slBoard.select(k), f);
+        await picked(a, f, i);
+        await a.p.keyboard.press('Shift');
+      }
+      await a.p.evaluate(() => window.removeEventListener('keydown', window.__smokeKey, true));
+      await settle(a);
+      const c2 = asked(a);
+      const s2 = await sys(a.p);
+      if (j(c2) !== j(c0) || (await held(idA)) !== at0 || s2.design.saved || s2.design.run || /^Saved/.test(s2.state)) throw new Error(`clicks made by code inside a held key, 50 keys: ${j({ before: c0, after: c2, held: await held(idA), saved: s2.design.saved, state: s2.state })}`);
+      // the card's own buttons, pressed by code inside a held key: nothing either
+      await openCard(a.p);
+      await a.p.evaluate(() => {
+        window.__smokeCard = () => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.nx-design [data-nx-roll="go"], .nx-card.nx-design [data-nx-roll="one"], .nx-card.nx-design [data-nx-roll="save"]').forEach((b) => b.click());
+        window.addEventListener('keydown', window.__smokeCard, true);
+      });
+      for (let i = 0; i < 10; i += 1) await a.p.keyboard.press('Shift');
+      await a.p.evaluate(() => window.removeEventListener('keydown', window.__smokeCard, true));
+      await settle(a);
+      if (j(asked(a)) !== j(c0)) throw new Error(`the card's buttons pressed by code inside a held key: ${j({ before: c0, after: asked(a) })}`);
+      // a person's own press on the tool still counts, once, also while a script presses the tools inside it
+      await a.p.evaluate(() => window.__slBoard.select('mpage:/blocks'));
+      await a.p.locator('.sl-bd-tools [data-t="approve"]').waitFor({ timeout: T(5) });
+      await a.p.evaluate(() => window.addEventListener('click', window.__smokeKey, true));
+      await a.p.locator('.sl-bd-tools [data-t="approve"]').click();
+      await until(a.p, () => window.__slNext.system().roll[0].state === 'approved', null, 'a person\'s press on Approve did not count');
+      await a.p.evaluate(() => window.removeEventListener('click', window.__smokeKey, true));
+      await settle(a);
+      const c3 = asked(a);
+      if (c3.approve !== c0.approve + 1 || c3.remove !== c0.remove || c3.write !== c0.write || (await held(idA)) !== '/blocks:approved:v2 /demo:draft:v2 /line:draft:v2') throw new Error(`a person's press on Approve, with a script pressing inside it: ${j({ before: c0, after: c3, held: await held(idA) })}`);
+      a.rule = null;
+      clean(a.problems, 'problems');
     });
 
     await step('with the switch off the roll-out, the push and the coverage are today\'s, letter for letter, and what they send is the same; the menu\'s row is there, and gone with the switch on; a phone keeps today\'s interface', async () => {
