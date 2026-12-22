@@ -106,6 +106,13 @@ the site's system as Stardust reads it), made to hold for a system that is incom
   breakpoints; and the site's buttons), what could not be found last. It is the same card with no draft, read from the site. An
   item is selected like a part of a page and asked at; what a request did is still the card's first part, until a request on the
   design system is a card of the conversation.
+- **What an open reads.** The design folder is read once for each SHA: its text is kept beside the design files as read
+  (`design.mjs` `sourceTexts`, `designtexts:<source>@<sha>`), so an open with a GitHub token makes one call, for the SHA. The site's
+  CSS and what its stylesheets write are read from the site and stand for ten minutes, in the server's memory. A view that sends
+  `keep: true` (the new interface's) takes a reading up to a day old, kept in the store (`sitecss:`, `siteinv:`), so it opens without
+  a read of the site; `again: true` reads the site again, once a minute for a site at most. A request that changes a draft, a run and
+  this window send neither: they never get a reading older than ten minutes, since a draft's overrides name exact rules of the site.
+  How long each is kept: `RETENTION.md`.
 
 ## A request reaches the site's CSS
 

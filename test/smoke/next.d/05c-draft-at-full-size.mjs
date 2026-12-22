@@ -93,16 +93,16 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
     if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
   };
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, `05c-${name}.png`) }).catch(() => {});
-  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.move(), draft: window.__slNext.draft() }));
+  const where = (p) => p.evaluate(() => ({ ...window.__slNext.where(), move: window.__slNext.step(), draft: window.__slNext.draft() }));
   const said = async (p, what) => {
     throw new Error(`${what}: ${JSON.stringify(await where(p).catch(() => null))}`);
   };
   // at rest on the page or on its board (no draft), or at a draft
   const settled = (p, view, what) => p.waitForFunction((v) => {
-    const m = window.__slNext.move();
+    const m = window.__slNext.step();
     return !m.moving && !window.__slNext.draft() && window.__slNext.where().view === v && (v === 'full' || m.mounted);
   }, view, { timeout: T(20) }).catch(() => said(p, what));
-  const atDraft = (p, what) => p.waitForFunction(() => !window.__slNext.move().moving && window.__slNext.draft()?.shown === true && window.__slNext.where().view === 'full', null, { timeout: T(20) }).catch(() => said(p, what));
+  const atDraft = (p, what) => p.waitForFunction(() => !window.__slNext.step().moving && window.__slNext.draft()?.shown === true && window.__slNext.where().view === 'full', null, { timeout: T(20) }).catch(() => said(p, what));
   // what the document is: the page's layout, its classes, what it holds, what of a board or of a draft is in it
   const snap = (p) => p.evaluate((left) => {
     const box = (el) => {
@@ -193,7 +193,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
     return { x: r.left + r.width / 2, y: r.top + Math.min(60, r.height / 2) };
   }, [id, part]);
   const selectOn = async (p, on) => {
-    if ((await p.locator('#stardust-host .bar .sel.on').count() > 0) !== on) await p.locator('#stardust-host .bar .sel').click();
+    if ((await p.locator('#stardust-host .nx-bar [data-n="point"].on').count() > 0) !== on) await p.locator(`#stardust-host .nx-bar [data-n="${on ? 'point' : 'use'}"]`).click();
   };
   const threadsOf = async (p) => (await p.evaluate(async (a) => (await (await fetch(`${a}/api/threads?space=${encodeURIComponent(localStorage.getItem('sl:space'))}&url=${encodeURIComponent(`${a}/blocks`)}`)).json()).threads?.map((t) => `${t.id}:${t.entries.length}`).sort().join(), MINE));
 
@@ -413,24 +413,24 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       await ta.waitFor({ timeout: T(10) });
       await ta.fill('Make this heading say more');
       await ta.press('Enter');
-      const q = p.locator('#stardust-host .xq');
+      const q = p.locator('#stardust-host .nx-q');
       await q.waitFor({ timeout: T(10) });
       const asked = await p.evaluate(() => {
-        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.xq');
-        return { says: c.querySelector('p').textContent, options: [...c.querySelectorAll('.opt')].map((o) => o.textContent), likely: c.querySelector('.opt.likely')?.textContent, view: window.__slNext.where().view, draft: !!window.__slNext.draft() };
+        const c = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-q');
+        return { says: c.querySelector('.nx-q-says').textContent, options: [...c.querySelectorAll('.nx-q-opt b')].map((o) => o.textContent), likely: c.querySelector('.nx-q-opt.likely b')?.textContent, view: window.__slNext.where().view, draft: !!window.__slNext.draft() };
       });
       if (asked.says !== ASKS || asked.options.join('|') !== 'Step out and make it|Not now' || asked.likely !== 'Step out and make it' || asked.view !== 'full' || !asked.draft) throw new Error(`the question at a draft: ${JSON.stringify(asked)}`);
       await p.waitForTimeout(500);
       const talk = () => sent.filter((x) => /^(threads|reply|thread\/add|ask\/route|variants\/(run|make|page))/.test(x.route) || x.body.includes('Make this heading say more'));
       if (talk().length || (await threadsOf(p)) !== t0) throw new Error(`a request sent at a part of a draft reached the server before the answer: ${JSON.stringify(talk().map((x) => x.route))}`);
       // Not now: the words are still at the part, nothing was sent
-      await q.locator('.opt', { hasText: 'Not now' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
       await p.waitForTimeout(300);
       if ((await ta.inputValue()) !== 'Make this heading say more' || (await q.count()) || !(await where(p)).draft) throw new Error('Not now did not keep the words at the part of the draft');
       // sent again, then yes: the board, in place, the draft's frame selected, the run asked from the draft with the part named
       await ta.press('Enter');
       await q.waitFor({ timeout: T(10) });
-      await q.locator('.opt', { hasText: 'Step out and make it' }).click();
+      await q.locator('.nx-q-opt', { hasText: 'Step out and make it' }).click();
       await settled(p, 'board', 'Step out and make it did not enter the board');
       await p.waitForFunction(() => document.querySelectorAll('.sl-pv-log > li').length > 0, null, { timeout: T(15) }).catch(() => {
         throw new Error('the run did not start on the board');
@@ -447,7 +447,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       clean(problems, 'a request at a draft', /Page variants need|variants\/run|variants\/make/);
     });
 
-    await step('a request above the toolbar at a draft asks the same and keeps its words; with Comments on a press makes no comment; a new page\'s draft says it cannot be changed by asking yet', async () => {
+    await step('a request above the toolbar at a draft asks the same and keeps its words; with no pointing a press makes no comment; a new page\'s draft says it cannot be changed by asking yet', async () => {
       const { p, problems } = await tab();
       await open(p, '/blocks?sl-draft=vs_aaaaa1:quote-first');
       await atDraft(p, 'the draft named by the address did not come');
@@ -460,20 +460,19 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       const ta = p.locator('#stardust-host .nx-ask[data-at="bar"] textarea');
       await ta.fill('A calmer version of this draft');
       await ta.press('Enter');
-      const q = p.locator('#stardust-host .xq');
+      const q = p.locator('#stardust-host .nx-q');
       await q.waitFor({ timeout: T(10) });
-      if ((await q.locator('p').textContent()) !== ASKS) throw new Error(`the question above the toolbar reads ${JSON.stringify(await q.locator('p').textContent())}`);
-      await q.locator('.opt', { hasText: 'Not now' }).click();
+      if ((await q.locator('.nx-q-says').textContent()) !== ASKS) throw new Error(`the question above the toolbar reads ${JSON.stringify(await q.locator('.nx-q-says').textContent())}`);
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
       await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] textarea')?.value === 'A calmer version of this draft', null, { timeout: T(5) }).catch(() => {
         throw new Error('Not now did not keep the words in the ask above the toolbar');
       });
-      // Comments on, Select off: a press on a part of the draft makes no comment (on a page it makes one at once)
+      // with "use" on (no pointing) a press on a part of the draft is the page's own: no comment, no card
       await selectOn(p, false);
-      await p.locator('#stardust-host .bar .cmt').click();
       await p.locator('main:not([data-sl-nx-kept]) .teaser h2').first().click();
       await p.waitForTimeout(400);
       const c = await p.evaluate(() => ({ threads: window.__stardustLive.state.threads.length, cards: document.getElementById('stardust-host').shadowRoot.querySelectorAll('.card').length, draft: !!window.__slNext.draft() }));
-      if (c.threads || c.cards || !c.draft) throw new Error(`a press with Comments on at a draft: ${JSON.stringify(c)}`);
+      if (c.threads || c.cards || !c.draft) throw new Error(`a press with no pointing at a draft: ${JSON.stringify(c)}`);
       const talk = sent.filter((x) => !/^variants\/(data|doc)$/.test(x));
       if (talk.length || (await threadsOf(p)) !== t0) throw new Error(`the server was asked: ${JSON.stringify(talk)}`);
       clean(problems, 'above the toolbar at a draft');
@@ -487,7 +486,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       await np.p.waitForFunction(() => /cannot be changed by asking yet/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="bar"] .nx-ask-note')?.textContent || ''), null, { timeout: T(5) }).catch(() => {
         throw new Error('a request at a new page\'s draft was not refused in words');
       });
-      if ((await nta.inputValue()) !== 'Shorter, please' || (await np.p.locator('#stardust-host .xq').count())) throw new Error('the refusal did not keep the words');
+      if ((await nta.inputValue()) !== 'Shorter, please' || (await np.p.locator('#stardust-host .nx-q').count())) throw new Error('the refusal did not keep the words');
       clean(np.problems, 'a new page\'s draft asked');
     });
 
@@ -614,10 +613,16 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       const at = await p.evaluate(() => {
         window.__stardustLive.applyPatch({ id: 'p_late', ops: [{ op: 'style', css: 'main { --sl-late: 1; }' }, { op: 'attr', target: 'main > div:nth-of-type(1)', set: { 'data-late': '1' } }] });
         window.__stardustLive.removePatch('p_comment1');
+        // (one that comes forced goes back forced: a check's own, the wall's)
+        window.__stardustLive.applyPatch({ id: 'p_forced', ops: [{ op: 'style', css: 'main { --sl-forced: 1; }' }] }, true);
+        // (the page's comments read again meanwhile: the same id, a newer object)
+        const S = window.__stardustLive.state;
+        window.__nxKept = window.__slNext.draft().kept;
+        S.threads = [{ id: 't_c', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Page', createdAt: '2026-12-16T11:00:00.000Z', entries: [], readAgain: true }];
         const m = document.querySelector('main');
-        return { late: getComputedStyle(m).getPropertyValue('--sl-late').trim(), marked: document.querySelectorAll('[data-late]').length, off: window.__slNext.draft().off };
+        return { late: getComputedStyle(m).getPropertyValue('--sl-late').trim(), forcedOn: getComputedStyle(m).getPropertyValue('--sl-forced').trim(), marked: document.querySelectorAll('[data-late]').length, off: window.__slNext.draft().off, forced: window.__slNext.draft().forced };
       });
-      if (at.late || at.marked || at.off.join() !== 'p_late') throw new Error(`a change that arrived at a draft: ${JSON.stringify(at)}`);
+      if (at.late || at.forcedOn || at.marked || at.off.join() !== 'p_late,p_forced' || at.forced.join() !== 'p_forced') throw new Error(`a change that arrived at a draft: ${JSON.stringify(at)}`);
       await p.keyboard.press('b');
       await settled(p, 'board', 'B did not step out');
       await p.keyboard.press('b');
@@ -625,9 +630,11 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       await p.waitForTimeout(300);
       const after = await p.evaluate(() => {
         const m = document.querySelector('main');
-        return { late: getComputedStyle(m).getPropertyValue('--sl-late').trim(), marked: [...document.querySelectorAll('[data-late]')].map((x) => x.parentElement.localName).join(), change: getComputedStyle(m).getPropertyValue('--sl-comment-change').trim(), mains: document.querySelectorAll('main').length };
+        const ts = window.__stardustLive.state.threads;
+        return { late: getComputedStyle(m).getPropertyValue('--sl-late').trim(), forced: getComputedStyle(m).getPropertyValue('--sl-forced').trim(), marked: [...document.querySelectorAll('[data-late]')].map((x) => x.parentElement.localName).join(), change: getComputedStyle(m).getPropertyValue('--sl-comment-change').trim(), mains: document.querySelectorAll('main').length, ids: ts.map((t) => t.id).sort().join(), twice: ts.length - new Set(ts.map((t) => t.id)).size, newer: !!ts.find((t) => t.id === 't_c')?.readAgain, kept: window.__nxKept };
       });
-      if (after.late !== '1' || after.marked !== 'main' || after.change !== '' || after.mains !== 1) throw new Error(`the page after: the change that arrived is ${JSON.stringify(after)}`);
+      if (after.late !== '1' || after.forced !== '1' || after.marked !== 'main' || after.change !== '' || after.mains !== 1) throw new Error(`the page after: the change that arrived is ${JSON.stringify(after)}`);
+      if (after.twice || !after.newer || after.ids.split(',').length !== after.kept) throw new Error(`the page's comments after: ${JSON.stringify(after)}`);
       clean(problems, 'a change that arrived at a draft');
       // written: the frame grows, then this tab is at the draft's own address; Back is the board's address
       const wr = await tab({ space: WRITTEN });
@@ -647,6 +654,309 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       if (!/\/blocks\?sl-variants$/.test(wr.p.url())) throw new Error(`Back from a written draft is at ${wr.p.url()}`);
       wr.problems.length = 0;
       void loads;
+    });
+
+    await step('after its review: at a draft no version of the page is saved or opened and the page\'s line of undo is untouched; an add-on\'s tool keeps the words typed at the part; a second request while the question waits loses neither\'s words', async () => {
+      const { p, problems, loads } = await tab();
+      await open(p, '/blocks');
+      await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
+      // an add-on with a tool for a part, as the smoke's own
+      await p.evaluate(() => {
+        window.__nxSame = 'kept';
+        window.__nxTool = [];
+        window.Stardust.use({ name: 'draft-tool', setup: () => ({
+          partTools: () => '<button type="button" class="ic fg" data-tool="drafttool" title="Open it in the tool">T</button>',
+          handoff: () => ({ id: 'drafttool', name: 'Drafttool', open: (t) => { window.__nxTool.push(t.id); } }),
+        }) });
+      });
+      // the page on a saved version that holds its one change
+      const saves = [];
+      p.on('request', (rq) => {
+        if (rq.method() === 'POST' && /\/api\/views\/save$/.test(rq.url())) saves.push(JSON.parse(rq.postData() || '{}'));
+      });
+      await p.locator('#stardust-host .nx-bar [data-n="versions"]').click();
+      await p.locator('#stardust-host .menu [data-vs="new"]').click();
+      await p.waitForFunction(() => window.__stardustLive.state.views.length === 1 && !!window.__stardustLive.state.viewId, null, { timeout: T(15) }).catch(() => {
+        throw new Error('the page\'s version was not saved');
+      });
+      await p.keyboard.press('Escape');
+      await blur(p);
+      const version = () => p.evaluate(() => {
+        const S = window.__stardustLive.state;
+        const v = S.views.find((x) => x.id === S.viewId);
+        return { id: v?.id || null, changes: (v?.patches || []).map((x) => x.id).join(), views: S.views.length, dot: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="versions"]').classList.contains('dirty'), line: JSON.stringify(window.__slNext.line?.() || null) };
+      });
+      const v0 = await version();
+      if (v0.changes !== 'p_comment1' || v0.dot || saves.length !== 1 || saves[0].patches.length !== 1) throw new Error(`the saved version before the draft: ${JSON.stringify({ v0, saves })}`);
+      await p.keyboard.press('b');
+      await settled(p, 'board', 'B did not step out');
+      await held(p, QUOTE, 'A quote.', T(8));
+      await p.evaluate((id) => window.__slBoard.select(id), QUOTE);
+      await p.locator('.sl-bd-tools button[data-t="open"]').click();
+      await atDraft(p, 'Open did not step in');
+      await p.waitForTimeout(300);
+      // the Versions button wears no dot, its menu does not open, and it says why
+      const at = await version();
+      if (at.dot) throw new Error('at a draft the Versions button wears the dot of work not saved');
+      await p.locator('#stardust-host .nx-bar [data-n="versions"]').click();
+      // (the words are on the toolbar's line, and the place is not lit as with its menu open)
+      await p.waitForFunction(() => window.__slNext.bar().words === 'Versions are the page\'s. Step out of the draft to open or save one.', null, { timeout: T(5) }).catch(async () => {
+        throw new Error(`the Versions place at a draft did not say why on the toolbar's line: ${JSON.stringify(await p.evaluate(() => window.__slNext.bar().words))}`);
+      });
+      if ((await p.evaluate(() => window.__slNext.bar().lit)).includes('versions')) throw new Error('the Versions place is lit at a draft');
+      if (await p.locator('#stardust-host .menu [data-vs], #stardust-host .menu [data-v]').count()) throw new Error('the Versions menu opened at a draft');
+      // Command-Z takes nothing of the page back
+      await blur(p);
+      await p.keyboard.press('ControlOrMeta+z');
+      await p.waitForTimeout(300);
+      const mid = await version();
+      if (mid.line !== v0.line || mid.changes !== v0.changes || (await p.evaluate(() => window.__slNext.draft().off.join())) !== 'p_comment1') throw new Error(`Command-Z at a draft: ${JSON.stringify({ line: [v0.line, mid.line], off: await p.evaluate(() => window.__slNext.draft().off) })}`);
+      // an add-on's tool at a part of the draft: the words stay, the line is said, no comment is made
+      await selectOn(p, true);
+      await p.locator('main:not([data-sl-nx-kept]) .teaser h2').first().click();
+      const ta = p.locator('#stardust-host .nx-ask[data-at="part"] textarea');
+      await ta.waitFor({ timeout: T(10) });
+      await ta.fill('Words that must not be lost');
+      await p.locator('#stardust-host .nx-ask[data-at="part"] [data-tool="drafttool"]').click();
+      await p.waitForTimeout(400);
+      const tool = await p.evaluate(() => ({ words: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"] textarea')?.value ?? null, note: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"] .nx-ask-note')?.textContent || '', opened: window.__nxTool.length, threads: window.__stardustLive.state.threads.length }));
+      if (tool.words !== 'Words that must not be lost' || tool.note !== SAYS || tool.opened || tool.threads) throw new Error(`an add-on's tool pressed at a part of a draft: ${JSON.stringify(tool)}`);
+      // the request sent: the question. A second request above the toolbar while it waits is not asked: its words stay,
+      // and "Not now" then brings the first words back to their part
+      await ta.press('Enter');
+      const q = p.locator('#stardust-host .nx-q');
+      await q.waitFor({ timeout: T(10) });
+      const bar = p.locator('#stardust-host .nx-ask textarea').last();
+      await bar.fill('A second request');
+      await bar.press('Enter');
+      await p.waitForTimeout(500);
+      const two = await p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        return { questions: r.querySelectorAll('.nx-q').length, says: r.querySelector('.nx-q .nx-q-says')?.textContent, first: r.querySelector('.nx-q .nx-req')?.textContent || '', typed: [...r.querySelectorAll('.nx-ask textarea')].map((x) => x.value).join('|'), note: [...r.querySelectorAll('.nx-ask .nx-ask-note')].map((x) => x.textContent).join('|') };
+      });
+      if (two.questions !== 1 || two.says !== ASKS || two.first !== 'Words that must not be lost' || !two.typed.includes('A second request') || !/Answer the question first\./.test(two.note)) throw new Error(`a second request while the question waits: ${JSON.stringify(two)}`);
+      await q.locator('.nx-q-opt', { hasText: 'Not now' }).click();
+      await p.waitForTimeout(500);
+      const back = await p.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-ask textarea')].map((x) => x.value).join('|'));
+      if (!back.includes('Words that must not be lost')) throw new Error(`after Not now the first words are gone: the ask holds ${JSON.stringify(back)}`);
+      // out and in to the page: the version holds its change, on the server too (read again by a reload), nothing was posted
+      await p.keyboard.press('Escape');
+      await blur(p);
+      await p.keyboard.press('b');
+      await settled(p, 'board', 'B did not step out of the draft');
+      await blur(p);
+      await p.keyboard.press('b');
+      await settled(p, 'full', 'B did not step in to the page');
+      await p.waitForTimeout(300);
+      const v1 = await version();
+      if (v1.id !== v0.id || v1.changes !== 'p_comment1' || v1.dot || v1.views !== 1 || saves.length !== 1 || loads.n !== 1) throw new Error(`the page's version after the draft: ${JSON.stringify({ v1, saves: saves.length, loads: loads.n })}`);
+      await p.reload();
+      await tags(p);
+      await p.waitForFunction(() => window.__stardustLive.state.views.length === 1, null, { timeout: T(15) });
+      const v2 = await p.evaluate(() => window.__stardustLive.state.views[0].patches.map((x) => x.id).join());
+      if (v2 !== 'p_comment1') throw new Error(`the server's version after the draft holds ${JSON.stringify(v2)}`);
+      clean(problems, 'versions, a tool and a second request at a draft');
+    });
+
+    await step('changes of the page taken off and put back at a draft in another order than they came are on the page after as that order makes them, and come off in any order; the line of undo is as it was after a draft and takes a change back out of order', async () => {
+      // three kinds, each as two changes of one part (A, then B): an attribute, an element's markup, a style
+      const KINDS = [
+        ['an attribute', [{ op: 'attr', target: 'main .teaser.wide h2', set: { title: 'A' } }], [{ op: 'attr', target: 'main .teaser.wide h2', set: { title: 'B' } }]],
+        ["an element's markup", [{ op: 'content', target: 'main .quote p', html: '<b>A</b>' }], [{ op: 'content', target: 'main .quote p', html: '<i>B</i>' }]],
+        ['a style', [{ op: 'style', css: 'main .teaser.wide h2 { font-weight: 300; }' }], [{ op: 'style', css: 'main .teaser.wide h2 { font-weight: 800; }' }]],
+      ];
+      const { p, problems, loads } = await tab();
+      await open(p, '/blocks');
+      await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
+      // what the page is: its markup, the heading's weight, the sheets adopted, what a change marked
+      const sig = () => p.evaluate(() => {
+        const m = document.querySelector('main:not([data-sl-nx-kept])');
+        const h = document.querySelector('main .teaser.wide h2');
+        return JSON.stringify({ mains: document.querySelectorAll('main').length, html: m.innerHTML, weight: getComputedStyle(h).fontWeight, sheets: document.adoptedStyleSheets.length, marked: document.querySelectorAll('[data-sl-patch]').length, change: getComputedStyle(m).getPropertyValue('--sl-comment-change').trim() });
+      });
+      const call = (fn, arg, force) => p.evaluate(([f, a, fo]) => window.__stardustLive[f](a, fo), [fn, arg, !!force]);
+      const toDraft = async () => {
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'board', 'B did not step out');
+        await held(p, QUOTE, 'A quote.', T(8));
+        await p.evaluate((id) => window.__slBoard.select(id), QUOTE);
+        await p.locator('.sl-bd-tools button[data-t="open"]').click();
+        await atDraft(p, 'Open did not step in');
+      };
+      const toPage = async () => {
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'board', 'B did not step out of the draft');
+        await blur(p);
+        await p.keyboard.press('b');
+        await settled(p, 'full', 'B did not step in to the page');
+        await p.waitForTimeout(200);
+      };
+      const s0 = await sig();
+      const found = [];
+      for (const [kind, opsA, opsB] of KINDS) {
+        const A = { id: `pd_a_${kind.length}`, ops: opsA };
+        const B = { id: `pd_b_${kind.length}`, ops: opsB };
+        // the references, on the page with no draft: A, B, A off, A on again (A is the later one now); then B off (A's alone)
+        // (ab: as they came, B over A. ba: A over B, which is what turning them round must give, and not ab)
+        await call('applyPatch', A);
+        await call('applyPatch', B);
+        const ab = await sig();
+        await call('removePatch', A.id);
+        await call('applyPatch', A);
+        const ba = await sig();
+        await call('removePatch', B.id);
+        const a = await sig();
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0 || ba === ab || a === s0 || ab === s0) {
+          found.push(`${kind}: the references are not what they should be: ${JSON.stringify({ back: (await sig()) === s0, turned: ba !== ab, a: a !== s0, ab: ab !== s0 })}`);
+          continue;
+        }
+        // 1. both come on at the page, in the order A, B; at the draft A is taken off and put back: it is the later one after
+        await call('applyPatch', A);
+        await call('applyPatch', B);
+        await toDraft();
+        const d0 = await sig();
+        await call('removePatch', A.id);
+        await call('applyPatch', A);
+        const at = await p.evaluate(() => window.__slNext.draft().off.join());
+        if ((await sig()) !== d0 || at !== `p_comment1,${B.id},${A.id}`) found.push(`${kind}: at the draft something was drawn, or what is kept is ${at}`);
+        await toPage();
+        if ((await sig()) !== ba) found.push(`${kind}: on at the page, turned round at the draft: the page is not what B then A make`);
+        // then off out of order (B, the earlier one now, first): A's alone, then as it was
+        await call('removePatch', B.id);
+        if ((await sig()) !== a) found.push(`${kind}: after the draft, B taken off first: the page is not A's alone`);
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0) found.push(`${kind}: after the draft, both taken off: the page is not as it was`);
+        // 2. both arrive at the draft (A, B, A off, A on again), one of them forced
+        await toDraft();
+        await call('applyPatch', A, true);
+        await call('applyPatch', B);
+        await call('removePatch', A.id);
+        await call('applyPatch', A, true);
+        if ((await sig()) !== d0) found.push(`${kind}: changes that arrived at the draft were drawn on it`);
+        await toPage();
+        if ((await sig()) !== ba) found.push(`${kind}: arrived and turned round at the draft: the page is not what B then A make`);
+        await call('removePatch', B.id);
+        if ((await sig()) !== a) found.push(`${kind}: arrived at the draft, B taken off first: the page is not A's alone`);
+        await call('removePatch', A.id);
+        if ((await sig()) !== s0) {
+          found.push(`${kind}: arrived at the draft, both taken off: the page is not as it was`);
+          break;
+        }
+      }
+      if (found.length) throw new Error(found.join(' || '));
+      if (loads.n !== 1) throw new Error(`${loads.n - 1} loads`);
+      clean(problems, 'changes turned round at a draft');
+      // the line of undo: two changes made by asking, a draft and back, and the line is as it was; then the first change is
+      // taken back while the second is on (out of order), and put back
+      const u = await tab({ space: WRITTEN });
+      await open(u.p, '/eds');
+      await u.p.waitForFunction(() => window.__slNext?.where?.().view === 'full' && document.querySelectorAll('main .hero[data-block-status="loaded"]').length === 1, null, { timeout: T(20) });
+      const line = () => u.p.evaluate(() => window.__slNext.line());
+      const steps = async (n, r, what) => {
+        await u.p.waitForFunction(([a, b]) => {
+          const l = window.__slNext.line();
+          return l.steps.length === a && l.redo === b;
+        }, [n, r], { timeout: T(60) }).catch(async () => {
+          throw new Error(`${what}: the line is not at ${n} steps with ${r} to put back: ${JSON.stringify(await line())}`);
+        });
+        return line();
+      };
+      const ask = async (part, words) => {
+        await selectOn(u.p, true);
+        await u.p.locator(part).first().click();
+        const ta = u.p.locator('#stardust-host .nx-ask[data-at="part"] textarea');
+        await ta.waitFor({ timeout: T(10) });
+        await ta.fill(words);
+        await ta.press('Enter');
+      };
+      await ask('main .hero h1', 'Bolder');
+      await steps(1, 0, 'a first change');
+      await ask('main .cards h3', 'This one too');
+      const l0 = await steps(2, 0, 'a second change');
+      const on = () => u.p.evaluate(() => (window.__slShown?.() || []).map((x) => x.id).join());
+      const on0 = await on();
+      await blur(u.p);
+      await u.p.keyboard.press('Escape');
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'board', 'B did not step out');
+      await held(u.p, CARDS, 'One', T(8)).catch(() => {});
+      await u.p.evaluate((id) => window.__slBoard.select(id), CARDS);
+      await u.p.locator('.sl-bd-tools button[data-t="open"]').click();
+      await atDraft(u.p, 'Open did not step in');
+      await u.p.waitForTimeout(400);
+      const atD = await u.p.evaluate(() => ({ line: JSON.stringify(window.__slNext.line().steps), off: window.__slNext.draft().off.length }));
+      if (atD.line !== JSON.stringify(l0.steps) || atD.off < 2) throw new Error(`the line at the draft: ${JSON.stringify(atD)}`);
+      await blur(u.p);
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'board', 'B did not step out of the draft');
+      await blur(u.p);
+      await u.p.keyboard.press('b');
+      await settled(u.p, 'full', 'B did not step in to the page');
+      await u.p.waitForTimeout(400);
+      const l1 = await line();
+      if (JSON.stringify(l1.steps) !== JSON.stringify(l0.steps) || l1.redo !== 0 || (await on()) !== on0) throw new Error(`the line after the draft: ${JSON.stringify(l1)}, on: ${await on()}, before: ${JSON.stringify(l0.steps)}, ${on0}`);
+      // the first change's card takes it back while the second is on; the second stays on, and Redo puts the first back
+      const first = l0.steps[0];
+      const took = await u.p.evaluate((tid) => window.__slNext.undoCard(tid), first.tid);
+      const l2 = await steps(1, 1, 'the first change taken back out of order');
+      const on2 = await on();
+      if (!took || l2.steps[0].id !== l0.steps[1].id || on2.split(',').length !== on0.split(',').length - 1 || on2.split(',').some((id) => !on0.split(',').includes(id))) throw new Error(`after the draft, the first change taken back: ${JSON.stringify({ took, steps: l2.steps.map((x) => x.id), on: on2, before: on0 })}`);
+      await blur(u.p);
+      await u.p.keyboard.press('ControlOrMeta+Shift+z');
+      await steps(2, 0, 'the first change put back');
+      if ((await on()).split(',').sort().join() !== on0.split(',').sort().join()) throw new Error(`after Redo the changes on are ${await on()}, before ${on0}`);
+      u.problems.length = 0;
+    });
+
+    await step('"Leave it" on a check\'s finding is the card\'s, at full size and with the page\'s board up: the finding is left and the board stays (two pieces had a function of one name)', async () => {
+      // a finding: the fake model's change that the check after it refuses, asked at the paragraph of /eds
+      const finding = async (space) => {
+        const t = await tab({ space });
+        await open(t.p, '/eds');
+        await t.p.waitForFunction(() => window.__slNext?.where?.().view === 'full' && document.querySelectorAll('main .hero[data-block-status="loaded"]').length === 1, null, { timeout: T(20) });
+        await selectOn(t.p, true);
+        await t.p.locator('main .hero p').click();
+        const ta = t.p.locator('#stardust-host .nx-ask[data-at="part"] textarea');
+        await ta.waitFor({ timeout: T(10) });
+        await ta.fill('Hide it for now');
+        await ta.press('Enter');
+        await t.p.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'finding'), null, { timeout: T(60) }).catch(async () => {
+          throw new Error(`the change the check refuses is not a finding in its card: ${JSON.stringify(await t.p.evaluate(() => window.__slNext.panel().cards.map((c) => c.kind)))}`);
+        });
+        return t;
+      };
+      const left = (p) => p.evaluate(() => {
+        const S = window.__stardustLive.state;
+        const t = S.threads.find((x) => x.id === S.open);
+        return { kind: window.__slNext.panel().cards.find((c) => c.open)?.kind || null, last: t?.entries.at(-1)?.kind || '', view: window.__slNext.where().view, stage: !!document.querySelector('.sl-cv-stage'), mounted: window.__slNext.step().mounted, frames: document.querySelectorAll('.sl-pv-frame').length };
+      });
+      // at full size
+      const a = await finding(PAGES);
+      await a.p.locator('#stardust-host .nx-card.open [data-nx="leave"]').click();
+      await a.p.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`at full size Leave it did not take the finding away: ${JSON.stringify(await left(a.p))}`);
+      });
+      const la = await left(a.p);
+      if (la.last !== 'left' || la.view !== 'full' || la.stage) throw new Error(`at full size, after Leave it: ${JSON.stringify(la)}`);
+      a.problems.length = 0;
+      // with the page's board up: the card is still open in the panel there
+      const b = await finding(WRITTEN);
+      await blur(b.p);
+      await b.p.keyboard.press('b');
+      await settled(b.p, 'board', 'B did not step out');
+      const before = await left(b.p);
+      if (before.kind !== 'finding' || !before.mounted || before.frames < 2) throw new Error(`on the board the finding's card is not open: ${JSON.stringify(before)}`);
+      await b.p.locator('#stardust-host .nx-card.open [data-nx="leave"]').click();
+      await b.p.waitForFunction(() => window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), null, { timeout: T(10) }).catch(async () => {
+        throw new Error(`on the board Leave it did not take the finding away: ${JSON.stringify(await left(b.p))}`);
+      });
+      await b.p.waitForTimeout(300);
+      const lb = await left(b.p);
+      if (lb.last !== 'left' || lb.view !== 'board' || !lb.stage || !lb.mounted || lb.frames !== before.frames) throw new Error(`on the board, after Leave it: ${JSON.stringify(lb)}`);
+      b.problems.length = 0;
     });
 
     await step('with the switch off, and on a phone, a draft opens as today: Open in a tab, the address draws it over the page and a toast says so', async () => {

@@ -169,8 +169,20 @@ An app may also include an add-on's script itself, before or after the overlay.
 | `reset()` | Reset this page | |
 | `relay(message)` | a message from another frame (a split, a wall) | `true` when it was the add-on's own |
 
+With the new interface on (`kit.next`). The hooks are called at the same moments by the new pieces. `partTools(el, thread)` fills
+the ask's line wherever the ask has a part: at the part, and at the foot of the panel for the open card (then with its comment);
+`tools(thread)` is not called there. `card(el, thread)` gets the new card's element (`.nx-card`; the open one is `.nx-card.open`).
+The ask is not inside it, and opens a tool's hand-off itself: wire only what your own entries draw. `entry` returns the body of the
+entry only: the card shows no face, no name and no time. Its markup may use `.nx-entry` (the block), `.nx-entry-h` (its heading),
+`.nx-val` (a line), `.nx-note` (a muted line) and, in a `.nx-links` row, `.nx-btn.sm` for a quiet link. `toggle` fills the folded
+card: one muted line, no switch. Use `kit.say(threadId, { work } | { did, lines, note } | { failed: { what, why, now, again } })` to
+say a line of work, a result or a failure in a comment's card (a string is one small line there); with the new interface off, or
+for a comment that is not on the page, it is a toast.
+
 `kit` is what an add-on may use of the overlay: `api(route, body, method, headers)`, `apiBase`, `assets`, `bridged`, `space`, `mode`,
 `next` (true while the new interface is on: `docs/NEXT.md`),
+`say(threadId, o, ms)`, `note(el, words)` and `line(html, ms)` (what an add-on says, where it belongs: in a comment's card, beside a
+control, on the toolbar's line; with the new interface off each is `toast`),
 `load(script)` (another script, the same way), `bridge(message)`, `net` (with the extension `{ json, stream }`; in forwarded mode
 `{ fetch, out, json, stream, socket }`; otherwise `null`), `touch()`,
 `state` (threads, views, `off`…), `patches`, `root` (the overlay's shadow root), `host`, `$(selector)`, `esc`, `ago`, `avatar`, `nameOf`,

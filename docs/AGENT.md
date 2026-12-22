@@ -89,7 +89,9 @@ Ask bar, or a comment's first request), and is read by the server before anythin
 | page | otherwise | act: a changed page (one draft of the page, on its board) |
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
-  design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
+  design system made on this page first), never for a clear request made as asked: in the card of the part it went to, as one muted line under the answer ("Assumed: …"; the
+  server writes it as a Stardust line before the answer, `reply`'s `assumed`, and the interface of today shows it as that line); on a
+  board, a toast, until the run has a card of its own; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
   variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
   a new block opens a new block's board with the request. In the new interface nothing moves the view without the creator's own move. A
   request made at full size that is made on the board (a changed page, variants, a new page) asks first, in the conversation:
@@ -194,7 +196,9 @@ Shortcuts, never gates: the ask, wherever it is, can lead to every output (in to
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
-  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+  away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own. With the new interface the
+  page’s board is a place on the toolbar (B), a new page is asked for in the ask, and “Improve this page” stays behind the Stardust
+  mark until the signals take it.
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page

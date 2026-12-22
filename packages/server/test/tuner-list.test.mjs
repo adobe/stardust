@@ -12,7 +12,7 @@
 // tunerList (llm.mjs): a tuner list as kept, whether the model wrote it or the overlay posted it back with values.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { tunerList } from '../src/llm.mjs';
+import { tunerList, TN_CHOICES, TN_SHADOWS } from '../src/llm.mjs';
 
 const tn = (property, more = {}) => ({ label: 'L', selector: '.ev-hero h1', property, ...more });
 const one = (x) => { const out = tunerList([x]); assert.equal(out.length, 1, `dropped: ${JSON.stringify(x)}`); return out[0]; };
@@ -118,3 +118,45 @@ describe('tunerList: by', () => {
   test('a tuner without by is exactly what it was', () => { assert.deepEqual(one({ label: 'Title size', selector: '.ev-hero h1', property: 'font-size', unit: 'px', min: 20, max: 120, step: 2, why: 'w', value: 64, from: 48 }), { label: 'Title size', selector: '.ev-hero h1', property: 'font-size', unit: 'px', min: 20, max: 120, step: 2, why: 'w', value: 64, from: 48 }); });
   test('by sits beside token and off, and is the last key', () => { const t = one(tn('gap', { token: '--space_4', off: true, by: 'card', value: 8, from: 4 })); assert.equal(t.token, '--space_4'); assert.equal(t.off, true); assert.equal(t.by, 'card'); assert.equal(Object.keys(t).pop(), 'by'); });
 });
+
+// a keyword as a tuner (the new interface's "More to tune" makes it; today's interface and the model never send the kind)
+describe('tunerList: choices', () => {
+  const ch = (property, more = {}) => ({ kind: 'choice', label: 'L', selector: '.ev-hero h1', property, ...more });
+  // (a choice is read only where the caller says so, { choices: true }: proposal/tune, the set as the page keeps it. Never from a model's answer)
+  const kept = (raw, n = 6, dropped = []) => tunerList(raw, n, dropped, null, { choices: true }); const one = (x) => { const out = kept([x]); assert.equal(out.length, 1, `dropped: ${JSON.stringify(x)}`); return out[0]; };
+  test('a choice is a tuner\'s shape with no unit and no range, its value one of its property\'s', () => {
+    assert.deepEqual(one(ch('text-transform', { label: 'Case', value: 'uppercase', from: 'none', why: 'touched in More to tune', unit: 'px', min: 1, max: 9, step: 2 })),
+      { label: 'Case', selector: '.ev-hero h1', property: 'text-transform', kind: 'choice', unit: '', min: 0, max: 0, step: 0, why: 'touched in More to tune', value: 'uppercase', from: 'none' }); });
+  test('the closed list: eleven properties, each with the values the Edit panel offered and their other names', () => {
+    assert.deepEqual(Object.keys(TN_CHOICES), ['display', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'text-align', 'text-transform', 'text-decoration-line', 'border-style', 'box-shadow', 'font-family']);
+    for (const [property, values] of Object.entries(TN_CHOICES)) for (const value of values || []) assert.equal(one(ch(property, { value })).value, value, `${property}: ${value}`);
+    assert.deepEqual(TN_CHOICES.display, ['block', 'flex', 'grid', 'inline-flex', 'inline-block', 'inline', 'none'], 'hidden is display none; shown is where it started'); assert.equal(TN_SHADOWS.length, 4, 'None, Small, Medium, Large'); });
+  test('a value off the list is dropped and named; a choice not set yet has no value', () => {
+    const dropped = []; assert.deepEqual(kept([ch('text-transform', { label: 'Case', value: 'full-width' }), ch('display', { label: 'Display', value: 'none; color: red' }), ch('box-shadow', { label: 'Shadow', value: '0 0 0 9999px red' }), ch('text-align', { label: 'Align', value: 7 })], 6, dropped), []); assert.deepEqual(dropped, ['Case', 'Display', 'Shadow', 'Align']);
+    assert.equal(one(ch('display')).value, null); assert.equal(one(ch('display', { value: null })).value, null); });
+  test('a property that is no choice is dropped and named, also when it is a number\'s; a selector that holds { } ; too', () => {
+    const dropped = []; assert.deepEqual(kept([ch('grid-template-columns', { label: 'Columns', value: '1fr 1fr' }), ch('font-size', { label: 'Size', value: 'large' }), ch('background-image', { value: 'none' }), ch('display', { label: 'Display', selector: 'h1 { }', value: 'none' })], 6, dropped), []); assert.deepEqual(dropped, ['Columns', 'Size', 'L', 'Display']); });
+  test('where it started is the page\'s own value: any one plain keyword, a shadow or a family list as a browser writes it; anything else is left out', () => {
+    assert.equal(one(ch('display', { value: 'none', from: 'table-cell' })).from, 'table-cell'); assert.equal(one(ch('justify-content', { value: 'center', from: 'space-around' })).from, 'space-around');
+    assert.equal(one(ch('box-shadow', { value: 'none', from: 'rgba(0, 0, 0, 0.3) 0px 2px 4px 0px, rgb(255 0 0 / 50%) 0px 0px 0px 1px inset' })).from, 'rgba(0, 0, 0, 0.3) 0px 2px 4px 0px, rgb(255 0 0 / 50%) 0px 0px 0px 1px inset');
+    for (const from of ['none; color: red', '<b>', 'x'.repeat(40), 5, { a: 1 }, '"quoted"']) assert.equal(one(ch('display', { value: 'none', from })).from, null, JSON.stringify(from));
+    assert.equal(one(ch('box-shadow', { value: 'none', from: 'url(x) 0 0 red; }' })).from, null); });
+  test('a font is a list of family names, quoted or plain; nothing that could end its declaration', () => {
+    for (const value of ['"Helvetica Neue", Arial, sans-serif', 'Georgia', "'Acme Sans', system-ui", 'acme-regular, acme-fallback']) assert.equal(one(ch('font-family', { value })).value, value);
+    const dropped = []; for (const value of ['Arial; color: red', 'url(x)', '"Arial', 'Arial, , serif', `${'a'.repeat(201)}`, 'var(--font)', '<b>']) assert.deepEqual(kept([ch('font-family', { label: 'Font', value })], 6, dropped), [], value); assert.equal(dropped.length, 7);
+    assert.equal(one(ch('font-family', { value: 'Georgia', from: '"Acme Sans", sans-serif' })).from, '"Acme Sans", sans-serif'); });
+  test('off and by are kept as on any tuner; one a selector and property; a choice counts toward the cap', () => {
+    const t = one(ch('display', { value: 'none', from: 'block', off: true, by: 'card' })); assert.deepEqual([t.off, t.by, Object.keys(t).pop()], [true, 'card', 'by']);
+    assert.equal(kept([ch('display', { value: 'none' }), ch('display', { value: 'block' }), tn('display')]).length, 1, 'display is no number\'s property');
+    assert.equal(kept([ch('text-align', { value: 'center' }), tn('font-size'), ch('text-transform', { value: 'uppercase' })], 2).length, 2); });
+  // (the review of 4f, should fix 1: "property in TN_CHOICES" is true of what every object has, and the list's check then threw)
+  test('a property every object has is no choice: dropped and named, nothing thrown, with a value, with none, with where it started alone', () => {
+    for (const property of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) for (const more of [{ value: 'x' }, {}, { from: 'x' }, { value: 'x', from: 'y' }]) { const dropped = []; assert.deepEqual(kept([ch(property, { label: 'Odd', ...more })], 6, dropped), [], `${property} ${JSON.stringify(more)}`); assert.deepEqual(dropped, ['Odd']); }
+    assert.deepEqual(kept(JSON.parse('[{"kind":"choice","selector":"h1","property":"__proto__","value":"x"}]')), []); });
+  // (the review of 4f, should fix 2: the same list reads what the model answers, so a model could give today's interface a choice)
+  test('a choice is read only where it is asked for: without { choices: true } the kind is dropped and named, whatever its property', () => {
+    const dropped = []; assert.deepEqual(tunerList([ch('text-transform', { label: 'Case', value: 'uppercase' }), ch('display', { label: 'Display' }), ch('font-size', { label: 'Size', value: 20 }), tn('font-size')], 6, dropped).map((t) => [t.property, t.kind]), [['font-size', undefined]]); assert.deepEqual(dropped, ['Case', 'Display', 'Size']);
+    assert.deepEqual(tunerList([ch('text-transform', { value: 'uppercase' })], 6, [], null, { choices: 'yes' }), [], 'true itself'); assert.equal(kept([ch('text-transform', { value: 'uppercase' })]).length, 1); });
+  test('without the kind a keyword property is not taken, as before', () => { const dropped = []; assert.deepEqual(tunerList([tn('text-transform', { value: 'uppercase' }), tn('display', { kind: 'color', value: 'none' })], 6, dropped), []); assert.equal(dropped.length, 2); });
+});
+

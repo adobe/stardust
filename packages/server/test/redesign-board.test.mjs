@@ -36,6 +36,10 @@ describe('page types', () => {
     assert.equal(c.from, 'context'); assert.deepEqual(c.types.map((x) => [x.name, x.example, x.pages, x.blocks]), [['Landing', '/', ['/'], ['cards', 'hero']], ['Article', '/news/x', ['/news/x', '/news/y'], ['cards', 'quote']]]);
     assert.deepEqual(pageTypesOf({ context: { pageTypes: { Home: '/' } } }).types[0].example, '/'); assert.equal(pageTypesOf({}).from, 'none');
   });
+  test('a page type\'s pages are paths of the site: a file\'s //host/x or /\\host/x is no page, and a type whose example is one is no type', () => {
+    const c = pageTypesOf({ context: { pageTypes: [{ name: 'Elsewhere', example: '//other.example/x' }, { name: 'Back', example: '/\\other.example/x' }, { name: 'Article', example: '/news/x', pages: ['/news/y', '//other.example/y', '/news\\z', '/news//w'] }] } });
+    assert.deepEqual(c.types.map((t) => [t.name, t.example, t.pages]), [['Article', '/news/x', ['/news/x', '/news/y', '/news//w']]]);
+    const t = pageTypesOf({ site: { where: {}, content: [{ path: '//other.example/a' }, { path: '/a' }], templates: { '//other.example/a': 'post', '/a': 'post' } } }); assert.deepEqual(t.types.flatMap((x) => x.pages), ['/a']); });
   test('the site\'s index\'s template column kept in the site\'s map, from the server\'s read and the browser\'s', async () => {
     const get = async (u) => (u.endsWith('/query-index.json?limit=500') ? new Response(JSON.stringify({ data: [{ path: '/', template: 'home' }, { path: '/a', template: '' }] })) : new Response('<div><div class="hero"><div><div>x</div></div></div></div>'));
     const r = await readUsage({ origin: 'https://main--web--acme.aem.page', fetch: get }); assert.deepEqual(r.templates, { '/': 'home' });
@@ -103,8 +107,12 @@ describe('design/site: the site read with no draft', () => {
     await post(ctx, 'design/upload', { url: URL, files: { ...FILES, 'context.json': JSON.stringify({ pageTypes: [{ name: 'Landing', example: '/' }, { name: 'Story <script>x</script>', example: '/news/x', pages: ['/news/y'] }] }) } });
     const c = (await post(ctx, 'design/site', { url: URL })).body; assert.equal(c.pageTypesFrom, 'context'); assert.deepEqual(c.pageTypes.map((x) => [x.name, x.example, x.pages, x.blocks, x.from]), [['Landing', '/', ['/'], ['cards', 'hero'], 'context'], ['Story x', '/news/x', ['/news/x', '/news/y'], ['cards', 'quote'], 'context']]); });
   test('the index kept beside the map says what is known and whether the map is whole; a map older than a day is said', async () => {
-    const rows = CONTENT.map((c) => ({ path: c.path, title: '' })); const ctx = makeCtx({ seed: { 'blockusage2:acme/web': MAP(), 'siteindex:acme/web': { rows, from: 'index', cut: false, at: new Date().toISOString() } } });
+    // (the index as the server's own read keeps it: of the same read as the map, their times equal, and closed: it names every page)
+    const rows = CONTENT.map((c) => ({ path: c.path, title: '' })); const at = new Date().toISOString(); const ctx = makeCtx({ seed: { 'blockusage2:acme/web': MAP({ at }), 'siteindex:acme/web': { rows, from: 'index', cut: false, at, closed: true } } });
     assert.deepEqual({ ...(await post(ctx, 'design/site', { url: URL })).body.pages, at: 0 }, { read: 6, known: 6, from: 'index', whole: true, typed: 6, at: 0, fresh: true });
+    // (an index that does not say it is closed, a browser's or an overlay's, or one of another read than the map's: the same rows, not whole)
+    await ctx.store.put('siteindex:acme/web', { rows, from: 'index', cut: false, at }); assert.deepEqual({ ...(await post(ctx, 'design/site', { url: URL })).body.pages, at: 0 }, { read: 6, known: 6, from: 'index', whole: false, typed: 6, at: 0, fresh: true });
+    await ctx.store.put('siteindex:acme/web', { rows, from: 'index', cut: false, at: new Date(Date.now() - 5000).toISOString(), closed: true }); assert.equal((await post(ctx, 'design/site', { url: URL })).body.pages.whole, false);
     await ctx.store.put('siteindex:acme/web', { rows: [...rows, { path: '/far', title: 'Far' }], from: 'index', cut: false }); const more = (await post(ctx, 'design/site', { url: URL })).body.pages; assert.deepEqual([more.read, more.known, more.whole], [6, 7, false]);
     await ctx.store.put('siteindex:acme/web', { rows, from: 'sitemap', cut: true }); const cut = (await post(ctx, 'design/site', { url: URL })).body.pages; assert.deepEqual([cut.whole, cut.cut, cut.from], [false, true, 'sitemap']);
     await ctx.store.put('blockusage2:acme/web', MAP({ at: new Date(Date.now() - 2 * 86400e3).toISOString() })); const old = (await post(ctx, 'design/site', { url: URL })).body; assert.deepEqual([old.mapped, old.pages.fresh, old.pageTypes.length], [true, false, 5], 'what is kept is still given'); });

@@ -328,7 +328,7 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await shot(long.p, 'chip-long-names');
       // the toolbar dragged over the chip's place and away again: the chip gives way and comes back with it, with no other draw
       const grip = await long.p.evaluate(() => {
-        const r = document.getElementById('stardust-host').shadowRoot.querySelector('.bar .lg').getBoundingClientRect();
+        const r = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar [data-n="mark"]').getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       });
       const clear = async (what) => {

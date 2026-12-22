@@ -13,9 +13,9 @@
 (() => { if (window.__slBridge) return; window.__slBridge = true; let port = null; const open = new Set(); let ping = null;
   // Chrome stops the background's service worker after ~30 s without incoming messages, even mid-fetch (a model reply thinks for longer): ping it while a request is open
   const keepAlive = () => { if (ping) return; ping = setInterval(() => { if (!open.size) { clearInterval(ping); ping = null; return; } try { port?.postMessage({ ping: true }); } catch {} }, 20000); };
-  const connect = () => { port = chrome.runtime.connect({ name: 'stardust-live' }); port.onMessage.addListener((m) => { if (m.done) open.delete(m.id); window.postMessage({ __sl: 'res', ...m }, '*'); });
-    // if it is stopped anyway, every open request fails instead of waiting forever
-    port.onDisconnect.addListener(() => { void chrome.runtime.lastError; port = null; for (const id of open) window.postMessage({ __sl: 'res', id, done: true, error: 'Lost the connection to Stardust. Try again.' }, '*'); open.clear(); }); };
+  const connect = () => { const p = chrome.runtime.connect({ name: 'stardust-live' }); port = p; p.onMessage.addListener((m) => { if (m.done) open.delete(m.id); window.postMessage({ __sl: 'res', ...m }, '*'); });
+    // if it is stopped anyway, every open request fails instead of waiting forever (a port let go before, whose end is reported late, ends nothing of the one in hand)
+    p.onDisconnect.addListener(() => { void chrome.runtime.lastError; if (port !== p) return; port = null; for (const id of open) window.postMessage({ __sl: 'res', id, done: true, error: 'Lost the connection to Stardust. Try again.' }, '*'); open.clear(); }); };
   // a page the browser brings back from its own cache (Back, Forward) comes with a port the browser closed while the page was away,
   // and nothing here was told: the port is let go, so the next message connects again, and what was open fails instead of waiting forever
   window.addEventListener('pageshow', (e) => { if (!e.persisted || !port) return; try { port.disconnect(); } catch {} port = null; for (const id of open) window.postMessage({ __sl: 'res', id, done: true, error: 'Lost the connection to Stardust. Try again.' }, '*'); open.clear(); });

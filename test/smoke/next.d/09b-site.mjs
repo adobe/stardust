@@ -87,6 +87,12 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
   }, null, 'the site was not drawn');
   const toast = (p) => p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap')?.textContent || '');
   const inHost = (p, sel) => p.locator(`#stardust-host ${sel}`);
+  // the toolbar's line (window.__slNext.bar: its words, its one button's label) and its button
+  const line = (p) => p.evaluate(() => {
+    const b = window.__slNext.bar();
+    return { words: b.words, button: b.button, tip: document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar .nx-say-w').title };
+  });
+  const lineButton = (p) => inHost(p, '.nx-bar .nx-say-b');
   // a press that says what could not be pressed (a step's line is the error's first line)
   const press = (loc, what) => loc.click({ timeout: T(8) }).catch((e) => {
     throw new Error(`${what} could not be pressed: ${String(e.message).split('\n').slice(0, 12).join(' / ').slice(0, 700)}`);
@@ -142,15 +148,9 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(s.find.length === F.missing.length + F.broken.length, `what could not be found: ${s.find.length} rows for ${F.missing.length + F.broken.length}`);
       // the design system itself was not read: the standing line, with the one action; and nothing is said in a toast
       must(s.standing?.key === 'no-source' && s.standing.words === 'Stardust cannot read this site’s repository.' && s.standing.buttons.join() === 'Add a design folder', `the standing line: ${JSON.stringify(s.standing)}`);
-      // (the line stands in the top bar's gap: after the state, before what the bar holds at its right, over nothing of the board)
-      const line = await A.p.evaluate(() => {
-        const box = (x) => {
-          const r = x.getBoundingClientRect();
-          return { l: r.left, r: r.right, t: r.top, b: r.bottom };
-        };
-        return { line: box(document.querySelector('.nx-site-line')), state: box(document.querySelector('.sl-cv-bar .nx-state')), pick: box(document.querySelector('.sl-cv-bar .nx-site-pick')), bar: box(document.querySelector('.sl-cv-bar')) };
-      });
-      must(await A.p.locator('.nx-site-line button').isVisible() && line.line.l > line.state.r && line.line.r < line.pick.l && line.line.b <= line.bar.b + 1, `the standing line is not in the top bar's gap: ${JSON.stringify(line)}`);
+      // (it stands on the toolbar's line: the short words, the whole sentence in its tooltip, the one action as its button)
+      const L = await line(A.p);
+      must(s.standing.short === 'Repository not read' && L.words === 'Repository not read' && L.button === 'Add a design folder' && L.tip === s.standing.words, `the toolbar's line: ${JSON.stringify(L)}`);
       must(!(await toast(A.p)), `a toast: ${await toast(A.p)}`);
       // the map first, by the read that looks at the navigation and the footer (keep), then the site, then the foundation, kept
       // for a day (keep); the map is whole by the server's own word; no route of a draft
@@ -295,13 +295,13 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(s.card.says === 'Stardust follows Acme, uploaded for this site: 2 tokens, 1 block contracts.', `what Stardust follows: ${s.card.says}`);
       await until(A.p, () => /from the tokens/.test(window.__slNext.site().groups.find((g) => g.key === 'colours')?.count || ''), null, 'the card does not say what came from the tokens');
       must(await A.p.evaluate(() => /from the design folder$/.test(window.__slSystem.state.nodes[0].name)), 'the root’s label does not name the design folder');
-      must(!(await A.p.locator('.nx-site-line').count()), 'the standing line is still on the board');
+      must((await line(A.p)).button === null && !/Repository|design/i.test((await line(A.p)).words), `the standing line is still on the toolbar: ${JSON.stringify(await line(A.p))}`);
       await shot(A.p, 'card-uploaded');
       // removed: the line is back
       await inHost(A.p, '.nx-sitecard [data-site="remove"]').click();
       await until(A.p, () => window.__slNext.site().standing?.key === 'no-source' && /removed/.test(window.__slNext.site().card?.said || ''), null, 'the upload was not removed');
       // (uploaded again, for the steps after: a draft then starts as a copy of it, with tokens to change)
-      const [again] = await Promise.all([A.p.waitForEvent('filechooser'), A.p.locator('.nx-site-line button').click()]);
+      const [again] = await Promise.all([A.p.waitForEvent('filechooser'), lineButton(A.p).click()]);
       await again.setFiles(path.join(folder, 'design'));
       await until(A.p, () => window.__slNext.site().standing === null, null, 'the standing line’s button did not upload the folder');
       // (what the upload answered is on the card, which is in sight: it is said in no toast)
@@ -313,7 +313,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await A.p.keyboard.press('Escape');
       must(await A.p.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.menu .nx-vnone')].length) === 0, 'a menu is open');
       // versions as found: one sentence
-      await press(inHost(A.p, '.bar .views'), 'versions, as found');
+      await press(inHost(A.p, '.nx-bar button[data-n="versions"]'), 'versions, as found');
       await until(A.p, () => document.getElementById('stardust-host').shadowRoot.querySelector('.menu .nx-vnone')?.textContent === 'As found: nothing to go back to yet', null, '"versions" as found');
       await A.p.keyboard.press('Escape');
       // a second draft, started by a request above the toolbar: a copy of the folder that was uploaded
@@ -324,7 +324,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await until(A.p, () => window.__slNext.where().state === 'Draft of the system · 1 change', null, 'the state does not count the change');
       must((await cssIn(A.p)).every((n) => n > 0), `a frame without the draft's CSS: ${(await cssIn(A.p)).join()}`);
       // versions: newest first, the open one with no button
-      await press(inHost(A.p, '.bar .views'), 'versions, with a draft');
+      await press(inHost(A.p, '.nx-bar button[data-n="versions"]'), 'versions, with a draft');
       await until(A.p, () => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.menu .nx-vrow').length === 2, null, 'the versions are not listed');
       const rows = await A.p.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.menu .nx-vrow')].map((r) => `${r.querySelector('.vn').textContent}${r.querySelector('.nx-vback') ? ' +' : ''}`));
       must(rows.join('|') === 'Version 2 · open|Version 1 +', `the versions: ${rows.join('|')}`);
@@ -352,17 +352,20 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       clean(A.problems, 'a draft’s versions');
     });
 
-    await step('a draft that is gone: a standing card on the site, not a toast, and the site as found under it', async () => {
+    await step('a draft that is gone: said on the toolbar’s line, not in a toast, and the site as found is drawn', async () => {
       const B = await tab();
       await open(B.p, '/acme/home?sl-system=ds_gonegone1');
-      await until(B.p, () => !!window.__slNext.site()?.stand && window.__slNext.site().groups.length > 0, null, 'no standing card for a draft that is gone');
+      await until(B.p, () => !!window.__slNext.site()?.stand && window.__slNext.site().groups.length > 0, null, 'a draft that is gone is not said');
       const s = await said(B.p);
-      must(s.stand.words === 'That redesign is not there any more.' && s.stand.button === 'See the site as found', `the standing card: ${JSON.stringify(s.stand)}`);
-      must(s.state === 'found' && s.types.length === 2, 'the site is not drawn as found under the card');
+      must(s.stand.words === 'That redesign is not there any more.' && s.stand.button === 'See the site as found', `what is said of the draft: ${JSON.stringify(s.stand)}`);
+      must(s.state === 'found' && s.types.length === 2, 'the site is not drawn as found');
       must(!(await toast(B.p)), `a toast: ${await toast(B.p)}`);
       await shot(B.p, 'draft-gone');
-      await B.p.locator('.nx-stand button').click();
-      must(!(await B.p.locator('.nx-stand').count()) && await B.p.evaluate(() => location.search) === '?sl-system', 'the card’s button did not leave the site as found');
+      const G = await line(B.p);
+      must(G.words === 'That redesign is gone' && G.button === 'See the site as found' && G.tip === 'That redesign is not there any more.', `the toolbar's line: ${JSON.stringify(G)}`);
+      await lineButton(B.p).click();
+      await until(B.p, () => window.__slNext.site().stand === null, null, 'the line’s button did not let the gone draft go');
+      must((await line(B.p)).words !== 'That redesign is gone' && await B.p.evaluate(() => location.search) === '?sl-system', 'the line’s button did not leave the site as found');
       clean(B.problems, 'a draft that is gone');
       await B.ctx.close();
     });
@@ -396,7 +399,9 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       must(L?.key === 'refused' && /^The site's design system could not be read to start from: GitHub does not accept/.test(L.words) && !/Or start from nothing/.test(L.words) && L.buttons.join() === 'Start from nothing', `the standing line: ${JSON.stringify(L)}`);
       must(!(await toast(B.p)), `a toast: ${await toast(B.p)}`);
       await shot(B.p, 'refused');
-      await press(B.p.locator('.nx-site-line button', { hasText: 'Start from nothing' }), 'Start from nothing');
+      const R = await line(B.p);
+      must(R.words === 'Design system not read' && R.button === 'Start from nothing' && R.tip === L.words, `the toolbar's line: ${JSON.stringify(R)}`);
+      await press(lineButton(B.p), 'Start from nothing');
       await until(B.p, () => !!window.__slNext.site().draft, null, 'Start from nothing started no draft');
       await B.p.waitForFunction(() => /^Nothing changed/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap')?.textContent || ''), null, { timeout: T(20) }).catch(() => {});
       must((await drafts(B.p)).length === n0 + 1 && B.asks.length === 1 && B.asks[0].text === 'a calmer blue for links', `the request did not go on: ${JSON.stringify(B.asks)}`);
@@ -414,10 +419,10 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
         document.querySelector('main').style.minHeight = '2400px';
         scrollTo(0, 300);
       });
-      const board = (what = '') => B.p.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.move().moving && window.__slNext.move().mounted, null, { timeout: T(30) }).catch(async () => {
-        throw new Error(`the page’s board did not come${what}: ${JSON.stringify(await B.p.evaluate(() => ({ where: window.__slNext.where().view, move: window.__slNext.move(), search: location.search, state: history.state, site: !!window.__slNext.site() })).catch(() => null))}`);
+      const board = (what = '') => B.p.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.step().moving && window.__slNext.step().mounted, null, { timeout: T(30) }).catch(async () => {
+        throw new Error(`the page’s board did not come${what}: ${JSON.stringify(await B.p.evaluate(() => ({ where: window.__slNext.where().view, move: window.__slNext.step(), search: location.search, state: history.state, site: !!window.__slNext.site() })).catch(() => null))}`);
       });
-      const held = () => B.p.evaluate(() => ({ frames: document.querySelectorAll('iframe').length, nodes: document.querySelectorAll('.sl-bd-node').length, body: document.body.children.length, head: document.head.children.length, mark: window.__mark, site: document.querySelectorAll('.nx-site-line, .nx-site-area, .nx-site-menu, .nx-stand, .sl-sys').length }));
+      const held = () => B.p.evaluate(() => ({ frames: document.querySelectorAll('iframe').length, nodes: document.querySelectorAll('.sl-bd-node').length, body: document.body.children.length, head: document.head.children.length, mark: window.__mark, site: document.querySelectorAll('.nx-site-area, .nx-site-menu, .sl-sys').length }));
       await B.p.keyboard.press('b');
       await board();
       const w0 = await where(B.p);
@@ -450,7 +455,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await board(' (after Forward)');
       await B.p.keyboard.press('b');
       await until(B.p, () => window.__slNext.where().view === 'full', null, 'the page did not come back');
-      const end = await B.p.evaluate(() => ({ mark: window.__mark, y: scrollY, left: document.querySelectorAll('iframe, .sl-bd-node, .sl-cv-stage, .sl-cv-bar, .nx-site-line, .nx-site-area, #sl-cv-css, #sl-nx-css').length, loads: performance.getEntriesByType('navigation').length }));
+      const end = await B.p.evaluate(() => ({ mark: window.__mark, y: scrollY, left: document.querySelectorAll('iframe, .sl-bd-node, .sl-cv-stage, .sl-cv-bar, .nx-site-area, .nx-site-menu, #sl-cv-css, #sl-nx-css').length, loads: performance.getEntriesByType('navigation').length }));
       must(end.mark === 'kept' && end.loads === 1, 'the page was loaded on the way');
       must(end.y === 300, `the page is at ${end.y}, it was at 300`);
       must(end.left === 0, `${end.left} things of a board are left in the page`);
@@ -458,13 +463,13 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     });
 
-    await step('from full size by what was the menu’s Design system row; Open on a page type’s frame goes into its page: this page in place, another by a load', async () => {
+    await step('from full size by the mark’s menu’s Design system row; Open on a page type’s frame goes into its page: this page in place, another by a load', async () => {
       const B = await tab();
       await open(B.p, '/acme/home');
       await B.p.evaluate(() => {
         window.__mark = 'kept';
       });
-      await inHost(B.p, '.bar .more').click();
+      await inHost(B.p, '.nx-bar button[data-n="mark"]').click();
       await inHost(B.p, '.menu [data-a="design"]').click();
       await drawn(B.p);
       must(!(await inHost(B.p, '.npdlg').count()), 'the Design system window opened');
@@ -476,7 +481,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
         await B.p.locator('.sl-bd-tools button[data-t="open"]').click();
       };
       await open1('Home');
-      await until(B.p, () => window.__slNext.where().view === 'board' && window.__slNext.move().mounted && !window.__slNext.site(), null, 'the page’s board did not come in place');
+      await until(B.p, () => window.__slNext.where().view === 'board' && window.__slNext.step().mounted && !window.__slNext.site(), null, 'the page’s board did not come in place');
       must(await B.p.evaluate(() => window.__mark === 'kept' && location.search === '?sl-variants'), 'this page’s board came by a load, or the address did not follow');
       // back out to the site, then into another page: a load of its board's address
       await B.p.locator('.sl-cv-bar .crumbs a').first().click();
@@ -507,18 +512,19 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     });
 
-    await step('what a board cannot draw is said on the board: a block this page does not have, a page with nothing to draw a board from', async () => {
+    await step('what a board cannot draw is said on the toolbar’s line, with its one button: a block this page does not have, a page with nothing to draw a board from', async () => {
       const B = await tab();
       await open(B.p, '/acme/home?sl-component=no-such-block');
-      await until(B.p, () => !!document.querySelector('.nx-stand'), null, 'no standing card for a block this page does not have');
-      must((await B.p.locator('.nx-stand p').textContent()) === 'No “no-such-block” on this page.' && (await B.p.locator('.nx-stand button').textContent()) === 'Back to the site', 'the card’s words or its button');
+      await until(B.p, () => window.__slNext.bar().words === 'No “no-such-block” on this page.', null, 'a block this page does not have is not said on the toolbar’s line');
+      must((await line(B.p)).button === 'Back to the site', `the line's button: ${JSON.stringify(await line(B.p))}`);
       must(!(await toast(B.p)), `a toast: ${await toast(B.p)}`);
       await shot(B.p, 'stand-block');
-      await Promise.all([B.p.waitForURL(`${MINE}/acme/home?sl-system`, { timeout: T(20) }), B.p.locator('.nx-stand button').click()]);
+      await Promise.all([B.p.waitForURL(`${MINE}/acme/home?sl-system`, { timeout: T(20) }), lineButton(B.p).click()]);
       await B.ctx.route('**/acme/empty*', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"><title>Empty</title></head><body><p>Nothing here.</p></body></html>' }));
       await open(B.p, '/acme/empty?sl-component=hero');
-      await until(B.p, () => !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-stand'), null, 'no standing card on a page with nothing to draw a board from');
-      must(/^This page has no content to draw a canvas from/.test(await inHost(B.p, '.nx-stand p').textContent()) && (await inHost(B.p, '.nx-stand button').textContent()) === 'Try again', 'the card’s words or its button');
+      await until(B.p, () => window.__slNext.bar().words === 'Nothing to draw a board from', null, 'a page with nothing to draw a board from is not said on the toolbar’s line');
+      const N = await line(B.p);
+      must(/^This page has no content to draw a canvas from/.test(N.tip) && N.button === 'Try again', `the toolbar's line: ${JSON.stringify(N)}`);
       must(!(await toast(B.p)), `a toast: ${await toast(B.p)}`);
       clean(B.problems, 'what a board cannot draw');
       await B.ctx.close();
@@ -547,7 +553,7 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
           count: document.querySelector('.sl-cv-bar .count')?.textContent || '',
           root: window.__slSystem.state.nodes[0],
           names: window.__slSystem.state.nodes.filter((n) => n.kind === 'ptype').map((n) => n.name).join('|'),
-          mine: document.querySelectorAll('.nx-fd, .nx-site-area, .nx-site-line, .nx-site-pick, .nx-state').length,
+          mine: document.querySelectorAll('.nx-fd, .nx-site-area, .nx-site-pick, .nx-state').length,
           next: !!window.__slNext,
         }));
         must(t.back && /Redesign/.test(t.crumbs) && /make the brand red deeper for/.test(t.crumbs), `${what}: today’s crumbs: ${t.crumbs}`);
