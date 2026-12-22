@@ -41,7 +41,10 @@ In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and 
   `:root`, then the stylesheets it adds. A page or block drawn with the draft gets that CSS after its own.
 
 Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, versions), `design/draft/new { name, from?, empty? }`,
-`design/draft/change`, `design/draft/restore { id, version }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`design/draft/change`, `design/draft/restore { id, version, base? }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`base` is the draft's version as the caller saw it. When it is given and the draft is at another version, nothing is written and the
+answer is 409 with `{ error, version }`, the draft's version, for the caller to read the draft and ask again. Without it the route is
+as it was.
 
 ## The board
 
@@ -210,7 +213,10 @@ any draft; the site's documents are never written.
 
 When the draft is right, someone with GitHub access to the site pushes it (`packages/server/src/push.mjs`, `site-write.mjs` `writeDesign`,
 the routes `design/draft/push/plan`, `design/draft/pushed` and `design/draft/prompt`): from the Design system dialog ("Push to a design
-branch") or the project's board (the system node's tool).
+branch") or the project's board (the system node's tool). The plan takes an optional `base`, the draft's version as the caller saw it
+(`design/draft/push/plan { id, base? }`): when the draft is at another version nothing is planned, so nothing is written, and the
+answer is 409 with `{ error, version }`. Without it the plan is of the draft as it is. `design/draft/pushed`, the record of a push
+already written, takes none.
 
 - **Who**: the server's own access check (the site's memory: push access to the site's repository, checked with GitHub with the token the
   extension sends); without it the plan is refused in plain words. Everyone on the site sees the prompt.

@@ -2217,8 +2217,9 @@ it", with a line in the card ("Undo also takes off what was made after it: other
 whose change is off names what was made since ("Redo takes off what was made since: …") (`nxSysMoves`). It is named after it on
 the toolbar's line ("Taken back: brand #ffffff → #eeeeee, and 1 made after it: other #123456 → #abcdef"). A press that would
 take other changes with it runs only from the card that named them, as it stands: Command-Z, and a card drawn before the draft
-moved, stop and say so. The server takes no base with `design/draft/restore`: between the read and the restore another
-person's change can still slip in, and is then off the draft with its card saying so.
+moved, stop and say so. The server takes a base with `design/draft/restore` (`base`, the version the caller saw: when the
+draft is at another, 409 with `{ error, version }` and nothing written). The overlay does not send it yet: until it does,
+between the read and the restore another person's change can still slip in, and is then off the draft with its card saying so.
 
 **The state after the address** (`nxSysState`, a part on `where`): "Draft of the system · 2 changes · 1 to look at" (the changes
 the draft holds; what the coverage found, in today's words). `nxCovLines(c)` gives the coverage as one line and a list, for the
