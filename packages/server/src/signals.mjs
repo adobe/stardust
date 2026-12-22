@@ -52,8 +52,9 @@ const FILE = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov)(\?|#|$)|\/media_[0-9a
 const sum = (vs) => vs.reduce((a, v) => a + v.w, 0);
 const r2 = (x) => pct(x) / 100;
 // Shares that add to their whole: each row's weight over the total, to four places; what the rounding leaves over goes to the largest, so
-// the parts of a bar, of a pie or of a column of the flow add to exactly 1. A row of no weight is left out. (key: the share's name)
-const wholeOf = (rows, total, key = 'share') => { const out = rows.filter((r) => r.w > 0).map(({ w, ...r }) => ({ ...r, [key]: +(w / total).toFixed(4) })); if (!out.length) return out;
+// the parts of a bar, of a pie or of a column of the flow add to exactly 1. A row of no weight is left out, and one whose share rounds to 0
+// (under 0.005% of the whole): what it weighed goes to the largest with the rest. Never a row of 0. (key: the share's name)
+const wholeOf = (rows, total, key = 'share') => { const out = rows.filter((r) => r.w > 0).map(({ w, ...r }) => ({ ...r, [key]: +(w / total).toFixed(4) })).filter((r) => r[key] > 0); if (!out.length) return out;
   const off = +(1 - out.reduce((a, r) => a + r[key], 0)).toFixed(4); if (off) { const top = out.reduce((a, r) => (r[key] > a[key] ? r : a)); top[key] = +(top[key] + off).toFixed(4); } return out; };
 const ranked = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 // The page's own blocks with what the visits say of each, in the page's order (placed views). Only a block with a reading of its own is
@@ -187,7 +188,8 @@ export function dataViewOf(d, source = {}) {
   const facts = { views: Math.round(views), days: numIn(f.days, 0, 3650), sampled: Math.round(sampled), bounce: shareOf(f.bounce) ?? 0, devices: DEVICES.map((device) => ({ device, share: shareOf(devs.find((x) => x?.device === device)?.share) })) , ...(shareOf(f.unplaced) != null ? { unplaced: shareOf(f.unplaced) } : {}), ...(shareOf(f.unseen) != null ? { unseen: shareOf(f.unseen) } : {}) };
   const links = (Array.isArray(d.flow?.links) ? d.flow.links : []).slice(0, 80).map((l) => ({ source: clip(l?.source, 120), target: clip(l?.target, 120), value: shareOf(l?.value) })).filter((l) => l.source && l.target && l.value);
   // (the whole paths of the flow, when the view has them and they add to their whole; else none, and the chart is drawn from the links)
-  const given = Array.isArray(d.flow?.paths) ? d.flow.paths.slice(0, 240) : []; const paths = given.map((x) => ({ from: clip(x?.from, 120), did: clip(x?.did, 120), to: x?.to == null ? null : clip(x.to, 120), value: shareOf(x?.value), ...(clip(x?.by, 120) ? { by: clip(x.by, 120) } : {}) })).filter((x) => x.from && x.did && x.value);
+  // (a row of 0, which a view made before wholeOf left them out can hold, goes by itself; any other row that does not hold drops the paths)
+  const given = (Array.isArray(d.flow?.paths) ? d.flow.paths.slice(0, 240) : []).filter((x) => x?.value !== 0); const paths = given.map((x) => ({ from: clip(x?.from, 120), did: clip(x?.did, 120), to: x?.to == null ? null : clip(x.to, 120), value: shareOf(x?.value), ...(clip(x?.by, 120) ? { by: clip(x.by, 120) } : {}) })).filter((x) => x.from && x.did && x.value);
   const flow = { nodes: [...new Set(links.flatMap((l) => [l.source, l.target]))], links, ...(paths.length && paths.length === given.length && near1(paths, 'value') ? { paths } : {}) };
   // what visits do and where they come from: as given when they add to their whole; a view made before it had them is filled in from its
   // links, when the links account for the visits (nine in ten or more: what they left out, each under 0.5%, is the rest)

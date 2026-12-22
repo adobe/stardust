@@ -107,8 +107,13 @@ const tagJson = (all, tag) => { const m = String(all).match(new RegExp(`<${tag}>
 const said = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const given = (v, ok) => typeof v === 'number' && Number.isFinite(v) && ok.has(String(v));
 const UNITS = ['%', 'views', 'visits', 's', ''];
-export function figureOf(j, ok) { if (!j || !given(j.value, ok)) return null; const label = said(j.label, 80); if (!label) return null;
-  return { value: j.value, unit: UNITS.includes(j.unit) ? j.unit : '', label, ...(said(j.of, 80) ? { of: said(j.of, 80) } : {}), ...(given(j.days, ok) && j.days > 0 ? { days: j.days } : {}), ...(given(j.sampled, ok) && j.sampled > 0 ? { sampled: j.sampled } : {}) }; }
+// With "%" the value kept is the percentage, always (the overlay draws it as it is). The model is asked for a share as its percentage and
+// sometimes copies the tool's share (0.62): told the numbers as the tools wrote them (own), a value of 1 or less that is a tool's own number
+// is written as its percentage (62), unless it is the percentage of a share a tool wrote (0.8 of 0.008, 1 of 0.012): that one is what was asked.
+const written = (texts) => new Set(texts.flatMap((s) => [...String(s).matchAll(/\d+(?:\.\d+)?/g)].map((m) => String(Number(m[0])))));
+const asPct = (v, own) => { const k = String(v); return v > 0 && v <= 1 && !!own?.has(k) && ![...own].some((x) => +x > 0 && +x <= 1 && (String(Math.round(+x * 100)) === k || (+x * 100).toFixed(1) === k)) ? +(v * 100).toFixed(2) : v; };
+export function figureOf(j, ok, own = null) { if (!j || !given(j.value, ok)) return null; const label = said(j.label, 80); if (!label) return null;
+  return { value: j.unit === '%' ? asPct(j.value, own) : j.value, unit: UNITS.includes(j.unit) ? j.unit : '', label, ...(said(j.of, 80) ? { of: said(j.of, 80) } : {}), ...(given(j.days, ok) && j.days > 0 ? { days: j.days } : {}), ...(given(j.sampled, ok) && j.sampled > 0 ? { sampled: j.sampled } : {}) }; }
 export function sharesOf(j, ok) { if (!j || !['bar', 'pie', 'ruler'].includes(j.kind) || !Array.isArray(j.parts)) return null; const ruler = j.kind === 'ruler';
   const parts = j.parts.slice(0, ruler ? 24 : 12).map((x) => ({ label: said(x?.label, 60), share: x?.share, ...(ruler && x?.most != null ? { most: x.most } : {}) }));
   if (!parts.length || parts.length < j.parts.length || parts.some((x) => !x.label || !given(x.share, ok) || x.share < 0 || x.share > 1 || ('most' in x && (!given(x.most, ok) || x.most < x.share || x.most > 1)))) return null;
@@ -116,12 +121,18 @@ export function sharesOf(j, ok) { if (!j || !['bar', 'pie', 'ruler'].includes(j.
   return { kind: j.kind, ...(said(j.of, 80) ? { of: said(j.of, 80) } : {}), parts }; }
 // What "this page" is where no read section by section is kept: the page's data view (signals.mjs dataView, kept when the signals or a
 // run read it), all its visits read together; or what an audiences skill sized. Else null (the tool says the page has not been read).
+// Kept small, since it rides every later turn of the question: every block keeps its place, its reach and its clicks; the 12 blocks clicked
+// most also say the 2 things clicked most in them and their 2 largest kinds of clicks that go nowhere; a block's numbers per device are
+// left out (the page's devices are in its facts).
 export function hereOfData(d, issues = []) { if (!d || typeof d !== 'object') return null; const read = 'all its visits, read together (not read section by section on one device yet)';
   if (Array.isArray(d.audiences)) return { read, facts: { views: d.facts?.views ?? null, sampled: d.facts?.sampled ?? null, ...(d.facts?.didNothing != null ? { didNothing: d.facts.didNothing } : {}) },
     audiences: d.audiences.slice(0, 12).map((a) => ({ label: a.label, share: a.share, sampled: a.sampled, ...(a.didNothing != null ? { didNothing: a.didNothing } : {}), ...(a.goalRate != null ? { goalRate: a.goalRate } : {}) })), issues };
   const f = d.facts; if (!f || f.views == null || !Array.isArray(d.sections)) return null;
+  const named = new Set(d.sections.slice(0, 24).map((x, i) => [i, x.clicked || 0]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 12).map(([i]) => i));
   return { read, facts: { views: f.views, days: f.days ?? null, sampled: f.sampled, bounce: f.bounce, devices: f.devices, ...(f.does ? { does: f.does } : {}), ...(f.channels ? { channels: f.channels } : {}) },
-    sections: d.sections.map((x, i) => ({ n: i + 1, block: x.block, ...(x.text ? { heading: x.text } : {}), reach: x.saw, ...(x.most != null ? { reachAtMost: x.most } : {}), clicks: x.clicked, ...(x.devices ? { devices: x.devices } : {}), ...(x.targets ? { clicked: x.targets } : {}), ...(x.dead ? { clicksThatGoNowhere: x.dead.map(({ part, share }) => ({ part, share })) } : {}) })), issues }; }
+    sections: d.sections.slice(0, 24).map((x, i) => ({ n: i + 1, block: x.block, ...(x.text ? { heading: said(x.text, 60) } : {}), reach: x.saw, ...(x.most != null ? { reachAtMost: x.most } : {}), clicks: x.clicked,
+      ...(named.has(i) && x.targets?.length ? { clicked: x.targets.slice(0, 2).map((t) => ({ ...(t.to ? { to: said(t.to, 80) } : {}), ...(t.text ? { text: said(t.text, 40) } : {}), share: t.share })) } : {}),
+      ...(named.has(i) && x.dead?.length ? { clicksThatGoNowhere: x.dead.slice(0, 2).map(({ part, share }) => ({ part, share })) } : {}) })), issues }; }
 
 // stream: {type:'tool', label} · {type:'progress', done, total} · {type:'thinking'} · then {type:'answer', note, unchecked, figure?, shares?}
 export async function* optelAgent(ctx, { url, given = false, domain, path, hourly, text, thread, here }) {
@@ -136,7 +147,7 @@ export async function* optelAgent(ctx, { url, given = false, domain, path, hourl
     const calls = m.content.filter((b) => b.type === 'tool_use');
     if (!calls.length) { const all = m.content.map((b) => b.text || '').join(''); const suggest = suggestions((all.match(/<suggest>([\s\S]*?)<\/suggest>/) || [])[1]); const out = all.replace(/<(suggest|figure|shares)>[\s\S]*?<\/\1>/g, ''); const note = (out.match(/<note>([\s\S]*?)<\/note>/) || [])[1]?.trim() || out.trim();
       // (the pictures: only from what the tools returned, seen[0] being the thread)
-      const tools = allowed(seen.slice(1)); const figure = figureOf(tagJson(all, 'figure'), tools); const shares = sharesOf(tagJson(all, 'shares'), tools);
+      const tools = allowed(seen.slice(1)); const figure = figureOf(tagJson(all, 'figure'), tools, written(seen.slice(1))); const shares = sharesOf(tagJson(all, 'shares'), tools);
       yield { type: 'answer', note, suggest, unchecked: unchecked(note, allowed(seen)), ...(figure ? { figure } : {}), ...(shares ? { shares } : {}) }; return; }
     const results = [];
     for (const c of calls) {

@@ -34,9 +34,19 @@ describe('an answer to one number carries that number', () => {
   test('the figure a tool returned, with what it counts, its days and its sample; the note is the note alone', async () => {
     const { answer } = await ask(`<note>About 8,200 views in 30 days.</note>\n${FIGURE}`); assert.equal(answer.type, 'answer'); assert.equal(answer.note, 'About 8,200 views in 30 days.');
     assert.deepEqual(answer.figure, { value: 8200, unit: 'views', label: 'views of this page', days: 30, sampled: 164 }); assert.ok(!('shares' in answer)); assert.deepEqual(answer.unchecked, []); });
-  test('a share is given as its percentage, or as the tool wrote it', async () => {
-    assert.deepEqual((await ask('<note>62% leave.</note><figure>{"value":62,"unit":"%","label":"visits that leave without a click","of":"visits"}</figure>')).answer.figure, { value: 62, unit: '%', label: 'visits that leave without a click', of: 'visits' });
-    assert.equal((await ask('<note>62% leave.</note><figure>{"value":0.62,"unit":"%","label":"leave"}</figure>')).answer.figure.value, 0.62); });
+  test('with "%" the value is the percentage, always: a share copied as the tool wrote it is written as its percentage', async () => {
+    const fig = async (j, here) => (await ask(`<note>x</note><figure>${JSON.stringify({ label: 'visits that leave without a click', unit: '%', ...j })}</figure>`, here ? { here } : {})).answer.figure;
+    assert.deepEqual(await fig({ value: 62, of: 'visits' }), { value: 62, unit: '%', label: 'visits that leave without a click', of: 'visits' });
+    assert.equal((await fig({ value: 0.62 })).value, 62, 'the tool\'s 0.62, copied'); assert.equal((await fig({ value: 0.71 })).value, 71);
+    // a rate under 1%: the tool's 0.008 written as its percentage stays 0.8 (never 80); copied as 0.008 it is 0.8 too
+    const rare = { facts: { views: 8200, clickRate: 0.008, searchShare: 0.012, bounce: 0.62 }, sections: [{ n: 1, block: 'hero', reach: 1, clicks: 0.1234 }] };
+    assert.equal((await fig({ value: 0.8 }, rare)).value, 0.8); assert.equal((await fig({ value: 0.008 }, rare)).value, 0.8); assert.equal((await fig({ value: 0.1234 }, rare)).value, 12.34);
+    // 1 is the percentage of the tool's 0.012, though the tools also wrote a 1 (a section's place): it stays 1
+    assert.equal((await fig({ value: 1 }, rare)).value, 1);
+    // where no share of the tools rounds to 1%, a 1 is the tool's whole (a reach of 1): 100
+    assert.equal((await fig({ value: 1 })).value, 100);
+    // other units are never touched
+    assert.equal((await ask('<note>x</note><figure>{"value":0.62,"unit":"","label":"leave"}</figure>')).answer.figure.value, 0.62); });
   test('with no note tag the tags never show in the words', async () => { const { answer } = await ask(`About 8,200 views. ${FIGURE} <suggest>How to fix?</suggest>`); assert.equal(answer.note, 'About 8,200 views.'); assert.equal(answer.figure.value, 8200); assert.deepEqual(answer.suggest, ['How to fix?']); });
   test('an answer without a figure is as it was', async () => { const { answer } = await ask('<note>About 8,200 views.</note>'); assert.deepEqual(answer, { type: 'answer', note: 'About 8,200 views.', suggest: [], unchecked: [] }); });
 });
@@ -50,7 +60,10 @@ describe('a figure no tool returned is not kept', () => {
     assert.deepEqual((await ask('<note>x</note><figure>{"value":8200,"unit":"clicks","label":"views","days":90,"sampled":999,"of":"  the   page "}</figure>')).answer.figure, { value: 8200, unit: '', label: 'views', of: 'the page' }); });
   test('the pure checks: figureOf', () => { const ok = new Set(['8200', '30', '0.62', '62']);
     assert.equal(figureOf(null, ok), null); assert.equal(figureOf({ value: NaN, label: 'x' }, ok), null); assert.equal(figureOf({ value: 8201, label: 'x' }, ok), null);
-    assert.deepEqual(figureOf({ value: 62, unit: '%', label: 'x'.repeat(200) }, ok), { value: 62, unit: '%', label: 'x'.repeat(80) }); });
+    assert.deepEqual(figureOf({ value: 62, unit: '%', label: 'x'.repeat(200) }, ok), { value: 62, unit: '%', label: 'x'.repeat(80) });
+    // (the third argument: the tools' numbers as they wrote them, apart from the roundings and percentages the check also lets through)
+    const own = new Set(['8200', '30', '0.62']); assert.equal(figureOf({ value: 0.62, unit: '%', label: 'x' }, ok, own).value, 62); assert.equal(figureOf({ value: 62, unit: '%', label: 'x' }, ok, own).value, 62);
+    assert.equal(figureOf({ value: 0.62, unit: 's', label: 'x' }, ok, own).value, 0.62); assert.equal(figureOf({ value: 0.62, unit: '%', label: 'x' }, ok).value, 0.62, 'not told what the tools wrote: as given'); });
 });
 
 describe('an open question carries how the whole divides', () => {
@@ -115,6 +128,20 @@ describe('this page from the data view (hereOfData)', () => {
     const d = { facts: { views: 900, days: 30, sampled: 40, bounce: 0.5, devices: [{ device: 'mobile', share: 0.6 }, { device: 'desktop', share: 0.4 }] }, sections: [{ block: 'hero', saw: 1, clicked: 0.2 }, { block: 'cards', text: 'Three ways', saw: 0.3, most: 0.4, clicked: 0.1, dead: [{ part: 'picture', selector: '.a img', share: 0.45, views: 0.1 }] }, { block: 'faq', saw: null, clicked: 0.05 }] };
     const h = hereOfData(d, [{ status: 'red', title: 'x' }]); assert.deepEqual(h.facts, d.facts); assert.deepEqual(h.issues, [{ status: 'red', title: 'x' }]);
     assert.deepEqual(h.sections, [{ n: 1, block: 'hero', reach: 1, clicks: 0.2 }, { n: 2, block: 'cards', heading: 'Three ways', reach: 0.3, reachAtMost: 0.4, clicks: 0.1, clicksThatGoNowhere: [{ part: 'picture', share: 0.45 }] }, { n: 3, block: 'faq', reach: null, clicks: 0.05 }]); });
+  test('it stays small: every block keeps its reach and clicks; the 12 blocks clicked most say the 2 things clicked most and their clicks that go nowhere; no numbers per device a block', () => {
+    const dev = (saw, clicked) => ({ mobile: { saw, clicked, sampled: 48 }, desktop: { saw, clicked, sampled: 72 } });
+    const d = { facts: { views: 12000, days: 30, sampled: 120, bounce: 0.4, devices: [{ device: 'mobile', share: 0.4 }, { device: 'desktop', share: 0.6 }], does: [{ key: 'left', share: 0.4 }, { key: 'went', share: 0.6 }], channels: [{ name: 'Google search', share: 1 }] },
+      sections: Array.from({ length: 24 }, (_, i) => ({ block: `block-${i}`, at: i, text: `Heading number ${i} of the page`, selector: `main .block-${i}`, saw: +(1 - i / 30).toFixed(2), most: 1, clicked: +((i % 6) / 20).toFixed(2), devices: dev(0.5, 0.1),
+        targets: Array.from({ length: 4 }, (_, k) => ({ to: `/section-${i}/a-rather-long-path-${k}`, text: `Link ${k} of block ${i}`, share: 0.03 })), dead: Array.from({ length: 3 }, (_, k) => ({ part: 'picture', selector: `.block-${i} img:nth-child(${k})`, share: 0.2, views: 0.01 })) })) };
+    const h = hereOfData(d, []); const size = JSON.stringify(h).length; assert.ok(size < 6500, `${size} characters`); // (about the most it can be: 24 blocks, each with a range, 12 with both details: 6,167 characters, where it was 16,615)
+    assert.deepEqual(h.sections.map((x) => [x.n, x.block, x.reach, x.clicks]), d.sections.map((x, i) => [i + 1, x.block, x.saw, x.clicked]), 'every block, top to bottom, with its reach and clicks');
+    assert.ok(h.sections.every((x) => !('devices' in x))); assert.deepEqual(h.facts.devices, d.facts.devices, 'the page\'s devices are in its facts');
+    const named = h.sections.filter((x) => x.clicked); assert.equal(named.length, 12); assert.ok(named.every((x) => x.clicked.length === 2)); assert.deepEqual(named[0].clicked[0], { to: '/section-3/a-rather-long-path-0', text: 'Link 0 of block 3', share: 0.03 });
+    assert.ok(Math.min(...named.map((x) => x.clicks)) >= Math.max(...h.sections.filter((x) => !x.clicked).map((x) => x.clicks)), 'the blocks clicked most'); assert.ok(named.every((x) => x.clicksThatGoNowhere.length === 2)); assert.ok(h.sections.every((x) => !!x.clicked === !!x.clicksThatGoNowhere));
+    assert.ok(!('clicked' in hereOfData({ facts: { views: 9, sampled: 9 }, sections: [{ block: 'hero', saw: 1, clicked: 0, targets: [{ to: '/a', share: 0.01 }] }] }).sections[0]), 'a block nobody clicked names nothing');
+    // a long heading and a long address are cut
+    const long = hereOfData({ facts: { views: 9, sampled: 9 }, sections: [{ block: 'hero', text: 'x'.repeat(200), saw: 1, clicked: 0.5, targets: [{ to: `/${'a'.repeat(300)}`, text: 'y'.repeat(80), share: 0.5 }] }] });
+    assert.equal(long.sections[0].heading.length, 60); assert.equal(long.sections[0].clicked[0].to.length, 80); assert.equal(long.sections[0].clicked[0].text.length, 40); });
   test('what an audiences skill sized; nothing kept, or something that is no view: null', () => {
     const a = hereOfData({ audiences: [{ label: 'Regulars', share: 0.4, sampled: 30, didNothing: 0.2, topClicks: [] }], facts: { views: 500, sampled: 60 } }); assert.deepEqual(a.audiences, [{ label: 'Regulars', share: 0.4, sampled: 30, didNothing: 0.2 }]); assert.equal(a.facts.views, 500);
     for (const bad of [null, undefined, 'x', {}, { facts: {} }, { facts: { views: 3 } }]) assert.equal(hereOfData(bad), null); });

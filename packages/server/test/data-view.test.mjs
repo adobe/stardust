@@ -108,6 +108,14 @@ describe('the data view\'s parts add to their whole', () => {
     assert.deepEqual(d.flow.paths.find((x) => x.did === 'left without a click'), { from: 'from Bing search', did: 'left without a click', to: null, by: 'Bing search', value: 0.2409 }, 'a visit that left went nowhere');
     // a path's names are the links' own, so both charts name the same things
     const nodes = new Set(d.flow.nodes); for (const x of d.flow.paths.filter((y) => y.value >= 0.01)) for (const name of [x.from, x.did, x.to].filter(Boolean)) assert.ok(nodes.has(name), name); });
+  test('a part whose share rounds to 0 is left out, never a row of 0: the rest still adds to its whole; kept from a browser, the paths stay', () => {
+    // 200 visits of weight 10,000 that leave, and one of weight 1 that clicks through, from somewhere else
+    const d = dataView(packOf([...times(200, () => visit([], { w: 10000 })), visit([['.cards a', '/loans/fixed']], { w: 1, from: SRC[6] })], { domain: 'www.example.com', path: '/loans', days: 30 }), { page: index });
+    assert.deepEqual(d.facts.does, [{ key: 'left', share: 1 }]); assert.deepEqual(d.facts.channels, [{ name: 'Google search', share: 1 }]); assert.deepEqual(d.flow.paths, [{ from: 'from Google search', did: 'left without a click', to: null, by: 'Google search', value: 1 }]);
+    const kept = dataViewOf(JSON.parse(JSON.stringify(d)), {}); assert.deepEqual(kept.flow.paths, d.flow.paths); assert.deepEqual(kept.facts.does, d.facts.does); assert.deepEqual(kept.facts.channels, d.facts.channels);
+    // a view made before this, with rows of 0: the rows go, the paths stay (a row out of range still drops them whole: the test below)
+    const older = JSON.parse(JSON.stringify(d)); older.flow.paths.push({ from: 'from other sources', did: 'clicked in cards', to: 'to /loans/fixed', by: 'other sources', value: 0 }); older.facts.does.push({ key: 'went', share: 0 }); older.facts.channels.push({ name: 'other sources', share: 0 });
+    const k2 = dataViewOf(older, {}); assert.deepEqual(k2.flow.paths, d.flow.paths); assert.deepEqual(k2.facts.does, d.facts.does); assert.deepEqual(k2.facts.channels, d.facts.channels); });
   test('the links are what they were', () => { const d = dataView(pack(), { page: index }); const { paths, ...flow } = d.flow; assert.deepEqual(Object.keys(flow), ['nodes', 'links']); assert.equal(d.flow.links[0].value, 0.3613); assert.deepEqual(Object.keys(d.flow.links[0]), ['source', 'target', 'value']); });
   test('no visits: no part is made up', () => { const d = dataView(packOf([], { domain: 'www.example.com', path: '/loans', days: 30 }), { page: index }); assert.ok(!('does' in d.facts)); assert.ok(!('channels' in d.facts)); assert.ok(!('paths' in d.flow)); assert.deepEqual(d.flow.links, []); });
   test('a block\'s most clicked things: a link by where it goes, with its words on the page, 4 at most', () => {
