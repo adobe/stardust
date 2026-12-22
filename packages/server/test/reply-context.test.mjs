@@ -87,6 +87,31 @@ describe('a repair of a change that took the place of others', () => {
   });
 });
 
+// the reply in parts: what was done in a few words (<did>), beside the title and the note
+describe('<did>: what was done, in a few words', () => {
+  const did = (e) => e.did; const LONG = `${'Each card now stretches when the pointer is over it.'} ${Array.from({ length: 21 }, (_, i) => `more${i + 1}`).join(' ')}.`; // 10 words, then 21
+  test('the one call is asked for it after the title and before the note, to be left out when nothing changed', async () => { const llm = stubLlm(answer()); await reply(fresh(llm));
+    assert.match(sys(llm), /<\/title>\\n<did>what you did, 2 to 6 words, a verb first, no full stop \(e\.g\. Made the heading bolder\); omit when you changed nothing<\/did>\\n<note>/); });
+  test('it is kept on the entry of the change, its full stop gone; an answer without it has none', async () => {
+    const { last, result } = await reply(fresh(stubLlm(answer('<did>Stretched the cards on hover.</did>')))); assert.equal(did(last), 'Stretched the cards on hover'); assert.equal(did(result.entry), 'Stretched the cards on hover');
+    assert.equal(last.text, 'Each card now stretches on hover.', 'the note is the note still'); assert.ok(!('did' in (await reply(fresh(stubLlm(answer())))).last)); });
+  test('no patch in the answer: nothing was done, nothing is kept of it', async () => { const { last } = await reply(fresh(stubLlm(answer('<did>Stretched the cards</did>', null)))); assert.equal(last.proposal, undefined); assert.ok(!('did' in last)); });
+  test('a repair\'s answer takes the first one\'s place whole: its own did, and the values measured on the first change are gone', async () => {
+    const llm = stubLlm(`<did>Stretched the cards</did>\n<note>${LONG}</note>\n<patch>${JSON.stringify(PATCH)}</patch>`); const ctx = fresh(llm); const first = await reply(ctx);
+    assert.equal(first.last.did, 'Stretched the cards'); assert.equal(first.last.over, 31); assert.equal(first.last.text, 'Each card now stretches when the pointer is over it.');
+    const kept = await post(ctx, 'proposal/values', { threadId: 't_1', entryId: first.last.id, proposalId: first.last.proposal.id, lines: ['Grow\u00a00 → 1'] }); assert.equal(kept.status, 200);
+    llm.messages.stream = (p) => { llm.calls.requests.push(p); const a = answer('<did>Stretched the cards with a transition</did>'); return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: a } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; };
+    const { t } = await reply(ctx, { text: undefined, repair: { entryId: first.last.id, findings: ['the transition is not in effect'] } }); const e = t.entries.find((x) => x.id === first.last.id);
+    assert.equal(e.did, 'Stretched the cards with a transition'); assert.ok(!('values' in e), 'they were measured on the change that is gone'); assert.ok(!('over' in e)); assert.equal(e.text, 'Each card now stretches on hover.');
+    const late = await post(ctx, 'proposal/values', { threadId: 't_1', entryId: e.id, proposalId: first.last.proposal.id, lines: ['Grow\u00a00 → 1'] }); assert.equal(late.status, 409, 'lines that come late for the first change are refused'); });
+  test('a repair that makes no change leaves no did behind', async () => {
+    const llm = stubLlm(answer('<did>Stretched the cards</did>')); const ctx = fresh(llm); const first = await reply(ctx); assert.equal(first.last.did, 'Stretched the cards');
+    llm.messages.stream = (p) => { llm.calls.requests.push(p); const a = '<note>Which cards should stretch?</note>'; return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: a } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; };
+    const { t } = await reply(ctx, { text: undefined, repair: { entryId: first.last.id, findings: ['the transition is not in effect'] } }); const e = t.entries.find((x) => x.id === first.last.id);
+    assert.equal(e.proposal, undefined); assert.ok(!('did' in e)); assert.equal(e.text, 'Which cards should stretch?'); });
+  test('parseParts reads the part', () => { assert.equal(parseParts('<title>Card hover</title><did>Stretched the cards</did><note>x</note>').did, 'Stretched the cards'); assert.equal(parseParts('<note>x</note>').did, null); });
+});
+
 describe('a reply: the page\'s code and the inventory', () => {
   const map = (more = {}) => ({ outline: '1. section', near: [{ selector: 'main > div:nth-of-type(2)', html: '<div class="cards"></div>' }], css: '.elastic-router__item { transition: flex-grow 0.3s; }',
     scripts: [{ block: 'elastic-router', js: 'export default function decorate(block) { /* router */ }' }], have: { css: [{ section: 'section 2 (content-grid)' }, { section: 'section 3 (elastic-router)', cut: true }], noScript: ['hero'] }, ...more });

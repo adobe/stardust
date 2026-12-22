@@ -10,12 +10,23 @@
  * governing permissions and limitations under the License.
  */
 // The smoke test's server: the open-source Node host with a fixed fake model, so the design agent's steps run with no key, nothing
-// billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger; the short calls around it
+// billed and the same answer every time. Stardust's reply makes the hero heading semibold and larger (one request has an answer of its own,
+// with a note that runs long: REPLY_LONG); the short calls around it
 // (suggestions, tuners, the thread's memory, a version's name) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
 
-export const REPLY = '<title>Hero heading weight</title>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+// (the reply in parts: a title, what was done in a few words, the note, the patch)
+export const REPLY = '<title>Hero heading weight</title>\n<did>Made the heading bolder</did>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+// A second answer, only for a request that holds the words ASK_LONG ("Say it in many words", say): a change of its own (the heading at
+// weight 300) whose note runs to 31 words in two sentences, 8 then 23. The server holds a page's note to 20 words in whole sentences, so
+// the entry's text is the first sentence and its `over` is 31. Every other request gets REPLY, as before.
+export const ASK_LONG = 'in many words';
+export const REPLY_LONG = '<title>Lighter hero heading</title>\n<did>Made the heading lighter</did>\n<note>Made the hero heading lighter, at weight 300. The size stays as it was, so the line keeps its place on the page, and only the letters\u2019 stroke is thinner now.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 300; }"}]}</patch>';
+// what the designer asked now, as the reply's request says it to the model ("Designer now says: …", its first line)
+const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
+  return (/^Designer now says: (.*)$/m.exec(t) || [])[1] || ''; };
+const replyTo = (req) => (saidNow(req).toLowerCase().includes(ASK_LONG) ? REPLY_LONG : REPLY);
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
@@ -25,15 +36,15 @@ const short = (system) => { const s = JSON.stringify(system || '');
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
   return 'Bolder hero'; };
 export const fake = { providers: { claude: { via: 'fake' } }, messages: {
-  stream: () => ({ async* [Symbol.asyncIterator]() {
+  stream: (req) => ({ async* [Symbol.asyncIterator]() { const reply = replyTo(req);
       yield { type: 'message_start', message: { model: 'fake', usage } };
       // its working text first, in pieces cut anywhere (inside words), as a model streams it
       yield { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } };
       for (let i = 0; i < THINKING.length; i += 7) yield { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: THINKING.slice(i, i + 7) } };
       yield { type: 'content_block_stop', index: 0 }; yield { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } };
-      for (let i = 0; i < REPLY.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: REPLY.slice(i, i + 40) } };
+      for (let i = 0; i < reply.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: reply.slice(i, i + 40) } };
       yield { type: 'content_block_stop', index: 1 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
-    finalMessage: async () => message(REPLY) }),
+    finalMessage: async () => message(replyTo(req)) }),
   create: async (req) => message(short(req.system)) } };
 
 export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
