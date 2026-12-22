@@ -14,7 +14,7 @@
 // tested against it; then the runs "Do these" starts, each named by the action's own words.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionsOf, splitOf, runsOf, blockSaid } from '../src/define.mjs';
+import { actionsOf, splitOf, runsOf, blockSaid, sourcesOf } from '../src/define.mjs';
 import { readInput, decide } from '../src/intake.mjs';
 import { requestName } from '../src/designer.mjs';
 import { packOf } from '../src/optel-pack.mjs';
@@ -118,6 +118,19 @@ describe('the routes', () => {
     const kept = await memoryIntents(ctx); assert.deepEqual(kept.filter((i) => i.status === 'chosen').map((i) => i.says).sort(), [stop.does, 'Open with the programme for people coming from the ad.'].sort());
     assert.ok((await post(ctx, 'define/actions', {})).body.actions.filter((x) => x.chosen).length === 2, 'asked for: marked so, still there');
     assert.equal((await post(ctx, 'define/do', { ticked: [] })).status, 400); assert.equal(PID.length > 0, true); });
+  test('define/actions names what the findings rest on: the sources, each with how many findings it gave', async () => {
+    const ctx = await seeded(); const first = (await post(ctx, 'define/actions', {})).body; const all = (await post(ctx, 'findings', {})).body.findings;
+    assert.deepEqual(first.sources.map((x) => [x.kind, x.label]), [['optel', 'Usage data']]); assert.equal(first.sources[0].n, all.length, 'every finding of the page is counted, whatever read it'); assert.ok(first.actions.length >= 2, 'the rest of the answer is as it was');
+    assert.deepEqual(Object.keys(first).sort(), ['actions', 'declined', 'sources', 'traffic']); });
+});
+describe('the sources of a page\'s findings', () => {
+  const f = (kind, more = {}, n = 1) => Array.from({ length: n }, (_, i) => ({ id: `f_${kind}${i}`, source: { kind, ...more }, kind: 'friction', says: 'x', strength: 'measured' }));
+  test('one row for each: usage data whatever read it, the person\'s notes, an audit; a file and a skill each by its own name; the newest day', () => {
+    const list = [...f('optel', { id: 'www.example.com/loans', at: '2026-11-02' }, 3), ...f('optel', { id: 'optel-friction', at: '2026-11-09' }, 2), ...f('words', { id: 'notes', at: '2026-11-03' }), ...f('attachment', { id: 'made-up-brief.docx', at: '2026-11-04' }, 2), ...f('attachment', { id: 'a-survey.csv' }),
+      ...f('skill', { id: 'audiences', label: 'Audiences', at: '2026-11-05' }), ...f('audit', { id: 'a11y' }), ...f('outcome', { id: 'probe1', at: '2026-11-06' })];
+    assert.deepEqual(sourcesOf(list), [{ kind: 'optel', label: 'Usage data', at: '2026-11-09', n: 5 }, { kind: 'skill', label: 'Audiences', at: '2026-11-05', n: 1, id: 'audiences' }, { kind: 'attachment', label: 'a-survey.csv', at: '', n: 1, id: 'a-survey.csv' },
+      { kind: 'attachment', label: 'made-up-brief.docx', at: '2026-11-04', n: 2, id: 'made-up-brief.docx' }, { kind: 'words', label: 'Your notes', at: '2026-11-03', n: 1 }, { kind: 'audit', label: 'An audit', at: '', n: 1 }, { kind: 'outcome', label: 'Measured outcomes', at: '2026-11-06', n: 1 }]); });
+  test('nothing, or a finding with no source or one that is not a source: no row', () => { assert.deepEqual(sourcesOf([]), []); assert.deepEqual(sourcesOf(undefined), []); assert.deepEqual(sourcesOf([null, { id: 'f_x' }, { source: { kind: 'rumour' } }]), []); });
 });
 describe('a page\'s open issues among its suggested actions', () => {
   test('define/actions lists an open issue with the move it suggests and the block its section holds; a resolved one, or one that is working, is not listed', async () => {
