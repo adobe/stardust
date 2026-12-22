@@ -693,11 +693,21 @@ export default async function toolbar({ browser, page, $, step, problems, before
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
     const blur = () => page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host')?.shadowRoot.activeElement?.blur(); });
-    const loaded = async () => { await page.waitForLoadState('load'); await tags(page); await $('.nx-bar').waitFor({ timeout: T(15) }); await blur(); };
+    // the view arrived: by a load, as today (the overlay is added again), or in place, once out and in is there (the document
+    // is the same one: the mark set after the last arrival is still on its window, and a move under way has ended)
+    const loaded = async () => {
+      await page.waitForLoadState('load');
+      const same = await page.evaluate(() => window.__nxBarSame === 1).catch(() => false);
+      if (!same) await tags(page);
+      await $('.nx-bar').waitFor({ timeout: T(15) });
+      await page.waitForFunction(() => !window.__slNext.step || !window.__slNext.step().moving, null, { timeout: T(15) });
+      await page.evaluate(() => { window.__nxBarSame = 1; });
+      await blur();
+    };
     try {
       await page.goto(`${API}/blocks`);
       await loaded();
-      // D from the page: the page's board, with its Usage data panel (a load, as today)
+      // D from the page: the page's board, with its Usage data panel (a load, as today; in place once out and in is there)
       await page.keyboard.press('d');
       await page.waitForURL(/sl-variants/, { timeout: T(15) });
       await loaded();
@@ -722,7 +732,7 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await lit('used', !first, 'a press on "as it is used" did not switch the panel');
       await place('used').click();
       await lit('used', first, 'a second press on "as it is used" did not switch the panel back');
-      // B: back to the page (a load), and from the page to its board again, in place
+      // B: back to the page (a load, or in place), and from the page to its board again, in place
       await page.keyboard.press('b');
       await page.waitForURL((u) => !/sl-variants/.test(u.href), { timeout: T(15) });
       await loaded();
