@@ -33,6 +33,10 @@ describe('the quick edit\'s instructions', () => {
     assert.deepEqual([q[1], q[2], q[4]], [t[1], t[2], t[5]], 'selectors; colour, framing, units and ranges; the JSON answer');
     assert.match(q[0], /^You pick the hand controls \(tuners\) a designer gets on one part of a web page they have just selected\. They have asked for nothing yet/); assert.match(q[0], /At most 6, the most likely first; three good ones are better than six\./);
     assert.equal(q[3], 'When nothing on this part can be tuned by hand, answer {"tuners":[],"none":"one short sentence saying why, for the designer"}.');
+    // (the review of 4e: the reused rules speak of a request and a change; the quick edit's own paragraph says how to read them with neither)
+    assert.match(q[0], /Here there is no request and no change\. Where the rules below say "when the request is about" colour, a photo's framing or motion, read "when the part is" one:/);
+    assert.match(q[0], /Where they say to use the selectors of the change's own rules, use the selectors of the CSS given/); assert.match(q[0], /Where they say the change sets the frame's clipping, nothing sets it here:/); assert.match(q[0], /A why says what the part is \("a heading is tuned by its size first"\), never what a request was about\.$/);
+    assert.match(q[2], /when the request is about colour/, 'the rules themselves are as they were: the first paragraph says how to read them');
     assert.doesNotMatch(QUICK_SYSTEM, /Choose from the request|When the designer asked only for tuners/, 'nothing of the request\'s own paragraphs'); });
 });
 
@@ -45,6 +49,13 @@ describe('tune/offer', () => {
     assert.match(said, /^The page: /); assert.match(said, /The part the designer selected: Hero · heading/); assert.match(said, /Reach: every ev-hero block on the site/); assert.match(said, /The part \(\.ev-hero h1\):\n```html\n<h1>Attend in person<\/h1>/); assert.match(said, /CSS that applies to it now:\n```css\n\.ev-hero h1 \{ font-size: 64px/);
     assert.doesNotMatch(said, /Designer's request|Stardust's note|patch ops/, 'no request, no note, no ops');
     assert.equal(await ctx.store.get(THREADS_KEY), null, 'no thread, no entry'); assert.deepEqual(ctx.store.puts.filter((k) => !/^(siteguard|usage|modeluse)/.test(k)), [], 'nothing is stored'); });
+  // (the review of 4f, should fix 2: with the switch off this was the one way today's interface could meet a choice)
+  test('a model\'s answer never carries a choice: the quick edit\'s and the tuner step\'s drop the kind, and the tuner step names it', async () => {
+    const CASE = { kind: 'choice', label: 'Case', selector: '.ev-hero h1', property: 'text-transform', value: 'uppercase' }; const answer = JSON.stringify({ tuners: [CASE, SIZE, { kind: 'choice', label: 'Display', selector: '.ev-hero', property: 'display' }] });
+    const q = await offer(makeCtx({ llm: llm(answer) })); assert.deepEqual([q.body.from, props(q), q.body.tuners.some((t) => t.kind === 'choice')], ['model', ['font-size'], false]);
+    const only = await offer(makeCtx({ llm: llm(JSON.stringify({ tuners: [CASE] })) })); assert.deepEqual([only.body.tuners, only.body.tunote], [[], QUICK_NONE]);
+    const t = await tunersFor(makeCtx({ llm: llm(answer) }), { text: 'make the title shout', note: '', ops: [], target: { selector: '.ev-hero h1', html: '<h1>x</h1>' } }); assert.deepEqual(t.tuners.map((x) => [x.property, x.kind]), [['font-size', undefined]]); assert.equal(t.tunote, 'No tuner for Case, Display: not a number or a colour.');
+    const none = await tunersFor(makeCtx({ llm: llm(JSON.stringify({ tuners: [CASE] })) }), { text: 'x', note: '', ops: [], target: { selector: 'h1', html: '<h1>x</h1>' } }); assert.deepEqual([none.tuners, none.tunote], [[], 'No tuner for Case: not a number or a colour.']); });
   test('what is sent is cut as the tuner step cuts it; a part with no selector, or one that is no selector, is refused before any call', async () => {
     const seen = []; const ctx = makeCtx({ llm: llm(JSON.stringify({ tuners: [SIZE] }), seen) }); await offer(ctx, { part: 'p'.repeat(400), html: `<h1>${'x'.repeat(20000)}</h1>`, css: `h1 { color: red; }${' '.repeat(9000)}` });
     const said = seen[0].messages[0].content; assert.equal(/selected: (p+)/.exec(said)[1].length, 200); assert.ok(said.length < 200 + 8000 + 4000 + 400);
