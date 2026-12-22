@@ -106,7 +106,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
     const sb = document.querySelector('.sl-cv-stage').getBoundingClientRect();
     const r = document.getElementById('stardust-host').shadowRoot;
     const pn = r.querySelector('.nx-panel.open')?.getBoundingClientRect() || null;
-    const left = document.querySelector('.sl-cv-nav:not(.shut)')?.getBoundingClientRect() || null;
+    const left = document.querySelector('.sl-cv-nav:not(.shut), .nx-nav:not(.shut)')?.getBoundingClientRect() || null;
     const props = document.querySelector('.sl-cv-props:not(.shut)')?.getBoundingClientRect() || null;
     const ns = [...document.querySelectorAll('.sl-bd-node')].map((n) => ({ id: n.dataset.id, b: n.getBoundingClientRect() }));
     const over = (b, c) => !!c && b.right > c.left && b.left < c.right && b.bottom > c.top && b.top < c.bottom;
@@ -133,13 +133,18 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await panelOn(p);
       g = await seen(p);
       if (!g.panel || g.panel.top !== 58 || g.under.length || g.out.length || !g.fit || g.pct < 18) throw new Error(`with the conversation open: ${j(g)}`);
-      // both panels: the left one (Usage data, until step 7) and the conversation
-      await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      // both panels: the navigator on the left (today's Usage data panel is not built since the signals on boards: the top
+      // bar's left button is the navigator's) and the conversation. next.d/07c-signals-boards.mjs holds Fit beside the
+      // signals, 640 px wide
+      if (await p.locator('.sl-pg-panel.sl-cv-nav, .sl-pg-acts').count()) throw new Error("a page's board built today's Usage data panel");
+      const navWas = await p.locator('.nx-nav:not(.shut)').count();
+      if (!navWas) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      await p.locator('.nx-nav:not(.shut)').waitFor({ timeout: T(8) });
       await p.waitForTimeout(500);
       g = await seen(p);
       if (g.under.length || g.out.length || !g.fit || g.pct < 18) throw new Error(`with both panels open: ${j(g)}`);
+      if (!navWas) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
       // a board too wide for the room stops at 18%, its first frames in sight
-      await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
       await board(p, '/blocks?sl-variants', 5);
       await panelOn(p);
       await p.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click();

@@ -36,7 +36,7 @@ import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, i
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE, toolsOf, foundPart, whichPart, POINT_SAYS } from './intake.mjs';
 import { moveOf, moveSays, MAX_MOVES } from './moves.mjs';
-import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf, siteFindingsId, siteActionsOf, siteSplitOf, siteRunsOf } from './define.mjs';
+import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf, siteFindingsId, siteActionsOf, siteSplitOf, siteRunsOf, blockActionsOf, blockSplitOf, blockRunsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
@@ -1713,6 +1713,49 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(sid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
         await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
       return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
+    // At a block's reach ({ block: <name> }: the new interface's signals on a block's board, NEXT.md step 7): the findings kept for the
+    // block across the site (block:<site>:<block>, block-evidence.mjs), each of the block's own a suggested action that fixes the block
+    // on every page that uses it: one side, no audience. evidence: what its read covered, in the server's own numbers and words (how
+    // many pages, their views together, how much was read, or why nothing was). define/do keeps the ticked ones as chosen intents of
+    // the block and answers one run: one request on the block's board.
+    if (body.block != null) {
+      // (a name as a string, as long as a block's name can be: an array or true is no name)
+      const block = typeof body.block === 'string' ? body.block : '';
+      if (!site || block.length > 61 || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
+      const at = blockAt(site, block);
+      const [findings, intents, read] = await Promise.all([mem.findings(at.pid).catch(() => []), mem.intents(at.pid).catch(() => []), ctx.store.get(at.pages).catch(() => null)]);
+      const actions = blockActionsOf(findings, { bid: at.pid, block, intents });
+      if (route === 'define/actions') {
+        const own = findings.filter((f) => f.where?.block === block);
+        const pages = Array.isArray(read?.pages) ? read.pages : [];
+        const views = pages.reduce((n, p) => n + (Number.isFinite(read?.views?.[p]) ? read.views[p] : 0), 0);
+        const hours = read?.at && Number.isInteger(read.window?.hours) ? read.window.hours : null;
+        // (days: how much was read, as the read's own sentence counts it: whole days from two days up)
+        // (with no read kept, the pages and the views are not known: null, never a zero)
+        const evidence = { pages: read?.at ? pages.length : null, views: read?.at ? views : null, hours, days: hours != null && hours >= 48 ? Math.round(hours / 24) : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
+        return ok({ block, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(own), evidence });
+      }
+      const byId = new Map(actions.map((a) => [a.id, a]));
+      const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => {
+        const a = byId.get(String(t.id));
+        const says = plainWords(clip(t.says, 600), 600);
+        return { ...a, says: says || a.does };
+      });
+      const split = blockSplitOf(ticked, block);
+      if (route === 'define/split') return ok({ split });
+      if (!ticked.length) return err('Tick what to do first.');
+      const have = new Set(findings.map((f) => f.id));
+      const kept = [];
+      for (const a of ticked) {
+        const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12);
+        const it = intentOf({ id: a.id, says: a.says, reach: 'block', where: { site, block }, rests: r, source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+        if (it.error || checkIntent(it, findings).length) continue;
+        await mem.saveIntent(at.pid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+        await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] });
+        kept.push(it.id);
+      }
+      return ok({ split, chosen: kept, runs: blockRunsOf(ticked, block).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) });
+    }
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
     const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
