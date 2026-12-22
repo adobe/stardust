@@ -7847,6 +7847,9 @@ ${FD_CSS}
     // press outside it; the references opened for the ask at a part close on Escape before the part is let go
     window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || forwardedOut) return; const x = NX.ask.el?._nx; if (x?.menu()) { e.preventDefault(); e.stopPropagation(); x.shut(true); } else if (XR.card?._nx && S.gal?.forId === XC.id) { e.preventDefault(); e.stopPropagation(); galleryClose(); } }, true);
     window.addEventListener('pointerdown', (e) => { const x = NX.ask.el?._nx; if (x?.menu() && !x.inList(e.composedPath())) x.shut(); }, true);
+    // a double-click in the ask is the field's (it selects the word under it): today's listener, which lets the part go on a
+    // double-click anywhere, does not hear it (the window hears it first)
+    window.addEventListener('dblclick', (e) => { const el = NX.ask.el; if (el && e.composedPath().includes(el)) e.stopPropagation(); }, true);
     // shift held over a second part (after onMove, which names the part under the pointer); the key alone shows and hides it too
     document.addEventListener('mousemove', (e) => { if (XR.card || NX.ask.over) nxAskOver(e.shiftKey); }, true);
     for (const ty of ['keydown', 'keyup']) window.addEventListener(ty, (e) => { if (e.key === 'Shift' && (XR.card || NX.ask.over)) nxAskOver(ty === 'keydown'); }, true);

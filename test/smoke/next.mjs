@@ -369,6 +369,15 @@ async function demo(browser, { off, out }) {
           await page.keyboard.press('Escape'); a = await settled('bar', 'that card closed'); if (a.words !== 'Ask Stardust, or point at a part') throw new Error(`with no question the ask says ${JSON.stringify(a.words)}`); }
         finally { off(); await page.unroute(`${API}/api/ask/route`); } });
 
+      // A double-click on a word typed in the ask at a part selects the word: the ask stays, with its words (today's rule lets the part
+      // go on a double-click anywhere; the page keeps it: a double-click beside the part still lets it go)
+      await step('a double-click on a typed word keeps the ask and the words', async () => {
+        await page.mouse.move(720, 40); await settled('bar', 'at rest'); await choose(page.locator('.features article:nth-of-type(3) p'), 'a part chosen');
+        const ta = $('.nx-ask[data-at="part"] textarea'); await ta.fill('hello world'); const b = await ta.boundingBox(); await page.mouse.dblclick(b.x + 14, b.y + b.height / 2); await page.waitForTimeout(300);
+        const a = await settled('part', 'a double-click on a word typed at a part'); const picked = await ta.evaluate((t) => t.value.slice(t.selectionStart, t.selectionEnd));
+        if (a.text !== 'hello world' || picked !== 'hello') throw new Error(`after the double-click the ask holds ${JSON.stringify(a.text)}, selected ${JSON.stringify(picked)}`);
+        const m = await page.locator('main').boundingBox(); await page.mouse.dblclick(m.x + m.width - 6, m.y + 6); await settled('bar', 'a double-click on the page'); });
+
       // On a block's board a request is a comment, and its card takes the ask. A frame's Ask tool and the Ask menu's choices are about
       // the frame: the open card closes, the ask is above the toolbar with the cursor (and the choice's first words), and what is sent
       // from it is a new request on that frame, never one more request on the comment whose card was open
