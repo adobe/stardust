@@ -12751,7 +12751,7 @@ ${FD_CSS}
   // reads it, with no draft and nothing set up. It is today's system board with another root: the root is the site's design system
   // as read (its foundations on one card), its descendants one page for each page type and the site's blocks. CV.system is 'site'
   // while the site is as found and a draft's id while one is open; sysDraft() is the id or null, and RP.d is the draft or null.
-  // The first change made there starts a draft by itself (nxSiteAsk, nxDraftStart) and the same board is then drawn with it.
+  // The first change made there starts a draft by itself (nxSiteAsk, nxSiteDraft) and the same board is then drawn with it.
   // What step 9's spike found decides the rest (docs/NEXT.md, "Step 9's spike"):
   //   the map is asked for before the foundation (design/foundation with no map reads the site's pages on the server)
   //   taking the board down sets the count of frames loading to zero, stops the old frames' timers and tells their waits that the
@@ -13797,7 +13797,7 @@ ${FD_CSS}
   // could not be read, nothing starts: the standing line says why, with "Use another token" and "Start from nothing" (o.empty).
   // Then the board is drawn with the draft, in place: the address, the project, the root kept under its new id, the arrangement
   // people made carried to the draft's board with one save, every frame given the draft's CSS. True when a draft is open
-  async function nxDraftStart(text, o = {}) {
+  async function nxSiteDraft(text, o = {}) {
     const K = nxSt();
     if (sysDraft()) return true;
     if (!CV.on || !CV.system || !K.up || forwardedOut) return false;
@@ -13848,7 +13848,7 @@ ${FD_CSS}
       return { error: 'not an Edge Delivery site' };
     }
     if (!sysDraft()) {
-      const ok = await nxDraftStart(words, o);
+      const ok = await nxSiteDraft(words, o);
       if (!ok) return { error: 'no draft' };
     }
     const about = item ? `\n\nAbout the ${item.what} ${item.name}${item.name === item.value ? '' : ` (${item.value})`}${item.path ? `, the token ${item.path}` : item.css ? `, ${item.css}` : ''}${item.from === 'css' ? ', read from the site’s CSS' : ''}.` : '';

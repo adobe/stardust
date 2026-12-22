@@ -1006,7 +1006,8 @@ index with two templates, a navigation and a footer, one stylesheet; `window.__S
 site, and what the server asks of the site is answered by the same server). Twelve steps: the site as found; the foundations;
 an item and the first change; the site's menu; the root's card and the upload; a draft's versions; a draft that is gone; a
 design system that could not be read; out and in ten times; into a page; a host that is not Edge Delivery; what a board cannot
-draw; the switch off and a phone.
+draw; the switch off and a phone. Three checks of `05a-where.mjs` follow: on a page's board the site's name is a way now (a link to
+`?sl-system`), where it was drawn and no way.
 
 #### Step 9's spike: what it costs to draw the site with no draft (22 December 2026)
 
