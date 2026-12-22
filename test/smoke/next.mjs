@@ -22,12 +22,13 @@ import { startApi, before, watch, inHost, stepper } from './harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const OUT = path.join(HERE, 'out/next');
 const HEADED = process.argv.includes('--headed');
-// (SMOKE_PORT is run.mjs's port: this file takes the next one, and the one after for a server that keeps the new interface off)
-const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const API_OFF = `http://127.0.0.1:${PORT + 1}`;
+// (SMOKE_PORT is run.mjs's port: this file takes the next one, the one after for a server that keeps the new interface off, and one more
+// for a server that keeps it off and knows nobody)
+const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const API_OFF = `http://127.0.0.1:${PORT + 1}`; const API_OUT = `http://127.0.0.1:${PORT + 2}`;
 const T = (s) => s * 1000;
 
 const steps = [];
-async function demo(browser, { off }) {
+async function demo(browser, { off, out }) {
   await rm(OUT, { recursive: true, force: true }); await mkdir(OUT, { recursive: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   // what the extension sets before it injects, with the switch on; and an add-on that keeps what the kit told it
@@ -100,6 +101,19 @@ async function demo(browser, { off }) {
           const p2 = await c.newPage(); watch(p2, off, problems); let loads2 = 0; p2.on('framenavigated', (f) => { if (f === p2.mainFrame()) loads2 += 1; });
           await p2.goto(`${off}/demo?overlay`); await p2.waitForFunction(() => window.__stardustLive?.ready === true, null, { timeout: T(20) }); await p2.waitForTimeout(1500); s = await said(p2);
           must('f', now(s) && loads2 === 1 && s.kept === null && s.refused === off, `another tab of the site (${loads2} loads)`, s); } finally { await c.close(); } }
+      // signed out, on a server that keeps it off: identify's refusal says so too, so a page opened with ?sl-ui=next by someone signed out
+      // gets the one more load and ends on the sign-in card in today's interface, the rest of its address as it was written
+      { const c = await browser.newContext({ viewport: { width: 1440, height: 900 } }); await before(c, { __SL_API: out });
+        try { const p = await c.newPage(); watch(p, out, problems); let loads = 0; p.on('load', () => { loads += 1; }); // (the page's loads: taking the word out of the address is not one)
+          const refused = await p.request.post(`${out}/api/identify`, { data: { url: `${out}/demo` } }); const body = await refused.json().catch(() => null);
+          if (refused.status() !== 401 || !Array.isArray(body?.off) || !body.off.includes('next')) throw new Error(`(f) the signed-out answer of identify: ${refused.status()} ${JSON.stringify(body)}`);
+          await p.goto(`${out}/demo?overlay&sl-ui=next`); await p.waitForFunction(() => window.__stardustLive?.ready === true && window.__stardustLive.ui === 'now', null, { timeout: T(20) }).catch(() => { throw new Error("(f) signed out, the overlay did not come back in today's interface where the server says no"); });
+          await p.waitForTimeout(1500); await up(p); s = await said(p);
+          must('f', now(s) && loads === 2 && s.stopped === 'signed-out' && s.kept === '0' && s.refused === out && s.search === '?overlay', `signed out with ?sl-ui=next (${loads} loads)`, s); } finally { await c.close(); } }
+      // a page whose <base> points at another origin: the word is still read, and the address is still cleaned
+      { const c = await browser.newContext({ viewport: { width: 1440, height: 900 } }); await before(c, { __SL_API: API });
+        try { const p = await c.newPage(); watch(p, API, problems); await p.goto(`${API}/demo?sl-ui=next`); await p.evaluate((href) => { const b = document.createElement('base'); b.href = href; document.head.prepend(b); }, `http://localhost:${PORT}/`);
+          await tags(p); s = await said(p); must('b', s.ui === 'next' && s.host === 'next' && s.kept === '1' && s.search === '', 'a <base> at another origin with ?sl-ui=next', s); } finally { await c.close(); } }
       // a refusal remembered for a server that no longer says no: this visit is still today's interface, and it ends the refusal
       { await page.evaluate((a) => { localStorage.setItem('sl:ui-refused', a); sessionStorage.removeItem('sl:ui-next'); }, API); await page.reload(); await tags(page); s = await said(page);
         must('f', now(s), 'a refusal remembered', s); await page.waitForFunction(() => localStorage.getItem('sl:ui-refused') === null, null, { timeout: T(10) }).catch(() => { throw new Error('(f) the refusal stayed after the server stopped saying no'); });
@@ -110,12 +124,14 @@ async function demo(browser, { off }) {
   await ctx.close();
 }
 
-// two servers: one that allows the new interface (SL_ON names next, with whatever the caller's SL_ON holds), one that says nothing of it
+// three servers: one that allows the new interface (SL_ON names next, with whatever the caller's SL_ON holds), one that says nothing of
+// it, and one that says nothing of it and knows nobody (every start there is signed out)
 const api = await startApi({ port: PORT, env: { SL_ON: [process.env.SL_ON, 'next'].filter(Boolean).join(',') } });
 const apiOff = await startApi({ port: PORT + 1, env: { SL_ON: '' } }).catch(async (e) => { await api.stop(); throw e; });
+const apiOut = await startApi({ port: PORT + 2, env: { SL_ON: '', SMOKE_SIGNED_OUT: '1' } }).catch(async (e) => { await api.stop(); await apiOff.stop(); throw e; });
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
-try { await demo(browser, { off: API_OFF }); } finally { await browser.close(); await api.stop(); await apiOff.stop(); }
+try { await demo(browser, { off: API_OFF, out: API_OUT }); } finally { await browser.close(); await api.stop(); await apiOff.stop(); await apiOut.stop(); }
 const ok = steps.every((s) => s.ok);
 console.log(`${ok ? '✓' : '✗'} next (${Math.round((Date.now() - t0) / 1000)} s)`);
 for (const s of steps) console.log(`   ${s.ok ? '✓' : '✗'} ${s.label}  ${((s.ms || 0) / 1000).toFixed(1)} s${s.error ? `\n     ${s.error}` : ''}`);
