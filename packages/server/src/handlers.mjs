@@ -1728,7 +1728,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         const own = findings.filter((f) => f.where?.block === block);
         const pages = Array.isArray(read?.pages) ? read.pages : [];
         const views = pages.reduce((n, p) => n + (Number.isFinite(read?.views?.[p]) ? read.views[p] : 0), 0);
-        const evidence = { pages: read?.at ? pages.length : 0, views: read?.at ? views : 0, hours: read?.at && Number.isInteger(read.window?.hours) ? read.window.hours : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
+        const hours = read?.at && Number.isInteger(read.window?.hours) ? read.window.hours : null;
+        // (days: how much was read, as the read's own sentence counts it: whole days from two days up)
+        const evidence = { pages: read?.at ? pages.length : 0, views: read?.at ? views : 0, hours, days: hours != null && hours >= 48 ? Math.round(hours / 24) : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
         return ok({ block, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(own), evidence });
       }
       const byId = new Map(actions.map((a) => [a.id, a]));
