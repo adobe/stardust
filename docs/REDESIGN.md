@@ -261,6 +261,6 @@ refused (the server's words, under the button), each end the card's work and say
 - **The prompt for the whole site**: the rest of the site is migrated with the stardust skills, a long task Stardust Live does not run itself.
   The prompt is filled with the project's facts (the site, the design branch, the page types with the page that stands for each, the
   approved one first) and shown in the dialog for copying into Claude Code or another agent. Its setup lines are the default's, or a
-  deployment's own (a module's `promptSetup`). With the new interface the prompt is on the design's card, behind "The prompt for the
-  whole site", in a read-only box with "Copy the prompt" (a copy the browser refuses leaves the text selected, with a note beside the
-  button); it is there before a save (it names the branch the design will have) and after, with the line that says where it was saved.
+  deployment's own (a module's `promptSetup`). With the new interface the prompt is on the site's own card, under "For the
+  developers", in a read-only box with Copy and the line that says where the design was pushed; the design's card and the system's
+  toolbar open it there. It is there before a save (it names the branch the design will have) and after.
