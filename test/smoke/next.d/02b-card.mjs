@@ -33,7 +33,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
   };
   // a part of the page pointed at and clicked: the ask is at it
   const choose = async (part) => {
-    if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
+    if (!(await $('.nx-bar [data-n="point"].on').count())) await $('.nx-bar [data-n="point"]').click();
     await part.scrollIntoViewIfNeeded();
     await part.hover();
     const r = await part.boundingBox();
@@ -53,7 +53,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await page.goto(`${API}/demo`);
     space0 = await page.evaluate((sp) => { const was = localStorage.getItem('sl:space'); localStorage.setItem('sl:space', sp); return was; }, SPACE);
     await open(page, `${API}/demo`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     await rest();
   };
   const back = async () => {
@@ -273,7 +273,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
         await page.waitForTimeout(300);
       }
     }
-    if (!(await panel()).open) await $('.bar .cmt').click();
+    if (!(await panel()).open) await $('.nx-bar [data-n="changes"]').click();
     await $('.nx-panel.open').waitFor({ timeout: T(5) });
     await page.waitForTimeout(400);
     await page.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click();
@@ -303,7 +303,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
   const reload = async () => { await page.reload(); await tags(page); };
   const line = async (path) => {
     await open(page, `${API}${path}`);
-    await $('.bar').waitFor({ timeout: T(15) });
+    await $('.nx-bar').waitFor({ timeout: T(15) });
     const p = await panel();
     if (p.open || p.cards.length) throw new Error(`${path} does not start with the panel closed and no card: ${JSON.stringify({ open: p.open, cards: p.cards.length })}`);
   };
@@ -602,7 +602,7 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await choose(page.locator('.hero h1'));
     await $('.nx-ask[data-at="part"] .nx-report').waitFor({ timeout: T(5) });
     await $('.nx-ask textarea').fill('Typed at the part');
-    await $('.bar .cmt').click();
+    await $('.nx-bar [data-n="changes"]').click();
     await $('.nx-panel.open').waitFor({ timeout: T(5) });
     await page.waitForFunction(() => window.__slNext.ask().at === 'panel', null, { timeout: T(5) });
     const a = await ask();
