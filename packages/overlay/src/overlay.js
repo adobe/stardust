@@ -13536,8 +13536,7 @@ ${FD_CSS}
     marks: NX.lineMarks.map((m) => ({ view: m.view, say: m.say, after: m.after })),
     said: NX.lineSaid,
   });
-  // for tests: a card's Undo, as the card's piece calls it with the card's thread
-  if (NEXT) window.__slNext.undoCard = (tid) => nxUndoCard(nxLineThread(tid) || false);
+  /* (no hook takes a step back: a card's Undo is its button, pressed, and ⌘Z. A hook on window is any script's to call) */
 
   /* ---------- next: by hand ---------- */
   // Step 4 (docs/NEXT.md, "by hand"). What is faster done than said is in the same card as what was asked. The sliders of a part are
@@ -22089,6 +22088,17 @@ ${FD_CSS}
     }
     return Promise.resolve(r).catch(() => ({ ok: false, says: 'That move did not work.' })).then((res) => nxMoveDone(mv, t, res, o));
   }
+  // next-small-overlay: a move asked for through the hook window.__slNext.move, for tests. A hook on window is any script's to
+  // call, so it only shows: a point, a view, a width, a card, the versions' list, as the runner makes them (o.thread: the id of
+  // the card the move counts for). It never takes a step back: an undo is given no card, and the runner refuses it in its own
+  // words (the model's undo comes in a card's answer; a person's is ⌘Z or the card's Undo). And it never says a press was made:
+  // another page is gone to only by the person's press on "Go to …" in a card
+  function nxMoveShown(m, o) {
+    const mv = nxMoveOf(m);
+    const tid = o && typeof o.thread === 'string' ? o.thread : '';
+    const t = tid && mv?.move !== 'undo' ? S.threads.find((x) => x.id === tid) || null : null;
+    return nxMoveRun(m, { thread: t });
+  }
   function nxMoveDone(mv, t, res, o = {}) {
     const ok = !!res?.ok;
     const says = String(res?.says || '');
@@ -22833,7 +22843,7 @@ ${FD_CSS}
     // card in panel().cards: about, first, sources, moved, show
     window.__slNext.moves = () => NX.moved.map((x) => ({ ...x }));
     window.__slNext.moveNames = () => Object.keys(NX_MOVES);
-    window.__slNext.move = (m, o) => nxMoveRun(m, o && typeof o.thread === 'string' ? { ...o, thread: S.threads.find((x) => x.id === o.thread) || null } : o || {});
+    window.__slNext.move = (m, o) => nxMoveShown(m, o);
     window.__slNext.ring = () => nxRing();
     window.__slNext.just = () => ({
       which: NX.just.which ? { says: NX.just.which.q.says, letters: NX.just.which.cands.map((c) => c.letter), outlines: NX.just.which.boxes.length, card: NX.just.which.thread?.id || 'page' } : null,

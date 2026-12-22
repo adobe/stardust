@@ -811,8 +811,8 @@ switch (`setShown`), a version by opening the one that was open before (`applyVi
 **The stubs replaced:** `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`. They answer a promise where the stubs answered `true` or `false`.
 
 **`window.__slNext`:** `line()` answers `{ steps: [{ id, kind, tid, tag, say }], redo, marks: [{ view, say, after }], said }`:
-the steps, the count of steps that can be put back, the marks, and the words the line said last. `undoCard(tid)` is a card's Undo,
-for tests.
+the steps, the count of steps that can be put back, the marks, and the words the line said last. No hook takes a step back: a
+card's Undo is its button, pressed, and ⌘Z (the smoke presses them: `cardUndo` in `test/smoke/harness.mjs`).
 
 **Tracked:** `undo`, with `{ kind, back, card }`, each time a step is taken back or put back.
 
@@ -1363,7 +1363,8 @@ The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMou
 `NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
 
 For tests: `window.__slNext.step()` answers `{ moving, pushed, back: { x, y, part } or null, mounted, partsOff }`.
-(`window.__slNext.move` is just ask's: it runs a move from an answer.)
+(`window.__slNext.move` is just ask's: it shows a move, for tests. It never takes a step back and never goes to another page:
+“the hooks” under the small faults of the overlay.)
 
 How a later piece tells that out and in is there: in the overlay, `nxStepIn.length >= 1` (the function takes the frame and
 `o`; the stub it replaced declared no argument), which is what just ask's move to full size reads; in a test,
@@ -2960,3 +2961,14 @@ caller of act or ask), `pvActs`, `pvActsSplit`, `pvDoThese` (each `...(NEXT ? { 
 board's and the site's own calls (`nxSgb…`, `nxSs…`). With the switch off the bodies are today's, byte for byte. The smoke
 (`07b-signals`, “act or ask and the suggested actions are sent the mark …”) compares one body of each route both ways and names
 any line of the overlay that asks one of the four routes without the mark: **a piece that adds a caller adds the mark.**
+
+**The hooks on `window.__slNext` read, or show in this tab; none writes.** A hook on `window` is any script's of the page to
+call, so none starts a write, a call that costs, an approval or a delete. Two did, and are mended: `undoCard(tid)` is gone (a
+card's Undo is its button, pressed, and ⌘Z); `move(m, o)` goes through `nxMoveShown`: it shows a point, a view, a width, a card
+or the versions' list, gives an `undo` no card (the runner refuses it in words: the model's undo comes in a card's answer) and
+never says a press was made (another page is gone to only by the person's press on “Go to …”). The smoke
+(`08d-just-ask`, “no hook on window takes a step back or leaves the page …”) calls them as a script of the page would and holds
+that nothing is posted that writes or changes what is kept, then presses the card's Undo and holds its one switch. **A piece
+that adds a hook adds a reader**; what must act for a test is reached by the control (the smoke's `cardUndo`) or by the fake's
+reply. Today's hooks (`__slAsk`, `__slReply`, `__slSystem.ask/edit/change/migrate`, `__slActOrAsk.act`, the saves) are as they
+were, with the switch off and on: they are listed in the run's notes, for the owner to decide.
