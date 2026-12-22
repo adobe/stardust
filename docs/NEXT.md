@@ -509,7 +509,8 @@ it on the line when it is pressed. Tooltips are today's one white label (`barTip
   click a part · Esc ends”, the width view's words, “Using the page · V to point at parts again”); what is changed (“2 parts
   changed”, with “, the last yesterday” when the newest change is from an earlier day); else nothing. The count (`nxChanged`) is the
   cards the panel numbers that have a change on the page. Where the line cannot be read (the toolbar switched off or tucked to its
-  mark, its line folded away, Stardust hidden) a passing line is today's toast, and a standing state is a toast once.
+  mark, its line folded away, Stardust hidden) a passing line is today's toast, and a standing state is a toast once, with its
+  button. What passes while a state stands is a toast too, so that it is not lost. Behind the sign-in gate the line says nothing.
 - **The room beside the panel.** `nxBarSync` sets `--nx-room` on the host to the room the open panel takes (its width and its
   distance from the right edge: 372 px), and the toolbar centres in what is left. Where less than 740 px are left, the line folds
   away (`.nx-tight`) so that the places still fit.
@@ -518,6 +519,14 @@ it on the line when it is pressed. Tooltips are today's one white label (`barTip
   for more), the references as wide as the toolbar; none has a notch (the place that opened it is lit). The ask gives way only
   under the sign-in gate's card and the older redesign's docked card; and, by the card's rule, the panel's foot holds no ask
   while a start card is up and no card is open. A press on Stardust outside a menu and outside the toolbar closes the menu.
+- **The board where the page's board is switched off** (the server's list holds `variants`): drawn off, with its reason. On a
+  board the place is the way back, whatever is switched off.
+- **The keyboard.** Every place shows the focus ring. The menu stands before the toolbar in the tree, so a menu opened from the
+  keyboard takes the focus on its first row (`nxMenuFocus`; the key card on itself), and the place that opened it gets the focus
+  back at Escape or after a row pressed from the keyboard (`nxMenuBack`). Opened with the pointer a menu takes no focus, and a
+  place pressed with the pointer does not keep it. The places with a menu say `aria-expanded` and promise no popup role.
+- **The sign-in gate** (`nxShut`): the first-time card and the width view are taken away, the panel is closed through
+  `nxPanelClose('gate')`, “Changes” is not lit, and what the line was saying ends.
 - **Escape.** A menu or the key card closes before anything else, before Save mode ends (a listener of the toolbar's own; a field of
   the menu keeps its own Escape). `nxEsc()` closes the first-time card, else the width view, when neither closed by its own
   listener, before Stardust closes.
@@ -555,7 +564,8 @@ several keys the first set shows) and `nxBarStandOff(key)`.
 
 The section “next: the toolbar” holds `NX.bar`; the icons (`NX_BAR_I`, `nxBarSvg`, `nxMarkSvg`, `nxBarBars`); `nxBarText`;
 `nxBarMount`, `nxBarDrag`; `nxBarItem(name)`, `nxBarFrom(card)`; `nxBarPress`, `nxBarAct(name)`, `nxBarTuck`, `nxBarBoard`,
-`nxBarUsed(from)`, `nxBarWidth`; `nxKey`; `nxBarUsedWhy`, `nxBarWidthWhy`, `nxBarVersion`, `nxBarSync`; `nxChanged`, `nxBarDay`,
+`nxBarUsed(from)`, `nxBarWidth`, `nxMenuFocus`, `nxMenuBack`; `nxKey`; `nxBarUsedWhy`, `nxBarBoardWhy`, `nxBarWidthWhy`, `nxBarEdited`,
+`nxBarVersion`, `nxBarSync`; `nxChanged`, `nxBarDay`,
 `nxBarMode`, `nxWords`, `nxBarReads`; `nxPerson`, `nxMarkMenu`, `nxKeyCard`; `nxPointAtStart`, `nxEsc`, `nxShut`; `nxDockBox`,
 `nxDockTick`; two listeners on the window (Escape, a press), two observers (a card coming to the toolbar, a menu closing). Its rules
 are under “next: the toolbar” in `NX_CSS`, every one under `.nx-bar` but four: today's toolbar is not drawn, no notch on what is
@@ -573,8 +583,11 @@ name }`), and more than the plan gives: `tips` (each place's tooltip), `busy`, `
 and `.standOff` are the line's three functions. `test/smoke/next.d/03a-toolbar.mjs` holds its rules: the nine places, nothing to
 type in, one width at rest, with a part selected and with the panel open; Point or Use, always one, and Use giving the page back
 to its visitor; the keys, never with a modifier, in a field or while closed; behind the mark, the key card and a menu over the ask;
-the line and its order; Versions and a version opened from a link; the mark dragged and keyboard focus; the reset; a board; a
-narrow window; and today's toolbar, menu and keys with the switch off. The steps of `next.mjs` and of the pieces before this one
+the line and its order (what passes while a state stands is a toast); Versions and a version opened from a link; Width from its
+place; the mark dragged, keyboard focus, and the focus in and out of a menu opened from the keyboard; the reset; a block's board;
+D and B from a page; a narrow window (a standing state's toast keeps its button); and today's toolbar, menu and keys with the
+switch off. In `test/smoke/forwarded.mjs` the steps that read the toolbar ask the page which one it draws; “the gate closes tools
+and menus” holds, with `E2E_UI=next`, that the panel is closed, “Changes” not lit and the line empty behind the gate. The steps of `next.mjs` and of the pieces before this one
 that pressed today's toolbar press the new one.
 
 Until the pieces around it land: the board is today's way out and back (a load on the way back); “As it is used” is today's Usage data tool; the standing line has no real state.
