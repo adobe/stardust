@@ -28071,8 +28071,6 @@ ${FD_CSS}
       if (k === 'del' && n.mig) NX.sys.roll.got.delete(n.mig.path);
       return undefined;
     });
-    // today's hook for tests asks for no press (as today): one page redrawn, the answer of its call
-    window.__slSystem.migrate = (path) => nxRollOne(String(path || ''), null);
     // The list: the design's card is its first (on the site as found too, where it says there is nothing to roll out).
     // With the panel open, a page type's frame or a redrawn page's opens it when it is selected, its row lit; the root's
     // frame opens the site's own card; any other card opened after stays open
