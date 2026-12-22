@@ -131,6 +131,15 @@ export const LINE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 <section class="hero"><h1>A heading</h1><p>Its words.</p><img src="/line.gif" alt="A picture"></section>
 <section class="second"><h2>A second heading</h2><p>More words.</p></section>
 </main><footer></footer></body></html>`;
+// /used, /used-b … /used-z: a page for the signals (next.d/07b-signals.mjs), the same at each address: four blocks as Edge Delivery
+// serves them once decorated (an opening with two links and a picture, three cards with a link each, a quote, questions), tall enough
+// to scroll, so that what a made-up data view says of each block can be marked on it
+export const USED_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Used</title><style>body{margin:0;font:16px system-ui}main>.section{padding:40px 80px}.hero{padding:40px 0}.hero h1{margin:0 0 12px;font-size:40px;font-weight:400}.hero a{display:inline-block;margin-right:24px;padding:10px 18px;background:#dde}.hero img{display:block;margin-top:24px;width:240px;height:120px;background:#ccd}.cards ul{display:flex;gap:24px;margin:0;padding:0;list-style:none}.cards li{flex:1;padding:60px 24px;background:#eef}.quote{padding:120px 0;font-style:italic}.faq{padding:160px 0}</style></head><body><header></header><main>
+<div class="section"><div class="hero-wrapper"><div class="hero block" data-block-name="hero" data-block-status="loaded"><h1>A place to start</h1><p>Its words.</p><p><a href="/apply">Apply now</a><a href="/learn">Learn more</a></p><img src="/line.gif" alt="A picture"></div></div></div>
+<div class="section"><div class="cards-wrapper"><div class="cards block" data-block-name="cards" data-block-status="loaded"><h2>Three ways</h2><ul><li><a href="/one">One</a></li><li><a href="/two">Two</a></li><li><a href="/three">Three</a></li></ul></div></div></div>
+<div class="section"><div class="quote-wrapper"><div class="quote block" data-block-name="quote" data-block-status="loaded"><p>A quote.</p></div></div></div>
+<div class="section"><div class="faq-wrapper"><div class="faq block" data-block-name="faq" data-block-status="loaded"><h2>Questions</h2><p>Answers.</p></div></div></div>
+</main><footer></footer></body></html>`;
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
@@ -150,6 +159,7 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
+  if (/^\/used(-[a-z])?$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(USED_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out

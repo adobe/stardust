@@ -688,8 +688,8 @@ export default async function toolbar({ browser, page, $, step, problems, before
     }
   });
 
-  await step("D and B from a page: the page's board with its Usage data panel, D closes and opens it, B is the way back and the way out again", async () => {
-    // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: at this step both keys do what they do today)
+  await step("D and B on a page's board: its Usage data panel, D closes and opens it, B is the way back and the way out again", async () => {
+    // (twin of the end of run.mjs's step on the keys, FEEDBACK F22: on the board both keys do what they do today)
     const was = await page.evaluate(() => localStorage.getItem('sl:space'));
     await page.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
     const blur = () => page.evaluate(() => { document.activeElement?.blur(); document.getElementById('stardust-host')?.shadowRoot.activeElement?.blur(); });
@@ -697,8 +697,9 @@ export default async function toolbar({ browser, page, $, step, problems, before
     try {
       await page.goto(`${API}/blocks`);
       await loaded();
-      // D from the page: the page's board, with its Usage data panel (a load, as today)
-      await page.keyboard.press('d');
+      // the page's board, with its Usage data panel, by its address (D from the page no longer goes there: at full size D is
+      // the signals', where one stands, and next.d/07b-signals.mjs holds that; on the board D is today's still)
+      await page.goto(`${API}/blocks?sl-variants`);
       await page.waitForURL(/sl-variants/, { timeout: T(15) });
       await loaded();
       await page.locator('.sl-cv-nav').waitFor({ timeout: T(20) });
