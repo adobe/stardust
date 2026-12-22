@@ -233,7 +233,7 @@ export default async function boardCards({ browser, step, before, watch, up, API
       await p.waitForTimeout(300);
       let r = await nx(p, 'run');
       let pn = await nx(p, 'panel');
-      if (!r.live || !r.open === false || pn.cards.filter((c) => c.kind === 'run').length !== 3) throw new Error(`a run started: ${j(r)} ${j(pn.cards.map((c) => c.id))}`);
+      if (!r.live || !r.open || pn.cards.filter((c) => c.kind === 'run').length !== 3) throw new Error(`a run started: ${j(r)} ${j(pn.cards.map((c) => c.id))}`);
       // the nodes come at once (F37), and the one being made has the run's card
       let b = await nx(p, 'board');
       const pend = b.frames.filter((x) => x.state === 'making');
@@ -392,7 +392,7 @@ export default async function boardCards({ browser, step, before, watch, up, API
       const c = pn.cards.find((x) => x.id === tid);
       b = await nx(p, 'board');
       const f = b.frames.find((x) => x.id === look.id);
-      if (!c?.open || c.n !== f.n || !f.tag.startsWith('1') || f.action?.words !== 'Save code') throw new Error(`the look selected: ${j({ c, f })}`);
+      if (!c?.open || c.n !== f.n || f.tag !== `1${look.name}` || c.tag !== f.tag || f.action?.words !== 'Save code') throw new Error(`the look selected: ${j({ c, f })}`);
       const way = await host(p)('.nx-card.open .nx-way-box').evaluate((el) => ({ word: el.querySelector('.nx-way-word').textContent, buttons: [...el.querySelectorAll('.nx-btn')].map((x) => `${x.textContent}${x.classList.contains('fill') ? '*' : ''}`) }));
       const filled = await host(p)('.nx-card.open .nx-btn.fill').count();
       if (j(way) !== j({ word: 'To review', buttons: ['Discard', 'Save code*'] }) || filled !== 1) throw new Error(`the way forward on the look's card: ${j(way)}, ${filled} filled`);
@@ -461,7 +461,7 @@ export default async function boardCards({ browser, step, before, watch, up, API
       g = await nx(p, 'progress');
       if (g.unsaved.some((r) => r.kind === 'change') || g.saved[0].kind !== 'change' || g.saved[0].where !== 'a version' || !g.saved[0].version || g.saved[0].title === 'The first version' || !/^saved today$/.test(g.rows.saved[0].count)) throw new Error(`after the save: ${j(g)}`);
       marks = await host(p)('.nx-prog-mark').evaluateAll((els) => els.map((el) => `${el.className.replace('nx-prog-mark', '').trim()}|${el.textContent}`));
-      if (marks.length !== 1 || !/^saved( in)?\|Page · saved today$/.test(marks[0])) throw new Error(`the part's band after the save: ${j(marks)}`);
+      if (marks.length !== 1 || !/^saved\b[^|]*\|Page · saved today$/.test(marks[0])) throw new Error(`the part's band after the save: ${j(marks)}`);
       await until(p, () => window.__slNext.progress().asked >= 2, null, 'the site was not asked again after the save');
       // on the board: the marked frames are the list's rows; nothing is faded; Fit frames what is highlighted
       await p.keyboard.press('b');

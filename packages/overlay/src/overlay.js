@@ -7805,6 +7805,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-prog-chip{position:absolute;right:-5px;top:-27px;height:20px;box-sizing:border-box;padding:0 8px;border-radius:5px;font:400 12px/20px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
     :host([data-ui="next"]) .nx-prog-chip b{font-weight:600}
     :host([data-ui="next"]) .nx-prog-mark.in .nx-prog-chip{right:4px;top:4px}
+    :host([data-ui="next"]) .nx-prog-mark.page .nx-prog-chip{right:auto;left:50%;transform:translateX(-50%)}
     :host([data-ui="next"]) .nx-prog-mark.unsaved .nx-prog-chip{background:#e3e6ef;color:#4f5675}
     :host([data-ui="next"]) .nx-prog-mark.saved .nx-prog-chip{background:#e4e9ff;color:#2b45c6}
     /* the note beside a control: a refusal said where it was met */
@@ -11993,13 +11994,16 @@ ${FD_CSS}
     const st = (CV.on && BD.store?.review) || {};
     if (M.kind === 'newpage') {
       const f = M.frames[0];
-      return { name: f?.name || 'New page', word: f?.word || (M.live ? String(PV.np?.path || '').split('/').filter(Boolean).pop() || '' : ''), icon: bdSvg('page'), full: f?.path || 'A new page' };
+      const on = CV.on && CV.page && f ? bdNode(f.id) : null;
+      return { name: f?.name || 'New page', word: f?.word || (M.live ? String(PV.np?.path || '').split('/').filter(Boolean).pop() || '' : ''), icon: bdSvg(on ? bdIcon(on) : 'page'), full: f?.path || 'A new page' };
     }
     const f = CV.on && CV.page ? M.one : null;
     if (f) {
       const word = { approved: 'approved', review: 'needs changes', rejected: 'rejected' }[st[f.id]] || (f.saved ? 'saved' : 'draft');
       return { name: f.name, word, icon: bdSvg('look'), full: f.name };
     }
+    const mk = M.live && CV.on && CV.page && BD.sel ? bdNode(BD.sel) : null;
+    if (mk?.state === 'making' && mk.name && nxFrameCard(mk.id)?.id === M.c.id) return { name: mk.name, word: '', icon: bdSvg(bdIcon(mk)), full: mk.name };
     const page = (CV.on && CV.page && BD.model[0]?.name) || nxPageName();
     return { name: page, word: '', icon: bdSvg('page'), full: 'This page' };
   }
@@ -12250,6 +12254,12 @@ ${FD_CSS}
     const say = (h, cls = '') => nxRunLine(rec, h, cls);
     PV.say = say;
     PV.card = () => nxRunTick();
+    /* (its card is the open one, as the card of any request sent is) */
+    if (S.open) {
+      S.exp.clear();
+      S.open = null;
+    }
+    B.open = `run:${rec.group ? `g:${rec.group.id}` : 'live'}`;
     nxRunTick();
     return say;
   }
@@ -12526,7 +12536,7 @@ ${FD_CSS}
     /* (a new page's tag says what it is first, as the tag of its card does: "New page · its name") */
     const tagged = short ? `<span class="name">New page</span><span class="sl-nx-w"> · ${esc(name)}</span>` : `<span class="name">${esc(name)}</span>`;
     const named = sel && num ? `<span class="sl-nx-tag">${disc}${icon}${tagged}</span>` : `${disc}${icon}<span class="name">${esc(name)}</span>`;
-    const grey = what ? `<span class="sl-nx-what">${esc(what)}</span>` : '';
+    const grey = what && !age && !(short && sel && num) ? `<span class="sl-nx-what">${esc(what)}</span>` : '';
     const aged = age ? `<span class="sl-nx-age">${esc(age)}</span>` : '';
     const full = n.state === 'making' ? '' : `<button type="button" class="full" aria-label="View at 100%" data-tip="View at 100%">${bdSvg('full')}</button>`;
     lbl.innerHTML = `${named}${grey}${aged}<span class="sp"></span>${full}<span class="sl-bd-st ${n.state === 'made' ? 'draft' : n.state}" tabindex="0" role="img" aria-label="${esc(making)}" data-tip="${esc(making)}">${bdSvg(ic)}</span>`;
@@ -12562,6 +12572,14 @@ ${FD_CSS}
     const html = el ? nxWayHtml({ word: nxReviewWord([], { id: n.id, saved: nxSavedKnown(n.id) === true }), fill: act?.words ? { words: act.words, k: act.k, node: n.id } : null, quiet: (act?.quiet || []).map((q) => ({ ...q, node: n.id })) }, NX.bd.note[t.id] || '') : '';
     for (const old of L.querySelectorAll('.nx-card:not(.nx-run) > .nx-way-box')) {
       if (old.parentNode !== el || old._html !== html) old.remove();
+    }
+    /* (the tag at the head of the card is the twin of the selected frame's: its name and its icon, the number as it is) */
+    const twin = el?.querySelector('.nx-card-head .nx-twin b');
+    if (twin && twin.textContent !== n.name) {
+      twin.textContent = n.name;
+      twin.parentNode.title = n.name;
+      const ic = twin.parentNode.querySelector('.nx-tag-ic');
+      if (ic) ic.innerHTML = bdSvg(bdIcon(n));
     }
     if (!el || !html || el.querySelector(':scope > .nx-way-box')) return;
     const box = document.createElement('div');
@@ -12955,6 +12973,7 @@ ${FD_CSS}
       if (nxPageEl(el)) Object.assign(m.node.style, { left: '11px', top: '11px', width: `${document.documentElement.clientWidth - 22}px`, height: `${innerHeight - 22}px` });
       else Object.assign(m.node.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` });
       m.node.classList.toggle('in', nxPageEl(el) || r.top < 34);
+      m.node.classList.toggle('page', nxPageEl(el));
     }
     G.raf = requestAnimationFrame(nxProgMarksTick);
   }
