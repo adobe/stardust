@@ -7940,6 +7940,10 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-say-b:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
     /* a narrow window, or little room beside the panel: the line folds away so the places still fit */
     :host([data-ui="next"]) .nx-bar.nx-tight :is(.nx-say,.nx-bar-rule-say){display:none}
+    /* a window too narrow for the folded toolbar beside the open panel (data-nx-over, nxBarOver): the toolbar keeps the whole
+       width of the window, and the panel ends 8 px above it */
+    :host([data-ui="next"][data-nx-over]) .nx-bar{left:50%}
+    :host([data-ui="next"][data-nx-over]) .nx-panel{bottom:76px}
     /* tucked to its mark (a wall's tile: a dot in the corner, as today) */
     :host([data-ui="next"]) .nx-bar.mini > :not([data-n="mark"]){display:none}
     :host([data-ui="next"][data-tile]) .nx-bar.mini{left:12px;bottom:12px;transform:none;width:14px;height:14px;padding:0;border-radius:50%}
@@ -11941,7 +11945,8 @@ ${FD_CSS}
     // (read from the panel's own rules, not from its box: it slides in, and its box is on the way for a moment)
     const ps = NX.panel?.open && S.visible && NX.panel.el?.isConnected ? getComputedStyle(NX.panel.el) : null;
     const room = ps && ps.display !== 'none' ? Math.max(0, Math.round((parseFloat(ps.right) || 0) + (parseFloat(ps.width) || 0))) : 0;
-    const tight = ui.getBoundingClientRect().width / UZ - room < 740;
+    const wide = ui.getBoundingClientRect().width / UZ;
+    const tight = wide - (nxBarOver(room, wide) ? 0 : room) < 740;
     if (B.el.classList.contains('nx-tight') !== tight) B.el.classList.toggle('nx-tight', tight);
     if (room !== B.room) {
       B.room = room;
@@ -11959,6 +11964,24 @@ ${FD_CSS}
   if (NEXT) nxOn('drawn', () => {
     nxBarSync();
   });
+  // next-small-overlay: a window too narrow for the toolbar beside the open panel. The toolbar with its line folded away is
+  // 432 px wide; where the room the panel leaves is less than that and 8 px each side, the toolbar would start left of the
+  // window (at 720 px the mark, the board and Point could not be reached) and end under the panel. There the panel stands over
+  // the page and ends above the toolbar, and the toolbar keeps the whole width of the window: the host says so
+  // (data-nx-over), and two rules of "next: the toolbar" do the rest. Everything else keeps clear of the panel as before
+  // (--nx-room is not changed). True when it is so
+  const NX_BAR_FOLDED = 448;
+  function nxBarOver(room, wide) {
+    const over = room > 0 && wide - room < NX_BAR_FOLDED;
+    if (host.hasAttribute('data-nx-over') === over) return over;
+    host.toggleAttribute('data-nx-over', over);
+    requestAnimationFrame(() => {
+      if (S.barPos) placeBar();
+      redock();
+      nxAskPlace();
+    });
+    return over;
+  }
   // The parts that are changed: the cards the panel numbers (next-02b-card) that have a change on the page, and when the newest
   // of those changes was made
   function nxChanged() {
