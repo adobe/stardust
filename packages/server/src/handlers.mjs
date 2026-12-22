@@ -52,7 +52,7 @@ import { rolesOf, EVIDENCE_SYSTEM, SITE_EVIDENCE, evidenceFindings, picksOf } fr
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
-import { pageTypesOf } from './pagetypes.mjs';
+import { pageTypesOf, MAX_TYPE_PAGES } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
@@ -378,14 +378,19 @@ const saidLines = (said) => (Array.isArray(said) ? said : []).slice(0, 20).map((
 const sayOf = (n, d) => (Number.isInteger(n) && n > 0 ? n : d);
 const countsOf = (c) => (c && typeof c === 'object' ? Object.fromEntries(['shown', 'cut', 'overridden', 'byToken', 'left', 'files'].filter((k) => Number.isFinite(Number(c[k]))).map((k) => [k, Number(c[k])])) : {});
 // How far a change reached, as the board counted it on its frames (the overlay's: { types: [page types' names], blocks: [names],
-// notDrawn, pages }), checked here: the names clipped, and two things said by the server. pages: the pages of the page types reached,
-// each once, as the server's own page types have them (the board's own count only when none of the names is a page type here). whole:
-// whether the site's map holds every page of the site (usage.mjs sitePages): only then may a card say pages, never the board's word.
+// notDrawn }), checked here: the names clipped, and two things said by the server alone (a number of pages or a whole the board sends
+// is never read). pages: the pages of the page types reached, each once, as the server's own page types have them; a name that is no
+// page type here counts none. whole: only then may a card say pages. True only when the site's map holds every page of the site by
+// the server's own read (usage.mjs sitePages), at least one type was sent and every one sent is a page type here, none of them holds
+// the cap of pages a type lists (its count is then cut), and every page counted is a page the map holds (a type from the draft's
+// context.json lists what the file names).
 async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') return null; const names = (xs, n, len) => [...new Set((Array.isArray(xs) ? xs : []).map((x) => plainWords(String(x ?? ''), len)).filter(Boolean))].slice(0, n);
   const types = names(raw.types, 12, 60); const blocks = names(raw.blocks, 40, 60).filter((b) => /^[a-z0-9-]{1,60}$/.test(b)); const int = (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? Math.min(Number(v), 100000) : 0);
   const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
   let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
-  return { types, blocks, notDrawn: int(raw.notDrawn), pages: known.length ? new Set(known.flatMap((t) => t.pages)).size : int(raw.pages), whole: sitePages(rec, idx).whole }; }
+  const pages = new Set(known.flatMap((t) => t.pages)); const map = sitePages(rec, idx); const held = new Set(map.rows.filter((r) => r.read).map((r) => r.path));
+  const whole = map.whole && types.length > 0 && known.length === types.length && known.every((t) => t.pages.length < MAX_TYPE_PAGES) && [...pages].every((p) => held.has(p));
+  return { types, blocks, notDrawn: int(raw.notDrawn), pages: pages.size, whole }; }
 // a suggested action of the site (define.mjs siteActionsOf) as the intent kept for it, chosen or declined: the action's own id, its words
 // (says), the reach of its side, where it applies, the findings it rests on (rests: the ones still kept)
 const siteIntentOf = (a, sn, rests, status) => intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests, source: rests.length ? 'proposed' : 'stated', status });
@@ -1554,7 +1559,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           // version is read as its request's)
           const says = drawnSays(dr, { inv }); const kept = await Promise.resolve(drafts.says(site, id)).catch(() => []); const named = kept.find((x) => x.n === sayOf(body.n, null));
           const of = named ? named.after || named.n : kept.filter((x) => !x.after && !x.hand && x.text === sayText(text)).at(-1)?.n;
-          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: says, ...(reach ? { reach } : {}) }); }
+          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: plainWords(says, 600), ...(reach ? { reach } : {}) }); } // (kept as plain words: the sentence holds the caller's own words for where elements changed, and everyone on the site reads it)
           return ok({ say: says, changed: false, final: true, drawn: numbers, ...shown(d0) }); }
         let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
