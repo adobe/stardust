@@ -7473,6 +7473,24 @@ ${FD_CSS}
     /* next: the toolbar */
 
     /* next: width */
+    /* the page at another width: a dim ground over the page, the frame in the middle of the room the panel leaves (--nx-room, the toolbar's), its name above it as a frame's is on a board. The ground, the name and the frame's edge are the board's: they do not change with the theme */
+    :host([data-ui="next"]) .nx-width{position:fixed;inset:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px calc(24px + var(--nx-room,0px)) 184px 24px;background:#e5e7ee;pointer-events:auto;animation:nx-width-in .2s ease-out both}
+    @keyframes nx-width-in{from{opacity:0}}
+    @media (prefers-reduced-motion:reduce){:host([data-ui="next"]) .nx-width{animation:none}}
+    :host([data-ui="next"]) .nx-width-in{margin:0 auto}
+    :host([data-ui="next"]) .nx-width-name{position:relative;display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;height:18px;margin:0 0 3px;color:#353c5c;font-size:12px;line-height:18px;white-space:nowrap;cursor:default}
+    :host([data-ui="next"]) .nx-width-name svg{flex:none;width:14px;height:14px;color:#5d6584}
+    :host([data-ui="next"]) .nx-width-name b{font-weight:600}
+    :host([data-ui="next"]) .nx-width-name span{color:#5d6584}
+    /* its name says what it is, in the white label of the tooltips, under it */
+    :host([data-ui="next"]) .nx-width-name[data-tip]::after{content:attr(data-tip);position:absolute;z-index:1;top:calc(100% + 8px);left:0;padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge),0 6px 18px rgba(13,19,48,.20);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .08s linear}
+    :host([data-ui="next"]) .nx-width-name[data-tip]:hover::after{opacity:1;transition-delay:.35s}
+    /* the frame: the page itself, square, with the hairline a frame has on a board; it takes no pointer. A still made again waits, not seen, until it is drawn */
+    :host([data-ui="next"]) .nx-width-box{position:relative;background:#fff;box-shadow:0 0 0 1px rgba(20,26,51,.12)}
+    :host([data-ui="next"]) .nx-width-box iframe{display:block;border:0;pointer-events:none}
+    :host([data-ui="next"]) .nx-width-box iframe.nx-next{position:absolute;left:0;top:0;visibility:hidden}
+    /* what is drawn at a part of the page is not drawn over the view */
+    :host([data-ui="next"]) .nx-width~.xr>:is(.xsel,.xbox){display:none}
 
     /* next: the first-time card */
 
@@ -8098,10 +8116,14 @@ ${FD_CSS}
     setShown({ [pr.id]: false });
     return true;
   }
-  // owner: next-03b-width (the page at another width; nxWidth(null) leaves it). Meanwhile: it says that this is not here yet; false
+  // next-03b-width (its section: "next: width"): the page at another width. w is 'phone' or 'tablet' (or their widths, 390 or 768);
+  // 'desktop' or null leaves it, and the page is as wide as the window again. True when the page then shows as asked; false where
+  // it cannot (a word that is no width; on a board, hidden, at the sign-in gate, with the switch off: nxWidthWhyNot has the words)
   function nxWidth(w) {
-    if (w != null) toast('The page at another width is not here yet.', 3500);
-    return false;
+    const to = nxWidthOf(w);
+    if (to === undefined) return false;
+    if (to === null) return nxWidthOff();
+    return nxWidthShow(to);
   }
   // owner: next-05a-where (where one is: the view, the crumbs, the state's words). Meanwhile: today's top bar and crumbs, read as
   // they are drawn; no state
@@ -8202,6 +8224,288 @@ ${FD_CSS}
   /* ---------- next: the toolbar ---------- */
 
   /* ---------- next: width ---------- */
+  // Step 3 (docs/NEXT.md, "The pieces": width). The page at a phone's or a tablet's width, at full size: a still of the page as it
+  // stands, with its changes, in a frame that wide on a dim ground that covers the page, its name above it. The still is made the way
+  // a board makes one of a page's frame (bdSnapHtml), here from the open page itself (nxSnapPage), and drawn by bdStill: the site's
+  // styles lay it out again at that width, its scripts do not run in it, and nothing in it can be pointed at. It is made again when a
+  // change lands or is taken off while it shows. It is left by Escape, by nxWidth(null), when Stardust is hidden, on a board and at
+  // the sign-in gate. For the toolbar's place: a press calls nxWidthMenu(its button); it is lit while NX.width.w holds a width; its
+  // line of words is nxWidthSays(); where the view cannot show, nxWidthWhyNot() has the reason for its tooltip.
+  // NX.width: w the width that shows (null: none), el the layer, fr the frame, html the still's text, h the frame's height, made when
+  // the still was last made, again when it is due once more (what a change's script does comes after the change), due that the page
+  // is to be read again once the still on its way is drawn, t its clock
+  const NX_WIDTHS = [
+    { w: 390, key: 'phone', name: 'Phone', screen: 844, icon: bdSvg('phone') },
+    { w: 768, key: 'tablet', name: 'Tablet', screen: 1024, icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 17.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' },
+  ];
+  NX.width = { w: null, el: null, fr: null, html: '', h: 0, made: 0, again: 0, due: false, t: 0 };
+  // which width a word or a number names: one of NX_WIDTHS; null for 'desktop' or nothing (as wide as the window); undefined for
+  // anything else
+  function nxWidthOf(w) {
+    if (w == null || w === 0 || w === 'desktop') return null;
+    return NX_WIDTHS.find((x) => x.w === w || x.key === w);
+  }
+  // the frame's name ("Phone · 390 px wide") and the toolbar's line while it shows ("Phone · 390 wide"; '' when none does)
+  function nxWidthName(it) {
+    return `${it.name} · ${it.w} px wide`;
+  }
+  function nxWidthSays() {
+    const it = nxWidthOf(NX.width.w);
+    return it ? `${it.name} · ${it.w} wide` : '';
+  }
+  // why the page cannot be shown at another width here, in words ('' when it can): on a board a frame has a view tool of its own
+  function nxWidthWhyNot() {
+    if (CV.on) return 'On a board, a frame\'s own tool shows it on a phone';
+    return '';
+  }
+  // an element's place under another, as the numbers of the children on the way down (null when it is not under it), and back
+  function nxWidthPath(el, top) {
+    const path = [];
+    for (let x = el; x !== top; x = x.parentElement) {
+      if (!x?.parentElement) return null;
+      path.unshift([...x.parentElement.children].indexOf(x));
+    }
+    return path;
+  }
+  function nxWidthIn(top, path) {
+    if (!path) return null;
+    let x = top;
+    for (const i of path) x = x?.children[i];
+    return x || null;
+  }
+  // Where the person is on the page, so that the view opens there and not at the page's top: the smallest part under a few points
+  // of the window's upper half, and how far its top is from the window's. Null at the top of the page
+  function nxWidthAt() {
+    if (scrollY < 8 || !document.body) return null;
+    const part = (x) => !ours(x) && x !== document.documentElement && x !== document.body && document.body.contains(x);
+    let at = null;
+    for (const fx of [0.5, 0.3, 0.7]) {
+      for (const fy of [0.3, 0.2, 0.4]) {
+        const el = document.elementsFromPoint(innerWidth * fx, innerHeight * fy).find(part);
+        const r = el?.getBoundingClientRect();
+        if (r && (!at || r.height < at.h)) at = { el, h: r.height, dy: r.top, path: null };
+      }
+    }
+    return at;
+  }
+  // the view scrolled so that the part the person was at (at.path, in the still) is as far from the window's top as it was
+  function nxWidthPlace(fr, at) {
+    const W = NX.width;
+    let el = null;
+    try {
+      el = nxWidthIn(fr.contentDocument.body, at.path);
+    } catch {}
+    if (!el || W.fr !== fr || !W.el) return;
+    const top = fr.getBoundingClientRect().top - W.el.getBoundingClientRect().top + W.el.scrollTop;
+    W.el.scrollTop = Math.max(0, top + el.getBoundingClientRect().top - at.dy);
+  }
+  // The open page as a document's text, made the way bdSnapHtml makes one of a page's frame: the head's stylesheets and styles
+  // without Stardust's own (a draft's styles stay: they are how the page is drawn), the changes' styles (bdCss), the body without
+  // scripts, frames and Stardust's pieces, a base for the addresses. What the page wrote on its html and body elements is kept
+  // (a theme, a direction), without Stardust's marks. w: the width the still is for. at: a part of the page (at.el) whose place
+  // in the still's body is wanted (at.path)
+  function nxSnapPage(w, at) {
+    const d = document;
+    if (!d.body) return null;
+    const mine = (x) => /^sl-/.test(x.id || '') && x.id !== 'sl-pv-made' && x.id !== 'sl-draft-css';
+    const head = [...d.head.querySelectorAll('link[rel~="stylesheet"], style')].filter((x) => !mine(x) && !x.closest('[data-sl-chrome]')).map((x) => x.outerHTML).join('');
+    const cls = (x) => [...x.classList].filter((c) => !/^sl-/.test(c)).join(' ');
+    const said = (a) => (a.name === 'style' ? a.value.replace(/--sl-[\w-]+\s*:[^;]*;?\s*/g, '') : a.value);
+    const kept = (a) => a.name !== 'class' && !/^data-sl/.test(a.name) && (a.name !== 'style' || !!said(a));
+    const attrs = (x) => [...x.attributes].filter(kept).map((a) => ` ${a.name}="${esc(said(a))}"`).join('');
+    const b = d.body.cloneNode(true);
+    const twin = at?.el ? nxWidthIn(b, nxWidthPath(at.el, d.body)) : null;
+    /* (noscript too: in a frame that runs no script its words would be drawn) */
+    b.querySelectorAll('script, noscript, iframe, [data-sl-chrome], #stardust-host').forEach((x) => x.remove());
+    if (at) at.path = twin && b.contains(twin) ? nxWidthPath(twin, b) : null;
+    /* (Edge Delivery's header opens its menu by script at a desktop's width and closes it under 900 px: in a still that narrow
+       the menu is closed, as the site's script would leave it there) */
+    if (w < 900) b.querySelectorAll('header nav[aria-expanded="true"]').forEach((x) => x.setAttribute('aria-expanded', 'false'));
+    const css = bdCss(d).replace(/<\/style/gi, '<\\/style');
+    const still = 'html,body{overflow:hidden!important;scrollbar-width:none}';
+    return `<!doctype html><html${attrs(d.documentElement)} class="${esc(cls(d.documentElement))}"><head><meta charset="utf-8"><base href="${esc(d.baseURI)}">${head}<style>${css}</style><style>${still}</style></head><body${attrs(d.body)} class="${esc(cls(d.body))}">${b.innerHTML}</body></html>`;
+  }
+  // a still that is drawn takes the place of the one before
+  function nxWidthSwap(fr) {
+    const W = NX.width;
+    if (W.fr !== fr || !fr.isConnected) return;
+    for (const x of fr.parentNode.querySelectorAll('iframe')) {
+      if (x !== fr) x.remove();
+    }
+    fr.classList.remove('nx-next');
+  }
+  // The still, made (again). at: when the view comes, where the person is on the page: the view opens there. Nothing is drawn
+  // again when the page reads the same as the still that shows. A new still takes the place of the one before only once it is
+  // drawn, so the view never blinks and the ground keeps its place. One still at a time:
+  // while one is on its way (a slider being dragged) the page is read again only once that one is drawn; one that takes more
+  // than four seconds (a picture that does not come) is shown as it is
+  function nxWidthDraw(at) {
+    const W = NX.width;
+    const it = nxWidthOf(W.w);
+    const box = W.el?.querySelector('.nx-width-box');
+    if (!it || !box) return;
+    const waiting = !!W.fr && W.fr.classList.contains('nx-next');
+    if (waiting && Date.now() - W.made < 4000) {
+      W.due = true;
+      return;
+    }
+    if (waiting) nxWidthSwap(W.fr);
+    W.due = false;
+    W.made = Date.now();
+    const html = nxSnapPage(it.w, at);
+    if (!html || html === W.html) return;
+    W.html = html;
+    const fr = bdStill(html, it.w, (h) => {
+      W.h = h;
+    }, it.screen);
+    fr.inert = true;
+    /* (after bdStill's own first measure, taken at one screen's height: the still's screen-height units are held at that screen,
+       as a board holds a page's, so the frame grows to the page's height and the page does not grow with it) */
+    fr.addEventListener('load', () => {
+      try {
+        pvHold(fr.contentDocument, it.screen);
+      } catch {}
+      nxWidthSwap(fr);
+      if (at) nxWidthPlace(fr, at);
+      if (W.fr === fr && W.due) nxWidthDraw();
+    });
+    if (W.fr) fr.classList.add('nx-next');
+    box.append(fr);
+    W.fr = fr;
+  }
+  // The view comes, or changes its width. A part that was pointed at is let go (it is not on screen any more: the ask comes back
+  // above the toolbar with its words); an open card stays
+  function nxWidthShow(it) {
+    const W = NX.width;
+    if (!NEXT || forwardedOut || !S.visible || TILE || nxWidthWhyNot()) return false;
+    if (W.w === it.w) return true;
+    const at = nxWidthAt();
+    if (XR.card?._nx) nxAskGone();
+    else xrDismiss();
+    hl.style.display = 'none';
+    if (!W.el) {
+      const el = document.createElement('div');
+      el.className = 'nx-width';
+      el.setAttribute('role', 'region');
+      el.innerHTML = '<div class="nx-width-in"><div class="nx-width-name"></div><div class="nx-width-box"></div></div>';
+      /* (over the page, its outlines and its pins; under the ask, the cards, the menus and the toolbar) */
+      root.insertBefore(el, xl);
+      W.el = el;
+      W.t = setInterval(nxWidthTick, 500);
+    }
+    W.w = it.w;
+    W.html = '';
+    W.fr = null;
+    W.h = 0;
+    W.due = false;
+    W.el.setAttribute('aria-label', `${nxWidthName(it)}: a picture of the page at this width`);
+    W.el.querySelector('.nx-width-in').style.width = `${it.w}px`;
+    const name = W.el.querySelector('.nx-width-name');
+    name.innerHTML = `${it.icon}<b>${esc(it.name)}</b><span>${it.w} px wide</span>`;
+    name.dataset.tip = 'A picture of the page at this width: scripts do not run in it';
+    const box = W.el.querySelector('.nx-width-box');
+    box.replaceChildren();
+    box.style.minHeight = `${it.screen}px`;
+    W.el.scrollTop = 0;
+    nxWidthDraw(at);
+    W.again = Date.now() + 1600;
+    track('width', { w: it.w });
+    render();
+    return true;
+  }
+  // The view goes: the page is as wide as the window again. quiet: a draw is in hand, none is asked for
+  function nxWidthOff(quiet) {
+    const W = NX.width;
+    if (!W.w) return true;
+    clearInterval(W.t);
+    W.el?.remove();
+    Object.assign(W, { w: null, el: null, fr: null, html: '', h: 0, made: 0, again: 0, due: false, t: 0 });
+    track('width', { w: 0 });
+    if (!quiet) render();
+    return true;
+  }
+  // Its clock, twice a second while it shows. It is left where it cannot show (Stardust hidden, a board, the sign-in gate). A
+  // change that landed or was taken off since the still was made (applyPatch and removePatch note when) makes it again, and once
+  // more a moment later, for what a change's script did after it
+  function nxWidthTick() {
+    const W = NX.width;
+    if (!W.w) return;
+    if (forwardedOut || !S.visible || CV.on) {
+      nxWidthOff();
+      return;
+    }
+    const now = Date.now();
+    if (patchedAt >= W.made) {
+      W.again = now + 1600;
+      nxWidthDraw();
+      return;
+    }
+    if (W.again && now >= W.again) {
+      W.again = 0;
+      nxWidthDraw();
+    }
+  }
+  // The toolbar's Width place, pressed (from: its button): a small menu on the toolbar, the width that shows ticked. A second
+  // press closes it, as every menu of the toolbar
+  function nxWidthMenu(from) {
+    if (S.menu) {
+      closeMenu();
+      return;
+    }
+    const why = nxWidthWhyNot();
+    if (why) {
+      nxBarSay(esc(why), 4000);
+      return;
+    }
+    const now = NX.width.w;
+    const on = (w) => (now === w ? ' class="on" aria-current="true"' : '');
+    const rows = [...NX_WIDTHS].reverse().map((x) => `<button type="button" data-w="${x.w}"${on(x.w)}>${esc(x.name)}<span class="sub">${x.w} px wide</span></button>`);
+    const html = `<button type="button" data-w="0"${on(null)}>As wide as the window</button>${rows.join('')}`;
+    const wire = (m) => {
+      for (const b of m.querySelectorAll('[data-w]')) {
+        b.onclick = () => {
+          closeMenu();
+          nxWidth(Number(b.dataset.w) || null);
+        };
+      }
+    };
+    openMenu(html, wire, from || $('.nx-bar [data-n="width"]'));
+  }
+  if (NEXT) {
+    /* every draw: the view is left where it cannot show (the draw in hand has passed the toolbar's part: one more is asked for),
+       and a change that just landed is in the still at once */
+    nxOn('drawn', () => {
+      const W = NX.width;
+      if (!W.w) return;
+      if (forwardedOut || !S.visible || CV.on) {
+        nxWidthOff(true);
+        setTimeout(render, 0);
+        return;
+      }
+      if (patchedAt >= W.made) nxWidthTick();
+    });
+    /* Escape leaves the view before it reaches an open part or closes Stardust (step 3, "Behaviour"). What is nearer closes
+       first, by its own handler: a list of the ask (it has taken the key by now), a menu, the references, a start card, the
+       first-time card, a dialog, the memory view, Edit */
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !NX.width.w || e.defaultPrevented || forwardedOut) return;
+      if (S.menu || S.gal || S.edit || TNW || MEM.el || XR?.q || root.querySelector('.nx-first, .npdlg, .startwrap [data-kind]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.__slTook = true;
+      track('key', { key: 'esc' });
+      nxWidth(null);
+    }, true);
+    /* for tests: the width that shows, its name and the toolbar's line, the frame's height, why it cannot show here; show(w) is
+       nxWidth(w), menu() the toolbar's place pressed (until the toolbar has the place) */
+    window.__slNext.width = () => {
+      const W = NX.width;
+      const it = nxWidthOf(W.w);
+      return { w: W.w, name: it ? nxWidthName(it) : '', line: nxWidthSays(), h: W.h, why: nxWidthWhyNot() };
+    };
+    window.__slNext.width.show = (w) => nxWidth(w);
+    window.__slNext.width.menu = () => nxWidthMenu();
+  }
 
   /* ---------- next: the first-time card ---------- */
 
