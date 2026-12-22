@@ -561,6 +561,26 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     }).catch(() => {});
 
+    await step('an address never starts work: a request in the site’s address is put in the ask, unsent; Send starts the draft', async () => {
+      const B = await tab();
+      const n0 = (await drafts(A.p)).length;
+      await open(B.p, '/acme/about?sl-system&sl-ask=make%20every%20heading%20purple');
+      await drawn(B.p);
+      await until(B.p, () => window.__slNext.ask().text === 'make every heading purple', null, 'the words of the address are not in the ask');
+      await B.p.waitForTimeout(1500);
+      const s = await said(B.p);
+      must(s.state === 'found' && s.draft === null && (await drafts(B.p)).length === n0, `the address started a draft: ${s.draft}, ${(await drafts(B.p)).length} drafts for ${n0}`);
+      must(!B.asked.some((r) => r.startsWith('design/draft/')) && !B.asks.length, `the address sent something: ${B.asked.filter((r) => r.startsWith('design/draft/')).join(', ')}`);
+      must(await B.p.evaluate(() => location.search) === '?sl-system' && (await B.p.evaluate(() => window.__slNext.ask().at)) === 'bar', 'the address kept the request, or the ask is not above the toolbar');
+      // the person sends it: the ask's own send, as found
+      await inHost(B.p, '.nx-ask textarea').press('Enter');
+      await until(B.p, () => !!window.__slNext.site().draft && window.__slNext.where().state.startsWith('Draft of the system'), null, 'Send started no draft');
+      await B.p.waitForFunction(() => /^Nothing changed/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.toastwrap')?.textContent || ''), null, { timeout: T(20) }).catch(() => {});
+      must((await drafts(B.p)).length === n0 + 1 && B.asks.length === 1 && B.asks[0].text === 'make every heading purple', `the request sent: ${JSON.stringify(B.asks.map((x) => x.text))}`);
+      clean(B.problems, 'a request in the address');
+      await B.ctx.close();
+    }).catch(() => {});
+
     await step('with the switch off, and on a phone: today’s window from the menu’s row, today’s board rooted on a draft by its address, nothing as found', async () => {
       for (const o of [{ ui: null }, { ui: 'next', width: 480 }]) {
         const B = await tab(o);

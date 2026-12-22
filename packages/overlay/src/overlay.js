@@ -15889,7 +15889,8 @@ ${FD_CSS}
     location.href = `${to.origin}${to.pathname}${boards ? '?sl-variants' : ''}`;
     return true;
   }
-  // sysStart's seam: the board is up. The root at once, then what the load brings, then a request handed in the address
+  // sysStart's seam: the board is up. The root at once, then what the load brings; a request handed in the address is put
+  // in the ask, unsent, with a draft named or with none (today's interface sends it into the draft the address names)
   async function nxSiteStart() {
     const K = nxSt();
     const gen = K.gen;
@@ -15916,9 +15917,8 @@ ${FD_CSS}
       u.searchParams.delete('sl-ask');
       history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}${u.hash}`);
     } catch {}
-    setTimeout(() => {
-      if (gen === nxSt().gen && CV.system) sysAsk(ask);
-    }, 800);
+    // (an address never starts work: the words are put in the ask, unsent. Nothing is made until the person sends them)
+    nxFdAsk(ask);
   }
   // what design/site says, kept: what Stardust follows, how the page types were found, what is known of the pages; as found
   // also the frames (one page for each page type; the blocks that are on a page, 24 at most, and how many more there are)
