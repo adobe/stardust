@@ -137,6 +137,9 @@ with one line of plain words) that the overlay runs and that stays as the record
 most; each is a turn of the run. A `page` move is a path of this site and nothing more: one with a query or a fragment is no move
 (words in an address can start work when the page opens). The overlay checks every move again before it runs it (`nxMoveOf`: the same
 rules, and the path on the page's own origin), gives a selector to `querySelector` only, and never points at one of its own pieces.
+Two moves are held closer in the overlay, because a page's words reach the reply's prompt: `undo` in a card's answer takes back
+that card's own last step and no other card's, once a request; `page` is never made without a press: in a card's answer it is a
+button (“Go to /path”), and the person goes.
 
 The agent is offered moves only when the overlay says it can run them (`moves: true` in the body of `reply`, which the new interface
 sends): the paragraph about them then joins the instructions after everything that does not change, and a move is taken. Without it

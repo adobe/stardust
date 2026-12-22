@@ -1287,8 +1287,7 @@ closed table of seven moves. On a board and with the switch off none of this run
 | `xrAct` | a call one part takes over | `a`, `o` | `nxAct`: at full size, `answer` goes to `nxAnswerSend`; `element` with `part.by === 'words'` to `nxFound`; `tool` with such a part, when the tool is there and can open, to `nxFound`, which opens the tool on the part's comment. Anything else passes |
 | `reply` | a call one part takes over | `t, text, refs, opts` | in a comment of kind `answer` what is sent (its ask, a request that waited, “Send again”) is a follow-up question: `nxAnswerSend` with the comment's id. Any other comment passes |
 | `reply:sent` | an event | `t` | the card of a part found from words: its work starts with “Found · the words: the part” |
-| `reply:end` | an event | `t` | a move to another page that came in that card's answer is made now |
-| `drawn` | an event | | the panel hears this piece's presses (once), the host carries `data-nx-ring` while the open card is an answer, the candidates leave with their question, “Not this part?” becomes a link |
+| `drawn` | an event | | the panel hears this piece's presses (once), the host carries `data-nx-ring` while the open card is an answer, the candidates leave with their question, a card's wait for another part ends when its card is no longer the open one, “Not this part?” becomes a link, a page a card's answer offered becomes a button |
 | `move:view` | a call one part takes over, new | `view` | none of its own. The move `view` asks it first: a piece that can show `site` or `used` adds its part and answers `{ ok, says }` |
 
 **The lines it adds to today's code**
@@ -1318,31 +1317,47 @@ closed table of seven moves. On a board and with the switch off none of this run
 - The state: `NX.moved` (the moves run in this tab), `NX.just` (`which`, `point`, `repoint`: what waits for a click; `n`: the moves
   counted for a card's request; `go`: a move to another page kept until the answer has ended; `wait`), `NX.ans` (`open`, `guide`, `ran`).
 - The checks: `nxSelOk`, `nxPathOk`, `nxPartEl` (a selector is only ever given to `querySelector`; never one of Stardust's own
-  pieces, never the page as a whole), `nxMoveOf` (the overlay's twin of the server's `moveOf`).
-- The page: `nxPageIndex()` (`uxIndex()` and the named pieces inside each block: headings, links, buttons, pictures with words, 200
-  at most), `nxPageSent()`, `nxLocated()` (“Finding the part…” under the words while act or ask takes more than a moment).
+  pieces, never the page as a whole, never a piece a person cannot see), `nxSeen` and `nxSeenText` (what is drawn: a box of 2 px
+  each way, nothing hiding it or what holds it, no clip, not off the page), `nxMoveOf` (the overlay's twin of the server's `moveOf`).
+- The page: `nxPageRead()`, `nxPageIndex()`, `nxPageSent()`, `nxLinkPath`, `NX_PAGE`. What is sent is what `partOf` reads and no
+  more: 80 blocks, each its name, selector, first words, 12 headings and 12 links (the words, and the link's path on this site:
+  never a query, a fragment or another site's address); 200 named pieces (headings, links, buttons, pictures with words); an
+  outline made from the same blocks; no picture's address, no id, no form field, nothing that is not drawn. The whole is held to
+  120,000 characters: past that the links go, then all but 3 headings a block, then half the pieces at a time; a page that still
+  does not fit is not sent. `nxLocated()`: “Finding the part…” stands under the words once act or ask has taken 0.9 s.
 - The moves, between the marks `// <moves>` and `// </moves>`: `nxPoint`, `nxView`, `nxWidthMove`, `nxOpenCard`, `nxPageMove`,
-  `nxVersions`, `nxUndoMove`, and the table `NX_MOVES`. Each answers `{ ok, says }`. Nothing between the marks saves, writes, sends,
-  approves, removes or signs in, and none calls a route: `packages/server/test/moves.test.mjs` reads that stretch of the file.
-- The runner: `nxMoveRun(m, o)` (what `nxMove` calls), `nxMoved`, `nxMoveSay`, `nxMoveWords`. It refuses what `nxMoveOf` refuses,
-  holds a card's request to three moves, keeps a move to another page until the card's answer has ended, says the move's line with
-  `nxBarSay`, lists it in the card's work and adds it to `NX.moved`. `o.pressed` is a press of the person's on “Show me”: not counted.
+  `nxVersions`, `nxUndoMove`, and the table `NX_MOVES`. Each answers `{ ok, says }`. Nothing between the marks saves, publishes,
+  sends, approves, removes or signs in, none calls a route, and none presses anything. What they call outside the marks is a
+  closed list, read too. `packages/server/test/moves.test.mjs` holds all of it as text. One move changes something the page
+  keeps: `undo` switches one change of its card off (the route `show`, through the undo line); the smoke counts it, once.
+- The runner: `nxMoveRun(m, o)` (what `nxMove` calls), `nxMoveDone`, `nxMoveSay`, `nxMoveWords`. It refuses what `nxMoveOf`
+  refuses, holds a card's request to three moves (the point that found the card's part is the first) and to one `undo`, never goes
+  to another page without a press, says the move's line with `nxBarSay` (several moves made within a moment stand in one line),
+  lists it in the card's work and adds it to `NX.moved`. `o.pressed` is a press of the person's (“Show me”, “Go to /path”): not counted.
 - A part found: `nxFound(a, o)`, `nxAct`, `nxRouted`, `nxPointAsk`, `nxActSels`, `nxOthers`.
 - Which part: `nxWhich(ask, { text, refs, thread })`, `nxWhichPick`, `nxWhichEnd`, `nxPickClick` (a click on a part while something
   waits for one, heard at the window before today's click), `nxPicked`. Nothing is sent to act or ask for this answer.
-- “Not this part?”: `nxChosenLine`, `nxChosenLink`, `nxNotThis(t)`, `nxRepoint` (`thread/selectors` with `chosen: null`, then the
-  comment's first request again with `replaces`).
+- “Not this part?”: `nxChosenLine`, `nxChosenLink`, `nxNotThis(t)`, `nxRepoint` and `nxRepointRun` (`thread/selectors` with
+  `chosen: null`, then the comment's first request again with `replaces`; when it does not go, the card's “Try again” sends it the
+  same way). With no other candidate the card waits for a click on a part: `nxRepointWait`, `nxRepointEnd`, `nxRepointSeen`,
+  `nxPickTipAt`. The wait is seen (the card says “Point at the part on the page, or press Escape to leave it as it is.”, a label
+  follows the pointer) and can be left: Escape, the panel closed, the card folded or another opened, pointing off, Stardust
+  hidden, a request sent in the card. Each says “Left as it is: the card stays on its part” and the way out is back in the card.
+- A page offered: `nxGoOffer(t)`, `nxGoLink()` (“Go to /path” under the open card's answer, read from the comment's entries, so
+  it is there after a reload).
 - An answer's card: `nxAnswerSend(text, refs, { threadId, started })` (the route `answer`), `nxAnsEntry`, `nxAnsPart`,
-  `nxAnsSources`, `nxAnsSrcHtml`, `nxAnsBody`, `nxAnsMoved`, `nxAnsReqs`, `nxAnsOpenHtml`, `nxAnsFoldHtml`, `nxAnsSrc` (a section of
-  the guide unfolds: the route `guide`), `nxAnsClick`, `nxAskMore`, `nxRing()`.
+  `nxAnsSources`, `nxAnsSrcHtml`, `nxAnsBody`, `nxShowOf` (what an answer may show: never `undo`), `nxAnsMoved`, `nxAnsReqs`,
+  `nxAnsOpenHtml`, `nxAnsFoldHtml`, `nxAnsSrc` (a section of the guide unfolds: the route `guide`), `nxAnsClick`, `nxAskMore`,
+  `nxRing()`. A server with no route `answer`: the question is a comment on the page, as today.
 
-**The moves, and what each needs.** `point`: the part exists on the page; it is brought into view with one pulse. `width`:
-`nxWidth`. `card`: a comment of this page. `versions`: the versions' list is opened; nothing in it is pressed. `undo`: `nxUndo()`,
-which says its own line. `page`: `nxGoPage(path)`, after the path passed `nxPathOk`; at full size
-`sessionStorage['sl:nx-arrived']` keeps the path, and the line is said on arrival only when it is that page's own path. `view`:
-`board` is `nxStepOut()`; `full` from a board is `nxStepIn(null, {})` once out and in has landed, and until then it is refused in
-words (told apart by `nxStepIn.length`: the stub takes no argument and loads the page); `site` and `used` are refused in words
-until a piece answers the seam `move:view`.
+**The moves, and what each needs.** `point`: the part exists on the page and can be seen; it is brought into view with one
+pulse. `width`: `nxWidth`. `card`: a comment of this page. `versions`: the versions' list is opened; nothing in it is pressed.
+`undo`: only in a card's answer, `nxUndoCard(t)`: that card's own last step, once a request; with no card it is refused; the undo
+line says its own line. `page`: never without a press. In a card's answer it is offered as a button; anywhere else it is refused
+in words. On the press: `nxGoPage(path)`, after the path passed `nxPathOk`; at full size `sessionStorage['sl:nx-arrived']` keeps
+the path, and the line is said on arrival only when it is that page's own path, letter for letter. `view`: `board` is
+`nxStepOut()`; `full` is `nxStepIn(null, {})` from a page's own board (from another board the page is a load away, which a move
+never makes: refused in words); `site` and `used` are refused in words until a piece answers the seam `move:view`.
 
 **The stub it replaced**, in “next: the stubs”: `nxMove(m, o)`. It answers a promise where the stub answered `false`. `nxGoPage`
 is called and not replaced.
@@ -1355,19 +1370,25 @@ from the server's title, and what a press on it does is read from its id alone (
 remembers, a path of this site that passes `nxPathOk`, the one link an answer's card may hold).
 
 **`window.__slNext`** gains `moves()` (the moves run in this tab, in order: the move, `ok`, `says`, `at`), `moveNames()` (the
-table's keys), `move(m, o)` (runs one), `ring()`, `just()` (`which`: the question's sentence, its letters, how many outlines;
+table's keys), `move(m, o)` (runs one; `o.thread` may be a comment's id), `ring()`, `just()` (`which`: the question's sentence, its letters, how many outlines;
 `point`: the words that wait for a click; `repoint`; `index()`: what act or ask would be sent), and in `panel().cards` an answer
-has `kind: 'answer'` with `about`, `first`, `sources`, `moved`, `show`, `source`, `general`; a card whose part was chosen from words has `chosen`.
+has `kind: 'answer'` with `about`, `first`, `sources`, `moved`, `show`, `source`, `general`; a card whose part was chosen from words has `chosen`; a card
+that offers a page has `go`.
 
 **Its rules** stand under `/* next: just ask */` in `NX_CSS`: the candidates (`.xbox.nx-cand`), the pulse (`.xbox.nx-point`), the
-source labels (`.nx-srcs`, `.nx-src`, `.nx-src-text`), “Show me” (`.nx-ans-acts`), the link (`.nx-link`), the mark's ring
-(`[data-nx-ring]`, on today's mark until the toolbar's piece draws its own). No new colour. Nothing in `NX_PAGE_CSS`.
+source labels (`.nx-srcs`, `.nx-src`, `.nx-src-text`), “Show me” and “Go to /path” (`.nx-ans-acts`), the link (`.nx-link`), the
+label at the pointer (`.nx-pick-tip`), the mark's ring (`[data-nx-ring]` on the host: one rule on the toolbar's mark, over its
+soft ring). No new colour. Nothing in `NX_PAGE_CSS`.
 
-**Tests.** `test/smoke/next.d/08d-just-ask.mjs`, 9 steps, each on a page of its own (`/ask`, `/ask-b` …, `server.mjs`): a part
-found from words; “Not this part?”; which part; a thing that is not on the page; an answer's card, across a reload, and its cross;
-“Show me”, a follow-up, a section of the guide; a move that comes in a card's answer; the seven moves, what is refused, and that
-none writes; and, with the switch off, that no page is sent, no move is offered and a question is a comment as today.
-`packages/server/test/moves.test.mjs` holds the overlay's table as text.
+**Tests.** `test/smoke/next.d/08d-just-ask.mjs`, 15 steps, each on a page of its own (`/ask`, `/ask-b` …, `server.mjs`): a part
+found from words; “Not this part?”; which part; a thing that is not on the page; an answer's card, across a reload, its ring as
+drawn, the toolbar's count, and its cross; “Show me”, a follow-up, a section of the guide; a move that comes in a card's answer,
+read in the card's work; the seven moves, each really made (the board and back, a width, a card, Versions, a point, an undo, a
+page on a press and the line on arrival), the fourth move, what is refused, and what they post (one `show`, undo's); an undo in
+a card's answer; a card that waits for another part, and every way to leave it; what is sent of the page (nothing hidden, a
+link's path alone, its size); “Finding the part…”; a page offered and gone to on the press; what an answer may never show; and,
+with the switch off, that no page is sent, no move is offered and a question is a comment as today.
+`packages/server/test/moves.test.mjs` holds the overlay's table as text, and what the seven call outside it.
 
 ### the site as found (`next-09b-site`)
 
