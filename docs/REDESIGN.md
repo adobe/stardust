@@ -29,7 +29,12 @@ In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and 
   goes to from a page (the browser's “project open”, kept in this browser alone: nothing on the server says it). A design is
   renamed on its card (`design/draft/rename`, 40 characters), copied by “Make another from this” (`design/draft/new { from }`,
   named “name 2”) and removed by Delete, asked twice (`design/draft/remove`). Each of these reads `design/drafts` first and
-  stops when the design is no longer what the screen shows. A design is made one at a time.
+  stops when the design is no longer what the screen shows. A design is made one at a time, or several from one request:
+  a request for several designs made with nothing selected is sent with `open: true`, and may be answered with two to four
+  directions, each a name, a line and a brief, and nothing written. The answer is a card that says how many designs a press
+  makes and what that uses; on the person's own press Stardust makes a design for each with the calls above (a new draft from
+  the one the request was sent to, then the brief as its request, never with `open`), two at a time. Every call of
+  `design/draft/ask` is one of the person's requests of the hour: a design is up to three, with its measure.
 - **Versions**: every change is a version (who, when, what it changed); all are kept in the database (the list shows the last 30), and any of
   those can be brought back (as a new version). Without a database, the last 30.
 - **Decisions become the system**: what is agreed is written into the draft itself, never into a list of preferences. One change, or several

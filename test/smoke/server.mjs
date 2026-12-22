@@ -78,10 +78,18 @@ export const SYSTEM_VALUE = '#c8102e'; export const ASK_WHICH = 'which red';
 // A request that holds the words ASK_RIGHT ("Put right what this change made worse: …", what "Fix it" on a system's card sends) gets the
 // same token with another value, SYSTEM_RIGHT, so that what the change made worse is put right (next.d/10b-system-cards.mjs)
 export const SYSTEM_RIGHT = '#ffffff'; export const ASK_RIGHT = 'put right';
+// Several designs from one request (next.d/10e-directions.mjs). A request that holds the words ASK_DESIGNS and was sent with open: true
+// (the server then adds its paragraph, which begins "The designer asked this with nothing selected") gets three directions and no change;
+// without that paragraph the same words are a request as any other. A request that says "Set the brand colour to #rrggbb" (what each
+// direction's brief says) gets that colour as the token color.brand, so the designs made can be told apart in their frames
+export const ASK_DESIGNS = 'designs for the whole site';
+const DIRECTIONS = [{ name: 'Warm paper', line: 'Cream grounds, a serif for titles', brief: 'Set the brand colour to #b5651d and warm the grounds.' }, { name: 'Quiet ink', line: 'Dark ink on cool paper', brief: 'Set the brand colour to #22303f and cool the grounds.' }, { name: 'Bright signal', line: 'One loud colour, everything else plain', brief: 'Set the brand colour to #e4002b and flatten the rest.' }];
 const systemAsk = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   const token = /^([A-Za-z0-9_.-]+) \(color, [^)]*\): /m.exec(t); const said = (/The designer asks:\n([\s\S]*)$/.exec(t) || [])[1] || '';
   // (asked again after the pages were drawn, for what is still needed: nothing is)
   if (t.includes('Answer what is still needed')) return JSON.stringify({ say: 'What is left is right.', changes: [] });
+  if (t.includes('The designer asked this with nothing selected') && said.toLowerCase().includes(ASK_DESIGNS)) return JSON.stringify({ say: 'Three ways to a warmer site.', directions: DIRECTIONS });
+  const set = /Set the brand colour to (#[0-9a-f]{6})/i.exec(said); if (set) return JSON.stringify({ say: 'The brand colour is set.', changes: [{ token: 'color.brand', value: set[1].toLowerCase(), type: 'color' }] });
   if (token && said.toLowerCase().includes(ASK_RIGHT)) return JSON.stringify({ say: 'Put back so that it reads.', changes: [{ token: token[1], value: SYSTEM_RIGHT }] });
   return token && !said.toLowerCase().includes(ASK_WHICH) ? JSON.stringify({ say: 'A deeper red.', changes: [{ token: token[1], value: SYSTEM_VALUE }] }) : JSON.stringify({ say: 'Which colour should change?', changes: [] }); };
 const short = (system, req) => { const s = JSON.stringify(system || '');
