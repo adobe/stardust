@@ -150,12 +150,109 @@ taken), `note` (the sentence under the words), `path` (the form's), `tools` (the
 set, where the icon is shown), `menu` (the list that is open: `'attach'`, `'reach'` or `null`), `fading` (a piece is fading out), and
 three counts: `ticks` (the syncs asked for: every draw asks for one), `syncs` (the ones run), `draws` (the ones that changed the screen).
 
+## The seam list
+
+From step 2 on the pieces of the new interface are built side by side. An old function that more than one piece enters has one seam,
+and the pieces add their parts to it from their own sections. Three functions stand beside `NEXT` at the top of `start(O)`:
+
+- `NXS`: for each old function's name, the parts the pieces added, in the order of the file.
+- `nxOn(name, fn)`: adds a part.
+- `nxSeam(name, ...a)`: calls the parts in order. The first that returns anything but `undefined` took the call, and its answer is
+  the old function's answer. `null` will do for a function that returns nothing.
+
+The seam, once in the old function: `if (NEXT) { const r = nxSeam('<name>', …); if (r !== undefined) return r; }`. A piece's part, in
+its own section: `if (NEXT) nxOn('xrAct', (a, o) => { if (a.output === 'define') return nxSigOpen(a); });`. With no part added, or
+when every part returns `undefined`, today's code runs. The old line is never touched again.
+
+The rules:
+
+1. The parts run in the order of the sections, which is the order of the steps. After a part took the call no later part is called.
+2. A part decides at once. A function marked `async` always returns a promise, so it always takes the call: write a plain function
+   that returns `undefined` to pass, or the promise of its work to take.
+3. A part that takes the call does all of the old function's work from the seam on. What the function did before the seam has run;
+   the table says what that is.
+4. A part that takes every call ends the list. From the card's piece on, `render` is such a function: its part draws the new
+   interface and returns. A piece that adds something to every draw adds it to `drawn`, a seam of the new interface's own:
+   `nxOn('drawn', (dk) => { … })`, and returns nothing there. Until the card's piece lands, a stub calls `drawn` from `render`'s seam.
+5. A piece that must enter an old function at another point adds a line of its own there, named for the point
+   (`nxSeam('saveVersion:saved', r.view)`) when another piece will enter there too, in the plain form when not. It lists the line
+   under its own heading below.
+
+| Old function | The seam's name; what a part is given | Where the seam stands |
+|---|---|---|
+| `render` | `render`; `dk`, the comment docked on the toolbar | after the toolbar's part, on the line `paintDock(); const dk = dockId();`, before the column is drawn. Step 1's line stays the first statement |
+| `openThread` | `openThread`; `t` | first statement |
+| `xrAct` | `xrAct`; `a`, `o` | after its `track('ask', …)` |
+| the single keys (`slKeys`, read by the window's `keydown` listener) | `slKeys`; `k`, the event | in the listener, where the key is acted on: the key is in the table, it is free (`slKeyFree`), it was kept from the page and tracked. A part that takes it stands in for `slKeys[k]()`. A new key joins the table from the piece's section (`if (NEXT) slKeys.w = …`) |
+| `bdAct` | `bdAct`; `k`, `b`, and the selected frame `n` | after the frame is found (no frame: nothing) and its `track('board', …)`. Step 1's two lines further down stay |
+| `pvPanels` | `pvPanels`; nothing | first statement |
+| `pvDoThese` | `pvDoThese`; nothing | first statement, before its guard (nothing ticked, busy, a forwarded sign-in ended) and its word that something is being made |
+| `versionsMenu` | `versionsMenu`; nothing | first statement |
+| `applyView` | `applyView`; `id`, `keep` | after its `track('version', …)` |
+| `saveVersion` | `saveVersion`; `over` | first statement |
+| `pvSave` | `pvSave`; `st`, `vs` | first statement |
+| `pvSaveCode` | `pvSaveCode`; `st` | first statement |
+| `pvSaveVersion` | `pvSaveVersion`; `st`, `v`, `name` | first statement |
+| `npSaveNode` | `npSaveNode`; `n` | first statement |
+| `bdMenu` | `bdMenu`; `from`, `html`, `wire` | first statement |
+| `sysAsk` | `sysAsk`; `text` | first statement, before its guard and its `track` |
+| `sysLoad` | `sysLoad`; nothing | first statement |
+| `sysPrompt` | `sysPrompt`; nothing | first statement |
+| `fdHtml` | `fdHtml`; `F`, `{ edit, files, last }` | first statement. It returns markup: a part that takes the call returns a string |
+| `startCard` | `startCard`; `html` | second statement: after the line that lets nothing but the gate be drawn once a forwarded sign-in has ended |
+| `shotOf` | `shotOf`; `el`, `max`, `opts` | first statement |
+
+Left for the piece that enters it first:
+
+- `reply`: it is entered at several points (a request sent, a failure, a result, its end). The card's piece adds named seams there.
+- `slKeys` itself is a table of arrows, with no statement to stand before: its seam is in the listener that reads it.
+
+In forwarded mode a part minds `forwardedOut` as the old function does: the seams that are first statements stand before the old
+function's own check.
+
+## The stubs
+
+A piece calls a function another piece owns. Until the owner lands, the function is a stub in the section “next: the stubs”: the name
+and the arguments its builder gives it, doing today's thing. The owner replaces it in place, in that section, and never writes a
+second copy. The stubs are declarations, so they exist before anything runs. Nothing calls them yet.
+
+| Stub | Owner | Meanwhile |
+|---|---|---|
+| `nxDrawnStub(dk)`, added to `render` | the card and the panel | calls `nxSeam('drawn', dk)` after the toolbar's part of each draw; the card's own draw calls it at its end, and this goes |
+| `nxPanelOpen(why)`, `nxPanelClose()`, `nxPanelToggle()` | the card and the panel | nothing; `false` |
+| `nxTell(t, o, ms)` | the card and the panel | a toast with the words of `o` (`{ work }`, `{ did, lines, note }`, `{ failed }`) |
+| `nxFail(t, o)` | the card and the panel | a toast, through `nxTell` |
+| `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
+| `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
+| `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
+| `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when something moved |
+| `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
+| `nxWidth(w)` | width | says that the page at another width is not here yet; `false` |
+| `nxWhere()` | where you are | `{ view, crumbs, state }` read from today's top bar: `'board'` or `'full'`, the crumbs as drawn, no state |
+| `nxStepOut()` | out and in | today's `pvMount` |
+| `nxStepIn()`, `nxBoardLeave()` | out and in | today's link back, a load |
+| `nxUnsaved()` | the boards' conversation | the open page's changes that are on and in no saved version, each `{ id, threadId }`; nothing for the site |
+| `nxSayFor(threadId)` | the boards' conversation | returns the run panel's line, else a toast |
+| `nxFrameAct(n)` | the boards' conversation | `null`: the frame keeps its own tools |
+| `nxLabel(n)` | the boards' conversation | today's label, drawn again |
+| `nxGoPage(path)` | the first of just ask and the site as found | on a board the page's frame is selected; at full size the page is loaded |
+| `nxMove(m)` | just ask | refuses in words; `false` |
+| `nxSysSave(id)` | roll-out and save | today's push |
+
+The add-ons' kit has three calls that go through them: `kit.say(threadId, o, ms)` (`nxTell`), `kit.note(el, words)` (`nxNote`) and
+`kit.line(html, ms)` (`nxBarSay`). With the switch off each is today's toast.
+
+For tests, a part of `window.__slNext` that is not built yet is not there: a driver reads `window.__slNext.panel?.() ?? null`.
+`window.__slNext.seam(name, fn)` adds a part from the page, as `nxOn` does; the smoke's step on the seam list uses it.
+
 ## The sections
 
 | Section | Holds | Since |
 |---|---|---|
 | next: the ground | `nxRefuse`, `NX`, `window.__slNext`, `NX_CSS` and the statement that adopts it as the shadow root's third sheet, `NX_PAGE_CSS` | step 0 |
 | next: the one ask | `NX.ask`; `nxAskWhere`, `nxAskSync`, `nxAskTick`, `nxAskLeave`; `nxAskEl`, `nxAskWords`; `nxAskPlace`, `nxAskUnder`; `nxAskGone`; `nxAskSend`, `nxAskAnswer`, `nxAskHere`, `nxAskBack`, `nxAskNote`; `nxAskAsked`, `nxAskQ`; `nxAskForm`, `nxAskFormOff`; `nxAskFocus`; `nxAskAt`, `nxAskLevel`, `nxAskThread`, `nxAskGo`, `nxAskTool`; `nxAskAdd`, `nxAskDrop`, `nxAskOver`; `nxAskReachT`, `nxAskReachRows`, `nxAskCount`; `nxAskRunSays`; `nxAskKeep`; `nxPathPlace`; `window.__slNext.ask`; the observers, the two listeners that close a list and the one that keeps a double-click in the ask for its field. Its rules are in `NX_CSS`, under “step 1: the one ask” | step 1 |
+| next: the stubs | the stubs of the table above, `window.__slNext.seam` | the seam list |
+| one section for each piece, named as under “The pieces” below | empty until its piece lands; a comment of the same name in `NX_CSS` and in `NX_PAGE_CSS` marks the place of its rules | the seam list |
 
 ## The seams
 
@@ -203,3 +300,106 @@ helpers that know both interfaces. `packages/figma/test/ui.test.mjs` holds the F
 `partTools` is given, and the hand-off lighting the one on the ask.
 `packages/extension/test/ui.test.mjs` holds the build's and the options page's part. `packages/server/test/seams.test.mjs` holds the
 not-ready list.
+
+From the seam list on, the smoke takes each piece's steps from a file of its own, `test/smoke/next.d/NN-<piece>.mjs` (its `README.md`
+says how). `02-seams.mjs` holds the seam list's rule: a part added to an old function is reached, today's code runs when it passes,
+and does not when it takes the call.
+
+## The pieces
+
+Each piece writes under its own heading, and nowhere else in this document: the parts it added with `nxOn`, the lines it added to old
+functions, what its section holds, the stubs it replaced, what it added to `window.__slNext`, its tests. Its section in `overlay.js`
+is `/* ---------- next: <the heading> ---------- */`, and its rules stand under `/* next: <the heading> */` in `NX_CSS` and in
+`NX_PAGE_CSS`. New code is written one statement a line, between the piece's comment and the empty line under it.
+
+### the card and the panel (`next-02b-card`)
+
+Not built yet.
+
+### the toolbar (`next-03a-toolbar`)
+
+Not built yet.
+
+### width (`next-03b-width`)
+
+Not built yet.
+
+### the first-time card (`next-03c-first-time`)
+
+Not built yet.
+
+### the undo line (`next-04c-undo-line`)
+
+Not built yet.
+
+### by hand (`next-04d-by-hand`)
+
+Not built yet.
+
+### the quick edit (`next-04e-quick-edit`)
+
+Not built yet.
+
+### more to tune (`next-04f-more-to-tune`)
+
+Not built yet.
+
+### where you are (`next-05a-where`)
+
+Not built yet.
+
+### out and in (`next-05b-out-and-in`)
+
+Not built yet.
+
+### a draft at full size (`next-05c-draft-at-full-size`)
+
+Not built yet.
+
+### the boards' conversation (`next-06b-board-cards`)
+
+Not built yet.
+
+### the signals (`next-07b-signals`)
+
+Not built yet.
+
+### the signals on boards (`next-07c-signals-boards`)
+
+Not built yet.
+
+### just ask (`next-08d-just-ask`)
+
+Not built yet.
+
+### the site as found (`next-09b-site`)
+
+Not built yet.
+
+### the navigator and a block in place (`next-09c-navigator-block`)
+
+Not built yet.
+
+### the site's signals (`next-09d-site-signals`)
+
+Not built yet.
+
+### a system request is a card (`next-10b-system-cards`)
+
+Not built yet.
+
+### roll-out and save (`next-10c-rollout-save`)
+
+Not built yet.
+
+### designs (`next-10d-designs`)
+
+Not built yet.
+
+### saving (`next-11a-saving`)
+
+Not built yet.
+
+### a board's saves (`next-11b-board-saves`)
+
+Not built yet.

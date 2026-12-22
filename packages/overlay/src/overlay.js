@@ -52,6 +52,21 @@
     try { if (localStorage.getItem('sl:ui-refused') === API) { nxRefused = true; return false; } } catch {}
     const VV0 = window.visualViewport; const w0 = (VV0 ? VV0.width * VV0.scale : innerWidth) * (window.__SL_ZOOM > 0 ? window.__SL_ZOOM : 1);
     return w0 >= 600; })();
+  // the seam list (docs/NEXT.md, "The seam list"): an old function that more than one step of the new interface enters hands over by one
+  // line, `if (NEXT) { const r = nxSeam('<name>', …its arguments); if (r !== undefined) return r; }`, and each piece adds its part from its
+  // own section with nxOn('<name>', fn). The parts run in the order they were added; the first that returns anything but undefined took
+  // the call (null will do for a function that returns nothing). With no part today's code runs. Declarations, so that they are there
+  // before anything runs
+  var NXS = {};
+  function nxOn(name, fn) {
+    (NXS[name] || (NXS[name] = [])).push(fn);
+  }
+  function nxSeam(name, ...a) {
+    for (const fn of NXS[name] || []) {
+      const r = fn(...a);
+      if (r !== undefined) return r;
+    }
+  }
   const assetAddress = (path) => { const url = `${ASSETS}${path}`; try { API_ASSETS.add(new URL(url, location.href).pathname); } catch {} return url; };
   // the transport: through the extension's bridge, or fetch (the host's own, which may add its auth, and its headers on every API call)
   const BRIDGE = !FORWARDED && O.transport === 'bridge'; const FETCH = typeof O.fetch === 'function' ? O.fetch : (...a) => fetch(...a); const XH = O.headers && typeof O.headers === 'object' ? O.headers : {};
@@ -627,7 +642,7 @@
     // a double-click on a text then edits its words in place within this same comment (tnThreadFor takes the open draft)
     if (xrOn()) return xrPin(XR.ghostFor && XR.ghostFor.isConnected ? XR.ghostFor : el, e.clientX, e.clientY); // the ask card (as in AWT): the comment is made when the request is sent
     newThread(el, offset); }
-  const openThread = (t) => { S.exp.add(t.id); S.open = t.id; dropDrafts(); render(); const c = cardNodes.get(t.id)?.el; if (c) revealCard(c); if (PH()) showTarget(t); };
+  const openThread = (t) => { if (NEXT) { const r = nxSeam('openThread', t); if (r !== undefined) return r; } S.exp.add(t.id); S.open = t.id; dropDrafts(); render(); const c = cardNodes.get(t.id)?.el; if (c) revealCard(c); if (PH()) showTarget(t); };
   const selsOf = (t) => (t.selectors?.length ? t.selectors : [t.selector]);
   async function toggleSel(t, el) { const sel = selectorFor(el); const sels = selsOf(t).filter((x) => x !== sel); if (sels.length === selsOf(t).length) sels.push(sel); if (!sels.length) return;
     t.selectors = sels.length > 1 ? sels : undefined; t.selector = sels[0]; t.label = sels.length > 1 ? `${sels.length} parts` : partName(el); render();
@@ -1391,7 +1406,7 @@
     await pvStyled(el, doc); }
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
-  async function pvSave(st, vs) { if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
+  async function pvSave(st, vs) { if (NEXT) { const r = nxSeam('pvSave', st, vs); if (r !== undefined) return r; } if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
     const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
@@ -1407,7 +1422,7 @@
   // versions in the site's drafts (/drafts/stardust/<page path>/versions/<slug>) and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
   // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
   // server is told (variants/written with version): the set keeps where, and the page's Versions list it
-  async function pvSaveVersion(st, v, name = null) { if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
+  async function pvSaveVersion(st, v, name = null) { if (NEXT) { const r = nxSeam('pvSaveVersion', st, v, name); if (r !== undefined) return r; } if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
     const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(`Saving “${esc(name)}” as a version of the page…`);
     const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
     const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
@@ -1423,7 +1438,7 @@
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
     PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
     say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
-  async function pvSaveCode(st) { if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
+  async function pvSaveCode(st) { if (NEXT) { const r = nxSeam('pvSaveCode', st); if (r !== undefined) return r; } if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
     const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.title = title || ''; // (its address when its turn comes, at the end: pvTurn)
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
@@ -2187,7 +2202,7 @@
     const r = await dsPush(id); if (forwardedOut) return; clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; if (r.cancelled && !back) return;
     if (!r.cancelled) { DSD.say = pushSaid(name || 'The draft', r); if (!r.error) DSD.prompt = id; } dsOpen(); }
   const sysPush = () => dsPushFrom(CV.system, RP.d?.name);
-  function sysPrompt() { if (!CV.system) return; DSD.prompt = CV.system; if (XR.ds) { XR.ds.remove(); XR.ds = null; } dsOpen(); }
+  function sysPrompt() { if (NEXT) { const r = nxSeam('sysPrompt'); if (r !== undefined) return r; } if (!CV.system) return; DSD.prompt = CV.system; if (XR.ds) { XR.ds.remove(); XR.ds = null; } dsOpen(); }
   async function dsDrafts(el, note = '') { if (!el) return; if (!note && DSD.say) { note = DSD.say; DSD.say = ''; } const r = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !el.isConnected) return; const list = r.drafts || [];
     const when = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } }; const named = (id) => list.find((x) => x.id === id)?.name;
     let versions = []; if (DSD.open) versions = (await api('design/draft', { id: DSD.open }).catch(() => null))?.versions || [];
@@ -2335,7 +2350,7 @@
     catch (e) { say(`It stopped: ${esc(String(e?.message || e).slice(0, 200))}`); }
     finally { pvTodoDrop(PV.np?.key); PV.npDone = th?.id || null; PV.np = null; PV.running = false; PV.checking = false; PV.planned = []; PV.shownRun = th ? `newpage:${th.id}` : null; pvFrames(); xrAskBarScope(); } }
   // its node's tools: saved through the extension's card (npSave), told in the run panel
-  async function npSaveNode(n) { const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say('Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
+  async function npSaveNode(n) { if (NEXT) { const r = nxSeam('npSaveNode', n); if (r !== undefined) return r; } const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say('Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
     if (w?.error) { say(`Not written: ${esc(w.error)}`); toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
     say(`<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
   // the run panel for a new page's node: what was asked, what was done, what was left out, where it stands
@@ -2516,7 +2531,7 @@
   // "Do these": the ticked actions kept as chosen intents and turned into runs by the server (define/do): one changed page for what goes into
   // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
   // action's own words, and fill as the runs make them, one run after the other
-  async function pvDoThese() { const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { toast('Something is being made: wait for it, or stop it.', 3500); return; }
+  async function pvDoThese() { if (NEXT) { const r = nxSeam('pvDoThese'); if (r !== undefined) return r; } const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { toast('Something is being made: wait for it, or stop it.', 3500); return; }
     AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.error || !r?.runs?.length) { AC.busy = false; toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
     track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') });
@@ -2539,7 +2554,7 @@
   window.__slActs = { open: (from) => usageOpen(from || 'test'), read: () => pvActs(), mark: () => { pvActMark(); const m = bdEl(pvRootId())?.querySelector(':scope > .sl-pg-at'); return m ? { top: m.offsetTop, height: m.offsetHeight } : null; },
     get state() { return { read: AC.read, sel: AC.sel, busy: AC.busy, split: AC.split, todo: (PV.todo || []).map((t) => ({ key: t.key, name: t.name, block: t.block || null })), list: AC.list.map((a) => ({ id: a.id, text: a.text, does: a.does, tick: a.tick, side: acSide(a), chip: acChip(a, acSide(a)), sides: a.sides, where: a.where, who: a.who?.label || null, chosen: !!a.chosen, issue: !!a.issue, because: a.because })) }; } }; // for tests
   // The act, by output. true: under way; false: today's path takes the request (the caller's)
-  async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null });
+  async function xrAct(a, o = {}) { track('ask', { act: a.output, via: a.via || null }); if (NEXT) { const r = nxSeam('xrAct', a, o); if (r !== undefined) return r; }
     if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
@@ -2583,7 +2598,7 @@
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
   function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
-    paintDock(); const dk = dockId();
+    paintDock(); const dk = dockId(); if (NEXT) { const r = nxSeam('render', dk); if (r !== undefined) return r; }
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
     S.threads.forEach((t) => { if (isDock(t) || !shows(t) || (t.kind === 'issue' && (t.device || 'mobile') !== RD.dev)) return; const p = pinPoint(t); if (!p) return; const first = t.entries[0];
@@ -3243,7 +3258,7 @@
   async function keepUnsaved() { await keepAll(); if (forwardedOut || !edited()) return; const w = working(); if (S.views.some((v) => v.kind !== 'unsaved' && sameSet(w, v.patches.map((x) => x.id)) && (v.runId || null) === (RD.runShown || null))) return;
     const r = await api('views/save', { kind: 'unsaved', patches: workingPatches(), runId: RD.runShown || null, base: S.viewId }); if (r.views) S.views = r.views; }
   // opening a version shows exactly its changes (Original: none) and its redesign
-  async function applyView(id, keep = true) { track('version', { id: id || 'original', kind: S.views.find((x) => x.id === id)?.kind || (id ? 'gone' : 'original') }); if (keep) { await keepUnsaved(); if (forwardedOut) return; } const v = S.views.find((x) => x.id === id) || null; const prev = curView(); const ids = new Set((v?.patches || []).map((x) => x.id));
+  async function applyView(id, keep = true) { track('version', { id: id || 'original', kind: S.views.find((x) => x.id === id)?.kind || (id ? 'gone' : 'original') }); if (NEXT) { const r = nxSeam('applyView', id, keep); if (r !== undefined) return r; } if (keep) { await keepUnsaved(); if (forwardedOut) return; } const v = S.views.find((x) => x.id === id) || null; const prev = curView(); const ids = new Set((v?.patches || []).map((x) => x.id));
     const swap = !!(v?.runId || RD.mode === 'redesign'); if (swap) { const done = await showRedesign(v?.runId ? v : null); if (forwardedOut || (!done && v?.runId)) return; }
     for (const x of prev?.patches || []) if (!ids.has(x.id) && !proposals().some((pr) => pr.id === x.id)) removePatch(x.id);
     S.viewId = v ? v.id : null; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId || '');
@@ -3251,7 +3266,7 @@
     // the site's changes made on other pages follow the version too (Original shows none of them)
     for (const c of S.site) { if (proposals().some((pr) => pr.id === c.proposalId)) continue; if (ids.has(c.proposalId)) applyPatch({ id: c.proposalId, ops: c.ops }); else removePatch(c.proposalId); }
     await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)]))); if (forwardedOut) return; if (swap) reapplyEdits(); render(); }
-  async function saveVersion(over) { await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return toast(r.error, 4000);
+  async function saveVersion(over) { if (NEXT) { const r = nxSeam('saveVersion', over); if (r !== undefined) return r; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: workingPatches(), runId: RD.runShown || null }); if (forwardedOut || r.error) return toast(r.error, 4000);
     S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); render();
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
     const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started')) toast(said, 3500); return r.view; }
@@ -3509,7 +3524,7 @@
   const folderVersions = () => { const known = new Set(S.views.map((v) => { try { return new URL(v.eds?.url).pathname.replace(/\/$/, ''); } catch { return ''; } }).filter(Boolean)); return (S.dvers?.list || []).filter((x) => x && typeof x.url === 'string' && !known.has(x.path)); };
   function readFolderVersions() { if (!BR || S.dversBusy || (S.dvers && Date.now() - S.dvers.at < 60000)) return; S.dversBusy = true;
     extOp('listVersions').then((r) => { S.dvers = { at: Date.now(), list: Array.isArray(r?.versions) ? r.versions : [] }; }, () => { S.dvers = { at: Date.now(), list: [] }; }).then(() => { S.dversBusy = false; if (menuOpen() && !$('.menu .vr input') && folderVersions().length) versionsMenu(); }); }
-  function versionsMenu() { readFolderVersions(); const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
+  function versionsMenu() { if (NEXT) { const r = nxSeam('versionsMenu'); if (r !== undefined) return r; } readFolderVersions(); const base = curView(), ed = edited(), name = (v) => (v ? v.name : 'Original'); const unsaved = S.views.find((v) => v.kind === 'unsaved');
     const sub = (v) => (!v ? 'as designed' : v.kind === 'unsaved' ? 'kept automatically' : (v.kind === 'changed' ? `a changed page${v.eds?.branch ? ` on ${esc(v.eds.branch)}` : ''} · ${ago(v.at).toLowerCase()}` : '') || hookFirst('versionSub', v) || `${v.kind === 'redesign' ? `redesign, ${v.fixes || 0} fixes` : `${v.patches.length} change${v.patches.length === 1 ? '' : 's'}`} · ${ago(v.at).toLowerCase()}`);
     const row = (v) => `<div class="vr${S.vlit && S.vlit.id === (v?.id || '') && Date.now() - S.vlit.at < 1500 ? ' lit' : ''}"><button data-v="${v?.id || ''}" class="${(S.viewId || null) === (v?.id || null) ? 'on' : ''}"><span class="vn">${esc(name(v))}</span><span class="sub">${sub(v)}</span></button>${v && v.kind !== 'unsaved' ? hookHtml('versionRow', v) : ''}</div>`;
     // what Save writes over: the version open, or the one the Unsaved changes started from
@@ -3530,7 +3545,7 @@
   // A call already under way may still build a card after the gate. Keep its DOM hidden so its caller can finish without replacing the gate.
   const forwardedAside = (html) => { const w = $('.startwrap'); w.querySelector('.start.aside')?.remove(); if (html) w.insertAdjacentHTML('beforeend', `<div class="start aside" style="display:none"><button class="x" title="Close">×</button>${html}</div>`); };
   // a card closes the menu open over it (a save's confirmation was drawn under the versions menu, its Save button out of reach)
-  function startCard(html) { if (forwardedOut && html !== FORWARDED_GATE) return forwardedAside(html); const w = $('.startwrap'); if (html && S.menu) closeMenu(); w.innerHTML = html ? `<div class="start"${html === FORWARDED_GATE ? ' role="alert"' : ''}><button class="x" title="Close">×</button>${html}</div>` : '';
+  function startCard(html) { if (forwardedOut && html !== FORWARDED_GATE) return forwardedAside(html); if (NEXT) { const r = nxSeam('startCard', html); if (r !== undefined) return r; } const w = $('.startwrap'); if (html && S.menu) closeMenu(); w.innerHTML = html ? `<div class="start"${html === FORWARDED_GATE ? ' role="alert"' : ''}><button class="x" title="Close">×</button>${html}</div>` : '';
     const c = w.querySelector('.start'); if (c) { dock(c, startFrom(c)); new ResizeObserver(() => { if (c.isConnected) { dock(c, c._from); if (PH()) placeCards(); } }).observe(c);
       // on a phone a panel with a header folds to it (a tap on the header), to see the page under it
       const hd = c.querySelector('.hd2'); if (hd) { hd.insertAdjacentHTML('beforeend', `<button class="pfold" title="Fold">${I.chev}</button>`); hd.addEventListener('click', (e) => { if (!PH() || (e.target.closest('button, a, input, label') && !e.target.closest('.pfold'))) return; if (unfocus()) return c.classList.remove('min'); c.classList.toggle('min'); }); } }
@@ -4357,7 +4372,7 @@
     b: () => { if (CV.on) document.querySelector('.sl-cv-back')?.click(); else if (!S.off?.has('variants')) pvMount(); } };
   const slKeyFree = (e) => S.visible && !forwardedOut && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !typing(e) && !S.edit && !TNW && !S.menu && !S.gal && !TOUR?.on && !MEM.el && !XR?.q && !xl.querySelector('.npdlg') && !document.querySelector('.npdlg');
   let slKeyTook = '';
-  window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); if (!Object.hasOwn(slKeys, k) || !slKeyFree(e)) return; e.preventDefault(); e.stopImmediatePropagation(); slKeyTook = e.code; if (e.repeat) return; track('key', { key: k }); slKeys[k](); }, true);
+  window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); if (!Object.hasOwn(slKeys, k) || !slKeyFree(e)) return; e.preventDefault(); e.stopImmediatePropagation(); slKeyTook = e.code; if (e.repeat) return; track('key', { key: k }); if (NEXT) { const r = nxSeam('slKeys', k, e); if (r !== undefined) return r; } slKeys[k](); }, true);
   for (const type of ['keypress', 'keyup']) window.addEventListener(type, (e) => { if (!slKeyTook || e.code !== slKeyTook) return; if (type === 'keyup') slKeyTook = ''; e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // Esc closes Stardust when nothing else took it (a card, a menu, the Ask bar, a comparison, a dialog close first, each in its own handler);
   // on a board with a node selected it lets go of the node first
@@ -5904,7 +5919,7 @@ ${FD_CSS}
     const ask = (new URLSearchParams(location.search).get('sl-ask') || '').trim().slice(0, 2000); if (ask) { try { const u = new URL(location.href); u.searchParams.delete('sl-ask'); history.replaceState(history.state, '', u.href); } catch {} setTimeout(() => sysAsk(ask), 800); } }
   // the draft and what its board draws (its page types, the site's blocks that are on a page), its sibling drafts; the site's map read first
   // when the server has none yet (crawled in this tab, as the page's board does)
-  async function sysLoad() { let r = await api('design/draft/board', { id: CV.system }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+  async function sysLoad() { if (NEXT) { const r = nxSeam('sysLoad'); if (r !== undefined) return r; } let r = await api('design/draft/board', { id: CV.system }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
     if (r?.draft && !r.mapped && BR) { await pvSiteRead().catch(() => null); r = await api('design/draft/board', { id: CV.system }).catch(() => r); }
     if (!r?.draft) { RP.d = null; return; } sysTake(r); api('design/draft/coverage', { id: CV.system }).then((c) => { if (c?.coverage && RP.d && c.coverage.version === RP.d.version) { RP.coverage = c.coverage; bdRender(); cvBar(); } }).catch(() => {}); RP.types = r.pageTypes || []; RP.blocks = (r.blocks || []).filter((b) => b.where.length).slice(0, 24);
     RP.pages = (await api('design/draft/pages', { id: CV.system }).catch(() => null))?.pages || [];
@@ -5993,7 +6008,7 @@ ${FD_CSS}
   // roles and how text reads, what is missing or broken). F: the view; edit: its items can be changed (the open draft's card); files: the
   // draft's files, for its components; last: what the last request did, to read at one's own pace
   const fdSafe = (v) => esc(String(v ?? '').replace(/[;{}<>"]/g, ''));
-  function fdHtml(F, { edit = false, files = null, last = null } = {}) { if (!F) return ''; const css = (x) => (x.from === 'css' ? '<span class="css" title="Read from the site\'s CSS: the tokens do not have it">from the CSS</span>' : '');
+  function fdHtml(F, { edit = false, files = null, last = null } = {}) { if (NEXT) { const r = nxSeam('fdHtml', F, { edit, files, last }); if (r !== undefined) return r; } if (!F) return ''; const css = (x) => (x.from === 'css' ? '<span class="css" title="Read from the site\'s CSS: the tokens do not have it">from the CSS</span>' : '');
     const at = (g, i) => (edit ? ` data-fd="${g}:${i}"` : ''); const tag = edit ? 'button' : 'div'; const tip = (x) => esc(`${x.path || x.css || x.value}${x.path || x.css ? `: ${x.value}` : ''}${x.role ? ` · the ${x.role}` : ''}${x.untyped ? ' · no type in the tokens: read by its value' : ''}${x.uses ? ` · written ${x.uses} time${x.uses === 1 ? '' : 's'} in the CSS` : ''}${edit ? ' · click to change' : ''}`);
     const sec = (name, body, note = '') => (body ? `<h5>${name}${note ? ` <small>${note}</small>` : ''}</h5>${body}` : ''); const some = (xs) => xs && xs.length;
     const row = (g, x, i, sample) => `<${tag} class="row"${at(g, i)} title="${tip(x)}">${sample}<b>${esc(x.name || x.value)}</b><em>${x.name ? esc(x.value) : x.uses ? `× ${x.uses}` : ''}</em>${css(x)}</${tag}>`;
@@ -6099,7 +6114,7 @@ ${FD_CSS}
   // a request in the project: the changes it makes, written into the draft (design/draft/ask: it reads what the site's CSS writes and
   // overrides exact rules of it), drawn in every frame, and checked there: what looks different is sent back, once more for the rules that
   // drew no change, and the answer says in numbers what changed, or that nothing visible did
-  async function sysAsk(text) { if (!text || forwardedOut) return null; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 120000); const snap = sysSnap();
+  async function sysAsk(text) { if (NEXT) { const r = nxSeam('sysAsk', text); if (r !== undefined) return r; } if (!text || forwardedOut) return null; track('redesign', { ask: true }); toast('Stardust is changing the draft…', 120000); const snap = sysSnap();
     let r = await api('design/draft/ask', { id: CV.system, text }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return null;
     if (r?.error) { toast(`Not changed: ${r.error}`, 6000); return r; } if (!r.changed) { toast(r.say || 'Nothing changed.', 8000); return r; }
     const says = [r.say]; let drawn = null; let targets = []; const rounds = []; const left = r.check?.left || [];
@@ -6477,7 +6492,7 @@ ${FD_CSS}
     // (beside the open panels, never over them)
     const room = CV.stage ? bdRoom() : { l: 0, r: 0 }; t.style.left = `${Math.max(12 + room.l, Math.min(innerWidth - t.offsetWidth - 12 - room.r, c.left + c.width / 2 - t.offsetWidth / 2))}px`; t.style.top = `${Math.max(54, top - t.offsetHeight - 34 * BD.view.s - 4)}px`; }
   function bdMenuClose() { BD.menu?.remove(); BD.menu = null; BD.tools?.querySelectorAll('button.open').forEach((b) => b.classList.remove('open')); }
-  function bdMenu(from, html, wire) { const was = BD.menu?.dataset.from === from.dataset.t; bdMenuClose(); if (was) return; const m = document.createElement('div'); m.className = 'sl-bd-menu'; m.dataset.slChrome = ''; m.dataset.from = from.dataset.t; m.setAttribute('role', 'menu'); m.innerHTML = html; document.body.append(m); BD.menu = m; from.classList.add('open');
+  function bdMenu(from, html, wire) { if (NEXT) { const r = nxSeam('bdMenu', from, html, wire); if (r !== undefined) return r; } const was = BD.menu?.dataset.from === from.dataset.t; bdMenuClose(); if (was) return; const m = document.createElement('div'); m.className = 'sl-bd-menu'; m.dataset.slChrome = ''; m.dataset.from = from.dataset.t; m.setAttribute('role', 'menu'); m.innerHTML = html; document.body.append(m); BD.menu = m; from.classList.add('open');
     const r = from.getBoundingClientRect(); m.style.left = `${Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.left - 6))}px`; m.style.top = `${r.bottom + 8}px`;
     m.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || b.getAttribute('aria-disabled') === 'true') return; e.stopPropagation(); wire(b.dataset.m, b, m); }); m.querySelector('button:not([aria-disabled]), input')?.focus(); }
   addEventListener('pointerdown', (e) => { if (BD.menu && !e.composedPath().some((x) => x === BD.menu || x === BD.tools)) bdMenuClose(); }, true);
@@ -6577,7 +6592,7 @@ ${FD_CSS}
   async function bdStop(tid) { if (!tid || BD.stopping?.has(tid)) return; (BD.stopping ||= new Set()).add(tid); track('board', { stop: true });
     const r = await api('engine/stop', { threadId: tid }).catch((e) => ({ error: String(e?.message || e) })); BD.stopping.delete(tid); if (forwardedOut) return;
     if (r?.error) { toast(`It could not be stopped: ${r.error}`, 5000); return; } toast(r?.done ? 'It was already done.' : 'Stopped: what was made so far stays.', 3500); }
-  function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind });
+  function bdAct(k, b) { const n = bdNode(BD.sel); if (!n) return; track('board', { tool: k, kind: n.kind }); if (NEXT) { const r = nxSeam('bdAct', k, b, n); if (r !== undefined) return r; }
     // (a new page's node: its draft opened on the page it was started from, saved through the card, taken off the board; once written, its
     // own page and its own board)
     if (n.kind === 'newpage' && ['open', 'da', 'del', 'ask'].includes(k)) { const tid = n.np.threadId;
@@ -6657,7 +6672,7 @@ ${FD_CSS}
       try { const u = new URL(location.href); for (const k of ['sl-ask', 'sl-n', 'sl-out']) u.searchParams.delete(k); history.replaceState(history.state, '', `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}${u.hash}`); } catch {}
       setTimeout(() => (output === 'define' ? usageOpen('handed') : pvRun({ text: handed, ...(n ? { n } : {}), ...(output ? { output } : {}) })), 1500); } }
   // its two panels over the board: the usage data (and what the creator knows) on the left, the run's log on the right
-  function pvPanels() { const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
+  function pvPanels() { if (NEXT) { const r = nxSeam('pvPanels'); if (r !== undefined) return r; } const nav = document.createElement('aside'); nav.className = `sl-cv-nav sl-pg-panel${cvNavOpen() ? '' : ' shut'}`; nav.dataset.slChrome = ''; nav.setAttribute('aria-label', 'Usage data');
     nav.innerHTML = `<div class="hd"><button type="button" class="ib back" aria-label="Back to usage data" data-tip="Back to usage data" data-tip-align="start" hidden>${bdSvg('back')}</button><b>Usage data</b><button type="button" class="ib close" aria-label="Close" data-tip="Close" data-tip-align="end">${bdSvg('close')}</button></div><div class="ls"><div class="sl-pv-data"><p class="muted">Reading this page's usage data…</p></div><section class="sl-pg-acts" aria-label="Suggested"><h4>Suggested, from what the visitors do</h4><div class="list"><p class="muted">Reading what could be better…</p></div><p class="muted split" aria-live="polite"></p><button type="button" class="go" hidden>Do these</button></section><div class="sl-pg-know"></div><div class="sl-pg-skills"></div></div><div class="sl-pg-install" hidden></div>`;
     document.body.append(nav); CV.nav = nav; { const go = nav.querySelector('.sl-pg-acts .go'); go.onclick = () => { if (go.getAttribute('aria-disabled') !== 'true') { go.blur(); go.dataset.tipOff = ''; pvDoThese(); } }; go.addEventListener('pointerleave', () => { delete go.dataset.tipOff; }); } nav.querySelector('.sl-pg-acts').addEventListener('keydown', (e) => { if (e.target.closest('textarea, select')) e.stopPropagation(); }); PV.dataEl = nav.querySelector('.sl-pv-data'); PV.knowEl = nav.querySelector('.sl-pg-know'); nav.querySelector('.hd .close').onclick = () => cvNavSet(false); nav.querySelector('.hd .back').onclick = () => pvInstall(false); pvSkills();
     const run = document.createElement('aside'); run.className = `sl-cv-props sl-pg-panel${cvPropsOpen() ? '' : ' shut'}`; run.dataset.slChrome = ''; run.setAttribute('aria-label', 'The run');
@@ -6976,7 +6991,7 @@ ${FD_CSS}
   function cvDraftsEnd(t) { BD.asked.delete(t.id); let n = 0; for (const [k, tid] of S.draftOf || []) if (tid === t.id) { draftCss.delete(k); S.draftOf.delete(k); n += 1; } for (const [cls, d] of CV.drafts) if (d.thread === t.id) CV.drafts.delete(cls); if (n) draftStyle(); if (CV.on && CV.b) { if (CV.b.made) cvMadeShow(CV.id); else { CV.lookKey = undefined; cvLooks(); } } if (CV.on) bdRender(); }
   // Looking at what was made (the designer's review, done by Stardust once): a picture of each new frame as drawn (the extension's capture of
   // the tab, cut to the frame, our own chrome hidden), and what can be measured on it; sent back on the same thread, which fixes what is off.
-  async function shotOf(el, max = 1200, opts = {}) { if (!BR || !el) return null; if (!opts.stay) { el.scrollIntoView({ block: 'center' }); await pause(700); } const hide = [host, ...document.querySelectorAll('.sl-cv-nav, .sl-cv-props, .sl-cv-bar, .sl-bd-tools, .sl-bd-menu, .sl-pv-why')]; const was = hide.map((x) => x.style.visibility);
+  async function shotOf(el, max = 1200, opts = {}) { if (NEXT) { const r = nxSeam('shotOf', el, max, opts); if (r !== undefined) return r; } if (!BR || !el) return null; if (!opts.stay) { el.scrollIntoView({ block: 'center' }); await pause(700); } const hide = [host, ...document.querySelectorAll('.sl-cv-nav, .sl-cv-props, .sl-cv-bar, .sl-bd-tools, .sl-bd-menu, .sl-pv-why')]; const was = hide.map((x) => x.style.visibility);
     hide.forEach((x) => { x.style.visibility = 'hidden'; }); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const img = await grab().catch(() => null); hide.forEach((x, i) => { x.style.visibility = was[i]; }); if (!img) return null;
     const b0 = el.getBoundingClientRect(); const cl = opts.clip?.getBoundingClientRect(); const b = cl ? { left: Math.max(b0.left, cl.left), top: Math.max(b0.top, cl.top), right: Math.min(b0.right, cl.right), bottom: Math.min(b0.bottom, cl.bottom) } : b0; const kx = img.naturalWidth / innerWidth, ky = img.naturalHeight / innerHeight; const x = Math.max(0, b.left), y = Math.max(0, b.top), w = Math.min(innerWidth, b.right) - x, h = Math.min(innerHeight, b.bottom) - y; if (w < 40 || h < 40) return null;
     const k = Math.min(1, max / Math.max(w * kx, h * ky)); const c = document.createElement('canvas'); c.width = Math.round(w * kx * k); c.height = Math.round(h * ky * k); c.getContext('2d').drawImage(img, x * kx, y * ky, w * kx, h * ky, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.82).split(',')[1]; }
@@ -7448,6 +7463,52 @@ ${FD_CSS}
     :host([data-ui="next"]) .xchip.ghost .xopen{display:none}
     /* a part added with shift keeps a solid outline with its name; the tooltip under the pointer while shift is held over another part */
     :host([data-ui="next"]) .nx-tip{position:fixed;z-index:3;padding:5px 9px;border-radius:6px;background:var(--sl-tip);color:var(--sl-tip-fg);box-shadow:0 0 0 1px var(--sl-tip-edge);font:500 12px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;white-space:nowrap;pointer-events:none;zoom:var(--uz,1)}
+    /* next: the card and the panel */
+
+    /* next: the toolbar */
+
+    /* next: width */
+
+    /* next: the first-time card */
+
+    /* next: the undo line */
+
+    /* next: by hand */
+
+    /* next: the quick edit */
+
+    /* next: more to tune */
+
+    /* next: where you are */
+
+    /* next: out and in */
+
+    /* next: a draft at full size */
+
+    /* next: the boards' conversation */
+
+    /* next: the signals */
+
+    /* next: the signals on boards */
+
+    /* next: just ask */
+
+    /* next: the site as found */
+
+    /* next: the navigator and a block in place */
+
+    /* next: the site's signals */
+
+    /* next: a system request is a card */
+
+    /* next: roll-out and save */
+
+    /* next: designs */
+
+    /* next: saving */
+
+    /* next: a board's saves */
+
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
   // A board's own bars are drawn in the page's document, where the shadow root's properties do not reach: NX_PAGE_CSS goes into the page's
@@ -7492,6 +7553,52 @@ ${FD_CSS}
     /* 9: Stardust on a board: the top bar's mark, Ask in the selection's toolbar, the carets of the board's fields */
     html.sl-nx .sl-cv-bar .mark,html.sl-nx .sl-bd-tools button.ask svg{color:#fff}
     html.sl-nx .sl-pg-panel textarea,html.sl-nx .sl-pg-panel label.sk-f input,html.sl-nx .sl-bd-menu input,html.sl-nx .sl-cv-nav input{caret-color:#fff}
+    /* next: the card and the panel */
+
+    /* next: the toolbar */
+
+    /* next: width */
+
+    /* next: the first-time card */
+
+    /* next: the undo line */
+
+    /* next: by hand */
+
+    /* next: the quick edit */
+
+    /* next: more to tune */
+
+    /* next: where you are */
+
+    /* next: out and in */
+
+    /* next: a draft at full size */
+
+    /* next: the boards' conversation */
+
+    /* next: the signals */
+
+    /* next: the signals on boards */
+
+    /* next: just ask */
+
+    /* next: the site as found */
+
+    /* next: the navigator and a block in place */
+
+    /* next: the site's signals */
+
+    /* next: a system request is a card */
+
+    /* next: roll-out and save */
+
+    /* next: designs */
+
+    /* next: saving */
+
+    /* next: a board's saves */
+
   `;
 
   /* ---------- next: the one ask ---------- */
@@ -7889,6 +7996,246 @@ ${FD_CSS}
     document.addEventListener('mousemove', (e) => { if (XR.card || NX.ask.over) nxAskOver(e.shiftKey); }, true);
     for (const ty of ['keydown', 'keyup']) window.addEventListener(ty, (e) => { if (e.key === 'Shift' && (XR.card || NX.ask.over)) nxAskOver(ty === 'keydown'); }, true);
   }
+  /* ---------- next: the stubs ---------- */
+  // What the pieces of the new interface call of each other, so that each can be built apart (docs/NEXT.md, "The stubs"). Each function
+  // here has the name and the arguments its real builder gives it, and does today's thing meanwhile. Its owner replaces it in place:
+  // same name, same arguments, in this section, never a second copy. They are declarations, so they are there before anything runs.
+  // They run only when called
+
+  // for tests (the smoke's own step on the seam list): a part added from the page, as nxOn adds one
+  if (NEXT) window.__slNext.seam = nxOn;
+
+  // owner: next-02b-card. Its own draw takes render's call and ends with nxSeam('drawn', dk); then this goes. Meanwhile: today's
+  // render draws, and what a piece adds to every draw (nxOn('drawn', fn): a part there returns nothing) runs from here
+  if (NEXT) nxOn('render', nxDrawnStub);
+  function nxDrawnStub(dk) {
+    nxSeam('drawn', dk);
+  }
+
+  // owner: next-02b-card (the panel). Meanwhile: nothing, there is no panel yet; false
+  function nxPanelOpen(why) {
+    return false;
+  }
+  // owner: next-02b-card (the panel). Meanwhile: nothing; false
+  function nxPanelClose() {
+    return false;
+  }
+  // owner: next-02b-card (the panel). Meanwhile: nothing; false
+  function nxPanelToggle() {
+    return false;
+  }
+  // owner: next-02b-card (a card's work line, result or failure: o is { work }, { did, lines, note } or { failed }). Meanwhile: today's toast
+  function nxTell(t, o, ms) {
+    const f = o?.failed;
+    let words = '';
+    if (typeof o === 'string') words = o;
+    else if (typeof f === 'string') words = f;
+    else if (f) words = [f.what, f.why, f.now].filter(Boolean).join(' ');
+    else words = o?.note || o?.did || o?.work || '';
+    if (words) toast(String(words), ms);
+  }
+  // owner: next-02b-card (a failure in a card: o is its words, or { what, why, now, again }). Meanwhile: today's toast, through nxTell
+  function nxFail(t, o) {
+    nxTell(t, { failed: o?.failed ?? o }, 6000);
+  }
+  // owner: next-03a-toolbar (the toolbar's passing line). Meanwhile: today's toast, the words of the markup
+  function nxBarSay(html, ms) {
+    const words = String(html ?? '').replace(/<[^>]+>/g, '');
+    if (words) toast(words, ms);
+  }
+  // owner: next-03a-toolbar (a standing state on the toolbar's line: o is { html, button }; next-11a-saving gives it the real states).
+  // Meanwhile: a toast, once for each key; its button is not drawn
+  function nxBarStand(key, o) {
+    const stood = NX.stood || (NX.stood = new Set());
+    if (stood.has(key)) return;
+    stood.add(key);
+    nxBarSay(o?.html, 6000);
+  }
+  // owner: next-03a-toolbar. Meanwhile: the key is forgotten, so its state is said again the next time it stands
+  function nxBarStandOff(key) {
+    NX.stood?.delete(key);
+  }
+  // owner: the first of next-06b-board-cards and next-11a-saving to land (the note beside a control). Meanwhile: today's toast
+  function nxNote(el, text) {
+    if (text) toast(String(text), 5000);
+  }
+  // owner: next-04c-undo-line (the one line of undo). Meanwhile: what Command-Z does today: Edit's own undo while a change is edited,
+  // else the sliders of the open card; true when something was taken back
+  function nxUndo() {
+    if (forwardedOut || TNW) return false;
+    if (S.edit) {
+      edUndo();
+      return true;
+    }
+    const t = S.threads.find((x) => x.id === S.open);
+    if (!t || !TN[t.id]) return false;
+    tnScrubOff(t);
+    return tnUndo(t);
+  }
+  // owner: next-04c-undo-line. Meanwhile: what Shift-Command-Z does today; true when something was done again
+  function nxRedo() {
+    if (forwardedOut || TNW) return false;
+    if (S.edit) {
+      edRedo();
+      return true;
+    }
+    const t = S.threads.find((x) => x.id === S.open);
+    if (!t || !TN[t.id]) return false;
+    tnScrubOff(t);
+    return tnRedo(t);
+  }
+  // owner: next-04c-undo-line (a card's Undo hands over to the line). Meanwhile: the last change of the card's part that is on is
+  // switched off, as its Show switch does; true when there was one
+  function nxUndoCard(t) {
+    const on = (t?.entries || []).map((e) => e.proposal).filter((pr) => pr && shownOf(pr));
+    const pr = on[on.length - 1];
+    if (!pr) return false;
+    setShown({ [pr.id]: false });
+    return true;
+  }
+  // owner: next-03b-width (the page at another width; nxWidth(null) leaves it). Meanwhile: it says that this is not here yet; false
+  function nxWidth(w) {
+    if (w != null) toast('The page at another width is not here yet.', 3500);
+    return false;
+  }
+  // owner: next-05a-where (where one is: the view, the crumbs, the state's words). Meanwhile: today's top bar and crumbs, read as
+  // they are drawn; no state
+  function nxWhere() {
+    const view = CV.on ? 'board' : 'full';
+    const drawn = CV.on && CV.bar ? [...CV.bar.querySelectorAll('.crumbs > :not(.sep)')] : [];
+    const crumbs = drawn.map((x) => x.textContent.trim());
+    return { view, crumbs, state: null };
+  }
+  // owner: next-05b-out-and-in (from a page to its board, in place). Meanwhile: today's pvMount; true when the board is coming
+  function nxStepOut() {
+    if (CV.on || forwardedOut || S.off?.has('variants')) return false;
+    pvMount();
+    return true;
+  }
+  // owner: next-05b-out-and-in (from a board into a page, in place). Meanwhile: today's link back, a load; true when there is one
+  function nxStepIn() {
+    const back = CV.on ? document.querySelector('.sl-cv-back') : null;
+    if (!back) return false;
+    back.click();
+    return true;
+  }
+  // owner: next-05b-out-and-in (a board taken down in place). Meanwhile: today's link back, a load; true when there is one
+  function nxBoardLeave() {
+    return nxStepIn();
+  }
+  // owner: next-06b-board-cards (what is not saved yet). Meanwhile: the open page's changes that are on and in no saved version,
+  // each as { id, threadId }; nothing for the site
+  function nxUnsaved() {
+    const kept = new Set();
+    for (const v of S.views || []) {
+      if (v.kind === 'unsaved') continue;
+      for (const x of v.patches || []) kept.add(x.id);
+    }
+    const out = [];
+    for (const t of S.threads) {
+      for (const e of t.entries) {
+        const pr = e.proposal;
+        if (pr && P[pr.id] && !kept.has(pr.id)) out.push({ id: pr.id, threadId: t.id });
+      }
+    }
+    return out;
+  }
+  // owner: next-06b-board-cards (a save's lines in a frame's card: it returns the function that says one). Meanwhile: the run
+  // panel's line, else today's toast
+  function nxSayFor(threadId) {
+    return PV.say || ((h) => toast(String(h).replace(/<[^>]+>/g, ''), 6000));
+  }
+  // owner: next-06b-board-cards (a frame's one action, in words). Meanwhile: null: the frame keeps its own tools, as today
+  function nxFrameAct(n) {
+    return null;
+  }
+  // owner: next-06b-board-cards (the row above a frame). Meanwhile: today's label, drawn again
+  function nxLabel(n) {
+    const el = n ? BD.els.get(n.id) : null;
+    if (el) bdLabel(el, n);
+  }
+  // owner: the first of next-08d-just-ask and next-09b-site to land (going to a page). Meanwhile: on a board the page's frame is
+  // selected, at full size the page is loaded; false when the board has no frame for it
+  function nxGoPage(path) {
+    let to = null;
+    try {
+      to = new URL(path, location.href);
+    } catch {
+      return false;
+    }
+    if (!CV.on) {
+      if (to.href !== location.href) location.href = to.href;
+      return true;
+    }
+    const at = (n) => n.url || n.mig?.path || n.type?.example || (n.kind === 'page' ? location.pathname : '');
+    const same = (n) => {
+      try {
+        return !!at(n) && new URL(at(n), location.href).pathname === to.pathname;
+      } catch {
+        return false;
+      }
+    };
+    const n = BD.model.find(same);
+    if (!n) return false;
+    bdSelect(n.id);
+    return true;
+  }
+  // owner: next-08d-just-ask (a move Stardust makes in the interface). Meanwhile: it refuses in words; false
+  function nxMove(m) {
+    toast('Stardust cannot make that move here yet.', 3500);
+    return false;
+  }
+  // owner: next-10c-rollout-save (the design saved for the developers). Meanwhile: today's push
+  function nxSysSave(id) {
+    return dsPushFrom(id || CV.system, RP.d?.name);
+  }
+
+  /* ---------- next: the card and the panel ---------- */
+
+  /* ---------- next: the toolbar ---------- */
+
+  /* ---------- next: width ---------- */
+
+  /* ---------- next: the first-time card ---------- */
+
+  /* ---------- next: the undo line ---------- */
+
+  /* ---------- next: by hand ---------- */
+
+  /* ---------- next: the quick edit ---------- */
+
+  /* ---------- next: more to tune ---------- */
+
+  /* ---------- next: where you are ---------- */
+
+  /* ---------- next: out and in ---------- */
+
+  /* ---------- next: a draft at full size ---------- */
+
+  /* ---------- next: the boards' conversation ---------- */
+
+  /* ---------- next: the signals ---------- */
+
+  /* ---------- next: the signals on boards ---------- */
+
+  /* ---------- next: just ask ---------- */
+
+  /* ---------- next: the site as found ---------- */
+
+  /* ---------- next: the navigator and a block in place ---------- */
+
+  /* ---------- next: the site's signals ---------- */
+
+  /* ---------- next: a system request is a card ---------- */
+
+  /* ---------- next: roll-out and save ---------- */
+
+  /* ---------- next: designs ---------- */
+
+  /* ---------- next: saving ---------- */
+
+  /* ---------- next: a board's saves ---------- */
+
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
      registers itself with Stardust.use(addon). Set up once the server says which features are on: an add-on whose feature is off stays
@@ -7921,6 +8268,11 @@ ${FD_CSS}
   // what an add-on may use of the overlay: deliberately the parts the features need, not the whole of it
   function addonKit() { return {
     version: VERSION, api: (route, body, method, headers) => api(route, body, method, headers), apiBase: API, assets: ASSETS, bridged: BR, space: SPACE, mode: MODE, next: NEXT,
+    // three ways to say something where it belongs in the new interface: in a comment's card, beside a control, on the toolbar's line.
+    // With the switch off each is today's toast
+    say: (threadId, o, ms) => nxTell(S.threads.find((x) => x.id === threadId) || null, o, ms),
+    note: (el, words) => (NEXT ? nxNote(el, words) : words ? toast(String(words), 5000) : undefined),
+    line: (html, ms) => (NEXT ? nxBarSay(html, ms) : toast(String(html ?? '').replace(/<[^>]+>/g, ''), ms)),
     load: loadScript, bridge: FORWARDED ? () => Promise.resolve({ error: forwardedOut ? FORWARDED_ENDED : 'Forwarded mode has no bridge.' }) : (msg) => bridgeReq(msg), touch: () => TOUCH(),
     // a network for add-on scripts: through the extension's background when there is one (its calls skip the page's CSP)
     net: BR ? { json: async (url, init = {}) => { const r = await viaBridge(url, init, false); if (r.error) throw new Error(r.error); return JSON.parse(r.text); }, stream: (url, onEvent) => viaBridge(url, {}, true, onEvent) }
