@@ -42,7 +42,7 @@ import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, inten
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
 import { pageIndexOf, partsOf, partOf } from './place.mjs';
 import { locatePart } from './part.mjs';
-import { answerPacks, answerFor } from './answer.mjs';
+import { answerPacks, answerFor, plainWords } from './answer.mjs';
 import { guideSections, guideSection } from './guide.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, windowDays } from './block-evidence.mjs';
 import * as optelClient from './vendor/optel-client.js';
@@ -77,7 +77,7 @@ import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-as
 import { siteBlockList, consideredOf, pageDocOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
+import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
@@ -1376,6 +1376,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const comps = ds.pack?.components || {}; const e = edsOf(url); const rec = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`) : null; const where = rec?.where || {};
     const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
     return ok({ state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'A block' }) } : {}), site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })) }); }
+  // The site as found, with no draft (the new interface, NEXT.md step 9): what design/state says of the design system, the site's page types
+  // (pagetypes.mjs: the design system's own, else the pages' templates, else the map grouped by blocks), its blocks as design/blocks lists
+  // them, and what is known of its pages. The map is read from the store only: nothing is crawled here, no model is called, nothing is
+  // stored but the design system as every read of it keeps it. pages.fresh false (or mapped false) tells the overlay to have the map read (site/read) and ask again.
+  if (route === 'design/site') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
+    const site = `${e.org}/${e.site}`; const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message }));
+    const [rec, idx, upShared] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null), ctx.store.get(uploadKey(site)).catch(() => null)]);
+    const up = upShared || (ds.own && ctx.ownStore ? await ctx.ownStore.get(uploadKey(site)).catch(() => null) : null);
+    const comps = ds.pack?.components || {}; const where = rec?.where || {}; const pt = pageTypesOf({ context: ds.pack?.context || null, site: rec }); const pg = sitePages(rec, idx);
+    const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
+    const at = rec?.at && Number.isFinite(Date.parse(rec.at)) ? rec.at : null;
+    return ok({ site, state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'What Stardust makes' }) } : {}), from: ds.from || null, ...(ds.own || (ds.from === 'upload' && ctx.reach && !ctx.reach.shared) ? { mine: true } : {}), sha: ds.sha ? ds.sha.slice(0, 7) : null,
+      tokens: ds.pack?.tokens.length || 0, contracts: Object.keys(comps).length, name: plainWords(/^name:\s*"?([^"\n]+)/m.exec(ds.pack?.design?.frontMatter || '')?.[1] || '', 120) || null, upload: up ? { by: plainWords(String(up.by || ''), 80), at: up.at, files: Object.keys(up.files || {}).length, sha: up.sha.slice(0, 7) } : null,
+      // (what a card draws is plain text: a page type's name and a block's title are the design system's own words, cleaned here)
+      mapped: !!rec?.where, pageTypes: pt.types.map((t) => ({ ...t, name: plainWords(t.name, 60) || t.example })), pageTypesFrom: pt.from, blocks: names.map((name) => ({ name, title: plainWords(String(comps[name]?.contract?.title || ''), 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })),
+      // (typed: the pages the page types above hold between them, each once: with twelve types at most, fewer than the pages read on many sites)
+      pages: { read: pg.read, known: pg.known, from: pg.from, whole: pg.whole, ...(pg.cut ? { cut: true } : {}), typed: new Set(pt.types.flatMap((t) => t.pages)).size, at, fresh: !!at && Date.now() - Date.parse(at) < 86400e3 } }); }
   // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
   if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? (await ctx.store.get(uploadKey(site))) || (ds.own && ctx.ownStore ? await ctx.ownStore.get(uploadKey(site)) : null) : null;
@@ -1910,13 +1927,25 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the site's map: read here and kept a day (usage.mjs); for a site behind a login, read by the creator's browser and sent (pages)
   if (route === 'site/read') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const key = `blockusage2:${e.org}/${e.site}`;
     // the map as the creator's browser read it (its crawl, in the extension), compact: checked and kept a day for everyone on the site
-    if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
+    // (the site's index comes with it when the browser's read found one: kept beside the map, under siteindex:, never in it)
+    const keepBoth = async (rec) => { const { map, index } = splitIndex(rec); await ctx.store.put(key, map); await Promise.resolve(ctx.store.put(indexKey(`${e.org}/${e.site}`), index)).catch(() => {}); return map; };
+    if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); const map = await keepBoth(rec); return ok({ have: true, pages: map.pages }); }
     // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
     if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
     if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
-      if (!pages.length) return err('No pages to read.'); const rec = usageRecordOf(pages); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
+      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }])
+      if (!pages.length) return err('No pages to read.'); const index = indexRows(body.index); const rec = await keepBoth({ ...usageRecordOf(pages), ...(index.length ? { index, indexFrom: 'index' } : {}) }); return ok({ have: true, pages: rec.pages }); }
     const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
     const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
+  // The site's pages for the navigator (the new interface, NEXT.md step 9): { q?, from? } → { pages: [{ path, title, read }], total, known }.
+  // From the map and the index as kept: no page is read for it, nothing is stored. Without q: 50 rows of the index from `from`, in its order
+  // (the map's own paths where no index or sitemap named any). With q: the pages read that match, best first, then the index's rows whose
+  // title or path holds the words, 30 at most. read: the page is in the map. total: the rows that match; known: the pages the index names.
+  if (route === 'site/pages') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const site = `${e.org}/${e.site}`;
+    const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]); const all = sitePages(rec, idx);
+    const q = clip(String(body.q ?? '').replace(/\s+/g, ' ').trim(), 120); const meta = { known: all.known, read: all.read, from: all.from, whole: all.whole, ...(all.cut ? { cut: true } : {}) };
+    if (q) { const f = findPages(rec, idx, q, { max: 30 }); return ok({ pages: f.pages, total: f.total, ...meta }); }
+    const at = Number.isInteger(Number(body.from)) && Number(body.from) > 0 ? Math.min(Number(body.from), all.rows.length) : 0; return ok({ pages: all.rows.slice(at, at + 50), total: all.rows.length, ...meta }); }
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
   // server's own read is: the page's data for the variants, and its findings

@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blocksIn, usageOf, offPattern, examplesText, readUsage, usageRecordCheck, splitIndex, sitePages, findPages, indexRows, MAX_INDEX } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
+import { makeCtx, post } from './helpers.mjs';
 
 const card = (look) => `<div class="cards${look ? ` ${look}` : ''}"><div><div><picture><img src="./media_1.jpg"></picture></div><div><p><strong>Title</strong></p></div></div></div>`;
 const PAGES = [`<div>${card('product')}${card('product')}</div><div><div class="hero landing"><div><div><h1>Hi</h1></div></div></div><div class="section-metadata"><div><div>style</div><div>grey</div></div></div></div>`, `<div>${card('topic')}${card('product')}</div>`];
@@ -81,3 +82,22 @@ test('a search of pages: every word typed, in the title, the path or a read page
   assert.equal(findPages(map, index, 'p14').total, 11, 'by a part of the path, as it is typed'); assert.deepEqual([findPages(map, index, 'product').pages.length, findPages(map, index, 'product').total], [30, 149]);
   assert.deepEqual([findPages(map, index, 'page').total, findPages(map, index, 'page').pages.every((p) => p.read)], [100, true], 'a page read is found by its own headings too: the 100 read have one, the index does not');
   assert.deepEqual(findPages(map, index, 'nothing-like-it'), { pages: [], total: 0 }); assert.deepEqual(findPages(null, null, 'boots'), { pages: [], total: 0 }); });
+
+// The routes: site/read keeps the index beside the map; site/pages lists and searches; nothing is read from the site for either
+test('site/read keeps the index under siteindex:, the map as it was; site/pages gives 50 at a time and a search; another host is refused', async () => {
+  const site = indexed(150); const record = await readUsage({ origin: ORIGIN, fetch: site.fetch }); const ctx = makeCtx({}); const real = globalThis.fetch; let asked = 0; globalThis.fetch = async () => { asked += 1; return new Response('', { status: 404 }); };
+  try { assert.deepEqual((await post(ctx, 'site/read', { url: SHOP, record })).body, { have: true, pages: 100 });
+    const map = await ctx.store.get('blockusage2:acme/shop'); assert.equal('index' in map, false); assert.equal(map.content.length, 100); const kept = await ctx.store.get('siteindex:acme/shop'); assert.deepEqual([kept.rows.length, kept.from, kept.cut], [150, 'index', false]);
+    const first = (await post(ctx, 'site/pages', { url: SHOP })).body; assert.deepEqual([first.pages.length, first.total, first.known, first.read, first.from, first.whole], [50, 150, 150, 100, 'index', false]); assert.deepEqual(first.pages[0], { path: '/', title: 'Home', read: true });
+    const last = (await post(ctx, 'site/pages', { url: SHOP, from: 100 })).body; assert.deepEqual([last.pages.length, last.pages[0]], [50, { path: '/products/p100', title: 'Product 100', read: false }]); assert.equal((await post(ctx, 'site/pages', { url: SHOP, from: 9999 })).body.pages.length, 0); assert.equal((await post(ctx, 'site/pages', { url: SHOP, from: -3 })).body.pages[0].path, '/');
+    const found = (await post(ctx, 'site/pages', { url: SHOP, q: '  Product 149 ' })).body; assert.deepEqual([found.pages[0], found.total, found.known], [{ path: '/products/p149', title: 'Product 149', read: false }, 1, 150]);
+    // an overlay with no extension sends the pages it read and, when it read the index, its rows
+    assert.equal((await post(ctx, 'site/read', { url: SHOP, pages: [{ path: '/', html: PAGE(0) }], index: [{ path: '/', title: 'Home' }, { path: '/far', title: 'Far away' }] })).body.pages, 1);
+    assert.deepEqual((await post(ctx, 'site/pages', { url: SHOP })).body.pages, [{ path: '/', title: 'Home', read: true }, { path: '/far', title: 'Far away', read: false }]);
+    // a map with no index (an older extension's record, links followed): its own paths
+    await post(ctx, 'site/read', { url: SHOP, pages: [{ path: '/', html: PAGE(0) }, { path: '/b', html: '<div><h1>&lt;script&gt;x</h1></div>' }] }); const own = (await post(ctx, 'site/pages', { url: SHOP })).body;
+    assert.deepEqual([own.from, own.known, own.whole, own.pages.map((p) => p.path)], ['map', 2, false, ['/', '/b']]); assert.equal(/[<>]/.test(own.pages[1].title), false);
+    assert.deepEqual((await post(makeCtx({}), 'site/pages', { url: SHOP })).body, { pages: [], total: 0, known: 0, read: 0, from: null, whole: false }, 'no map kept: nothing, and nothing is read for it');
+    const no = await post(ctx, 'site/pages', { url: 'https://www.example.com/' }); assert.deepEqual([no.status, no.body.error], [400, 'This page is not on a site Stardust knows.']);
+    assert.equal(asked, 0, 'no route here read the site'); assert.deepEqual(ctx.store.puts.filter((k) => !/^(blockusage2|siteindex):acme\/shop$|^siteguard:/.test(k)), [], 'and nothing else was stored (but what every request notes of a site: whether it is behind a login)');
+  } finally { globalThis.fetch = real; } });
