@@ -270,10 +270,13 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         await settled(p, 'board', what);
         await rootHeld(p, T(5));
       };
-      // the page's name in the top bar
+      // the page's name in the top bar: pressed, and pressed by code (which a person's press must not differ from)
       await out('out, for the page\'s name');
       await p.locator('.sl-cv-bar .crumbs a.nx-here').click();
       await back('the page\'s name in the top bar');
+      await out('out, for a press made by code');
+      await p.evaluate(() => document.querySelector('.sl-cv-bar .crumbs a.nx-here').click());
+      await back('the page\'s name pressed by code');
       // Back, then Forward (the board again, with no new entry), then Back
       await out('out, for Back');
       const h1 = await p.evaluate(() => history.length);
@@ -685,6 +688,20 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       if (v.search !== '' || v.board.length) throw new Error(`stepping in from a variant's board: ${JSON.stringify({ search: v.search, board: v.board })}`);
       await p.waitForTimeout(400);
       clean(problems, 'a board opened by its address');
+      // B beside the card of a draft that is gone: out, the address loses the draft's word, and the card does not stand again
+      await open(p, '/blocks?sl-draft=vs_zzzzz9:not-there');
+      await p.locator('#stardust-host .nx-gone').waitFor({ timeout: T(15) });
+      await blur(p);
+      await p.keyboard.press('b');
+      await settled(p, 'board', 'B beside the standing card did not step out');
+      if (/sl-draft/.test(await p.evaluate(() => location.search))) throw new Error('stepping out beside the standing card left the draft\'s word in the address');
+      await rootHeld(p, T(5));
+      await p.keyboard.press('b');
+      await settled(p, 'full', 'B did not step in again');
+      await p.waitForTimeout(300);
+      const gone = await p.evaluate(() => ({ card: !!document.getElementById('stardust-host').shadowRoot.querySelector('.nx-gone'), search: location.search }));
+      if (gone.card || gone.search !== '') throw new Error(`back from the board the standing card is ${JSON.stringify(gone)}`);
+      clean(problems, 'B beside the standing card');
 
       // reduced motion: the view changes at once, nothing of the motion is ever put on the page
       const calm = await tab({ calm: true });

@@ -16,11 +16,13 @@
 // its own. Stepping out and in is the next piece's: no step here presses a stop that leaves the view, except the standing card's
 // one button, which ends on the page's board in the same document whoever does the stepping.
 import path from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { startApi } from '../harness.mjs';
 import { seedPages, seedNewPage, SEEDED, SEEDED_NEWPAGE } from '../seed-pages.mjs';
 
 const PAGES = 'sp_smokepages';
 const NEWPAGE = 'sp_smokenewpage';
+const HEADING = 'sp_smokeheading';
 
 export default async function where({ browser, step, before, watch, up, sweep, API, OUT, T }) {
   const port = Number(new URL(API).port) + 3;
@@ -28,13 +30,24 @@ export default async function where({ browser, step, before, watch, up, sweep, A
   const seed = async (state) => {
     await seedPages(state, { port, space: PAGES });
     await seedNewPage(state, { port, space: NEWPAGE });
+    // the same page in a space of its own, where the first draft has a heading of its own (the smoke's drafts have none)
+    await seedPages(state, { port, space: HEADING });
+    const file = path.join(state, `threads_u_127_0_0_1_${port}_blocks_${HEADING}.json`);
+    const threads = JSON.parse(await readFile(file, 'utf8'));
+    for (const t of threads) {
+      for (const e of t.entries) {
+        if (e.variant?.slug === 'quote-first') e.variant.html = e.variant.html.replace('<main>', '<main><div><h1>The draft\'s own heading</h1></div>');
+      }
+    }
+    await writeFile(file, JSON.stringify(threads));
   };
   const api = await startApi({ port, env: { SL_ON: 'next' }, seed });
   const made = [];
   // a window of its own: the switch as asked (null: nothing asked, today's interface), a space, a theme
-  const tab = async ({ ui = 'next', space = '', theme = 'dark', width = 1440, height = 900 } = {}) => {
+  const tab = async ({ ui = 'next', space = '', theme = 'dark', width = 1440, height = 900, init = null } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height } });
     made.push(ctx);
+    if (init) await ctx.addInitScript(init);
     await before(ctx, ui ? { __SL_API: MINE, __SL_UI: ui } : { __SL_API: MINE });
     await ctx.addInitScript(([sp, th]) => {
       try {
@@ -197,8 +210,8 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       if (w.view !== 'board' || w.crumbs.length !== 2 || ways(w).join() !== 'plain,hereway' || w.crumbs[1].name !== '/blocks' || w.on !== 'page:/blocks') throw new Error(`where() on a page's board: ${JSON.stringify(w)}`);
       await until(p, () => document.querySelector('.sl-cv-bar .nx-state')?.textContent === 'Live page · 1 change · 4 variants', null, 'the top bar did not follow');
       let b = await bar(p);
-      // (the site's name is drawn and is no way yet; the page's name is the way in, and what the key B finds)
-      if (b.label !== 'Where you are' || !same(b.stops, names(w)) || b.tags.join() !== 'span,a.back:in' || b.state !== w.state || b.lead !== 'Live page' || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}`);
+      // (the site's name is drawn and is no way yet; the page's name is the way in)
+      if (b.label !== 'Where you are' || !same(b.stops, names(w)) || b.tags.join() !== 'span,a:in' || b.state !== w.state || b.lead !== 'Live page' || b.count !== null || b.chip) throw new Error(`the top bar: ${JSON.stringify(b)}`);
       if (new URL(b.hrefs[1], MINE).search !== '' || new URL(b.hrefs[1], MINE).pathname !== '/blocks') throw new Error(`the page's name leads to ${b.hrefs[1]}`);
       await sweep(p, 'on a page\'s board');
       await shot(p, 'board-page');
@@ -211,7 +224,7 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       if (!same(names(w).slice(1), ['/blocks', 'Quote first']) || ways(w).join() !== 'plain,way,here' || w.on !== `variant:${SEEDED.quoteFirst}`) throw new Error(`where() on a variant's board: ${JSON.stringify(w)}`);
       await until(p, () => document.querySelector('.sl-cv-bar .nx-state')?.textContent === 'Draft · 1 variant', null, 'the top bar did not follow');
       b = await bar(p);
-      if (!same(b.stops, names(w)) || b.tags.join() !== 'span,a.back:root,b' || b.lead !== 'Draft') throw new Error(`the top bar on a variant's board: ${JSON.stringify(b)}`);
+      if (!same(b.stops, names(w)) || b.tags.join() !== 'span,a:root,b' || b.lead !== 'Draft') throw new Error(`the top bar on a variant's board: ${JSON.stringify(b)}`);
       await shot(p, 'board-variant');
       await p.evaluate(() => { window.__nxSame = 1; });
       await p.locator('.sl-cv-bar .crumbs a[data-nx-way="root"]').click();
@@ -251,6 +264,90 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await sweep(p, 'on a block\'s board');
       await shot(p, 'board-block');
       clean(problems, 'a block\'s board');
+    });
+
+    await step('beside a draft the page keeps its own name, and the draft the name the person gave it on the board', async () => {
+      // a page with a heading of its own (put there before Stardust comes, as the site would), a draft with another
+      const { p, problems } = await tab({ space: HEADING, init: () => {
+        if (window.top !== window) return;
+        addEventListener('DOMContentLoaded', () => {
+          const d = document.createElement('div');
+          d.className = 'section';
+          d.innerHTML = '<h1>The page\'s heading</h1>';
+          document.querySelector('main')?.prepend(d);
+        });
+      } });
+      await open(p, '/blocks');
+      await until(p, () => window.__slNext?.where?.().crumbs.at(-1)?.name === 'The page\'s heading', null, 'the live page named by its heading');
+      await open(p, '/blocks?sl-draft=vs_aaaaa1:quote-first');
+      await until(p, () => window.__slNext?.where?.().state === 'Draft', null, 'the draft at full size');
+      // (the draft is drawn over the document by now: its heading is the document's first)
+      await until(p, () => document.querySelector('main h1')?.textContent === 'The draft\'s own heading', null, 'the draft with its own heading was not drawn');
+      await p.waitForTimeout(300);
+      let w = await said(p);
+      if (!same(names(w).slice(1), ['The page\'s heading', 'Quote first'])) throw new Error(`beside a draft with a heading of its own the address reads ${JSON.stringify(names(w))}`);
+      let c = await chip(p);
+      if (!same(c.stops, ['The page\'s heading', 'Quote first'])) throw new Error(`the chip beside a draft with a heading of its own: ${JSON.stringify(c.stops)}`);
+      clean(problems, 'a draft with a heading of its own');
+      // the name the person gave the draft on the board (what the site keeps of its boards) comes first, as on its frame
+      await p.route(`${MINE}/api/elements`, async (r) => {
+        const res = await r.fetch();
+        const body = await res.json().catch(() => ({}));
+        body.board = { at: {}, from: {}, review: {}, ...(body.board || {}), names: { [`variant:${SEEDED.quoteFirst}`]: 'My own name for it' } };
+        return r.fulfill({ response: res, json: body });
+      });
+      await open(p, '/blocks?sl-draft=vs_aaaaa1:quote-first');
+      await until(p, () => window.__slNext?.where?.().crumbs.at(-1)?.name === 'My own name for it', null, 'the draft named as the person named it');
+      w = await said(p);
+      c = await chip(p);
+      if (!same(names(w).slice(1), ['The page\'s heading', 'My own name for it']) || !same(c.stops, names(w).slice(1))) throw new Error(`the draft's own name: where() ${JSON.stringify(names(w))}, the chip ${JSON.stringify(c.stops)}`);
+      await p.unroute(`${MINE}/api/elements`);
+      clean(problems, 'a draft named by the person');
+
+      // names of ordinary length: the address stays in sight, its stops cut to the room beside the toolbar, and nothing folds
+      const long = await tab({ space: PAGES, init: () => {
+        if (window.top !== window) return;
+        addEventListener('DOMContentLoaded', () => {
+          const m = document.createElement('meta');
+          m.setAttribute('property', 'og:site_name');
+          m.content = 'A site with a name of thirty eight chars';
+          document.head.append(m);
+          const d = document.createElement('div');
+          d.className = 'section';
+          d.innerHTML = '<h1>A heading that runs to fifty six letters, as headings do</h1>';
+          document.querySelector('main')?.prepend(d);
+        });
+      } });
+      await open(long.p, '/blocks');
+      await until(long.p, () => window.__slNext?.where?.().state === 'Live page · 1 change', null, 'the live page with long names');
+      await long.p.waitForTimeout(300);
+      c = await chip(long.p);
+      const cut = await long.p.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-where-adr > :not(.nx-where-sep)')].map((x) => x.scrollWidth > x.clientWidth));
+      if (!c.seen || c.tight || !c.address || c.state !== 'Live page · 1 change' || c.box.r > c.bar.l - 11 || !cut.some(Boolean)) throw new Error(`with long names the chip is ${JSON.stringify({ ...c, cut })}`);
+      await shot(long.p, 'chip-long-names');
+      // the toolbar dragged over the chip's place and away again: the chip gives way and comes back with it, with no other draw
+      const grip = await long.p.evaluate(() => {
+        const r = document.getElementById('stardust-host').shadowRoot.querySelector('.bar .lg').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      const clear = async (what) => {
+        await long.p.waitForTimeout(80);
+        const k = await chip(long.p);
+        const under = k.seen && k.box.r > k.bar.l - 11 && k.box.l < k.bar.r + 11 && k.box.b > k.bar.t && k.box.t < k.bar.b;
+        if (under) throw new Error(`${what}: the toolbar lies over the chip: ${JSON.stringify({ chip: k.box, toolbar: k.bar })}`);
+        return k;
+      };
+      await long.p.mouse.move(grip.x, grip.y);
+      await long.p.mouse.down();
+      await long.p.mouse.move(grip.x - 300, grip.y, { steps: 6 });
+      await clear('while the toolbar is dragged over the chip');
+      await long.p.mouse.move(grip.x - 420, grip.y, { steps: 4 });
+      await clear('with the toolbar dragged further');
+      await long.p.mouse.move(grip.x, grip.y - 300, { steps: 6 });
+      const away = await clear('with the toolbar dragged away');
+      await long.p.mouse.up();
+      if (!away.seen || !away.address) throw new Error(`with the toolbar dragged away the chip did not come back whole: ${JSON.stringify(away)}`);
+      clean(long.problems, 'long names, and the toolbar dragged');
     });
 
     await step('the light theme: the chip is the toolbar\'s white; on a board the address keeps the bar\'s own inks', async () => {
