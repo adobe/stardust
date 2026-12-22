@@ -686,7 +686,6 @@ every part, a version that cannot be opened); after a reload; words said as type
 fails as it is made; which keys the line takes, and that a key with nothing to take back stays the page's; and, with the switch
 off, the keys as they are today. The loader takes a file named with its piece's letter.
 
-
 Raised by another piece: `NX.lineBusy` is also raised by a draft at full size, from the moment a draft stands in the document
 until the page is back (`nxDraftDraw`, `nxDraftAway`, under “a draft at full size”). The page's comments are set aside and its
 changes are off the page then, so a draw would find no change and the line would drop every step; with the counter raised the
@@ -957,8 +956,10 @@ How a draft stands in the document (the way the spike chose, below under “out 
   draft's meanwhile, so it stays the only one of its name. Stepping out removes the draft's `main` and the page is as it was.
 - From a board the draft is drawn under the board while its frame grows, so when the board goes from under the frame the draft
   is there.
-- The page's changes that are on are taken off (`removePatch(id, true)`) and put back after, in the order they were applied
-  (`applyPatch(patch, true)`): their selectors would find the draft's parts. A change of the page that arrives meanwhile (an
+- The page's changes that are on are taken off (`removePatch(id, true)`, last first by the order they came on, so that none
+  comes off and on again for another's sake) and put back after, in the order they came on (`applyPatch(patch, true)`): their
+  selectors would find the draft's parts. What is kept at a draft is a list in that order: a change taken off there leaves
+  it, one put on joins its end, so the page after is what the same calls would have made of it with no draft. A change of the page that arrives meanwhile (an
   answer that lands, another window's change) is kept for the page and goes back as it came, forced or not, when the page
   comes back.
 - Versions are the page's, and a save reads what is on the page: while a draft stands the Versions menu does not open, no
@@ -1038,7 +1039,7 @@ draft stands in the document.
 For tests: `window.__slNext.draft()` answers null, or `{ kind, node, shown, drawn, pushed, off: [ids of the page's changes kept],
 forced: [those that go back forced], kept: the count of the page's comments set aside }`.
 
-The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, ten steps, on a server of its own with the smoke's seeded pages (the
+The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, eleven steps, on a server of its own with the smoke's seeded pages (the
 third port after the three of `next.mjs`). Three rounds in and out of a draft, by each way in and each way out, with the page at
 its middle and a part selected: no load, the address and the state at each stop, the two `main`s and how the page's is kept, the
 page's change off under the draft, the motion read at every frame, the page equal after each round with its change on and its
@@ -1048,7 +1049,10 @@ Comments on, and at a new page's draft. Back and Forward across the three views,
 left with no load. A new page's draft, and reduced motion. A change that arrives at a draft (one forced, one not), the comments
 read again meanwhile, and a written draft. After the piece's review: at a draft of a page on a saved version nothing is saved
 or opened, the version holds its change on the server after, the line of undo is as it was; an add-on's tool keeps the words;
-a second request while the question waits. “Leave it” on a finding, at full size and with the board up (two pieces had a
+a second request while the question waits. Two changes of one part (an attribute, an element's markup, a style), on at the
+page or arriving at the draft, taken off and put back there in another order: the page after is what that order makes, and
+they come off in any order; and the line of undo across a draft, with a change taken back out of order after. “Leave it” on a
+finding, at full size and with the board up (two pieces had a
 function of one name, and the later one won). The switch off and a phone.
 
 ### the boards' conversation (`next-06b-board-cards`)
