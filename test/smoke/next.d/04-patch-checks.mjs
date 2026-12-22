@@ -1,0 +1,459 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// Step 4, task A1: a change taken off leaves the page as it was. The patches' own checks, written before anything rests on them (the
+// one line of undo, the card's Undo). No product code: each check drives what the overlay has today (applyPatch and removePatch on
+// window.__stardustLive, the tuners' test hooks, words typed in place, a picture dropped, the Show switch through setShown, ⌘Z, the
+// versions menu) and reads the page: the markup of its header, main and footer, the computed style of every element in them, the
+// sheets adopted by the document, the pictures' current sources. "As it was" is all of that, equal.
+//
+// The page is the demo page at http://localhost:<port>/demo: the same page as the other steps' /demo, but another host, so the server
+// keeps it as a page of its own and the comments the steps before left on /demo are not on it. Before the overlay comes, the page is
+// given a picture with two sources and one element with an inline !important style (what a tuner cannot beat).
+export default async function patchChecks({ page, $, step, tags, ask, API, T }) {
+  const HERE = API.replace('127.0.0.1', 'localhost');
+  const ADDRESS = `${HERE}/demo`;
+
+  // ---- in the page: a snapshot of what a change may touch, and the differences between two ----
+  const INSTALL = () => {
+    const roots = () => [...document.querySelectorAll('body > header, body > main, body > footer')];
+    const pathOf = (el) => {
+      const p = [];
+      for (let n = el; n && n !== document.body; n = n.parentElement) p.unshift(`${n.localName}:${[...n.parentElement.children].indexOf(n) + 1}`);
+      return p.join('>');
+    };
+    const snap = () => {
+      const els = roots().flatMap((r) => [r, ...r.querySelectorAll('*')]);
+      return {
+        html: roots().map((r) => r.outerHTML).join('\n'),
+        styles: els.map((el) => {
+          const cs = getComputedStyle(el);
+          const o = {};
+          for (let i = 0; i < cs.length; i += 1) o[cs[i]] = cs.getPropertyValue(cs[i]);
+          return [pathOf(el), o];
+        }),
+        sheets: document.adoptedStyleSheets.length,
+        marked: document.querySelectorAll('[data-sl-patch]').length,
+        pics: [...document.querySelectorAll('img')].map((i) => i.currentSrc),
+      };
+    };
+    const cut = (s, i) => JSON.stringify(String(s).slice(Math.max(0, i - 30), i + 50));
+    const short = (s) => (String(s).length > 60 ? `${String(s).slice(0, 57)}…` : String(s));
+    const diff = (a, b) => {
+      const out = [];
+      if (a.html !== b.html) {
+        let i = 0;
+        while (i < a.html.length && a.html[i] === b.html[i]) i += 1;
+        out.push(`markup: ${cut(a.html, i)} became ${cut(b.html, i)}`);
+      }
+      if (a.sheets !== b.sheets) out.push(`adopted sheets: ${a.sheets} became ${b.sheets}`);
+      if (a.marked !== b.marked) out.push(`elements marked data-sl-patch: ${a.marked} became ${b.marked}`);
+      if (a.pics.join('\n') !== b.pics.join('\n')) out.push(`pictures' current sources: ${a.pics.map(short).join(', ')} became ${b.pics.map(short).join(', ')}`);
+      if (a.styles.length !== b.styles.length) out.push(`elements: ${a.styles.length} became ${b.styles.length}`);
+      let n = 0;
+      for (let i = 0; i < Math.min(a.styles.length, b.styles.length) && n < 4; i += 1) {
+        const [pa, sa] = a.styles[i];
+        const [pb, sb] = b.styles[i];
+        if (pa !== pb) {
+          out.push(`element ${i}: ${pa} became ${pb}`);
+          n += 1;
+          continue;
+        }
+        const keys = Object.keys(sa).filter((k) => sa[k] !== sb[k]);
+        if (!keys.length) continue;
+        out.push(`${pa} computed ${keys.slice(0, 3).map((k) => `${k} ${short(sa[k])} → ${short(sb[k])}`).join(', ')}${keys.length > 3 ? ` (+${keys.length - 3})` : ''}`);
+        n += 1;
+      }
+      return out;
+    };
+    window.__pc = {
+      snaps: {},
+      snap: (name) => {
+        window.__pc.snaps[name] = snap();
+        return true;
+      },
+      diff: (a, b) => diff(window.__pc.snaps[a], b ? window.__pc.snaps[b] : snap()),
+    };
+  };
+  // the page as the steps find it: a picture with two sources (the first one is the one shown), and the footer with an inline
+  // letter-spacing marked !important. Both before the overlay comes, so a change waiting for them finds them at once
+  const SVG = (fill) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="${fill}"/></svg>`)}`;
+  const PIC = { a: SVG('rgb(200,60,60)'), b: SVG('rgb(60,200,60)'), c: SVG('rgb(60,60,200)'), d: SVG('rgb(230,200,40)') };
+  const SETUP = (pic) => {
+    const p = document.createElement('picture');
+    p.innerHTML = `<source media="(min-width: 1px)" srcset="${pic.a}"><source srcset="${pic.b}"><img src="${pic.c}" alt="A picture for the checks" style="display: block; width: 120px; height: 80px">`;
+    document.querySelector('.hero .card').appendChild(p);
+    document.querySelector('footer').setAttribute('style', 'letter-spacing: 1px !important');
+    document.querySelector('.features article').setAttribute('data-pc', 'a1');
+  };
+
+  const snap = (name) => page.evaluate((n) => window.__pc.snap(n), name);
+  const diff = (a, b = null) => page.evaluate(([x, y]) => window.__pc.diff(x, y), [a, b]);
+  // the page now equals a snapshot: at once (applyPatch and removePatch are synchronous), or within a while (a picture loads, a
+  // request answers)
+  const same = async (name, what) => {
+    const d = await diff(name);
+    if (d.length) throw new Error(`${what}: ${d.join(' | ')}`);
+  };
+  // (with a list, a difference is added to it and the step goes on: the step says every difference at its end)
+  const becomes = async (name, what, ms = T(10), found = null) => {
+    const t0 = Date.now();
+    let d = await diff(name);
+    while (d.length && Date.now() - t0 < ms) {
+      await page.waitForTimeout(150);
+      d = await diff(name);
+    }
+    if (d.length && found) found.push(`${what}: ${d.join(' | ')}`);
+    else if (d.length) throw new Error(`${what}: ${d.join(' | ')}`);
+  };
+  const said = (found) => {
+    if (found.length) throw new Error(found.join(' || '));
+  };
+  // the page differs from a snapshot (a check that the change did something, or the checks after it would prove nothing)
+  const changed = async (name, what) => {
+    const d = await diff(name);
+    if (!d.length) throw new Error(`${what}: the page did not change`);
+    return d;
+  };
+  const apply = (patch) => page.evaluate((p) => window.__stardustLive.applyPatch(p), patch);
+  const remove = (id) => page.evaluate((x) => window.__stardustLive.removePatch(x), id);
+  const rand = () => Math.random().toString(36).slice(2, 8);
+
+  // every change of this page that is on is applied, and the page holds still for a moment
+  const settle = async () => {
+    await page.waitForFunction(() => {
+      const L = window.__stardustLive;
+      if (!L?.ready) return false;
+      const all = L.state.threads.flatMap((t) => t.entries.map((e) => e.proposal).filter(Boolean));
+      return all.filter((pr) => pr.shown ?? !pr.discarded).every((pr) => window.__slPatches[pr.id]);
+    }, null, { timeout: T(15) });
+    await snap('settle');
+    for (let i = 0; i < 20; i += 1) {
+      await page.waitForTimeout(250);
+      if (!(await diff('settle')).length) return;
+      await snap('settle');
+    }
+    throw new Error('the page did not hold still after the overlay came');
+  };
+  // the demo page on its own host, set up, its snapshot "orig" taken before the overlay comes; then the overlay, an add-on that hands
+  // this file the kit (setShown, the versions), the open card closed, and the page settled
+  const load = async () => {
+    await page.goto(ADDRESS);
+    await page.evaluate(SETUP, PIC);
+    await page.evaluate(INSTALL);
+    await snap('orig');
+    await tags(page, API);
+    await page.evaluate(() => window.Stardust.use({ name: 'smoke-patch-checks', setup: (kit) => { window.__pcKit = kit; return {}; } }));
+    await page.waitForFunction(() => !!window.__pcKit, null, { timeout: T(5) });
+    await $('.bar').waitFor({ timeout: T(15) });
+    for (let i = 0; i < 3 && (await ask()).at !== 'bar'; i += 1) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    }
+    await page.mouse.move(720, 40);
+    await settle();
+  };
+  // the comment open now, its latest set of sliders and the change they edit
+  const tuned = () => page.evaluate(() => window.__slTuners());
+  const setShown = (map) => page.evaluate((m) => window.__pcKit.setShown(m), map);
+  // the server holds the change with its ops (a change is switched on or off on the server by its id: it must be stored first). Asked
+  // through the kit, so that the question carries what the overlay's own does (the page's address, the space)
+  const stored = async (id, what) => {
+    const t0 = Date.now();
+    let b = {};
+    while (Date.now() - t0 < T(10)) {
+      b = await page.evaluate(() => window.__pcKit.api('identify', {})).catch(() => ({}));
+      const pr = (b.threads || []).flatMap((t) => t.entries.map((e) => e.proposal).filter(Boolean)).find((p) => p.id === id);
+      if (pr?.ops?.length) return pr;
+      await page.waitForTimeout(250);
+    }
+    const held = (b.threads || []).map((t) => `${t.id}: ${t.entries.map((e) => `${e.author}${e.proposal ? `/${e.proposal.id}(${e.proposal.ops?.length ?? '-'} ops)` : ''}${e.tuners ? `/${e.tuners.length} tuners` : ''}`).join(' ')}`);
+    throw new Error(`${what}: the server does not hold the change ${id} (page ${b.page?.id}; ${held.join(' | ') || 'no comment'})`);
+  };
+  // the steps of this file go on after one fails (each loads the page again); the one that failed has said so itself
+  const run = async (label, fn) => {
+    await step(label, fn).catch(() => {});
+  };
+
+  // ---- 1. each kind of op ----
+  const KINDS = [
+    ['a style (an adopted sheet)', [{ op: 'style', css: ':root { --accent: rgb(160, 40, 90); } .hero h1 { font-weight: 700; letter-spacing: 2px; } .features { gap: 60px; }' }]],
+    ['attributes set and removed, on one element and on several', [
+      { op: 'attr', target: '.hero .button', set: { style: 'padding: 30px', 'data-pc-x': '1', href: '#elsewhere' } },
+      { op: 'attr', target: 'header nav a', set: { title: 'A link' }, remove: ['href'] },
+      { op: 'attr', target: '#features', remove: ['id'] },
+    ]],
+    ['the words of a text node', [{ op: 'content', target: '.hero h1', index: 0, text: 'Other words entirely' }]],
+    ['a text node made styled spans', [{ op: 'content', target: '.hero p', index: 0, html: '<em>Fieldnote</em> keeps <strong>notes</strong> in place.' }]],
+    ["an element's markup", [{ op: 'content', target: '.hero .card .tag', html: '<b>Newer</b> still' }]],
+    ['inserts at the four places', [
+      { op: 'insert', parent: '.hero h1', position: 'beforebegin', html: '<p class="pc-in">Before the heading</p>' },
+      { op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p class="pc-in">After the heading</p><p class="pc-in">And another</p>' },
+      { op: 'insert', parent: '.features', position: 'afterbegin', html: '<article><h2>First</h2></article>' },
+      { op: 'insert', parent: '.features', html: '<article><h2>Last</h2></article>' },
+    ]],
+    ['moves, of one element and of three at once', [
+      { op: 'move', target: '.features article', parent: '.pricing', position: 'afterbegin' },
+      { op: 'move', target: '.hero .button', parent: 'header', position: 'beforeend' },
+    ]],
+    ['a wrap of three elements', [{ op: 'wrap', target: '.features article', html: '<div class="pc-wrap" style="display: grid; gap: 4px; border: 3px solid red"><div class="pc-in"></div></div>', into: '.pc-in' }]],
+  ];
+  await run('each kind of op, taken off, leaves the page as it was; a change applied twice is applied once', async () => {
+    await load();
+    for (const [kind, ops] of KINDS) {
+      const id = `pc_${rand()}`;
+      await snap('s0');
+      await apply({ id, ops });
+      await changed('s0', `${kind}, applied`);
+      await snap('s1');
+      // applied again under the same id: nothing more on the page
+      await apply({ id, ops });
+      await same('s1', `${kind}, applied twice`);
+      await remove(id);
+      await same('s0', `${kind}, taken off`);
+      // on and off once more: the same page each time
+      await apply({ id, ops });
+      await same('s1', `${kind}, applied again after it was taken off`);
+      await remove(id);
+      await same('s0', `${kind}, taken off again`);
+    }
+  });
+
+  // ---- 2. two changes on different parts, taken off out of order ----
+  const A = [
+    { op: 'style', css: '.hero h1 { color: rgb(150, 30, 30); }' },
+    { op: 'attr', target: '.hero .button', set: { 'data-pc-a': '1', style: 'outline: 4px solid red' } },
+    { op: 'content', target: '.hero .card .tag', html: 'A' },
+    { op: 'insert', parent: '.features', position: 'afterbegin', html: '<article><h2>A</h2></article>' },
+  ];
+  const B = [
+    { op: 'style', css: '.pricing h2 { font-size: 50px; }' },
+    { op: 'attr', target: 'header nav a', remove: ['href'] },
+    { op: 'content', target: 'footer', index: 0, text: 'B' },
+    { op: 'wrap', target: '.plans .plan', html: '<div class="pc-b" style="display: flex"></div>' },
+  ];
+  await run('two changes on different parts, taken off out of order, leave the page as it was', async () => {
+    await load();
+    const a = `pc_a${rand()}`;
+    const b = `pc_b${rand()}`;
+    await snap('s0');
+    // each alone, as a reference
+    await apply({ id: a, ops: A });
+    await snap('a');
+    await remove(a);
+    await same('s0', 'A alone, taken off');
+    await apply({ id: b, ops: B });
+    await snap('b');
+    await remove(b);
+    await same('s0', 'B alone, taken off');
+    // A, then B; A taken off first: the page is B's alone; then B taken off: the page as it was
+    await apply({ id: a, ops: A });
+    await apply({ id: b, ops: B });
+    await remove(a);
+    await same('b', 'A then B on, A taken off (the page should be B alone)');
+    await remove(b);
+    await same('s0', 'A then B on, taken off A first, then B');
+    // and in the order they came: B taken off first leaves A alone
+    await apply({ id: a, ops: A });
+    await apply({ id: b, ops: B });
+    await remove(b);
+    await same('a', 'A then B on, B taken off (the page should be A alone)');
+    await remove(a);
+    await same('s0', 'A then B on, taken off B first, then A');
+  });
+
+  // ---- 3. a tuned change (the tuners' own build: rules rewritten, a rule of its own, then !important, then off) ----
+  await run('a tuned change, a tuner that does not take and a picture with its sources, taken off, leave the page as it was', async () => {
+    await load();
+    const base = [{ op: 'style', css: '.hero h1 { font-weight: 600; font-size: 58px; }' }];
+    const tuners = () => [
+      { label: 'Size', selector: '.hero h1', property: 'font-size', unit: 'px', min: 24, max: 96, step: 1, value: 64, from: 58 },
+      { label: 'Weight', selector: '.hero h1', property: 'font-weight', unit: '', min: 100, max: 900, step: 100, value: 800, from: 600 },
+      // the footer's inline !important wins over any rule: the build tries a rule of its own, then !important, and marks it off
+      { label: 'Tracking', selector: 'footer', property: 'letter-spacing', unit: 'px', min: 0, max: 10, step: 0.5, value: 4, from: 1 },
+    ];
+    await snap('s0');
+    const r = await page.evaluate(([b, t]) => window.__slTuneCheck(b, t, false), [base, tuners()]);
+    if (r.got?.[0]?.got !== 64 || r.got?.[1]?.got !== 800 || r.got?.[2]?.got !== 1 || r.off.join() !== 'footer|letter-spacing') throw new Error(`the tuners as the page showed them: ${JSON.stringify({ got: r.got, off: r.off })}`);
+    await same('s0', 'the tuned change, built, checked and taken off');
+    // kept on the page: the heading at the tuned values, one sheet more however many times the build applied it
+    const k = await page.evaluate(([b, t]) => window.__slTuneCheck(b, t, true), [base, tuners()]);
+    const h = await page.evaluate(() => {
+      const cs = getComputedStyle(document.querySelector('.hero h1'));
+      return { size: cs.fontSize, weight: cs.fontWeight, sheets: document.adoptedStyleSheets.length };
+    });
+    const s0 = await page.evaluate(() => window.__pc.snaps.s0.sheets);
+    if (h.size !== '64px' || h.weight !== '800' || h.sheets !== s0 + 1) throw new Error(`the tuned change on the page: ${JSON.stringify(h)}, ${s0} sheets before`);
+    await page.evaluate((id) => window.__slTuneDrop(id), k.id);
+    await same('s0', 'the tuned change kept, then taken off');
+    // a picture: its src and both sources' srcset, then taken off; what it shows follows (it loads: read within a while)
+    const img = '.hero .card picture img';
+    const pic = [{ label: 'Image', selector: img, property: 'image', kind: 'image', unit: '', min: 0, max: 0, step: 0, value: PIC.d, from: PIC.a }];
+    const p = await page.evaluate((t) => window.__slTuneCheck([], t, true), pic);
+    const seen = await page.evaluate((q) => {
+      const i = document.querySelector(q);
+      return { src: i.getAttribute('src'), sources: [...i.parentElement.querySelectorAll('source')].map((s) => s.getAttribute('srcset')) };
+    }, img);
+    if (seen.src !== PIC.d || seen.sources.length !== 2 || seen.sources.some((s) => s !== PIC.d)) throw new Error(`the picture replaced: ${JSON.stringify({ ops: p.ops, seen }).slice(0, 400)}`);
+    await page.waitForFunction(([q, want]) => document.querySelector(q).currentSrc === want, [img, PIC.d], { timeout: T(5) }).catch(() => { throw new Error('the picture replaced does not show the new image'); });
+    await page.evaluate((id) => window.__slTuneDrop(id), p.id);
+    await becomes('s0', 'the picture replaced, then taken off');
+  });
+
+  // ---- 4. words typed in place: a comment made, a change of its own; off by the Show switch and by ⌘Z ----
+  await run('words typed in place, taken off by the Show switch and by ⌘Z, leave the page as it was', async () => {
+    await load();
+    const part = '.features article:nth-of-type(3) h2';
+    await snap('s0');
+    await page.evaluate((q) => window.__slTextEdit(document.querySelector(q), 'Yours, to take anywhere'), part);
+    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Yours, to take anywhere', part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page'); });
+    const t = await tuned();
+    if (!t.proposalId || !/^pt/.test(t.proposalId) || t.open !== t.threadId) throw new Error(`the words' comment and change: ${JSON.stringify(t).slice(0, 300)}`);
+    await stored(t.proposalId, 'the words typed in place');
+    await snap('s1');
+    const found = [];
+    // the Show switch: off, on, off
+    await setShown({ [t.proposalId]: false });
+    await becomes('s0', 'the words switched off', 0, found);
+    await setShown({ [t.proposalId]: true });
+    await becomes('s1', 'the words switched on again', 0, found);
+    // ⌘Z, ⇧⌘Z, ⌘Z: the comment's own undo (it is open, nothing is being typed)
+    await page.evaluate(() => {
+      document.getElementById('stardust-host').shadowRoot.activeElement?.blur();
+      document.activeElement?.blur();
+    });
+    await page.keyboard.press('Control+z');
+    await becomes('s0', 'the words taken back by ⌘Z', T(3), found);
+    await page.keyboard.press('Control+Shift+z');
+    await becomes('s1', 'the words put back by ⇧⌘Z', T(3), found);
+    await page.keyboard.press('Control+z');
+    await becomes('s0', 'the words taken back by ⌘Z again', T(3), found);
+    // left switched off, so the steps after find the page without it
+    await setShown({ [t.proposalId]: false });
+    await becomes('s0', 'the words switched off at the end', 0, found);
+    said(found);
+  });
+
+  // ---- 5. a picture dropped on a picture: uploaded, a comment made, its sources replaced; off by the Show switch ----
+  await run('a picture dropped on the page, taken off by the Show switch, leaves the page as it was', async () => {
+    await load();
+    const img = '.hero .card picture img';
+    await snap('s0');
+    const posted = await page.evaluate(async (q) => {
+      const c = document.createElement('canvas');
+      c.width = 120;
+      c.height = 80;
+      const g = c.getContext('2d');
+      g.fillStyle = 'rgb(40, 160, 160)';
+      g.fillRect(0, 0, 120, 80);
+      const blob = await new Promise((ok) => { c.toBlob(ok, 'image/png'); });
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], 'dropped.png', { type: 'image/png' }));
+      const i = document.querySelector(q);
+      const r = i.getBoundingClientRect();
+      i.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: r.left + 10, clientY: r.top + 10 }));
+      return dt.files.length;
+    }, img);
+    if (posted !== 1) throw new Error('the file was not in the drop');
+    await page.waitForFunction((q) => {
+      const t = window.__slTuners();
+      const tn = t?.tuners?.find((x) => x.kind === 'image');
+      return !!tn && tn.value !== tn.from && document.querySelector(q).getAttribute('src') === tn.value && !!t.proposalId;
+    }, img, { timeout: T(15) }).catch(() => { throw new Error('the dropped picture did not come on the page'); });
+    const t = await tuned();
+    const url = t.tuners.find((x) => x.kind === 'image').value;
+    const seen = await page.evaluate((q) => [...document.querySelector(q).parentElement.querySelectorAll('source')].map((s) => s.getAttribute('srcset')), img);
+    if (seen.length !== 2 || seen.some((s) => s !== url)) throw new Error(`the dropped picture's sources: ${JSON.stringify(seen)}, not ${url}`);
+    await page.waitForFunction(([q, u]) => document.querySelector(q).currentSrc === new URL(u, location.href).href, [img, url], { timeout: T(10) }).catch(() => { throw new Error('the dropped picture does not show'); });
+    await stored(t.proposalId, 'the dropped picture');
+    await snap('s1');
+    await setShown({ [t.proposalId]: false });
+    await becomes('s0', 'the dropped picture switched off');
+    await setShown({ [t.proposalId]: true });
+    await becomes('s1', 'the dropped picture switched on again');
+    await setShown({ [t.proposalId]: false });
+    await becomes('s0', 'the dropped picture switched off again');
+  });
+
+  // ---- 6. a version: saved with a change on, Original opened, the version opened again, Original again ----
+  await run('a version opened and closed leaves the page as it was', async () => {
+    await load();
+    // every change of this page switched off (a step before that failed may have left one on): the overlay alone changes nothing
+    const on = await page.evaluate(() => window.__stardustLive.state.threads.flatMap((t) => t.entries.map((e) => e.proposal).filter(Boolean)).filter((pr) => window.__slPatches[pr.id]).map((pr) => pr.id));
+    if (on.length) await setShown(Object.fromEntries(on.map((id) => [id, false])));
+    await becomes('orig', `the page with the overlay and no change on (${on.length} switched off), against the page before the overlay came`, T(5));
+    await snap('s0');
+    const part = '.features article:nth-of-type(2) h2';
+    await page.evaluate((q) => window.__slTextEdit(document.querySelector(q), 'Quiet, always'), part);
+    await page.waitForFunction((q) => document.querySelector(q).innerHTML === 'Quiet, always', part, { timeout: T(15) }).catch(() => { throw new Error('the words typed in place did not come on the page'); });
+    const t = await tuned();
+    await stored(t.proposalId, 'the change of the version');
+    await snap('s1');
+    const found = [];
+    // saved as a new version, from the versions menu
+    await page.keyboard.press('Escape');
+    await $('.bar .views').click();
+    await $('.menu [data-vs="new"]').click({ timeout: T(5) });
+    await page.waitForFunction(() => !!window.__pcKit.versions.current()?.id && window.__pcKit.versions.current().kind !== 'unsaved' && !window.__pcKit.versions.edited(), null, { timeout: T(10) }).catch(() => { throw new Error('the version was not saved'); });
+    const v = await page.evaluate(() => window.__pcKit.versions.current().id);
+    const pick = async (id, what) => {
+      if (!(await $('.menu [data-v=""]').count())) await $('.bar .views').click();
+      await $(`.menu [data-v="${id}"]`).click({ timeout: T(5) });
+      await page.waitForFunction((x) => (window.__pcKit.versions.current()?.id || '') === x, id, { timeout: T(10) }).catch(() => { throw new Error(`${what} did not open`); });
+    };
+    await pick('', 'Original');
+    await becomes('orig', 'Original opened', T(5), found);
+    await pick(v, 'the version');
+    await becomes('s1', 'the version opened again', T(5), found);
+    await pick('', 'Original');
+    await becomes('orig', 'Original opened again', T(5), found);
+    if (await $('.menu').count()) await page.keyboard.press('Escape');
+    said(found);
+  });
+
+  // ---- 7. two changes on the same part, taken off out of order ----
+  // Each kind alone: A and B both change one element; A is taken off while B is on, then B. The page should be B's alone, then as it was
+  const SAME = [
+    ['a style', [{ op: 'style', css: '.hero h1 { font-weight: 300; }' }], [{ op: 'style', css: '.hero h1 { font-weight: 800; }' }]],
+    ['an attribute', [{ op: 'attr', target: '.hero h1', set: { title: 'A' } }], [{ op: 'attr', target: '.hero h1', set: { title: 'B' } }]],
+    ["an element's markup", [{ op: 'content', target: '.hero .card .tag', html: 'A' }], [{ op: 'content', target: '.hero .card .tag', html: 'B' }]],
+    ['the words of a text node', [{ op: 'content', target: '.hero h1', index: 0, text: 'A' }], [{ op: 'content', target: '.hero h1', index: 0, text: 'B' }]],
+    ['an insert', [{ op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p>A</p>' }], [{ op: 'insert', parent: '.hero h1', position: 'afterend', html: '<p>B</p>' }]],
+    ['a move', [{ op: 'move', target: '[data-pc="a1"]', parent: '.pricing' }], [{ op: 'move', target: '[data-pc="a1"]', parent: 'header' }]],
+    ['a wrap', [{ op: 'wrap', target: '.features article', html: '<div class="pc-a"></div>' }], [{ op: 'wrap', target: '.features article', html: '<div class="pc-b"></div>' }]],
+  ];
+  await run('two changes on the same part, taken off out of order, leave the page as it was', async () => {
+    await load();
+    const found = [];
+    for (const [kind, opsA, opsB] of SAME) {
+      const a = `pc_a${rand()}`;
+      const b = `pc_b${rand()}`;
+      await snap('s0');
+      await apply({ id: b, ops: opsB });
+      await snap('b');
+      await remove(b);
+      await same('s0', `${kind}: B alone, taken off`);
+      await apply({ id: a, ops: opsA });
+      await apply({ id: b, ops: opsB });
+      await remove(a);
+      const mid = await diff('b');
+      await remove(b);
+      const end = await diff('s0');
+      if (mid.length) found.push(`${kind}: A taken off first, the page is not B's alone: ${mid[0]}`);
+      if (end.length) found.push(`${kind}: both taken off, the page is not as it was: ${end[0]}`);
+      // whatever is left is put back from the snapshot's markup, so the next kind starts from the start
+      if (end.length) {
+        await load();
+      }
+    }
+    if (found.length) throw new Error(found.join(' || '));
+  });
+}
