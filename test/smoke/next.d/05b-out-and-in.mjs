@@ -149,6 +149,23 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
     document.getElementById('stardust-host').shadowRoot.activeElement?.blur();
     document.activeElement?.blur();
   });
+  // "Step out and show it" has ended. The board stands and its usage panel is open (the two waits before this one); the panel
+  // has read what could be better (one answer of the server after it opens), and, nothing standing out there, the overlay's
+  // last act is the ask made ready for what the person wants better, with the cursor in it. A key pressed before that last
+  // act is the board's; one pressed after it is a letter in the ask. So a step that presses a key after "Step out and show
+  // it" waits for that act first, then takes the cursor out. (The step out itself has ended long before: `settled`)
+  const ready = (p) => p.waitForFunction(() => {
+    const r = document.getElementById('stardust-host').shadowRoot;
+    const ta = r.activeElement;
+    return !!document.querySelector('.sl-cv-nav:not(.shut) .sl-pg-acts') && window.__slActs.state.read === true && !window.__slNext.step().moving
+      && !!ta && ta.matches('.nx-ask textarea') && ta.placeholder === 'What would you like better on this page?';
+  }, null, { timeout: T(10) }).catch(async () => {
+    const got = await p.evaluate(() => {
+      const r = document.getElementById('stardust-host').shadowRoot;
+      return { panel: !!document.querySelector('.sl-cv-nav:not(.shut) .sl-pg-acts'), read: window.__slActs.state.read, ask: window.__slNext.ask(), cursor: r.activeElement?.localName || null, move: window.__slNext.step() };
+    }).catch(() => null);
+    throw new Error(`after "Step out and show it" the ask was not made ready, with the cursor: ${JSON.stringify(got)}`);
+  });
   // the page's own frame holds its page
   const rootHeld = (p, ms) => p.waitForFunction(() => {
     const fr = document.querySelector('.sl-pv-frame[data-key="original"] iframe');
@@ -875,6 +892,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       await d.p.waitForFunction(() => !document.querySelector('.sl-cv-nav')?.classList.contains('shut'), null, { timeout: T(10) }).catch(() => {
         throw new Error('the usage data was not opened on the board');
       });
+      // (the hand-off's last act puts the cursor in the ask, one answer of the server after the panel opens: B is pressed once
+      // that has happened and the cursor is out again. Pressed in between, it was a letter in the ask and no step in)
+      await ready(d.p);
       await blur(d.p);
       await d.p.keyboard.press('b');
       await settled(d.p, 'full', 'in, after the usage data');
