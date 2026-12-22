@@ -1993,7 +1993,100 @@ Not built yet.
 
 ### the site's signals (`next-09d-site-signals`)
 
-Not built yet.
+The signals and the work in progress at the site's reach, on the site's board (`?sl-system`) and nowhere else. The server's half
+(`define/actions`, `define/split`, `define/do`, `define/decide`, `findings/attachments` and `findings` with `site: true`) is in
+`packages/server`; this is the overlay's.
+
+What a person sees, with the switch on:
+
+- **D, and “as it is used” on the toolbar, show the site's signals**: the panel's second face, its title the site's name, its
+  subtitle “Signals”. At the head the sources (“An audit · 5 findings”, a file by its name) and “Add a file”. Under them
+  “Suggested, from what the files say”: one row for each finding a file gave, with what to do in plain words, a label for where
+  it goes (“Change the design system”, “Fix the Hero block on every page”, “Change the page /contact”), where it comes from,
+  the finding itself behind the chevron, and “Not this”. With nothing read yet: “Nothing is suggested for this site yet.”
+- **A file** (an audit, a brief, a spreadsheet) is attached with “Add a file”. It is uploaded as any attached file is
+  (`attachFiles`, `board/save`) and goes nowhere else. It is read only when the person presses “Read this file”: today's
+  route `findings/attachments`, with `site: true`, one request to the model, said before the press. A read that fails says so
+  and keeps the file. What the read found is the site's suggested actions, read again.
+- **Text.** A file's name, a finding, what to do about it, a source's label: all drawn as text (`esc`), never as markup. A
+  page a file names is drawn as a way only when it is a path of this site, checked in the overlay again (`nxSsPath`: the
+  site's own pattern for a path, this origin, that very path); anything else reads “It names a page that is no page of this
+  site.”
+- **The selected action marks its place, and nothing else is marked**: a dashed amber outline around the block's frame, around
+  the frame of the page type that holds the page, or around the item of the root's card its words name. A page of no page
+  type drawn, and words no item fits, mark nothing.
+- **Before “Do these” is pressed** the foot says, for what is ticked: where each goes (the server's sentence, `define/split`),
+  how far they reach (“Reaches every page type (2): 4 pages, …”: pages only when the server says the site's map is whole,
+  page types otherwise; a page a file names by its path) and what the press uses (“The press sends one request on the design
+  system: 1 to 3 of the requests you can make to the model in an hour. The first change starts a draft.”). The button is off
+  until the split is read.
+- **“Do these” starts on the person's own press alone**: the trusted event itself, in its dispatch, on the control
+  (`isTrusted`, `eventPhase`, `composedPath().includes(control)`). No flag outlives the event, nothing waits on a timer, and a
+  second press while the first is kept does nothing. The press keeps what was ticked (`define/do`, `site: true`, no model
+  call) and starts one thing: everything of the design system's, as one request through `nxSiteAsk` (the first change starts
+  a draft). What is about one block or one page is **not started**: it is listed first in the face, each with its way (“Go to
+  /contact”; “Open the Hero block” once a block opens in place, “Copy the request” until then). A way goes there and puts
+  the request in the ask, unsent. What could not be done is said in the face's first lines, before everything else.
+- **Nothing starts later.** An answer that comes after the site or the signals were left starts nothing, and the face says so.
+  After a load the ticked ones read “asked for before”; no way is left to press and nothing is sent.
+- **“Not this” declines an action on the server** (`define/decide`, `site: true`, `dropped`): it is not suggested again, after
+  a load either. “1 declined before: not suggested again.” stands under the list.
+- **In progress, on the site.** Step 6's switch “Everything | In progress”. With it on, the frames that hold something not
+  saved yet, or saved lately, wear their state's pair, and the panel lists the same rows under “Not saved yet” and “Recent”
+  (a page's changes and drafts are one row; a look or a block; a new page; a draft of the design system; a migrated page). A
+  row pressed selects its frame. The list is read from `site/progress`. Until it answered the list says that it is reading;
+  “Nothing is in progress: everything Stardust knows of on this site is saved.” is said only on the server's word; a read
+  that failed says “What is in progress could not be read: …” with “Try again”, and nothing of an earlier answer stays. The
+  switch stands in the panel's head on the site while the top bar's slot holds the site's menu; once that slot is free it
+  stands in the top bar (the part on `where:switch`).
+
+With the switch off none of this exists: no face, no hook, no request with `site: true`, no read of `site/progress`.
+
+**Lines added to old functions, and to other pieces' sections.**
+
+| Where | The line |
+|---|---|
+| `nxLabelDraw` (the boards' conversation) | `const mark = CV.system ? nxSeam('progress:mark', n) \|\| null : nxProgMark(n.id);` (it was `CV.system ? null : …`): the new seam `progress:mark` |
+| `nxBarUsed` (the toolbar), first statement | `if (CV.on && CV.system) { nxSsToggle(from); return; }` |
+| `nxBarUsedWhy` (the toolbar), first statement | `if (CV.on && CV.system) return '';` |
+| `nxBarSync` (the toolbar) | `lit('used', !!NX.sig?.on \|\| !!NX.ss?.on \|\| …)` |
+
+No line of today's interface is touched: the four are in sections of the new interface.
+
+**Parts added with `nxOn`:** `slKeys` (D on the site), `progress:mark` (new: a frame's mark on the site, `{ kind, at }` or
+`null`), `where:switch` (the switch in the top bar's slot on the site, where no part before answers), `where:wire`, `drawn`.
+
+**The section** “next: the site's signals” holds `NX.ss`; `nxSsUp`, `nxSsPath`, `nxSsTypeNode`, `nxSsItem`, `nxSsPlaceOf`,
+`nxSsPlace`, `nxSsSelect`; `nxSsRead`, `nxSsSplit`; `nxSsReach`, `nxSsCost`, `nxSsOff`; the face (`nxSsBodyEl`, `nxSsRow`,
+`nxSsSaidHtml`, `nxSsHeadHtml`, `nxSsHtml`, `nxSsFootHtml`, `nxSsDraw`, `nxSsClick`, `nxSsChange`); the files (`nxSsAttach`,
+`nxSsFilesRead`); `nxSsDrop`; `nxSsDo`, `nxSsDoRun`, `nxSsWay`, `nxSsGo`, `nxSsHand`; `nxSsOpen`, `nxSsClose`, `nxSsToggle`,
+`nxSsSources`; in progress (`nxSsProgRead`, `nxSsProgNode`, `nxSsProgMarks`, `nxSsProgRows`, `nxSsProgHtml`, `nxSsProgCount`,
+`nxSsProgSync`); `nxSsSync`. Its rules stand under its comment in `NX_CSS` (the face reuses the signals' rows, sources and
+foot: `.nx-sg-act`, `.nx-sg-srcs`, `.nx-sg-foot`) and in `NX_PAGE_CSS` (the one mark, `.nx-ss-place`).
+
+**For the pieces beside it.** `nxSsOpen(from)` shows the site's signals (the navigator's “Signals” row); `nxSsSources()`
+answers `[{ kind, label, n }]` as last read, or `null` before a read; `nxSsProgCount()` the number of things not saved yet
+across the site, or `null` until the server answered. A block's way calls `nxBlockOpen(block)` when a function of that name
+exists, then puts the request in the ask, unsent.
+
+**Kept in the browser:** `sessionStorage['sl:nx-ss-hand']`, only between a press on “Go to <page>” and the arrival there:
+`{ path, text, at }`, read once on that page of this tab within ten minutes, then removed. It puts words in the ask. It
+never sends.
+
+**For tests:** `window.__slNext.siteSignals()` (null where no site is up): `on`, `shown`, `title`, `sub`, `sources`, `files`,
+`rows` (`id`, `says`, `chip`, `from`, `tick`, `sel`, `before`, `whys`, `page`), `said`, `ways`, `first`, `split`, `reach`,
+`cost`, `note`, `go`, `doing`, `sent`, `place`, `lit`, `declined`, and `progress` (`on`, `answered`, `failed`, `where`,
+`listed`, `text`, `unsaved`, `saved`, `count`, `marks`). It starts nothing.
+
+**Tests:** `test/smoke/next.d/09d-site-signals.mjs`, ten steps on the smoke's made-up site, with a server of its own. The
+files are read by the smoke's fake model (`SITE_FINDINGS` in `test/smoke/server.mjs`). It holds: D and the toolbar's place;
+a file read only on the press, with `site: true`, and never by a click a script makes; markup, a script, an address and a
+climbing path drawn as text and as no way; the three kinds of mark and none at rest; the reach and the cost before the
+press; one `define/do`, one draft and one request for a double press, none for a script's click; the block's and the page's
+not started and said first; the request in the ask of the page gone to, unsent; nothing started after a load; a declined
+action gone after a load; a late answer that starts nothing; a failed read of the work in progress, then the frames' pairs
+and the rows, then the server's “nothing”; the light theme; the switch off and a phone. One step of `07b-signals.mjs` reads
+the site's board anew: D and the place show the site's signals there, and the page's own stay off.
 
 ### a system request is a card (`next-10b-system-cards`)
 
