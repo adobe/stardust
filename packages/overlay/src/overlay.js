@@ -13178,7 +13178,7 @@ ${FD_CSS}
       return c;
     };
     if (!CV.on || CV.page) {
-      const known = !!nxSets().length || !!CV.page;
+      const known = !!nxSets().length || !!CV.page || NX.bd.sets !== null;
       for (const t of nxRunThreads()) {
         const g = t.variants?.group?.id ? t.variants.group : null;
         const rec = NX.run[t.id];
@@ -14845,10 +14845,11 @@ ${FD_CSS}
         };
       }
     });
-    // a note leaves at the next press and at the next key (not at the key or the press that raised it)
+    // a note leaves at the next press and at the next key (not at the key or the press that raised it: that one began
+    // before the note was there)
     for (const ty of ['pointerdown', 'keydown']) {
-      window.addEventListener(ty, () => {
-        if (NX.noteAt?.el && performance.now() - NX.noteAt.born > 80) nxNoteOff();
+      window.addEventListener(ty, (e) => {
+        if (NX.noteAt?.el && e.timeStamp > NX.noteAt.born) nxNoteOff();
       }, true);
     }
     // for tests: the board's frames as their rows say them; a run as its card tells it; the requests that wait; what is not

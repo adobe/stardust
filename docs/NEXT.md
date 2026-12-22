@@ -935,6 +935,18 @@ who it is for, each finding with its number bold, its changes by kind, its own m
 the request in its box and the work folded to one line (“Worked for 38s · 9 steps”). Opened, the work lists the run's sentences,
 each ticked, and the lists of what a new page's checks left out, whole.
 
+**A card never reads better than what happened.** What a run could not do stands right under its first words, with the alert
+icon, open and folded, and while the run goes: “Made 1 of the 3 planned.” when fewer things were made than planned, then the
+run's own sentences that say so (`NX_FAULT`: it stopped, the design system could not be read, the drafts were not looked at
+or could not be drawn, a draft was taken back), a stop first. A save's failure stands there too, until the next save starts.
+Folded, the card says “1 of 3 made” and the first of them. A run that still goes where the engine runs, started before the
+page was loaded (its thread's mark is younger than ten minutes and this tab did not tell it), says so and offers nothing. A
+run that ended with no thread keeps a card of its own until the page is loaded again (the last six).
+
+**A save ends in the card.** Each save's part runs the save itself, once (`nxSaveVia`), so its end is known: a save that says
+“Saving …” and ends without another word (the write was not confirmed: the save's card answered no, or was closed) leaves no
+spinner; the card says “The save was not confirmed: nothing was written.”
+
 **The sentences are today's, word for word.** While a run goes every line said through `PV.say` is kept as said (`nxRunSay`, in
 place of the run panel's log; `NX.run`, by the thread's id). A run that is over, or was made before a reload, is told from its
 thread by `nxRunLines`, which writes what `pvRunOf` and `npRunOf` write. A save's lines (`nxSayFor`) join them. A run that ended
@@ -969,7 +981,11 @@ At full size a run's card says “Open the draft” (“Open the drafts”): `nx
 selected; and “Discard” for one draft. At the left of the way forward, in grey: “To review”, “n to review”, or the review's state.
 
 **Requests wait.** A request sent while something is being made on the board joins `NX.bd.wait` (`nxRunWait`; `nxWaitAdd` is the card's, for a request typed while its card works) and is listed over the ask
-(“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends.
+(“Waiting: 1”, the request in its box, a cross to drop it). It starts when the run ends, and goes on waiting while files are
+still being read. A request that can no longer run as it was asked (the draft it was about is off the board; nothing of what
+was ticked is suggested any more) stays in the list, held, with the reason: it is never changed into another request and
+never dropped without a word. The list is kept for the tab, by page (not what was attached); after a reload the requests are
+back, held, each with Send and its cross: nothing starts by itself.
 
 **Everything | In progress** (`nxProgSet`; kept for the tab). The switch stands after the state: in a board's top bar (5a's slot)
 and in the chip at full size. On, what is not saved yet has its name on a band in its state's own pair and a soft band of that
@@ -980,7 +996,10 @@ subtitle reads “In progress” and its list is two groups of rows, “Not save
 selects its thing. `nxProgress()` works out both lists. For a page (at full size and on its board) from what the overlay holds:
 its changes that are on and in no version (`nxUnsaved()`), the drafts of its sets, its new pages not written; its versions, its
 written variants and new pages. What it cannot know (whether a look's or a block's code is saved; on a block's board, everything)
-comes from the route `site/progress`, asked when the switch is turned on and a moment after a save, never on a timer. One thing is
+comes from the route `site/progress`, asked when the switch is turned on, at the first draw after a reload with the switch kept
+on, and a moment after a save or after a request ended (it can have made a look), never on a timer. Until the site has answered
+the list says it is reading, never that everything is saved; what it answered about a look's code is not used once a request
+ended after it. One thing is
 one row. A run still going is in neither list. Where the server has no memory database the list says “This page and this board
 only”.
 
@@ -999,6 +1018,7 @@ Lines added to old functions (none is in a `see-frame` part):
 | `bdSelect`, last statement | `if (NEXT) nxFrameSel(BD.sel);` |
 | `bdLabel`, first statement | `if (NEXT) return nxLabel(n, el);` |
 | `npSaveNode`, the toast beside its line | `if (!NEXT) toast(…);` |
+| `pvRunOf`, `npRunOf`, first statement | `if (NEXT) return;` |
 | `pgAct`, its `say` | `const say = NEXT ? nxSayFor(st?.threadId) : (h) => toast(…);` |
 | `pgAct` (a draft not deleted; a run not shared), `bdAct` (a new page not deleted), `pvDuplicate`, `bdDuplicate` | `NEXT ? nxFrameNote(n, …) : toast(…)` |
 | `bdStop`, its two toasts | `if (NEXT) nxStopSaid(tid, …, failed); else toast(…);` |
@@ -1008,7 +1028,9 @@ Lines added to old functions (none is in a `see-frame` part):
 Parts added with `nxOn`: `drawn` (the waiting requests, the way forward on a comment's card of a block's board, the frames' rows,
 “In progress”); `pvPanels` (the sets are the board's own again); `pvDoThese` (the group; it passes the call on); `pvSave`,
 `pvSaveVersion`, `pvSaveCode`, `npSaveNode` (the save's lines go to the frame's card: `PV.say` is set to `nxSayFor(thread)` unless
-a run is going; they pass the call on, except `pvSaveCode` with nothing to save, which says so in the card); `bdMenu` (the row “Why
+a run is going. Each part takes the call and runs the save itself, once: the call it makes passes through every part to today's
+function, and the part answers that call's promise. `pvSaveCode` with nothing to save says so in the card); `reply:end` (what
+the site said of a look's code is stale); `bdMenu` (the row “Why
 this variant” is taken out of a More menu and “Set these variants aside” is off while a run goes: the menu is opened again, once,
 with the markup changed); `keydown` (Escape folds an open run's card, after everything today's handler closes first);
 `saveVersion:saved`; `where:switch` and `where:wire` (the switch).
@@ -1031,26 +1053,30 @@ the open comment (the ask, the handles, the marks on the parts) may take a run f
 folds when a comment's opens, when one of the overlay's own opens (`NX.ownOpen`) and when the panel closes; opening a run's card folds those.
 
 Not drawn with the switch on, by a rule and not by a change of its markup: the menu's row “Why this variant” (`NX_CSS`), the top
-bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button). `pvRunOf` and
-`npRunOf` have no seam: with no run panel they return at their own first test.
+bar's button for the run panel on a page's board (`NX_PAGE_CSS`; the bar's own wiring still finds the button).
 
 The section is “next: the boards' conversation”; its rules stand under the comment of the same name in `NX_CSS` and in
 `NX_PAGE_CSS`. Stubs replaced in place: `nxUnsaved`, `nxSayFor`, `nxFrameAct`, `nxLabel`, `nxNote`.
 
 For tests, `window.__slNext` gains: `board()` (`{ sel, frames: [{ id, name, what, state, n, card, tag, mark, age, action }] }`),
 `run(threadId)` (`{ id, n, kind, live, open, tag, first, lines, lists, from: 'told' | 'thread', grey, now, plan, of, frames,
-threads, action: { words, quiet, review }, why, told, drawn }`; with no id: the open run's card), `waiting()`, `progress(on)`
+threads, action: { words, quiet, review }, why, told, drawn, faults, requests, going }`; with no id: the open run's card, else
+the last), `waiting()`, `progress(on)`
 (`{ on, unsaved, saved, partial, asked, rows }`; given `true` or `false` it sets the switch first), and `runTry(step, …)`, which
 stands a run in on a page's board without the model, through the same functions a run's stream calls (`start`, `thread`, `plan`,
 `say`, `check`, `end`). `panel()` lists the runs' cards among the others, each of kind `run`, and says the subtitle (`sub`).
 
-`test/smoke/next.d/06b-board-cards.mjs` holds nine steps, on a server of its own with the smoke's seeded pages: Fit beside the
+`test/smoke/next.d/06b-board-cards.mjs` holds twelve steps, on a server of its own with the smoke's seeded pages: Fit beside the
 conversation, with both panels, never under 18%, and no run panel; a seeded draft selected shows its run in its card, in the
 sentences today's run panel says with the switch off, with its one action in words; a run under way (the panel slides in, the
-card live with its plan, the frames at once, then told once); requests that wait, and Stop; one run in one place at full size;
-a new page with its lists whole; a block's board (the look's frame has the request's card, no marks on a node, Fit clear of
-Properties and the conversation); “In progress” (the list is what is not saved, the marked frames are the list, saving moves a
-row to the top of “Recent”, nothing is faded); and with the switch off, and on a phone, today's boards.
+card live with its plan, the frames at once, then told once); a run that planned three, made one, stopped and was not looked
+at says each on its card with the work folded; a save that is not confirmed, then one that fails, ends in the card; requests
+that wait start in order when the run ends, each keeps its card, one comes back held after a reload, and Stop; one run in one
+place at full size; a new page with its lists whole; a block's board (the look's frame has the request's card, no marks on a
+node, Fit clear of Properties and the conversation); “In progress” after a reload asks the site and says it is reading until
+the answer; “In progress” (the list is what is not saved, the marked frames are the list, saving moves a row to the top of
+“Recent”, nothing is faded; a run still going on the server; Discard pressed in a card); and with the switch off, and on a
+phone, today's boards. `NEXT_GO_ON=1` lets the file go on after a step that fails, to see every failure in one run.
 
 ### the signals (`next-07b-signals`)
 
