@@ -180,3 +180,66 @@ describe('taste and what Stardust remembers, through the API', () => {
     const b = (await as(ctx, 'ben', 'memory/brief', { action: 'variants' })).body.brief; assert.doesNotMatch(b, /no sticky bars on phones/); assert.match(b, /- short headings \(a rule of the design system: in DESIGN\.md once/);
   });
 });
+
+// ---------- a tuning by hand (proposal/tune sent with learn), as the new interface keeps it ----------
+// a thread with Stardust's answer and its change on a page, in the person's space; the set is posted with the values the hand left
+const tn = (property, from, value, more = {}) => ({ label: property, selector: '.hero h1', property, from, value, ...more });
+async function answer(ctx, who, p, block = 'hero') { const t = seedThread({ id: `t_${p.replace(/\//g, '')}${++n}`, tuners: false }); t.block = block;
+  const key = `threads:${pidOf(p)}:sp_${who}1`; await ctx.store.put(key, [...((await ctx.store.get(key)) || []), t]); return t; }
+const STYLE = [{ op: 'style', css: '.hero h1 { font-size: 64px; }' }];
+async function tune(ctx, who, p, t, tuners, more = {}) { const r = await as(ctx, who, 'proposal/tune', { url: pageUrl(p), threadId: t.id, entryId: 'e_star1', tuners, tuned: ['x'], ops: STYLE, learn: true, ...more }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r; }
+const signalsOfPerson = async (ctx, who) => (await as(ctx, who, 'memory/mine')).body.taste.signals;
+const traitsNow = async (ctx, who) => (await signalsOfPerson(ctx, who)).map((x) => x.trait).sort();
+
+describe('a tuning kept with learn feeds taste, as an edit does', () => {
+  test('the same traits as the same edit kept by edit/keep, in the same block, page and site', async () => {
+    const a = withDb(), b = withDb(); await edit(a, 'ana', '/attend', ['Title: font weight 400 → 700, font size 16px → 24px, radius 4px → 12px, padding top 8px → 24px'], 'hero');
+    const t = await answer(b, 'ana', '/attend'); await tune(b, 'ana', '/attend', t, [tn('font-weight', 400, 700), tn('font-size', 16, 24), tn('border-radius', 4, 12), tn('padding-top', 8, 24)]);
+    const [ea, tb] = [await signalsOfPerson(a, 'ana'), await signalsOfPerson(b, 'ana')]; const see = (l) => l.map((x) => [x.trait, x.block, x.site, x.page, x.polarity, x.weight, x.source]).sort();
+    assert.deepEqual(see(tb), see(ea)); assert.deepEqual(tb.map((x) => x.trait).sort(), ['corners:rounder', 'space:more', 'type:larger', 'weight:bolder']);
+    assert.deepEqual(tb.map((x) => x.id).sort(), ['corners:rounder', 'space:more', 'type:larger', 'weight:bolder'].map((tr) => `edit:e_star1:${tr}`), 'the entry\'s id is the reference'); assert.equal(tb[0].block, 'hero'); assert.equal(tb[0].page, pidOf('/attend')); });
+  test('each direction of each family the tuners can move', async () => {
+    const cases = [[tn('font-weight', 700, 300), 'weight:lighter'], [tn('font-size', 24, 16), 'type:smaller'], [tn('border-top-left-radius', 12, 0), 'corners:squarer'], [tn('gap', 24, 8), 'space:less'], [tn('margin-bottom', 0, 16), 'space:more'], [tn('border-width', 1, 0), 'borders:off'], [tn('border-top-width', 0, 2), 'borders:on']];
+    for (const [tuner, trait] of cases) { const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tuner]); assert.deepEqual(await traitsNow(ctx, 'ana'), [trait], tuner.property); } });
+  test('without learn, none; learn must be true itself', async () => {
+    for (const learn of [undefined, false, 'true', 1]) { const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700)], { learn }); assert.deepEqual(await signalsOfPerson(ctx, 'ana'), [], JSON.stringify(learn)); } });
+  test('a value put back takes its signal back; the others stay', async () => {
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700), tn('font-size', 16, 24)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['type:larger', 'weight:bolder']);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 400), tn('font-size', 16, 24)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['type:larger']);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 400), tn('font-size', 16, 16)], { tuned: [] }); assert.deepEqual(await traitsNow(ctx, 'ana'), [], 'an empty list of traits still drops the old signals');
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 300)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['weight:lighter'], 'moved the other way: the other trait, alone'); });
+  test('kept again with the same values: one signal for each trait, never two', async () => {
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); for (let i = 0; i < 3; i += 1) await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700), tn('font-weight', 400, 600, { selector: '.hero p' })]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['weight:bolder']); });
+  test('what says nothing: a tuner the page does not take, one with no start value, words, a picture, a colour, a property with no trait', async () => {
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend');
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700, { off: true }), tn('font-size', null, 24), tn('border-width', null, 0, { selector: '.hero a' }), tn('gap', 8, null), { kind: 'text', selector: '.hero h2', from: 'font size 16px', value: 'font size 24px' }, { kind: 'image', selector: '.hero img', from: './a.jpg', value: './b.jpg' }, tn('color', '#000', '#fff'), tn('opacity', 1, 0.5), tn('width', 200, 400)]);
+    assert.deepEqual(await signalsOfPerson(ctx, 'ana'), []); });
+  test('how far an outline stands off its part is no border: 4 to 0 does not say borders off, 0 to 4 not borders on', async () => {
+    for (const [from, value] of [[4, 0], [0, 4]]) { const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('outline-offset', from, value)]); assert.deepEqual(await signalsOfPerson(ctx, 'ana'), [], `${from} to ${value}`); }
+    // (an outline's width still says it, as a border's does)
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('outline-offset', 4, 0), tn('outline-width', 2, 0)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['borders:off']); });
+  test('three pages make a tendency, as three edits do; another person has none', async () => {
+    // (each answer has an id of its own, as the server gives them: the signal's id is built on it)
+    const ctx = withDb(); for (const p of ['/b1', '/b2', '/b3']) { const t = seedThread({ id: `t_${p.slice(1)}`, tuners: false }); t.block = 'hero'; t.entries[1].id = `e_${p.slice(1)}`; await ctx.store.put(`threads:${pidOf(p)}:sp_ana1`, [t]);
+      await tune(ctx, 'ana', p, t, [tn('font-weight', 400, 700)], { entryId: `e_${p.slice(1)}` }); }
+    const v = (await as(ctx, 'ana', 'memory/taste')).body.tendencies; assert.deepEqual(v.map((x) => [x.key, x.status, x.count, x.pages]), [['weight:bolder@hero', 'proposed', 3, 3]]); assert.deepEqual(await signalsOfPerson(ctx, 'ben'), []); });
+  test('the block is the thread\'s, else the change\'s reach, else none', async () => {
+    const ctx = withDb(); const t = seedThread({ id: 't_reach1', tuners: false, reach: { level: 'block', block: 'cards' } }); await ctx.store.put(`threads:${pidOf('/attend')}:sp_ana1`, [t]);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700)]); assert.equal((await signalsOfPerson(ctx, 'ana'))[0].block, 'cards');
+    const c2 = withDb(); const t2 = seedThread({ id: 't_none1', tuners: false }); await c2.store.put(`threads:${pidOf('/attend')}:sp_ana1`, [t2]); await tune(c2, 'ana', '/attend', t2, [tn('font-weight', 400, 700)]); assert.equal((await signalsOfPerson(c2, 'ana'))[0].block, null); });
+  test('a set retired (an empty list) leaves what the hand taught', async () => {
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700)]); await tune(ctx, 'ana', '/attend', t, []); assert.deepEqual(await traitsNow(ctx, 'ana'), ['weight:bolder']); });
+  test('a set that moved to a later answer keeps its signals under that answer only', async () => {
+    const ctx = withDb(); const t = await answer(ctx, 'ana', '/attend'); await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700)]);
+    // the tuner step moved the set to a tuners-only answer (tunes: the first answer's change), with the values it had
+    const key = `threads:${pidOf('/attend')}:sp_ana1`; const list = await ctx.store.get(key); const first = list[0].entries.find((e) => e.id === 'e_star1');
+    list[0].entries.push({ id: 'e_star2', author: 'stardust', text: 'Tune it below.', at: '2026-11-10T10:02:00.000Z', tuners: first.tuners, tunes: 'p_seed1' }); delete first.tuners; delete first.tuned; await ctx.store.put(key, list);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700), tn('font-size', 16, 24)], { entryId: 'e_star2' });
+    assert.deepEqual((await signalsOfPerson(ctx, 'ana')).map((x) => x.id).sort(), ['edit:e_star2:type:larger', 'edit:e_star2:weight:bolder']);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 400), tn('font-size', 16, 16)], { entryId: 'e_star2', tuned: [] }); assert.deepEqual(await signalsOfPerson(ctx, 'ana'), [], 'put back: nothing left under either answer'); });
+  test('an edit kept by edit/keep in the same thread keeps its own signals', async () => {
+    const ctx = withDb(); const t = await edit(ctx, 'ana', '/attend', ['Card: border width 1px → 0px'], 'hero'); const key = `threads:${pidOf('/attend')}:sp_ana1`; const list = await ctx.store.get(key);
+    list.find((x) => x.id === t.id).entries.find((e) => e.id === 'e_star1').proposal = { id: 'p_seed1', ops: STYLE, note: 'Done.' }; await ctx.store.put(key, list);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 700)]); assert.deepEqual(await traitsNow(ctx, 'ana'), ['borders:off', 'weight:bolder']);
+    await tune(ctx, 'ana', '/attend', t, [tn('font-weight', 400, 400)], { tuned: [] }); assert.deepEqual(await traitsNow(ctx, 'ana'), ['borders:off']); });
+});

@@ -13,7 +13,7 @@
 // content and constraints; a question answered once and not asked again; never a question about the reach; ask/route and its records.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readInput, decide, RULES, slugOf } from '../src/intake.mjs';
+import { readInput, decide, RULES, REMEMBERED, slugOf } from '../src/intake.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post } from './helpers.mjs';
@@ -88,6 +88,44 @@ describe('act or ask: the written rules', () => {
   test('a page it cannot read is asked about, the closest pages offered; picked, the rules go on with it', () => {
     const d = run('Copy the layout of /pricing into the hero', { where: 'page' }, { unread: ['/pricing'], near: ['/prices'] }); assert.equal(d.ask.key, 'unread'); assert.deepEqual(d.ask.options.map((o) => o.title), ['/prices', 'Go on without it']);
     const a = run('Copy the layout of /pricing into the hero', { where: 'page' }, { unread: ['/pricing'], near: ['/prices'], answer: { key: 'unread', id: d.ask.options[0].id } }); assert.equal(a.act.output, 'changed-page'); assert.match(a.act.text, /\/prices/); });
+});
+
+// A part found from the request's words (place.mjs partOf, given to the rules as ctx.part: the route reads it when the page comes with
+// the request). The rule `part` sits after every rule that needs a board, a count, a new page or a block, and before the last
+describe('act or ask: a part found from words', () => {
+  const ONE = { one: { label: 'Quick links', selector: 'main .quick-links', words: 'the links under the hero', others: [] } };
+  const cand = (n) => ({ label: `Title ${n}`, title: `The title ${n}`, sub: `“Words ${n}”`, selector: `main h2:nth-of-type(${n})` });
+  const THREE = { many: [cand(1), cand(2), { ...cand(3), selectors: ['main h3:nth-of-type(1)', 'main h3:nth-of-type(2)'] }], all: { label: 'Every title on the page', title: 'Every title on the page', sub: '4 titles, kept in step with each other', selector: 'main h2:nth-of-type(1)', selectors: ['main h2:nth-of-type(1)', 'main h2:nth-of-type(2)'], holds: true }, says: 'titles', words: 'the titles' };
+  const NONE = { none: true, names: true };
+  test('the rules, with the new one before the last', () => { const ids = RULES.map((r) => r.id); assert.deepEqual(ids.slice(-3), ['variant', 'part', 'page']); assert.equal(ids.length, 17); assert.ok(RULES.find((r) => r.id === 'part').says.length > 20); });
+  test('one part: an act on it, where it is, what it is called, the words that named it, the move that points at it; nothing assumed', () => {
+    const d = run('Make the links under the hero easier to read', { where: 'page' }, { part: ONE }); assert.equal(d.rule, 'part');
+    assert.deepEqual(d.act, { output: 'element', text: 'Make the links under the hero easier to read', parts: d.act.parts, selector: 'main .quick-links', part: { label: 'Quick links', by: 'words', words: 'the links under the hero', others: [] }, moves: [{ move: 'point', selector: 'main .quick-links' }], assumed: [] });
+    const like = run('Make the card titles smaller', { where: 'page' }, { part: { one: { ...ONE.one, selectors: ['a', 'b', 'c'], others: [{ label: 'Other', selectors: ['.o'] }, { label: 'By one', selector: '.p' }] } } }).act;
+    assert.deepEqual(like.selectors, ['a', 'b', 'c']); assert.deepEqual(like.part.others, [{ label: 'Other', selectors: ['.o'] }, { label: 'By one', selectors: ['.p'] }]); });
+  test('three parts: one question, one sentence, lettered options with their acts, the one that holds the others last; never remembered', async () => {
+    const d = run('Make the titles bigger', { where: 'page' }, { part: THREE }); assert.equal(d.rule, 'part'); assert.equal(d.ask.key, 'which-part'); assert.equal(d.ask.says, 'Which titles?'); assert.ok(!REMEMBERED.has('which-part'));
+    assert.deepEqual(d.ask.options.map((o) => [o.id, o.letter, o.title, o.sub, o.likely, o.holds || false]), [['o1', 'A', 'The title 1', '“Words 1”', true, false], ['o2', 'B', 'The title 2', '“Words 2”', false, false], ['o3', 'C', 'The title 3', '“Words 3”', false, false], ['o4', 'D', 'Every title on the page', '4 titles, kept in step with each other', false, true]]);
+    for (const o of d.ask.options) { assert.equal(o.act.output, 'element'); assert.equal(o.act.part.by, 'words'); assert.equal(o.act.part.words, 'the titles'); assert.deepEqual(o.act.moves, [{ move: 'point', selector: o.act.selector }]); }
+    assert.deepEqual(d.ask.options[0].act.part.others.map((o) => o.label), ['Title 2', 'Title 3']); assert.deepEqual(d.ask.options[2].act.selectors, ['main h3:nth-of-type(1)', 'main h3:nth-of-type(2)']);
+    assert.equal(run('Make the titles bigger', { where: 'page' }, { part: { ...THREE, says: '' } }).ask.says, 'Which part?');
+    // an answer before does not answer it: asked each time
+    assert.ok(run('Make the titles bigger', { where: 'page' }, { part: THREE, answers: { 'which-part': { id: 'o2', title: 'The title 2' } } }).ask);
+    // answered now (the overlay runs it itself; sent back, the act is the option's)
+    const now = run('Make the titles bigger', { where: 'page' }, { part: THREE, answer: { key: 'which-part', id: 'o3' } }); assert.equal(now.act.output, 'element'); assert.equal(now.act.selector, 'main h3:nth-of-type(1)'); assert.equal(now.act.selectors.length, 2); assert.equal(now.act.part.label, 'Title 3'); assert.deepEqual(now.act.assumed, []); });
+  test('none: the last rule, as before', () => { for (const part of [NONE, { none: true, names: false }, undefined, null, {}, { many: [cand(1)] }]) { const d = run('Make the price table easier to scan', { where: 'page' }, { part }); assert.equal(d.rule, 'page'); assert.deepEqual(Object.keys(d.act), ['output', 'text', 'parts', 'assumed']); } });
+  // every rule before it keeps its meaning, whatever part was found
+  const KEEP = [['Why are the links under the hero so small?', { where: 'page' }, 'act', 'answer', 'question'], ['Make 3 variants of the links under the hero', { where: 'page' }, 'act', 'variants', 'variants'], ['A landing page at /spring-sale with the links under the hero', { where: 'page' }, 'act', 'new-page', 'new-page'],
+    ["Make the cards block's whole card clickable everywhere", { where: 'page' }, 'act', 'block', 'named-block'], ['Make a new block for the links under the hero', { where: 'page' }, 'act', 'block', 'new-block'], ['Use the site blue on every page, the links under the hero too', { where: 'page' }, 'act', 'design-system', 'system'],
+    ['Try bolder links under the hero', { where: 'page' }, 'ask', 'explore', 'explore'], ['Make the links calmer or more playful', { where: 'page' }, 'ask', 'competing', 'competing'], ['What should I improve?', { where: 'page' }, 'act', 'define', 'define'],
+    ['Make the links under the hero easier to read', { where: 'board-page' }, 'act', 'changed-page', 'page'], ['Make the links under the hero easier to read', { where: 'board-page', selected: { kind: 'variant', id: 'variant:/v/a' } }, 'act', 'variants', 'variant'],
+    ['Make the links under the hero easier to read', { where: 'board-block', selected: { kind: 'block', name: 'cards' } }, 'act', 'block', 'board-block'], ['Make the links under the hero easier to read', { where: 'board-system' }, 'act', 'design-system', 'project'],
+    ['Make the links under the hero easier to read', { where: 'comment', selected: { kind: 'element', selector: '.cards' } }, 'act', 'element', 'element'], ['Make the links under the hero easier to read', { where: 'page', selected: { kind: 'element', selector: '.cards' } }, 'act', 'element', 'element']];
+  for (const [text, scope, kind, out, rule] of KEEP) test(`${scope.where}${scope.selected ? ` (${scope.selected.kind})` : ''}: "${text}" is still ${rule}'s, with a part found or several`, () => {
+    for (const part of [ONE, THREE]) { const d = run(text, scope, { part }); const bare = run(text, scope); assert.equal(d.rule, rule); assert.deepEqual(d, bare, 'as with no part given'); assert.equal(kind === 'act' ? d.act.output : d.ask.key, out); } });
+  test('the tool rule with a part: with nothing selected the act gains where the tool opens; with a selection, or no part, it is as before', () => {
+    const d = run('adjust the links under the hero in Figma', { where: 'page' }, { part: ONE }); assert.equal(d.rule, 'tool'); assert.equal(d.act.output, 'tool'); assert.equal(d.act.tool, 'figma'); assert.equal(d.act.selector, 'main .quick-links'); assert.deepEqual(d.act.part, { label: 'Quick links', by: 'words', words: 'the links under the hero', others: [] }); assert.deepEqual(d.act.moves, [{ move: 'point', selector: 'main .quick-links' }]);
+    for (const [scope, part] of [[{ where: 'page' }, undefined], [{ where: 'page' }, THREE], [{ where: 'page' }, NONE], [{ where: 'comment', selected: { kind: 'element', selector: '.cards' } }, ONE]]) assert.deepEqual(Object.keys(run('adjust in figma', scope, { part }).act), ['output', 'text', 'parts', 'tool', 'name', 'assumed']); });
 });
 
 describe('act or ask: the input read in parts', () => {

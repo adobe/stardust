@@ -508,6 +508,8 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // a page's usage data key is given in the extension's own window, never in the page
     if (m.optelKey) { try { await keyPage(me); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
+    // the new interface's first-time card (docs/NEXT.md), seen once for every site: the tour's twin, with a flag of its own
+    if (m.first) { if (m.first === 'done') await chrome.storage.local.set({ firstSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('firstSeen')).firstSeen }); return; }
     // a named operation (ops.js), for this tab's own site
     if (m.op) { ops.handle(port, m, me); return; }
     if (m.auth) { if (m.auth === 'signin') await signIn(me?.id); else if (m.auth === 'signout') await signOut(); port.postMessage({ id, done: true, me: pub(await signedIn()) }); return; }

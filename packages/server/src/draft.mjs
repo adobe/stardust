@@ -199,6 +199,8 @@ function sqlDrafts(db) {
     // the coverage measured last (a newer version's measure takes the place of an older one's; an older one never of a newer)
     async coverage(site, id) { await ensure(db); const r = await q('SELECT version, at, data FROM draft_coverage WHERE site = ? AND id = ?', site, id).first(); return r ? { version: r.version, at: r.at, cells: parseJ(r.data, []) } : null; },
     async pages(site, id) { await ensure(db); return (await rows(q('SELECT data FROM draft_pages WHERE site = ? AND id = ? ORDER BY at', site, id))).map((r) => parseJ(r.data, null)).filter(Boolean); },
+    // (what a list of the migrated pages needs, without their HTML: site/progress reads up to 24 drafts at a call)
+    async pagesMeta(site, id) { await ensure(db); return (await rows(q("SELECT path, status, at, json_extract(data, '$.by') AS by FROM draft_pages WHERE site = ? AND id = ? ORDER BY at", site, id))).map((r) => ({ path: r.path, status: r.status, at: r.at, by: r.by ?? undefined })); },
     async page(site, id, path) { await ensure(db); const r = await q('SELECT data FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).first(); return r ? parseJ(r.data, null) : null; },
     async savePage(site, id, m) { await ensure(db); await q('INSERT INTO draft_pages (site, id, path, version, status, at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site, id, path) DO UPDATE SET version = excluded.version, status = excluded.status, at = excluded.at, data = excluded.data', site, id, m.path, m.version, m.status, m.at, JSON.stringify(m)).run(); },
     async dropPage(site, id, path) { await ensure(db); await q('DELETE FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).run(); },
@@ -218,6 +220,7 @@ function kvDrafts(store) {
     async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); },
     coverage: (site, id) => store.get(`designcov:${site}:${id}`),
     pages: async (site, id) => Object.values((await store.get(`designmig:${site}:${id}`)) || {}),
+    pagesMeta: async (site, id) => Object.values((await store.get(`designmig:${site}:${id}`)) || {}).map((m) => ({ path: m.path, status: m.status, at: m.at, by: m.by })),
     page: async (site, id, path) => ((await store.get(`designmig:${site}:${id}`)) || {})[path] || null,
     async savePage(site, id, m) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; all[m.path] = m; await store.put(k, all); },
     async dropPage(site, id, path) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; delete all[path]; await store.put(k, all); },

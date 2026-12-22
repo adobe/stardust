@@ -80,7 +80,9 @@ describe('tunerList: duplicates and count', () => {
   test('the same colour, or the same words, twice', () => { assert.equal(tunerList([tn('color'), tn('color'), { kind: 'text', selector: 'h1' }, { kind: 'text', selector: 'h1' }, { kind: 'image', selector: 'h1' }]).length, 3); });
   const many = ['font-size', 'line-height', 'letter-spacing', 'gap', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'width', 'max-width', 'height', 'opacity', 'font-weight', 'border-radius'].map((p) => tn(p));
   test('six by default, the first six', () => { assert.deepEqual(tunerList(many).map((x) => x.property), many.slice(0, 6).map((x) => x.property)); });
-  test('the cap is the second argument (12 for a set posted by the overlay)', () => { assert.equal(tunerList(many, 12).length, 12); assert.equal(tunerList(many, 1).length, 1); });
+  test('the cap is the second argument (24 for a set posted by the overlay)', () => { assert.equal(tunerList(many, 12).length, 12); assert.equal(tunerList(many, 1).length, 1); });
+  test('a set of 24 is kept whole; of a set of 25 the 25th is dropped', () => { const sel = (i) => `.ev-hero .p${i}`; const set = (k) => Array.from({ length: k }, (_, i) => tn('font-size', { selector: sel(i) }));
+    assert.equal(tunerList(set(24), 24).length, 24); const out = tunerList(set(25), 24); assert.equal(out.length, 24); assert.equal(out[23].selector, sel(23)); assert.ok(!out.some((x) => x.selector === sel(24))); });
   test('dropped ones do not use up the cap', () => { assert.equal(tunerList([tn('transform'), tn('display'), ...many], 6).length, 6); });
   test('the cap counts words, images and colours too', () => { assert.equal(tunerList([{ kind: 'text', selector: 'h1' }, { kind: 'image', selector: 'img' }, tn('color'), tn('gap')], 3).length, 3); assert.equal(tunerList([tn('color'), tn('background-color'), tn('gap')], 2).length, 2); });
 });
@@ -105,4 +107,14 @@ describe('tunerList: tokens', () => {
   test('a custom property name is kept, on a colour and on a number', () => { assert.equal(one(tn('color', { token: '--brand-red' })).token, '--brand-red'); assert.equal(one(tn('gap', { token: '--space_4' })).token, '--space_4'); });
   for (const bad of ['brand-red', '-brand', '--', '--a b', '--a;color:red', 'var(--a)', `--${'a'.repeat(61)}`, 5, null]) test(`token ${JSON.stringify(bad).slice(0, 30)} is left out`, () => { assert.ok(!('token' in one(tn('color', { token: bad })))); assert.ok(!('token' in one(tn('gap', { token: bad })))); });
   test('60 characters after the dashes is the longest', () => { assert.ok(one(tn('gap', { token: `--${'a'.repeat(60)}` })).token); });
+});
+
+// where the hand last moved a tuner (the new interface writes it; today's never sends it)
+describe('tunerList: by', () => {
+  test('page and card are kept, on a number, a colour, words and an image', () => {
+    for (const by of ['page', 'card']) { assert.equal(one(tn('font-size', { by })).by, by); assert.equal(one(tn('color', { by })).by, by); assert.equal(one({ kind: 'text', selector: 'h1', by }).by, by); assert.equal(one({ kind: 'image', selector: 'img', by }).by, by); } });
+  for (const bad of [undefined, null, '', 'hand', 'Page', 'CARD', ' page', 'page ', 'model', true, 1, ['page'], { by: 'page' }]) test(`by ${JSON.stringify(bad)} is left out`, () => {
+    assert.ok(!('by' in one(tn('font-size', { by: bad })))); assert.ok(!('by' in one(tn('color', { by: bad })))); assert.ok(!('by' in one({ kind: 'text', selector: 'h1', by: bad }))); assert.ok(!('by' in one({ kind: 'image', selector: 'img', by: bad }))); });
+  test('a tuner without by is exactly what it was', () => { assert.deepEqual(one({ label: 'Title size', selector: '.ev-hero h1', property: 'font-size', unit: 'px', min: 20, max: 120, step: 2, why: 'w', value: 64, from: 48 }), { label: 'Title size', selector: '.ev-hero h1', property: 'font-size', unit: 'px', min: 20, max: 120, step: 2, why: 'w', value: 64, from: 48 }); });
+  test('by sits beside token and off, and is the last key', () => { const t = one(tn('gap', { token: '--space_4', off: true, by: 'card', value: 8, from: 4 })); assert.equal(t.token, '--space_4'); assert.equal(t.off, true); assert.equal(t.by, 'card'); assert.equal(Object.keys(t).pop(), 'by'); });
 });

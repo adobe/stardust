@@ -14,6 +14,7 @@
 import { params } from './models.mjs';
 import { stable, stableEnd, stableSystem } from './cache.mjs';
 import { MEMORY_RULES } from './memory.mjs';
+import { movesPrompt } from './moves.mjs';
 
 const PATCH_RULES = `A patch is JSON: {"ops":[...]} with these ops only:
 - {"op":"insert","parent":"<css selector>","position":"beforeend|afterbegin|beforebegin|afterend","html":"..."}
@@ -73,7 +74,7 @@ ${LOOKS_MANY}
 // page's own (its name, who it is read for, the memory's rules, the site's design system, the design it was built in), marked where it
 // ends; then what this request chose (how far it reaches, the canvas, references, files), marked too. A request on the same page reads the
 // first two from cache whatever it chose; the next one in the same thread usually all three.
-export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => { const text = (t) => ({ type: 'text', text: t });
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false, moves = false }) => { const text = (t) => ({ type: 'text', text: t });
   const always = stable(`You are Stardust, the design agent: the hands of a senior designer, working on a page of their site (named below). The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -121,7 +122,10 @@ Suggest only when the next step is unmistakable: you described a change without 
   const chosen = [...(reach?.level === 'block' && reach.block ? [text(REACH.block(reach.block))] : reach?.level === 'variant' && reach.block ? [text(REACH.variant(reach.block, reach.classes || []))] : reach?.level === 'new' && reach.block ? [text(REACH.new(reach.block, reach.classes || [], looks))] : reach?.level === 'style' ? [text(REACH.style)] : []),
     ...(canvas && reach?.level !== 'new' ? [text(REACH.canvas(canvas, looks))] : []),
     ...(infuse ? [text(INFUSE(infuse, !!design))] : []),
-    ...(attach ? [text(ATTACH(attach))] : [])];
+    ...(attach ? [text(ATTACH(attach))] : []),
+    // the moves (moves.mjs): only for an overlay that runs them, and here, after what never changes, so that every other reply's
+    // instructions are the same bytes as before
+    ...(moves ? [text(movesPrompt(tools))] : [])];
   return [always, ...stableEnd(page), ...stableEnd(chosen)]; };
 
 // Files the designer attached to the message (the card's +): material for the request, used the way their words say.
@@ -208,8 +212,11 @@ export function parseParts(text) {
   const lk = text.match(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>/); const look = lk ? { class: lk[1].trim(), note: lk[2].trim() } : null;
   // several looks: each <look> with the <patch> right after it
   const looks = [...text.matchAll(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>\s*<patch>([\s\S]*?)(?:<\/patch>|$)/g)].map((m) => ({ class: m[1].trim(), note: m[2].trim(), patch: parseJson(m[3].trim().replace(/^```json\s*|```$/g, '')) || { error: 'patch was not valid JSON' } }));
+  // the moves it asks for (moves.mjs): each <move>…JSON…</move>, or a move's bare name; what is not JSON nor a word is left out here, and
+  // every one is checked against the list where it is written (handlers.mjs). move: the first, or null
+  const moves = [...text.matchAll(/<move>([\s\S]*?)<\/move>/g)].map((m) => { const raw = m[1].trim().replace(/^```json\s*|```$/g, '').trim(); if (/^[a-z]+$/i.test(raw)) return { move: raw }; try { const j = JSON.parse(raw); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } }).filter(Boolean).slice(0, 6);
   // (did: what was done, in a few words: the card's bold first words; null when the model wrote none)
-  return { title: g('title'), did: g('did'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks };
+  return { title: g('title'), did: g('did'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks, move: moves[0] || null, moves };
 }
 
 // JSON a model wrote slightly wrong: raw line breaks or tabs inside strings (escaped here), or stray closing brackets at its
@@ -258,16 +265,18 @@ const TN_PROP = /^(scale|translate-x|translate-y|object-position-x|object-positi
 const TN_RANGE = { scale: [0.5, 4, 0.01], 'translate-x': [-800, 800, 1], 'translate-y': [-800, 800, 1], 'object-position-x': [-100, 200, 1], 'object-position-y': [-100, 200, 1], 'font-size': [10, 160, 1], 'line-height': [0.8, 2.4, 0.05], 'letter-spacing': [-4, 12, 0.1], opacity: [0, 1, 0.05], 'font-weight': [100, 900, 100], 'border-radius': [0, 160, 1], width: [40, 1600, 1], 'max-width': [40, 1600, 1], height: [10, 1600, 1] };
 const tnColorOk = (v) => typeof v === 'string' && v.length <= 60 && /^[#\w(),.%\s/-]+$/.test(v); // a colour as the engine writes it: no brace, semicolon or quote that would end its declaration
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+// where the hand last moved a tuner (the new interface: a handle, words or a drop are the page; the card's rows are the card): kept only as one of the two words
+const tnBy = (x) => (x.by === 'page' || x.by === 'card' ? { by: x.by } : {});
 // a tuner list as kept (the model's, or the overlay's with values): shape, property, unit, range checked; at most n
 export function tunerList(raw, n = 6, dropped = [], okHtml = null) { if (!Array.isArray(raw)) return []; const out = []; const seen = new Set();
   for (const x of raw) { if (!x || typeof x !== 'object') continue; const property = String(x.property || '').trim().toLowerCase(); const selector = String(x.selector || '').trim(); if (selector.length > 600) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; } // a selector cut short would match nothing: dropped whole
-    if ((x.kind === 'text' || x.kind === 'image') && selector && !/[{};]/.test(selector)) { const key = `${selector}|${x.kind}`; if (seen.has(key)) continue; if (okHtml && [x.value, x.from].some((v) => typeof v === 'string' && !(x.kind === 'text' ? okHtml(v) : !/[<>"`\\\u0000-\u001f]/.test(v)))) { dropped.push(String(x.label || x.kind).slice(0, 40)); continue; } seen.add(key); out.push({ label: String(x.label || (x.kind === 'text' ? 'Words' : 'Image')).slice(0, 40), selector, property: x.kind === 'text' ? 'words' : 'image', kind: x.kind, unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: typeof x.value === 'string' ? x.value.slice(0, x.kind === 'text' ? 6000 : 400) : null, from: typeof x.from === 'string' ? x.from.slice(0, x.kind === 'text' ? 6000 : 400) : null }); if (out.length >= n) break; continue; } if (!(TN_PROP.test(property) || TN_COLOR.test(property) || TN_TIME.test(property)) || !selector || /[{};]/.test(selector)) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
+    if ((x.kind === 'text' || x.kind === 'image') && selector && !/[{};]/.test(selector)) { const key = `${selector}|${x.kind}`; if (seen.has(key)) continue; if (okHtml && [x.value, x.from].some((v) => typeof v === 'string' && !(x.kind === 'text' ? okHtml(v) : !/[<>"`\\\u0000-\u001f]/.test(v)))) { dropped.push(String(x.label || x.kind).slice(0, 40)); continue; } seen.add(key); out.push({ label: String(x.label || (x.kind === 'text' ? 'Words' : 'Image')).slice(0, 40), selector, property: x.kind === 'text' ? 'words' : 'image', kind: x.kind, unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: typeof x.value === 'string' ? x.value.slice(0, x.kind === 'text' ? 6000 : 400) : null, from: typeof x.from === 'string' ? x.from.slice(0, x.kind === 'text' ? 6000 : 400) : null, ...tnBy(x) }); if (out.length >= n) break; continue; } if (!(TN_PROP.test(property) || TN_COLOR.test(property) || TN_TIME.test(property)) || !selector || /[{};]/.test(selector)) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
     const key = `${selector}|${property}`; if (seen.has(key)) continue; seen.add(key);
     const unitless = /^(scale|line-height|opacity|font-weight|flex-grow|z-index|column-count|order)$/.test(property); const time = TN_TIME.test(property); const unit = unitless ? '' : time ? (x.unit === 'ms' ? 'ms' : 's') : /^object-position-/.test(property) ? '%' : /^translate-/.test(property) ? 'px' : ['px', '%', 'rem', 'em'].includes(x.unit) ? x.unit : 'px';
     const [dmin, dmax, dstep] = time ? (unit === 'ms' ? [0, 5000, 50] : [0, 5, 0.05]) : TN_RANGE[property] || (unitless ? [0, 10, 0.1] : /^(margin-|letter-spacing|text-indent|outline-offset|(top|left|right|bottom)$)/.test(property) ? [-240, 240, 1] : [0, 240, 1]);
     let min = num(x.min, dmin), max = num(x.max, dmax); const step = Math.abs(num(x.step, dstep)) || dstep; if (max <= min) { min = dmin; max = dmax; }
-    if (TN_COLOR.test(property)) { out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: tnColorOk(x.value) ? x.value : null, from: tnColorOk(x.from) ? x.from : null, ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}) }); if (out.length >= n) break; continue; }
-    out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, unit, min, max, step, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : num(x.value, null), from: x.from == null ? null : num(x.from, null), ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}) });
+    if (TN_COLOR.test(property)) { out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: tnColorOk(x.value) ? x.value : null, from: tnColorOk(x.from) ? x.from : null, ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}), ...tnBy(x) }); if (out.length >= n) break; continue; }
+    out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, unit, min, max, step, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : num(x.value, null), from: x.from == null ? null : num(x.from, null), ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}), ...tnBy(x) });
     if (out.length >= n) break; }
   return out; }
 export async function tunersFor(ctx, { text, note, ops, target, reach, only }) {
