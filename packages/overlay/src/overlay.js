@@ -8137,7 +8137,8 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-sg-big{font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em;color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-sg-figl{color:var(--nx-ink);font-size:14px;line-height:21px}
     :host([data-ui="next"]) .nx-sg-grey{color:var(--nx-ink-2);font-size:12px;line-height:18px}
-    :host([data-ui="next"]) .nx-sg-none{margin-bottom:8px;color:var(--nx-ink-2);font-size:14px;line-height:21px}
+    :host([data-ui="next"]) :is(.nx-sg-none,.nx-sg-failed){margin-bottom:8px;color:var(--nx-ink-2);font-size:14px;line-height:21px}
+    :host([data-ui="next"]) .nx-sg-failed{color:var(--nx-ink);overflow-wrap:anywhere}
     :host([data-ui="next"]) .nx-sg-draft{margin-bottom:12px;padding:8px 10px;border-radius:10px;background:var(--nx-box);color:var(--nx-ink);font-size:13px;line-height:19px}
     :host([data-ui="next"]) .nx-sg-link{margin-top:6px;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
     :host([data-ui="next"]) .nx-sg-link[aria-disabled="true"]{opacity:.5;cursor:default}
@@ -15869,24 +15870,31 @@ ${FD_CSS}
     let failed = null;
     let sized = '';
     try {
-      const ev = BR ? await extOp('evidence', {}, (p) => {
-        if (p?.text) say(String(p.text));
-      }) : null;
-      if (!mine()) return;
-      for (const x of ev?.evidence || []) {
-        if (x.findings?.length) api('findings/keep', { from: 'skill', skill: x.skill.id, findings: x.findings }).catch(() => {});
-      }
-      if (ev?.nokey && !ev.error) failed = { code: 'nokey', domain: ev.domain };
-      else if (ev?.audiences?.data) {
-        await api('variants/audiences', { data: ev.audiences.data }).catch(() => {});
-        data = ev.audiences.data;
-        sized = String(ev.audiences.skill?.label || 'an audiences skill');
-      } else {
-        const r = await uxData({ force: !!force, on: (e) => {
-          if (e.type === 'progress') say(`Reading this page’s usage data… ${e.done || 0} of ${e.total || '?'}`);
-        } });
-        data = r.data;
-        failed = r.failed;
+      // (a read that throws, a request with no answer, is a read that failed: said as one, and the suggested actions are read
+      // all the same)
+      try {
+        const ev = BR ? await extOp('evidence', {}, (p) => {
+          if (p?.text) say(String(p.text));
+        }) : null;
+        if (!mine()) return;
+        for (const x of ev?.evidence || []) {
+          if (x.findings?.length) api('findings/keep', { from: 'skill', skill: x.skill.id, findings: x.findings }).catch(() => {});
+        }
+        if (ev?.nokey && !ev.error) failed = { code: 'nokey', domain: ev.domain };
+        else if (ev?.audiences?.data) {
+          await api('variants/audiences', { data: ev.audiences.data }).catch(() => {});
+          data = ev.audiences.data;
+          sized = String(ev.audiences.skill?.label || 'an audiences skill');
+        } else {
+          const r = await uxData({ force: !!force, on: (e) => {
+            if (e.type === 'progress') say(`Reading this page’s usage data… ${e.done || 0} of ${e.total || '?'}`);
+          } });
+          data = r.data;
+          failed = r.failed;
+        }
+      } catch (e) {
+        data = null;
+        failed = { type: 'error', message: String(e?.message || e) };
       }
       if (!mine()) return;
       G.data = data;
@@ -15898,7 +15906,7 @@ ${FD_CSS}
       say('Reading what could be better…');
       if (data && !sized) {
         PV.friction = pvFriction();
-        await Promise.race([PV.friction, pause(8000)]);
+        await Promise.race([PV.friction, pause(8000)]).catch(() => {});
         if (!mine()) return;
       }
       await nxSgActs();
@@ -16221,6 +16229,22 @@ ${FD_CSS}
   }
   // "Connect usage data", where a key is missing
   const nxSgNoKey = () => NX.sig.failed?.code === 'nokey';
+  // A read that gave no data, in words. "This page has no usage data yet." only when that is what was answered: no key, or an
+  // answer with no views. A read that failed (an error the server said, an answer that is none, no answer at all) says that
+  // it failed and why, and offers "Read again": a page whose data could not be read may well have data
+  function nxSgNoData() {
+    const G = NX.sig;
+    const F = G.failed;
+    const again = `<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="again"${G.reading ? ' aria-disabled="true"' : ''}>Read again</button></p>`;
+    if (F && F.code !== 'nokey' && F.code !== 'said') {
+      const why = String(F.message || '').trim().slice(0, 200);
+      const stop = why && !/[.!?…]$/.test(why) ? '.' : '';
+      return `<p class="nx-sg-failed" role="status">The usage data could not be read${why ? `: ${esc(why)}${stop}` : '.'}</p>${again}`;
+    }
+    const said = F?.code === 'said' && F.message ? `<p class="nx-sg-grey">${esc(String(F.message).slice(0, 240))}</p>` : '';
+    const connect = nxSgNoKey() ? '<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="connect">Connect usage data</button></p>' : '';
+    return `<p class="nx-sg-none">This page has no usage data yet.</p>${said}${connect}`;
+  }
   // the page's own pictures: the figure, the three shares, the ruler, what is clicked, the flow
   function nxSgPage() {
     const G = NX.sig;
@@ -16228,9 +16252,7 @@ ${FD_CSS}
     const out = [];
     if (!data) {
       if (G.reading || nxSgDraft()) return '';
-      const why = G.failed?.message && !nxSgNoKey() ? `<p class="nx-sg-grey">${esc(String(G.failed.message).slice(0, 200))}</p>` : '';
-      const connect = nxSgNoKey() ? '<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="connect">Connect usage data</button></p>' : '';
-      return `<p class="nx-sg-none">This page has no usage data yet.</p>${why}${connect}`;
+      return nxSgNoData();
     }
     const f = data.facts || {};
     if (nxSgThin(data)) {
@@ -16575,11 +16597,8 @@ ${FD_CSS}
       if (d.source?.mapped) rows.push('<p class="nx-sg-grey">This page reads the visits of that address.</p>');
       if (G.sized) rows.push(`<p class="nx-sg-grey">${esc(`The visits were sized by ${G.sized}.`)}</p>`);
       rows.push(`<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="again"${G.reading ? ' aria-disabled="true"' : ''}>Read again</button></p>`);
-    } else {
-      rows.push('<p class="nx-sg-none">This page has no usage data yet.</p>');
-      if (G.failed?.message && !nxSgNoKey()) rows.push(`<p class="nx-sg-grey">${esc(String(G.failed.message).slice(0, 200))}</p>`);
-      if (nxSgNoKey()) rows.push('<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="connect">Connect usage data</button></p>');
-    }
+    } else if (G.reading) rows.push('<p class="nx-sg-grey">Reading this page’s usage data…</p>');
+    else rows.push(nxSgNoData());
     const html = rows.join('');
     if (host && host._html !== html) {
       host.innerHTML = html;
@@ -17052,7 +17071,7 @@ ${FD_CSS}
       const layer = G.layer?.shadowRoot || null;
       return { on: G.on, face: !shown ? null : G.on ? 'signals' : 'changes', reach: G.on ? (G.partEl ? 'part' : 'page') : null, wide: !!Q.el?.classList.contains('nx-sg-wide'), width: shown ? Math.round(Q.el.getBoundingClientRect().width) : 0, sub: nxText(Q.el?.querySelector('.nx-panel-sub')),
         figure: fig ? { value: nxText(big[0]), label: nxText(fig.querySelector('.nx-sg-grey')), large: big.length } : null, sources: all('.nx-sg-src:not(.add)').map(nxText), charts, rows, split: G.on && G.foot ? nxText(G.foot.querySelector('.nx-sg-split')) : '', note: G.on && G.foot ? nxText(G.foot.querySelector('.nx-sg-note')) : '', go: G.on && G.foot ? G.foot.querySelector('[data-sg="go"]')?.getAttribute('aria-disabled') !== 'true' : false,
-        heads: all('.nx-sg-h').map((h) => nxText(h.firstChild)), none: nxText(all('.nx-sg-none')[0]), draft: nxText(all('.nx-sg-draft')[0]), work: G.work, part: nxText(all('.nx-sg-part .nx-sg-tag')[0]), look: all('.nx-sg-look').length > 0,
+        heads: all('.nx-sg-h').map((h) => nxText(h.firstChild)), none: nxText(all('.nx-sg-none')[0]), failed: nxText(all('.nx-sg-failed')[0]), draft: nxText(all('.nx-sg-draft')[0]), work: G.work, part: nxText(all('.nx-sg-part .nx-sg-tag')[0]), look: all('.nx-sg-look').length > 0,
         marks: { ...G.counts, chips: layer ? [...layer.querySelectorAll('.chip')].map(nxText) : [], text: layer ? nxText(layer.querySelector('.l')) : '' }, screen: G.screen, reading: G.reading };
     };
     // today's test hook for the suggested actions answers for the new face at full size: its mark is the place on the page
