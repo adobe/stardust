@@ -1464,7 +1464,9 @@ boards are the next piece).
 - The names. The plan's `nxMarks`, `nxParts` and `nxRead` were taken by the card, so every name of this piece but the three moves
   and the two the plan fixed (`nxSigRead`, `nxSigDraw`) starts `nxSg`.
 - The panel is step 2's, and nothing of it is rebuilt. The face is one node of its own put before the panel's foot; the class
-  `nx-sg-on` hides the list, the list by day and the head's tools; the subtitle says “As it is used”; `nx-sg-wide` makes the panel
+  `nx-sg-on` hides the list, the list by day and the head's tools, and the changes' own switch and list (“Everything”, “In
+  progress”, the boards' conversation's, which stand in the head at full size); the subtitle says “As it is used” while the
+  signals show and what it said before when they leave (it is never written otherwise); `nx-sg-wide` makes the panel
   640 px only while the flow shows, and the toolbar centres in the room that is left. The panel goes wide only where the window
   leaves the toolbar its places beside it (1,120 px or more: `nxSgRoomy`); in a narrower window the flow is drawn in the panel as
   wide as it is, at its own size, scrolled sideways, and the panel says so: the flow never moves the toolbar there. When the panel's width changes the chip that says
@@ -1541,7 +1543,12 @@ boards are the next piece).
 - `window.__slNext.signals()` answers what is on screen: `on`, `face`, `reach`, `wide`, `width`, `sub`, `figure`, `sources`,
   `charts` (each with its parts as drawn; the flow its three columns), `rows`, `split`, `note`, `go`, `heads`, `none`, `work`,
   `part`, `look`, `marks` (`bars`, `circles`, `rings`, `place`, `chips`, `text`), `screen`, `reading`.
-- Tests: `test/smoke/next.d/07b-signals.mjs`, twelve steps. The smoke's server has no usage data key, so a made-up view is sent to
+- With just ask in: its move “show how this page is used” is this piece's part on `move:view`: made, said on the toolbar's
+  line, and it writes nothing (it reads the usage data and the suggested actions). On a page with no usage data key the move
+  is made all the same and the face says “This page has no usage data yet.” with “Connect usage data”. “Show me” under an
+  answer's figure runs that move and awaits it. On a board, the design system's too, the move is refused in words, D does
+  nothing and the place is drawn off with its reason.
+- Tests: `test/smoke/next.d/07b-signals.mjs`, thirteen steps. The smoke's server has no usage data key, so a made-up view is sent to
   the server's own `variants/data/keep` and what the server answers is what the page's read is given (the kept view is the sent
   one, checked and trimmed: the steps hold that what is drawn is what was kept, not that the server's numbers are right). D and
   the toolbar where one stands: the large figure, the three wholes, the ruler, the rows of “What they click” and the chips on
@@ -1550,7 +1557,9 @@ boards are the next piece).
   against the kept section; the flow at 640 px, each column against the kept paths. An action selected, ticked, reworded, and
   “Do these” stepping out. A file and the skills. The keys, a request for a change, the light theme. The wide panel beside the
   toolbar and the chip at 1,440, 860, 820 and 720 px. A draft at full size. A read that fails three ways. A layout that moves
-  with no scroll. A `body` set off three ways and a page that scrolls inside a container. The switch off. Not held by the smoke: “Look closer” (it
+  with no scroll. A `body` set off three ways and a page that scrolls inside a container. The move on a page with no key; an
+  answer's figure in a card and “Show me”; the design system's board. The switch off. `08d-just-ask.mjs` holds the move
+  itself, with a made-up view. Not held by the smoke: “Look closer” (it
   needs a key and the model), the extension's reads, “Connect usage data” with the extension.
 
 ### the signals on boards (`next-07c-signals-boards`)

@@ -8220,6 +8220,10 @@ ${FD_CSS}
        than the window less 24 px. Data colours: --nx-d1 for every quantity (--nx-d1-soft: "at most"), --nx-d2 only for a second
        kind beside the first, --nx-d3 only as the flow's third source; they do not change with the theme. Nothing here is amber */
     :host([data-ui="next"]) .nx-panel.nx-sg-on :is(.nx-panel-list,.nx-panel-days,.nx-panel-none,.nx-panel-tools,.nx-panel-wait,.nx-panel-menu){display:none}
+    /* (the boards' conversation puts its switch, Everything and In progress, in the head at full size, in the subtitle's place,
+       and its list in the panel: both are about the changes, so neither shows while the signals do, and the subtitle does) */
+    :host([data-ui="next"]) .nx-panel.nx-sg-on :is(.nx-prog-head,.nx-prog-list){display:none}
+    :host([data-ui="next"]) .nx-panel.nx-sg-on.nx-prog-sw .nx-panel-sub{display:inline}
     :host([data-ui="next"]) .nx-panel.nx-sg-on .nx-panel-title{pointer-events:none}
     :host([data-ui="next"]) .nx-panel.nx-sg-on .nx-panel-title svg{display:none}
     :host([data-ui="next"]) .nx-panel.nx-sg-wide{width:min(640px,calc(100vw / var(--uz,1) - 24px))}
@@ -18686,11 +18690,17 @@ ${FD_CSS}
       if (typeof nxChipPlace === 'function') nxChipPlace();
       if (on) nxSigDraw();
     }
+    // the subtitle: "As it is used" while the signals show; what it said before (the panel's own word, or another piece's:
+    // "In progress") when they leave. Never written otherwise: the word is the panel's and the boards' to set
     const sub = el.querySelector('.nx-panel-sub');
-    const word = on ? 'As it is used' : 'Changes';
-    if (sub && sub.textContent !== word) {
-      sub.textContent = word;
-      el.setAttribute('aria-label', word);
+    if (sub && on && sub.textContent !== 'As it is used') {
+      if (G.subWas == null || sub.textContent !== 'As it is used') G.subWas = sub.textContent;
+      sub.textContent = 'As it is used';
+      el.setAttribute('aria-label', 'As it is used');
+    } else if (sub && !on && G.subWas != null) {
+      if (sub.textContent === 'As it is used') sub.textContent = G.subWas || 'Changes';
+      el.setAttribute('aria-label', 'Changes');
+      G.subWas = null;
     }
     if (on && !NX.ask.ph && !NX.ask.form) {
       NX.ask.ph = NX_SG_ASK;

@@ -146,6 +146,10 @@ export default async function signals({ browser, page, $, step, problems, before
       });
       if (!s.on || s.face !== 'signals' || s.reach !== 'page' || s.width !== 360 || s.wide || s.sub !== 'As it is used' || s.screen) throw new Error(`the signals are ${j(s)}`);
       if (at.kept !== 7 || at.url !== '/used' || at.over || at.layers !== 1 || !at.ours || at.through !== 'none' || at.list) throw new Error(`where one stands: ${j(at)}`);
+      // the panel's head: its subtitle on screen, and no switch of the changes' (Everything, In progress) beside it
+      const head = () => page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const seen = (q) => [...r.querySelectorAll(q)].some((x) => x.getClientRects().length > 0); return { sub: seen('.nx-panel-sub') ? r.querySelector('.nx-panel-sub').textContent : '', sw: seen('.nx-prog-head'), list: seen('.nx-prog-list') }; });
+      const h1 = await head();
+      if (h1.sub !== 'As it is used' || h1.sw || h1.list) throw new Error(`the panel's head while the signals show: ${j(h1)}`);
       if (at.ph !== 'Ask about how this page is used…' || !at.lit.includes('used') || !at.lit.includes('changes')) throw new Error(`the ask and the toolbar: ${j(at)}`);
       // the figures are the server's: the one large figure, its days, how many were sampled
       const k = state.kept;
@@ -228,7 +232,8 @@ export default async function signals({ browser, page, $, step, problems, before
       await place('used').click();
       await off('a second press did not turn the signals off');
       s1 = await sig();
-      if (s1.face !== 'changes' || s1.sub !== 'Changes' || state.reads !== 1) throw new Error(`after the second press: ${j({ face: s1.face, sub: s1.sub, reads: state.reads })}`);
+      const h2 = await page.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const sw = r.querySelector('.nx-prog-head'); return { sw: !!sw && sw.getClientRects().length > 0, has: !!sw }; });
+      if (s1.face !== 'changes' || s1.sub !== 'Changes' || state.reads !== 1 || (h2.has && !h2.sw)) throw new Error(`after the second press: ${j({ face: s1.face, sub: s1.sub, reads: state.reads, head: h2 })}`);
       if (await page.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-panel .nx-ask textarea')?.placeholder === 'Ask about how this page is used…')) throw new Error('the ask still asks about how the page is used');
       await shut();
       if (page.url() !== `${API}/used` || (await page.evaluate(() => window.__kept)) !== 7) throw new Error(`the page was loaded again: ${page.url()}`);
@@ -280,6 +285,24 @@ export default async function signals({ browser, page, $, step, problems, before
       await $('.nx-sg-main [data-sg="connect"]').click();
       await until(() => /needs its key, which is added with the Stardust extension/.test(document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sg-main').textContent), null, '"Connect usage data" said nothing');
       if ((await toasts()).length) throw new Error(`a toast was shown: ${j(await toasts())}`);
+      await page.mouse.move(700, 450);
+      await blur();
+      await page.keyboard.press('d');
+      await off('D did not turn the signals off');
+      // the same page, the signals turned on by a move of just ask's ("show how this page is used"): the move is made and
+      // says so, the face says there is no usage data yet, and nothing is thrown on the page (the read's own answer, "no
+      // key", is an answer, not an error of the page)
+      await fresh(`${API}/used-q`, null);
+      const thrown = [];
+      const onThrown = (e) => thrown.push(e.message);
+      page.on('pageerror', onThrown);
+      const made = await page.evaluate(() => window.__slNext.move({ move: 'view', view: 'used' }));
+      await read('the move did not turn the signals on');
+      await page.waitForTimeout(300);
+      page.off('pageerror', onThrown);
+      s = await sig();
+      const last = await page.evaluate(() => ({ move: window.__slNext.moves().at(-1), line: window.__slNext.bar().words }));
+      if (made !== true || last.move?.says !== 'Turned on: the page as it is used' || !last.line.endsWith('Turned on: the page as it is used') || s.none !== 'This page has no usage data yet.' || s.failed || s.figure || !(await $('.nx-sg-main [data-sg="connect"]').count()) || thrown.length) throw new Error(`the move on a page with no usage data key: ${j({ made, last, none: s.none, failed: s.failed, thrown })}`);
       await page.mouse.move(700, 450);
       await blur();
       await page.keyboard.press('d');
@@ -529,6 +552,33 @@ export default async function signals({ browser, page, $, step, problems, before
       await until(() => window.__slNext.signals().face === 'changes' && window.__slNext.panel().cards.length === 1, null, 'the request\'s card does not show');
       await page.waitForFunction(() => !Object.keys(window.__stardustLive.state.working || {}).length, null, { timeout: T(60) });
       if ((await page.evaluate(() => window.__slNext.bar().lit)).includes('used')) throw new Error('"as it is used" is still lit');
+      // an answer of the usage data in that card (as the server keeps one: its figure, its shares): the number as given,
+      // large, once (0.8 with "%" is 0.8%); the shares as a bar that adds to its whole; "Show me" is a move of just ask's,
+      // awaited: the signals turn on and the toolbar's line says so
+      await page.evaluate(() => {
+        const st = window.__stardustLive.state;
+        const t = st.threads.find((x) => x.id === st.open) || st.threads[st.threads.length - 1];
+        t.entries.push({ id: 'e_smokeusage', author: 'optel', at: new Date().toISOString(), text: 'Few who see this heading click on from it.', figure: { value: 0.8, unit: '%', label: 'of views click on from <b>here</b>', of: 'views', days: 30, sampled: 412 }, shares: { kind: 'bar', of: 'visits', parts: [{ label: 'Leave', share: 0.62 }, { label: 'Stay', share: 0.3 }] } });
+        window.__stardustLive.toggle();
+        window.__stardustLive.toggle();
+      });
+      await $('.nx-card.open .nx-sg-voice').waitFor({ timeout: T(5) });
+      const voice = await page.evaluate(() => {
+        const v = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.open .nx-sg-voice');
+        return { big: [...v.querySelectorAll('.nx-sg-big')].map((x) => x.textContent), label: v.querySelector('.nx-sg-figl').textContent, bold: v.querySelectorAll('.nx-sg-figl b').length, grey: v.querySelector('.nx-sg-fig .nx-sg-grey').textContent, parts: v.querySelector('[data-kind="bar"]').dataset.parts, key: v.querySelector('.nx-sg-key').textContent.replace(/\s+/g, ' ').trim(), show: v.querySelectorAll('[data-nxsg="show"]').length };
+      });
+      if (voice.big.join() !== '0.8%' || voice.label !== 'of views click on from <b>here</b>' || voice.bold || voice.grey !== 'of views · in 30 days · from 412 sampled' || voice.parts !== '62,30,8' || voice.key !== 'Leave 62%Stay 30%Other 8%' || voice.show !== 1) throw new Error(`an answer of the usage data in a card: ${j(voice)}`);
+      const moves0 = await page.evaluate(() => window.__slNext.moves().length);
+      await $('.nx-card.open .nx-sg-voice [data-nxsg="show"]').click();
+      await read('"Show me" did not turn the signals on');
+      const shown = await page.evaluate(() => ({ moves: window.__slNext.moves().length, last: window.__slNext.moves().at(-1), line: window.__slNext.bar().words, lit: window.__slNext.bar().lit.includes('used') }));
+      if (shown.moves !== moves0 + 1 || shown.last?.says !== 'Turned on: the page as it is used' || !shown.line.endsWith('Turned on: the page as it is used') || !shown.lit || (await toasts()).length) throw new Error(`"Show me": ${j(shown)}`);
+      await page.mouse.move(700, 450);
+      await blur();
+      await page.keyboard.press('d');
+      await off('D did not turn the signals off after "Show me"');
+      // (D puts back the panel on its changes, with the card that was open)
+      await until(() => window.__slNext.signals().face === 'changes' && window.__slNext.panel().cards.some((c) => c.open), null, 'after "Show me" and D the card is not open again');
       await shut();
       // the light theme: the same face; the chips on the page stay navy with white words
       const p = await context({ theme: 'light' });
@@ -587,6 +637,9 @@ export default async function signals({ browser, page, $, step, problems, before
           return { panel: box('.nx-panel'), bar: box('.nx-bar'), chip: box('.nx-where'), svg: box('.nx-sg-flow svg'), wide: s.wide, scrolls: flow.scrollWidth > flow.clientWidth + 1, says: /too narrow to show this whole/.test(r.querySelector('.nx-sg-main').textContent), cols: s.charts.find((x) => x.kind === 'flow')?.parts.map((x) => Math.round(x.reduce((a, b) => a + b, 0) * 10) / 10) };
         });
         await shot(`07b-with-bar-${width}`, p);
+        if (width === 1440 || width === 860) await shot(`07b-with-6b-${width}`, p);
+        const hd = await p.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const seen = (q) => [...r.querySelectorAll(q)].some((x) => x.getClientRects().length > 0); return { sub: seen('.nx-panel-sub') ? r.querySelector('.nx-panel-sub').textContent : '', sw: seen('.nx-prog-head') }; });
+        if (hd.sub !== 'As it is used' || hd.sw) throw new Error(`at ${width} px the panel's head is ${j(hd)}`);
         const over = (a, b) => !!a && !!b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
         // the flow is drawn at its own size, each column adding to its whole; the toolbar is whole in the window and clear of
         // the panel; the chip that says where one is lies on neither
@@ -805,6 +858,33 @@ export default async function signals({ browser, page, $, step, problems, before
       if (j(g) !== want) throw new Error(`after the container was scrolled: ${j(g)}`);
       await page.keyboard.press('d');
       await off('D did not turn the signals off');
+    });
+
+    await step('on the design system\'s board (the site as found) D and "as it is used" do nothing, and the place says why', async () => {
+      const n0 = problems.length;
+      await fresh(`${API}/used-r?sl-system`);
+      await page.locator('.sl-cv-bar').waitFor({ timeout: T(30) });
+      await page.waitForTimeout(800);
+      const url0 = page.url();
+      const b = await page.evaluate(() => window.__slNext.bar());
+      if (!b.off.includes('used') || !/^As it is used · this board has no view of its use yet( D)?$/.test(b.tips.used)) throw new Error(`on the design system's board the place says ${j({ off: b.off, tip: b.tips.used })}`);
+      await page.mouse.move(700, 300);
+      await blur();
+      await page.keyboard.press('d');
+      await page.waitForTimeout(500);
+      let s = await sig();
+      if (s.on || await page.locator('[data-nx-sg]').count() || page.url() !== url0) throw new Error(`D on the design system's board: ${j({ on: s.on, url: page.url() })}`);
+      await place('used').click({ force: true });
+      // (said on the toolbar's line; where a state stands on the line, as on this board, in a toast: the toolbar's own rule)
+      await until(() => /no view of its use/i.test(window.__slNext.bar().words) || [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.toastwrap .toast')].some((x) => /no view of its use/i.test(x.textContent)), null, 'a press on the place drawn off did not say why');
+      s = await sig();
+      if (s.on || await page.locator('[data-nx-sg]').count() || page.url() !== url0) throw new Error(`a press on "as it is used" on the design system's board: ${j({ on: s.on, url: page.url() })}`);
+      // just ask's move there is refused in words
+      const made = await page.evaluate(() => window.__slNext.move({ move: 'view', view: 'used' }));
+      const last = await page.evaluate(() => window.__slNext.moves().at(-1));
+      if (made !== false || (await sig()).on || !/board/i.test(String(last?.says || ''))) throw new Error(`the move "used" on the design system's board: ${j({ made, last })}`);
+      await page.waitForTimeout(500);
+      forget(n0);
     });
 
     await step("with the switch off: D is today's usage tool, the page's board with its Usage data panel, as it is; no signals, no marks", async () => {
