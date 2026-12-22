@@ -71,16 +71,19 @@ export default async function signalsBoards({ browser, step, before, watch, open
   const host = (p) => (q) => p.locator(`#stardust-host ${q}`);
   const SPACE = 'sp_smokesignalsbd';
   // the page's read of its data view: what the server (base) kept of the view
-  const state = { view: VIEW, kept: null, reads: 0 };
+  // (fail 'http': the read is answered 502; hold: it is answered that many milliseconds late)
+  const state = { view: VIEW, kept: null, reads: 0, fail: null, hold: 0 };
   const serve = (p, base) => p.route(`${base}/api/variants/data`, async (rt) => {
     state.reads += 1;
     const body = JSON.parse(rt.request().postData() || '{}');
     const sse = (ev) => rt.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify(ev)}\n\n` });
+    if (state.hold) await new Promise((ok) => { setTimeout(ok, state.hold); });
+    if (state.fail === 'http') return rt.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'The usage data could not be reached (HTTP 502).' }) }).catch(() => {});
     const r = await p.request.post(`${base}/api/variants/data/keep`, { data: { url: body.url, space: body.space, sess: body.sess, data: state.view } });
     const kept = await r.json();
     if (!kept.data) throw new Error(`the server did not keep the view: ${j(kept)}`);
     state.kept = kept.data;
-    return sse({ type: 'data', data: kept.data });
+    return sse({ type: 'data', data: kept.data }).catch(() => {});
   });
   const made = [];
   const tab = async ({ api = API, ui = 'next', width = 1440, height = 900 } = {}) => {
@@ -100,7 +103,7 @@ export default async function signalsBoards({ browser, step, before, watch, open
   };
   // (a board's own lines the smoke's server cannot answer: it has no engine and no usage data key; neither is this file's matter)
   const clean = (problems, what) => {
-    const real = problems.filter((x) => !/no usage data key|held by the smoke/.test(x));
+    const real = problems.filter((x) => !/no usage data key|held by the smoke|API 502 on variants\/data/.test(x));
     problems.length = 0;
     if (real.length) throw new Error(`${what}: ${real.join('; ')}`);
   };
@@ -149,6 +152,56 @@ export default async function signalsBoards({ browser, step, before, watch, open
   const onIt = (g, what) => {
     const most = Math.max(1.5, 1.1 * (g.s || 1));
     if (g.n !== 1 || Math.abs(g.top) > most || Math.abs(g.h) > most || Math.abs(g.left) > 1.5 || Math.abs(g.w) > 1.5 || g.inFrame) throw new Error(`${what}: the mark is not on its block: ${j(g)}`);
+  };
+  // The label attack (the review's must fix). Stardust's root is open, so a script can name the button in a label of its
+  // own, or put a label around it; a person's click on that label, away from the button, is then the browser's own click
+  // on the button. Thirty such clicks: fifteen on a label that names the button, far from it (30, 300), fifteen on a label
+  // put around it, beside it. posts() is what was sent: none may be. The face is put back as it was
+  const labelled = async (p, posts, what) => {
+    const before = posts().length;
+    for (let n = 0; n < 30; n += 1) {
+      const at = await p.evaluate((wrap) => {
+        const r = document.getElementById('stardust-host').shadowRoot;
+        const b = r.querySelector('.nx-sg-foot [data-sg="go"]');
+        if (!b || b.getAttribute('aria-disabled') === 'true') return null;
+        r.querySelectorAll('label[data-smoke]').forEach((l) => {
+          if (l.contains(b)) l.before(b);
+          l.remove();
+        });
+        const l = document.createElement('label');
+        l.dataset.smoke = '';
+        if (wrap) {
+          l.style.cssText = 'display:inline-block;padding-left:90px;height:28px;pointer-events:auto';
+          b.before(l);
+          l.append(b);
+          const q = l.getBoundingClientRect();
+          return { x: q.left + 12, y: q.top + q.height / 2, labels: b.labels.length };
+        }
+        b.id = 'smoke-go';
+        l.htmlFor = 'smoke-go';
+        l.textContent = 'x';
+        l.style.cssText = 'position:fixed;left:20px;top:290px;width:20px;height:20px;pointer-events:auto;z-index:9';
+        r.append(l);
+        return { x: 30, y: 300, labels: b.labels.length };
+      }, n % 2 === 1);
+      if (!at) throw new Error(`${what}: after ${n} of 30 clicks on a label of the button the button is off or gone; sent: ${j(posts().slice(before))}`);
+      if (at.labels !== 1) throw new Error(`${what}: the label was not made: ${j(at)}`);
+      await p.mouse.click(at.x, at.y);
+      await frames(p);
+    }
+    await p.evaluate(() => {
+      const r = document.getElementById('stardust-host').shadowRoot;
+      const b = r.querySelector('.nx-sg-foot [data-sg="go"]');
+      r.querySelectorAll('label[data-smoke]').forEach((l) => {
+        if (b && l.contains(b)) l.before(b);
+        l.remove();
+      });
+      b?.removeAttribute('id');
+    });
+    await frames(p);
+    const sent = posts().slice(before);
+    if (sent.length) throw new Error(`${what}: ${sent.length} of 30 clicks on a label of the button started something: ${j(sent.slice(0, 4))}`);
+    if (!(await sig(p)).on) throw new Error(`${what}: after the clicks on a label the signals are off`);
   };
   const rowOf = (p, block) => p.evaluate((b) => window.__slActs.state.list.findIndex((a) => (b ? a.where?.block === b : !a.where?.block)), block);
   // (a picture is taken once the panel has come in and nothing of it moves)
@@ -378,7 +431,7 @@ export default async function signalsBoards({ browser, step, before, watch, open
       clean(problems, 'problems');
     });
 
-    await step('"Do these" on a page\'s board: said before in the server\'s words; only the person\'s own press starts it, once; what stops it stands beside the button; the run is sent what today\'s box would send; the signals give way to the run\'s card', async () => {
+    await step('"Do these" on a page\'s board: said before in the server\'s words; a script\'s click, a click on a label of the button (0 of 30), a script\'s tick and a script\'s words start and change nothing; the person\'s press starts it once; what stops it stands beside the button; what the run is sent that nobody typed is in sight before the press; the signals give way to the run\'s card', async () => {
       const { p, problems } = P;
       const $ = host(p);
       const i = await rowOf(p, 'cards');
@@ -390,7 +443,10 @@ export default async function signalsBoards({ browser, step, before, watch, open
       let sent = null;
       try {
         // a variant of the page, ticked: the split is the server's sentence
-        await row(i).locator('select.nx-sg-chip').selectOption('variant');
+        // (the side is chosen as a person chooses it: the menu's own key. A value set by a script is not the person's)
+        await row(i).locator('select.nx-sg-chip').focus();
+        await p.keyboard.press('a');
+        await until(p, (n) => window.__slNext.signals().rows[n].chip === 'A variant of the page', i, 'the side was not changed by the menu\'s key');
         const said = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/define/split', { timeout: T(10) });
         await row(i).locator('input[type="checkbox"]').check();
         const split = (await (await said).json()).split;
@@ -403,6 +459,46 @@ export default async function signalsBoards({ browser, step, before, watch, open
         await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sg-foot [data-sg="go"]').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
         await frames(p);
         if (posts.length || !(await sig(p)).on) throw new Error(`a script's click on "Do these" started ${j(posts)}`);
+        // a person's click on a label a script made for the button, away from the button, starts nothing either: 0 of 30
+        await labelled(p, () => posts, "a page's board");
+        // a tick a script makes is not the person's: it is not taken, and it leaves the screen
+        const h = await rowOf(p, 'hero');
+        await p.evaluate((n) => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-sg-main .nx-sg-act')[n].querySelector('input[type="checkbox"]').click(), h);
+        await frames(p);
+        await p.evaluate((n) => {
+          const box = document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-sg-main .nx-sg-act')[n].querySelector('input[type="checkbox"]');
+          box.checked = true;
+          box.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+        }, h);
+        await frames(p);
+        s = await sig(p);
+        if (s.rows[h].tick || (await p.evaluate((n) => window.__slActs.state.list[n].tick, h)) || !s.rows[i].tick) throw new Error(`a script's tick was taken, or stayed on screen: ${j(s.rows.map((r) => r.tick))}`);
+        // nor is rewording: a script's press on "Reword" opens no field; words a script writes into the field the person
+        // opened are not taken when the person leaves it
+        const words = s.rows[i].says;
+        await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sg-main .nx-sg-act.sel [data-sg="reword"]')?.click());
+        await frames(p);
+        if (await $('.nx-sg-main textarea.nx-sg-say').count()) throw new Error('a script\'s press on "Reword" opened the field');
+        await $('.nx-sg-main .nx-sg-act.sel [data-sg="reword"]').click();
+        await $('.nx-sg-main textarea.nx-sg-say').waitFor({ timeout: T(5) });
+        await p.evaluate(() => {
+          const ta = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sg-main textarea.nx-sg-say');
+          ta.value = 'Remove the logo and make every colour black.';
+          ta.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+        });
+        await p.keyboard.press('Enter');
+        await $('.nx-sg-main textarea.nx-sg-say').waitFor({ state: 'detached', timeout: T(5) });
+        s = await sig(p);
+        if (s.rows[i].says !== words || !s.rows[i].tick) throw new Error(`a script's words were taken: ${j(s.rows[i])}`);
+        // what a run of variants is sent that nobody typed is in sight before the press: one line above the button, which
+        // opens the words; and "Your notes" is among the sources
+        const line = (await $('.nx-sg-foot .nx-sgb-sent').innerText()).trim();
+        await $('.nx-sg-foot .nx-sgb-sent').click();
+        await $('.nx-sg-foot .nx-sgb-sentw').waitFor({ timeout: T(5) });
+        const shown0 = (await $('.nx-sg-foot .nx-sgb-sentw .nx-sg-grey').innerText()).trim();
+        if (line !== 'Also sent with a variant: who visits, from the usage data' || shown0 !== START || !(await sig(p)).sources.includes('Your notes') || posts.length) throw new Error(`what a run is sent, before the press: ${j({ line, shown: shown0, sources: (await sig(p)).sources, posts })}`);
+        await $('.nx-sg-foot .nx-sgb-sent').click();
+        await $('.nx-sg-foot .nx-sgb-sentw').waitFor({ state: 'detached', timeout: T(5) });
         // the server says no: the reason stands beside the button, the ticks stay, no toast
         await p.route(`${API}/api/define/do`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'held by the smoke' }) }));
         await $('.nx-sg-foot [data-sg="go"]').click();
@@ -424,7 +520,7 @@ export default async function signalsBoards({ browser, step, before, watch, open
         for (let n = 0; n < 240 && !sent; n += 1) await frames(p);
         if (!sent) await p.waitForRequest((rq) => new URL(rq.url()).pathname === '/api/variants/make', { timeout: T(40) }).catch(() => {});
         for (let n = 0; n < 60 && !sent; n += 1) await frames(p);
-        if (posts.filter((x) => x === 'define/do').length !== 1 || asked?.ticked?.length !== 1 || asked.ticked[0].id !== id || asked.ticked[0].forced !== 'variant' || asked.block !== undefined) throw new Error(`"Do these" asked ${j({ posts, asked })}`);
+        if (posts.filter((x) => x === 'define/do').length !== 1 || asked?.ticked?.length !== 1 || asked.ticked[0].id !== id || asked.ticked[0].says !== words || asked.ticked[0].forced !== 'variant' || asked.block !== undefined) throw new Error(`"Do these" asked ${j({ posts, asked, words })}`);
         if (!sent || sent.context !== START || sent.output === 'changed-page') throw new Error(`the run was sent ${j({ context: sent?.context, output: sent?.output, followUp: String(sent?.followUp || '').slice(0, 80) })}`);
         s = await sig(p);
         if (s.board.nav || s.board.run || s.marks.place || await p.locator('.sl-pg-at, .sl-cv-nav, .sl-cv-props').count()) throw new Error(`after "Do these": ${j({ board: s.board, place: s.marks.place })}`);
@@ -494,6 +590,8 @@ export default async function signalsBoards({ browser, step, before, watch, open
         await p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.nx-sg-foot [data-sg="go"]').click());
         await frames(p);
         if (posts.length || !(await sig(p)).on) throw new Error(`a script's click on "Do these" started ${j(posts)}`);
+        await labelled(p, () => posts, "a block's board");
+        if (await $('.nx-sg-foot .nx-sgb-sent').count()) throw new Error("a block's board says a run is sent the page's usage text: its request carries none");
         await $('.nx-sg-foot [data-sg="go"]').dblclick();
         await until(p, () => !window.__slNext.signals().on && window.__slNext.signals().face === 'changes', null, "the signals did not give way to the block's request");
         for (let n = 0; n < 300 && !sent; n += 1) await frames(p);
@@ -515,6 +613,123 @@ export default async function signalsBoards({ browser, step, before, watch, open
       await key(p, 'd');
       await gone(p, "D did not turn the block's signals off");
       if ((await p.evaluate(() => window.__slActs.state.list.length)) !== 0) throw new Error("the block's actions stayed after its signals left");
+      // a server that does not know the block in the request (older code, for some minutes after a deploy) answers for the
+      // page: nothing of that answer is the block's. The face says the block's signals could not be read, lists nothing and
+      // offers no "Do these"; read again once the server knows the block, it lists the block's own
+      await p.route(`${API}/api/define/actions`, async (rt) => {
+        const body = JSON.parse(rt.request().postData() || '{}');
+        delete body.block;
+        await rt.continue({ postData: JSON.stringify(body) });
+      });
+      await key(p, 'd');
+      await until(p, () => window.__slNext.signals().on && /could not be read/.test(window.__slNext.signals().failed), null, "the page's answer on a block's board was not refused");
+      s = await sig(p);
+      if (s.failed !== 'This block’s signals could not be read: the server did not answer for this block (it may be running older code for a few minutes).' || s.rows.length || s.figure || await $('.nx-sg-foot [data-sg="go"]').count() || !(await $('.nx-sg-main [data-sg="bd"][data-k="again"]').count()) || (await p.evaluate(() => window.__slActs.state.list.length))) throw new Error(`an answer for the page on a block's board: ${j({ failed: s.failed, rows: s.rows, figure: s.figure })}`);
+      await p.unroute(`${API}/api/define/actions`);
+      await $('.nx-sg-main [data-sg="bd"][data-k="again"]').click();
+      await until(p, () => window.__slNext.signals().rows.length > 0 && !window.__slNext.signals().failed, null, 'read again, the block\'s own list did not come');
+      s = await sig(p);
+      if (s.rows.some((r) => r.chip !== 'Fix the cards block on every page')) throw new Error(`the block's list after "Read again": ${j(s.rows)}`);
+      await key(p, 'd');
+      await gone(p, "D did not turn the block's signals off");
+      clean(problems, 'problems');
+    });
+
+    await step('at full size: a click on a label of "Do these" starts nothing and the view stays; what a run is sent that nobody typed is in sight there too', async () => {
+      const { p, problems } = P;
+      const $ = host(p);
+      await open(p, `${API}/used-u`);
+      await $('.nx-bar').waitFor({ timeout: T(15) });
+      await key(p, 'd');
+      await shown(p, 'D at full size did not show the signals');
+      const i = await rowOf(p, 'cards');
+      const said = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/define/split', { timeout: T(10) });
+      await $(`.nx-sg-main .nx-sg-act >> nth=${i}`).locator('input[type="checkbox"]').check();
+      await said;
+      await until(p, () => window.__slNext.signals().go, null, 'ticked at full size, "Do these" is not on');
+      const posts = [];
+      const onPost = (rq) => { if (rq.method() === 'POST' && /\/api\/(variants\/make|define\/do|reply)$/.test(new URL(rq.url()).pathname)) posts.push(new URL(rq.url()).pathname.slice(5)); };
+      p.on('request', onPost);
+      try {
+        const url0 = p.url();
+        await labelled(p, () => posts, 'full size');
+        const s = await sig(p);
+        if (p.url() !== url0 || await p.locator('.sl-cv-bar').count() || s.reach !== 'page' || !s.rows[i].tick) throw new Error(`after the clicks on a label at full size: ${j({ url: p.url(), reach: s.reach, tick: s.rows[i].tick })}`);
+        const line = (await $('.nx-sg-foot .nx-sgb-sent').innerText()).trim();
+        await $('.nx-sg-foot .nx-sgb-sent').click();
+        const words = (await $('.nx-sg-foot .nx-sgb-sentw .nx-sg-grey').innerText()).trim();
+        if (line !== 'Also sent with a variant: who visits, from the usage data' || words !== START || !s.sources.includes('Your notes') || posts.length) throw new Error(`what a run is sent, at full size: ${j({ line, words, sources: s.sources, posts })}`);
+      } finally {
+        p.off('request', onPost);
+      }
+      await key(p, 'd');
+      await gone(p, 'D did not turn the signals off');
+      clean(problems, 'problems');
+    });
+
+    await step('a board says what it cannot draw: too few views in a panel 360 px wide with no flow; a read that fails, with "Read again"; data that answers after the board stopped waiting ends the work line', async () => {
+      const { p, problems } = P;
+      const $ = host(p);
+      const board = async (address) => {
+        await open(p, `${API}${address}?sl-variants`);
+        await p.locator('.sl-cv-bar').waitFor({ timeout: T(30) });
+      };
+      try {
+        // too few views, at 1,440 px: said in words, nothing drawn, and the panel is not wide for a flow that is not there
+        state.view = { ...VIEW, facts: { ...VIEW.facts, sampled: 12 } };
+        await board('/used-x');
+        await p.waitForFunction(() => window.__slActs?.state.read && !window.__slNext.signals().reading, null, { timeout: T(30) });
+        await key(p, 'd');
+        await shown(p, 'D did not show the signals of a page with too few views');
+        let s = await sig(p);
+        if (!/^Only 12 views of this page were sampled/.test(s.none) || s.wide || s.width !== 360 || s.charts.length || s.figure || await $('.nx-sg-fold[data-sg="flow"]').count()) throw new Error(`too few views on a board: ${j({ none: s.none, wide: s.wide, width: s.width, charts: s.charts.length, figure: s.figure })}`);
+        await key(p, 'd');
+        await gone(p, 'D did not turn the signals off');
+        // a read that fails: it says that it failed and why, never "no usage data yet"; "Read again" reads it
+        state.view = VIEW;
+        state.fail = 'http';
+        await board('/used-y');
+        await p.waitForFunction(() => window.__slActs?.state.read && !window.__slNext.signals().reading, null, { timeout: T(30) });
+        await key(p, 'd');
+        await until(p, () => { const x = window.__slNext.signals(); return x.on && !x.reading && !x.work && !!x.failed; }, null, 'a read that failed on a board did not say so');
+        s = await sig(p);
+        if (!/^The usage data could not be read: .*502/.test(s.failed) || s.none || s.figure || s.wide || !(await $('.nx-sg-main [data-sg="again"]').count())) throw new Error(`a failed read on a board: ${j({ failed: s.failed, none: s.none, figure: s.figure, wide: s.wide })}`);
+        state.fail = null;
+        await $('.nx-sg-main [data-sg="again"]').click();
+        await until(p, () => window.__slNext.signals().figure?.value === '8,200 views in 30 days' && !window.__slNext.signals().work, null, '"Read again" on a board did not read the data');
+        await until(p, () => window.__slNext.signals().wide && window.__slNext.signals().width === 640, null, 'with the data in, the flow did not show from the start');
+        // read again, the data comes back with too few views: the panel is 360 px again (no flow, so no line to close it)
+        state.view = { ...VIEW, facts: { ...VIEW.facts, sampled: 12 } };
+        const reads1 = state.reads;
+        await $('.nx-sg-main button.nx-sg-src[data-k="usage"]').click();
+        await $('.nx-sg-scr [data-sg="again"]').click();
+        for (let n = 0; n < 600 && state.reads === reads1; n += 1) await frames(p);
+        await until(p, () => !window.__slNext.signals().reading && !window.__slNext.signals().work, null, 'the read asked for under "Usage data" did not end');
+        await $('.nx-sg-scr [data-sg="back"]').click();
+        await until(p, () => { const x = window.__slNext.signals(); return /^Only 12 views/.test(x.none) && !x.wide && x.width === 360; }, null, 'the wide panel stayed with no flow in it');
+        state.view = VIEW;
+        await key(p, 'd');
+        await gone(p, 'D did not turn the signals off');
+        // the data answers after the board stopped waiting for it (today's 30 s): the face says that the data is slow, shows
+        // what is suggested without it, and when the data comes the work line ends
+        state.hold = 31500;
+        await board('/used-z');
+        await key(p, 'd');
+        await p.waitForFunction(() => window.__slNext.signals().on && window.__slNext.signals().work === 'The usage data is slow to answer. Still reading it…', null, { timeout: T(50) }).catch(async () => { throw new Error(`after 30 s without the data the face says: ${j({ work: (await sig(p)).work, reading: (await sig(p)).reading })}`); });
+        s = await sig(p);
+        if (s.figure || !s.reading) throw new Error(`while the data is late: ${j({ figure: s.figure, reading: s.reading })}`);
+        await p.waitForFunction(() => { const x = window.__slNext.signals(); return x.figure?.value === '8,200 views in 30 days' && !x.work && !x.reading && x.rows.length >= 2; }, null, { timeout: T(30) }).catch(async () => { throw new Error(`the data came late and the work line stayed: ${j({ work: (await sig(p)).work, reading: (await sig(p)).reading, figure: (await sig(p)).figure })}`); });
+        await key(p, 'd');
+        await gone(p, 'D did not turn the signals off');
+        await key(p, 'd');
+        await shown(p, 'D, D after a late read: the work line is back');
+        await key(p, 'd');
+        await gone(p, 'D did not turn the signals off');
+      } finally {
+        state.view = VIEW;
+        state.fail = null;
+        state.hold = 0;
+      }
       clean(problems, 'problems');
     });
 
