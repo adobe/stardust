@@ -14,6 +14,8 @@
 // overlay that says it runs moves, three at most. No move saves, writes, sends, approves or removes.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { MOVES, VIEWS, WIDTHS, MAX_MOVES, moveOf, moveSays, movesPrompt } from '../src/moves.mjs';
 import { moveEntry } from '../src/handlers.mjs';
 import { parseParts, system } from '../src/llm.mjs';
@@ -118,4 +120,32 @@ describe('the one call: <move>', () => {
   test('on a block\'s board no move is offered or taken', async () => {
     const llm = stubLlm(WHERE); const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm }); const { t } = await reply(ctx, { moves: true, reach: { canvas: 'cards' } });
     assert.ok(!t.entries.some((e) => e.move)); assert.doesNotMatch(systemText(llm.requests[0].system), /Showing instead of telling/); });
+});
+
+// The overlay's table of moves, read as text (packages/overlay/src/overlay.js, the section "next: just ask", between the marks
+// <moves> and </moves>): what a move may run. It calls nothing that writes, saves or removes, and no route at all; its names are the
+// list's; and the overlay checks a move's arguments again, with the same rules as moveOf
+describe('the overlay\'s table of moves', () => {
+  const src = readFileSync(fileURLToPath(new URL('../../overlay/src/overlay.js', import.meta.url)), 'utf8');
+  const from = src.indexOf('\n  // <moves>\n'); const to = src.indexOf('\n  // </moves>\n');
+  const table = from >= 0 && to > from ? src.slice(from, to) : '';
+  test('the two marks are there, once each, and hold the table', () => {
+    assert.equal(src.split('\n  // <moves>\n').length, 2); assert.equal(src.split('\n  // </moves>\n').length, 2); assert.ok(table.length > 500);
+    assert.match(table, /const NX_MOVES = \{/); });
+  test('its names are exactly the list\'s, in the list\'s order', () => {
+    const body = /const NX_MOVES = \{\n([\s\S]*?)\n {2}\};/.exec(table)?.[1] || ''; const names = [...body.matchAll(/^ {4}([a-z]+): /gm)].map((m) => m[1]);
+    assert.deepEqual(names, MOVES); });
+  test('nothing in it writes, saves, removes or signs in, and it calls no route', () => {
+    for (const name of ['extWrites', 'saveVersion', 'extOp', 'deleteThread', 'saveDraft', 'pvSave', 'pvSaveCode', 'pvSaveVersion', 'npSave', 'npSaveNode', 'dsPushFrom', 'nxSysSave', 'applyView', 'setShown', 'signIn', 'signOut']) assert.doesNotMatch(table, new RegExp(`\\b${name}\\s*\\(`), `${name} is called between the marks`);
+    for (const call of ['api', 'stream', 'fetch', 'apiFetch', 'viaBridge']) assert.doesNotMatch(table, new RegExp(`(^|[^\\w.])${call}\\s*\\(`), `${call}( is called between the marks`);
+    for (const route of ['views/save', '/written', 'pages/', 'blocks/code', 'design/draft/pushed', 'elements/save', 'thread/delete', 'memory/site/']) assert.ok(!table.includes(route), `the route ${route} is named between the marks`);
+    assert.doesNotMatch(table, /['"`]reset['"`]/); });
+  test('the overlay checks a move again: a path with no query, no fragment and no host, on this origin; a selector with no markup; a width and a view of the list', () => {
+    assert.match(src, /function nxPathOk\(p\) \{\n {4}if \(typeof p !== 'string' \|\| !p \|\| p\.length > 300 \|\| !\/\^\\\/\(\?!\\\/\)\[\^\\s\\\\\?#\]\*\$\/\.test\(p\)/);
+    assert.match(src, /return u\.origin === location\.origin && !u\.search && !u\.hash && !u\.username && !u\.password;/);
+    assert.match(src, /function nxSelOk\(s\) \{\n {4}return typeof s === 'string' && !!s && s\.length <= 300 && !NX_CTRL\.test\(s\) && !\/\[<\{\};`\]\/\.test\(s\);/);
+    assert.ok(src.includes(`const NX_VIEWS = [${VIEWS.map((v) => `'${v}'`).join(', ')}];`)); assert.ok(src.includes(`const NX_WIDE = [${WIDTHS.map((v) => `'${v}'`).join(', ')}];`));
+    assert.match(src, /if \(!Object\.hasOwn\(NX_MOVES, move\)\) return null;/); });
+  test('the runner holds a card\'s request to the list\'s three moves', () => {
+    assert.equal(MAX_MOVES, 3); assert.match(src, /if \(NX\.just\.n\[t\.id\]\.n >= 3\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/); });
 });
