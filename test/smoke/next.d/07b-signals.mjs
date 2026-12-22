@@ -53,7 +53,7 @@ const VIEW = {
   groups: [],
 };
 
-export default async function signals({ browser, page, $, step, problems, before, watch, open, tags, shut, API, API_OFF, OUT, T }) {
+export default async function signals({ browser, page, $, step, problems, before, watch, open, tags, shut, API, API_OFF, OUT, T, PAGES_SPACE }) {
   const j = (x) => JSON.stringify(x);
   const sig = (p = page) => p.evaluate(() => window.__slNext.signals());
   const until = (fn, arg, what, p = page) => p.waitForFunction(fn, arg, { timeout: T(10) }).catch(async () => { throw new Error(`${what}: ${j(await sig(p))}`); });
@@ -506,6 +506,121 @@ export default async function signals({ browser, page, $, step, problems, before
       await until(() => window.__slNext.signals().width === 640, null, 'the flow in the light theme', p);
       await p.waitForTimeout(350);
       await shot('07b-flow-light', p);
+    });
+
+    await step('the wide panel beside the toolbar and the chip that says where one is, at 1,440 and 860 px', async () => {
+      for (const width of [1440, 860]) {
+        const c = await browser.newContext({ viewport: { width, height: 900 } });
+        made.push(c);
+        await before(c, { __SL_API: API, __SL_UI: 'next' });
+        const p = await c.newPage();
+        watch(p, API, problems);
+        await serve(p);
+        state.view = VIEW;
+        await p.goto(`${API}/demo`);
+        await p.evaluate((sp) => { localStorage.setItem('sl:space', sp); localStorage.setItem('sl:theme', 'dark'); }, SPACE);
+        await open(p, `${API}/used-g`);
+        const $p = (q) => p.locator(`#stardust-host ${q}`);
+        await $p('.nx-bar').waitFor({ timeout: T(15) });
+        await blur(p);
+        await p.keyboard.press('d');
+        await until(() => { const x = window.__slNext.signals(); return x.on && !x.reading && !x.work; }, null, `the signals did not come at ${width} px`, p);
+        await $p('.nx-sg-main [data-sg="flow"]').click();
+        await until(() => window.__slNext.signals().charts.some((x) => x.kind === 'flow'), null, `the flow did not open at ${width} px`, p);
+        await p.waitForTimeout(500);
+        const g = await p.evaluate(() => {
+          const r = document.getElementById('stardust-host').shadowRoot;
+          const box = (q) => { const el = r.querySelector(q); if (!el || !el.getClientRects().length) return null; const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
+          const flow = r.querySelector('.nx-sg-flow');
+          const s = window.__slNext.signals();
+          return { panel: box('.nx-panel'), bar: box('.nx-bar'), chip: box('.nx-where'), svg: box('.nx-sg-flow svg'), wide: s.wide, scrolls: flow.scrollWidth > flow.clientWidth + 1, says: /too narrow to show this whole/.test(r.querySelector('.nx-sg-main').textContent), cols: s.charts.find((x) => x.kind === 'flow')?.parts.map((x) => Math.round(x.reduce((a, b) => a + b, 0) * 10) / 10) };
+        });
+        await shot(`07b-with-bar-${width}`, p);
+        const over = (a, b) => !!a && !!b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+        // the flow is drawn at its own size, each column adding to its whole; the toolbar is whole in the window and clear of
+        // the panel; the chip that says where one is lies on neither
+        if (g.svg?.w !== 608 || g.cols.join() !== '100,100,100' || !g.bar || g.bar.l < 0 || g.bar.r > g.panel.l || over(g.chip, g.bar) || over(g.chip, g.panel)) throw new Error(`at ${width} px, with the flow: ${j(g)}`);
+        // 1,440 px: the panel is 640 px wide. 860 px: the window cannot hold the wide panel and the toolbar, so the panel stays
+        // 360 px, the flow is scrolled sideways in it, and the panel says so
+        if (width === 1440 && (!g.wide || g.panel.w !== 640 || g.scrolls || g.says)) throw new Error(`at 1,440 px the panel is ${j(g)}`);
+        if (width === 860 && (g.wide || g.panel.w !== 360 || !g.scrolls || !g.says)) throw new Error(`at 860 px the panel is ${j(g)}`);
+      }
+    });
+
+    await step('at a draft shown at full size the signals are the page\'s own and say so: what was read on the page, nothing marked on the draft, nothing read there, nothing made from there', async () => {
+      const n0 = problems.length;
+      const QUOTE = 'variant:/blocks/variants/set-aaaaa1/quote-first';
+      const LIVE = 'These are the signals of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.';
+      const NONE = 'A draft has no visits yet. The page’s own signals are read on the page: step out of the draft, and turn them on there.';
+      // a view of the page the smoke seeds with drafts (/blocks: two teasers and a quote)
+      const BLOCKS = { facts: { views: 3100, days: 30, sampled: 150, bounce: 0.6, devices: [{ device: 'mobile', share: 0.6 }, { device: 'desktop', share: 0.4 }], does: [{ key: 'left', share: 0.6 }, { key: 'went', share: 0.4 }], channels: [{ name: 'direct visits', share: 1 }] },
+        flow: { links: [], paths: [{ from: 'from direct visits', did: 'left without a click', to: null, by: 'direct visits', value: 0.6 }, { from: 'from direct visits', did: 'clicked in teaser', to: 'to other pages', by: 'direct visits', value: 0.4 }] },
+        sections: [{ block: 'teaser', at: 0, text: 'A teaser', saw: 1, clicked: 0.3, devices: {} }, { block: 'teaser', at: 1, text: 'A wide teaser', saw: 0.7, clicked: 0.1, devices: {} }, { block: 'quote', at: 2, text: 'A quote.', saw: 0.4, clicked: 0, devices: {} }], groups: [] };
+      const c = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      made.push(c);
+      await before(c, { __SL_API: API, __SL_UI: 'next' });
+      await c.addInitScript((sp) => { try { localStorage.setItem('sl:space', sp); localStorage.setItem('sl:theme', 'dark'); } catch {} }, PAGES_SPACE);
+      const p = await c.newPage();
+      watch(p, API, problems);
+      await serve(p);
+      state.view = BLOCKS;
+      const $p = (q) => p.locator(`#stardust-host ${q}`);
+      const on = (what) => until(() => { const x = window.__slNext.signals(); return x.on && !x.reading && !x.work; }, null, what, p);
+      const atDraft = (what) => p.waitForFunction(() => !window.__slNext.step().moving && window.__slNext.draft()?.shown === true && window.__slNext.where().view === 'full', null, { timeout: T(20) }).catch(async () => { throw new Error(`${what}: ${j(await p.evaluate(() => ({ where: window.__slNext.where(), step: window.__slNext.step(), draft: window.__slNext.draft() })))}`); });
+      // on the page: the signals are read, with their marks
+      await open(p, `${API}/blocks`);
+      await $p('.nx-bar').waitFor({ timeout: T(15) });
+      await blur(p);
+      await p.keyboard.press('d');
+      await on('on the page the signals did not come');
+      let s = await sig(p);
+      if (s.figure?.value !== '3,100 views in 30 days' || s.marks.bars !== 3 || s.draft) throw new Error(`on the page: ${j({ figure: s.figure, marks: s.marks, draft: s.draft })}`);
+      await p.keyboard.press('d');
+      await until(() => !window.__slNext.signals().on && !document.querySelector('[data-nx-sg]'), null, 'D did not turn the signals off', p);
+      // out to the board, in place, and a draft opened at full size from its frame
+      await p.keyboard.press('b');
+      await p.waitForFunction(() => { const m = window.__slNext.step(); return !m.moving && m.mounted && window.__slNext.where().view === 'board'; }, null, { timeout: T(20) });
+      await p.waitForFunction((id) => !!window.__slBoard?.state && [...document.querySelectorAll('.sl-pv-frame')].length > 0, QUOTE, { timeout: T(20) });
+      await p.waitForTimeout(1200);
+      await p.evaluate((id) => window.__slBoard.select(id), QUOTE);
+      await p.locator('.sl-bd-tools button[data-t="open"]').click();
+      await atDraft('the draft did not open at full size');
+      await p.waitForTimeout(300);
+      const reads = state.reads;
+      // D at the draft: the page's own signals, said as the page's first; no mark on the draft; nothing read
+      await blur(p);
+      await p.keyboard.press('d');
+      await on('at the draft the signals did not come');
+      await p.waitForTimeout(400);
+      s = await sig(p);
+      const first = await $p('.nx-sg-main > :first-child').innerText();
+      if (s.face !== 'signals' || s.draft !== LIVE || first !== LIVE || s.figure?.value !== '3,100 views in 30 days' || s.figure.large !== 1 || s.look || s.reach !== 'page') throw new Error(`at the draft: ${j({ face: s.face, draft: s.draft, first, figure: s.figure, look: s.look, reach: s.reach })}`);
+      if (await p.locator('[data-nx-sg]').count() || s.marks.bars || s.marks.circles || s.marks.rings || s.marks.place || state.reads !== reads) throw new Error(`at the draft something is marked or read: ${j({ marks: s.marks, reads: state.reads - reads })}`);
+      await shot('07b-draft-dark', p);
+      // a suggested action ticked there: "Do these" is off, and the panel says why beside it
+      if (s.rows.length) {
+        await $p('.nx-sg-main .nx-sg-act >> nth=0').locator('input[type="checkbox"]').check();
+        await until(() => window.__slNext.signals().note === 'These are about the page. Step out of the draft to make them.' && !window.__slNext.signals().go, null, 'at a draft "Do these" is not off with its reason', p);
+        await $p('.nx-sg-main .nx-sg-act >> nth=0').locator('input[type="checkbox"]').uncheck();
+      }
+      // D again: off, and the draft is still the view
+      await p.keyboard.press('d');
+      await until(() => !window.__slNext.signals().on, null, 'D did not turn the signals off at the draft', p);
+      if (!(await p.evaluate(() => window.__slNext.draft()?.shown === true))) throw new Error('the draft is no longer the view');
+      // a draft opened by its address (a load: nothing was read on the page): one line, no figure, no "no usage data", no read
+      await open(p, `${API}/blocks?sl-draft=vs_aaaaa1:quote-first`);
+      await atDraft('the draft named by the address did not come');
+      const reads2 = state.reads;
+      await blur(p);
+      await p.keyboard.press('d');
+      await until(() => window.__slNext.signals().on && window.__slNext.signals().face === 'signals', null, 'at the draft by its address the signals did not come', p);
+      await p.waitForTimeout(600);
+      s = await sig(p);
+      if (s.draft !== NONE || s.figure || s.charts.length || s.none || await p.locator('[data-nx-sg]').count() || state.reads !== reads2 || await $p('.nx-sg-main [data-sg="connect"]').count()) throw new Error(`at a draft with nothing read: ${j({ draft: s.draft, figure: s.figure, charts: s.charts, none: s.none, reads: state.reads - reads2 })}`);
+      await p.keyboard.press('d');
+      await until(() => !window.__slNext.signals().on, null, 'D did not turn the signals off', p);
+      await p.waitForTimeout(300);
+      forget(n0);
     });
 
     await step("with the switch off: D is today's usage tool, the page's board with its Usage data panel, as it is; no signals, no marks", async () => {

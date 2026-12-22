@@ -1293,8 +1293,11 @@ boards are the next piece).
   and the two the plan fixed (`nxSigRead`, `nxSigDraw`) starts `nxSg`.
 - The panel is step 2's, and nothing of it is rebuilt. The face is one node of its own put before the panel's foot; the class
   `nx-sg-on` hides the list, the list by day and the head's tools; the subtitle says “As it is used”; `nx-sg-wide` makes the panel
-  640 px (never wider than the window less 24 px) only while the flow shows, and the toolbar centres in the room that is left. The
-  ask's grey words are “Ask about how this page is used…”, set through `NX.ask.ph`.
+  640 px only while the flow shows, and the toolbar centres in the room that is left. The panel goes wide only where the window
+  leaves the toolbar its places beside it (1,120 px or more: `nxSgRoomy`); in a narrower window the flow is drawn in the panel as
+  wide as it is, at its own size, scrolled sideways, and the panel says so. When the panel's width changes the chip that says
+  where one is is placed again (`nxChipPlace`, the piece “where you are”), beside the toolbar or above it. The ask's grey words
+  are “Ask about how this page is used…”, set through `NX.ask.ph` (at a draft the ask keeps the draft's own words).
 - What is read when the signals turn on, in this order, none of it a call to the model: the site's evidence skills (the extension's
   operation `evidence`, kept with `findings/keep`; an audiences skill's view with `variants/audiences`), the page's data view
   (`uxData`), the friction (`pvFriction`), the suggested actions (`define/actions`, with its `sources`). They fill the stores the
@@ -1310,8 +1313,14 @@ boards are the next piece).
   `data-nx-sg`. A 24 px strip down the left edge; a bar for each block whose reach is known, as wide as the share of views that
   saw it, paler to “at most”, with a navy chip; a circle on each thing clicked, its area the share of views; a dashed ring where a
   click does nothing; a dashed amber outline at the selected action's place. Measured at every draw, never kept. Pointing passes
-  through; resting the pointer on a mark shows its sentence. None on a draft shown at full size (`nxDraftOn`): the panel then says
-  the signals are the live page's.
+  through; resting the pointer on a mark shows its sentence.
+- At a draft shown at full size (`nxDraftOn`) the signals are the page's own, and the panel says so first: “These are the signals
+  of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.” What was read on the page shows;
+  nothing is marked on the draft; no part of the draft is a block of the page; “Look closer” is not offered; “Do these” is off,
+  with “These are about the page. Step out of the draft to make them.” beside it. Nothing is read there: the document's first
+  `main` is the draft's, so a read would place the page's visits on the draft's blocks and keep that as the page's. With nothing
+  read yet the panel says one line: “A draft has no visits yet. The page’s own signals are read on the page: step out of the
+  draft, and turn them on there.”
 - The suggested actions are on the shared state `AC`, in the server's order: a tick box, the words, a chip that is a menu of the
   sides the action can take (`acChip`), its findings behind a chevron, “Reword” on the selected row. The split is asked through
   `pvActsSplit` and said in the server's words above the foot. “Do these” is off while something is being made, with the reason
@@ -1348,12 +1357,13 @@ boards are the next piece).
 - `window.__slNext.signals()` answers what is on screen: `on`, `face`, `reach`, `wide`, `width`, `sub`, `figure`, `sources`,
   `charts` (each with its parts as drawn; the flow its three columns), `rows`, `split`, `note`, `go`, `heads`, `none`, `work`,
   `part`, `look`, `marks` (`bars`, `circles`, `rings`, `place`, `chips`, `text`), `screen`, `reading`.
-- Tests: `test/smoke/next.d/07b-signals.mjs`, seven steps. The smoke's server has no usage data key, so a made-up view is sent to
+- Tests: `test/smoke/next.d/07b-signals.mjs`, nine steps (the last three: the wide panel beside the toolbar and the chip at 1,440
+  and 860 px; a draft at full size; the switch off). The smoke's server has no usage data key, so a made-up view is sent to
   the server's own `variants/data/keep` and what the server answers is what the page's read is given. D and the toolbar where one
   stands, every figure set against the server's, the marks, names drawn as text, D again; too few visits and no usage data in
   words; a part selected and the flow at 640 px; an action selected, ticked, reworded, and “Do these” stepping out; a file and
   the skills; the keys, a request for a change, the light theme; and the switch off. Not held by the smoke: “Look closer” (it
-  needs a key and the model), the extension's reads, “Connect usage data” with the extension, a draft at full size.
+  needs a key and the model), the extension's reads, “Connect usage data” with the extension.
 
 ### the signals on boards (`next-07c-signals-boards`)
 
