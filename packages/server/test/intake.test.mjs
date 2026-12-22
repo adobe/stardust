@@ -284,9 +284,10 @@ describe('act or ask: what is asked is read outside the quoted words, for the ne
     // a named block's reach: outside the quotes only when asked so
     const t = "Make the cards block's heading “Everywhere you go” bigger"; assert.deepEqual([namedBlock(t, ['cards']), namedBlock(t, ['cards'], true), namedBlock(t, ['cards'], 'yes'), BEFORE.namedBlock(t, ['cards'])], ['cards', null, 'cards', 'cards']); });
   // ask/route: the request that comes with the page is the new interface's (page: { outline, index }, which only it sends); with no
-  // page it is today's. The page here has one block and no piece, so no part is found and the rules alone answer
+  // page and no outsideQuotes: true it is today's. The page here has one block and no piece, so no part is found and the rules alone answer
   const SENT = { outline: '', index: { blocks: [{ block: 'table', text: 'Opening hours', selector: 'main .table', links: [], media: [], heads: [], ids: [] }], parts: [] } };
   const routed = async (text, more = {}) => JSON.parse(JSON.stringify((await post(makeCtx({}), 'ask/route', { text, where: 'page', ...more })).body));
+  // (makeCtx has no database: an answer is not kept between two calls, and each call has a store of its own)
   const beforeRouted = (text) => JSON.parse(JSON.stringify(before(text, PAGE, { base: '/attend', blocks: [], tools: [], unread: [], near: [], answers: {}, answer: null })));
   // (the route's own context: this page's path, a site with no map, no tool, nothing answered)
   test('ask/route, every row both ways: with the page the answer of the new interface, with no page the answer of the code before', async () => {
@@ -297,6 +298,26 @@ describe('act or ask: what is asked is read outside the quoted words, for the ne
       assert.deepEqual(await routed(text), beforeRouted(text), text);
       // (a page that is no object is no page: read as today's)
       for (const page of ['yes', 1, true, null]) assert.deepEqual(await routed(text, { page }), beforeRouted(text), `${text} ${JSON.stringify(page)}`); } });
+  // the same mark as the suggested actions': outsideQuotes: true in the body, wherever the request was asked and whatever is selected
+  // (a request from a board or with a selection carries no page). Either mark is enough; with neither the request is today's
+  test('ask/route with outsideQuotes: true: every row from a board and with a selection, the answer of the new interface; without it, the answer of the code before', async () => {
+    const ROUTE = { base: '/attend', blocks: [], tools: [], unread: [], near: [], answers: {}, answer: null }; const json = (x) => JSON.parse(JSON.stringify(x));
+    // (the scope as the route makes it from the body: what is selected, with its four fields)
+    const PLACES = [[{ where: 'board-page' }, { where: 'board-page' }], [{ where: 'comment', selected: { kind: 'element', selector: '.cards' } }, { where: 'comment', selected: { kind: 'element', id: '', name: '', selector: '.cards' } }],
+      [{ where: 'board-page', selected: { kind: 'variant', id: 'variant:/v/a' } }, { where: 'board-page', selected: { kind: 'variant', id: 'variant:/v/a', name: '', selector: '' } }], [{ where: 'page' }, { where: 'page' }]];
+    let differ = 0;
+    for (const [text] of [...NOW, ...SAME]) for (const [sent, scope] of PLACES) { const on = await routed(text, { ...sent, outsideQuotes: true }); const off = await routed(text, sent); const was = json(before(text, scope, ROUTE));
+      assert.deepEqual(on, json(next(text, scope, ROUTE)), `${text} ${scope.where}`); assert.deepEqual(off, was, `${text} ${scope.where}`); if (JSON.stringify(on) !== JSON.stringify(was)) differ += 1;
+      // (the mark is true itself; and either mark is enough: the page alone, both together)
+      for (const no of ['true', 1, {}, null, false]) assert.deepEqual(await routed(text, { ...sent, outsideQuotes: no }), was, `${text} ${JSON.stringify(no)}`);
+      if (sent.where === 'page') { assert.deepEqual(await routed(text, { ...sent, outsideQuotes: true, page: SENT }), on, text); assert.deepEqual(await routed(text, { ...sent, page: SENT }), on, text); } }
+    assert.ok(differ >= 50, `the two answers differ at ${differ} places`);
+    // one request with a selection, and one from a page's board, in full
+    const sel = { where: 'comment', selected: { kind: 'element', selector: '.cards' } }; const t1 = 'Change the heading to “Our options”';
+    assert.deepEqual([(await routed(t1, { ...sel, outsideQuotes: true })).rule, (await routed(t1, { ...sel, outsideQuotes: true })).act.output, (await routed(t1, { ...sel, outsideQuotes: true })).act.selector], ['element', 'element', '.cards']);
+    assert.deepEqual([(await routed(t1, sel)).rule, (await routed(t1, sel)).act.output], ['variants', 'variants']);
+    const t2 = 'Make “Explore our product range” bolder'; assert.deepEqual([(await routed(t2, { where: 'board-page', outsideQuotes: true })).rule, (await routed(t2, { where: 'board-page', outsideQuotes: true })).act.output], ['page', 'changed-page']);
+    assert.equal((await routed(t2, { where: 'board-page' })).ask.key, 'explore'); });
   test('ask/route with the page: the quoted heading is the part, and nothing is asked; with no page, asked as before', async () => {
     const page = { outline: '', index: { blocks: [{ block: 'hero', text: 'A made-up shop', selector: 'main .hero', links: [], media: [], heads: ['A made-up shop'], ids: [] }, { block: 'default-content', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) > .default-content-wrapper', links: [], media: [], heads: ['Explore our product range'], ids: [] }],
       parts: [{ kind: 'heading', text: 'A made-up shop', selector: 'main .hero h1', block: 0 }, { kind: 'heading', text: 'Explore our product range', selector: 'main > div:nth-of-type(2) h2', block: 1 }] } };
