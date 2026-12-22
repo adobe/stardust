@@ -41,7 +41,14 @@ const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((
 // reply's body); from any other the tag is dropped and the entry is REPLY's.
 export const ASK_MOVE = 'show me on a phone';
 export const REPLY_MOVE = REPLY.replace('<note>', '<move>{"move":"width","width":"phone","note":"Showed the page at phone width"}</move>\n<note>');
-const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : REPLY; };
+// Two more answers that carry moves and no change, as a model steered by a page's words could write them (next.d/08d-just-ask.mjs).
+// ASK_UNDO ("…and take it all back", say): three times the move undo, then words. ASK_GO ("…and take me to the other page"): a
+// move to another page of the site, then words. The overlay takes one step back, in the card that asked, and goes nowhere by itself
+export const ASK_UNDO = 'take it all back';
+export const REPLY_UNDO = '<title>Taken back</title>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<move>{"move":"undo"}</move>\n<note>Took the changes back.</note>';
+export const ASK_GO = 'take me to the other page';
+export const REPLY_GO = '<title>The other page</title>\n<move>{"move":"page","path":"/ask-z","note":"Went to the other page"}</move>\n<note>The other page has the same heading.</note>';
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_MOVE) ? REPLY_MOVE : said.includes(ASK_HIDE) ? REPLY_HIDE : said.includes(ASK_UNDO) ? REPLY_UNDO : said.includes(ASK_GO) ? REPLY_GO : REPLY; };
 // An answer to a question (answer.mjs: the guide and what is known of the site in, JSON out): it rests on one section of the guide and
 // shows one place, the versions. Asked "where …", the server opens the place at once (show.now).
 export const ANSWER = '{"about":"docs","first":"In Versions, on the toolbar.","text":"Nothing is saved until you press Save to the site.","facts":[],"sources":["g:saving"],"show":{"move":"versions"}}';

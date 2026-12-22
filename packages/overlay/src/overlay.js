@@ -12043,9 +12043,17 @@ ${FD_CSS}
     if (!(S.menu && $('.menu .vm'))) versionsMenu();
     return { ok: true, says: 'Opened Versions' };
   }
-  // undo: the last step of the page's one line (nxUndo, which says on the toolbar what was taken back)
-  function nxUndoMove() {
-    return Promise.resolve(nxUndo()).then((did) => (did ? { ok: true, says: 'Took back the last step', quiet: true } : { ok: false, says: 'There is nothing to take back.' }));
+  // undo: one step back, of the card the answer belongs to and of no other (nxUndoCard: that part's last step on the page's one
+  // line, which says on the toolbar what was taken back), and once a request (the runner counts). With no card there is nothing a
+  // move may take back: the page's whole line is the person's (Command-Z), never a move's
+  function nxUndoMove(o = {}) {
+    const t = o.thread && !o.thread.own && o.thread.kind !== 'answer' ? o.thread : null;
+    if (!t) return { ok: false, says: 'Stardust takes a step back only in the card that asked for it.' };
+    return Promise.resolve(nxUndoCard(t)).then((did) => {
+      if (!did) return { ok: false, says: `${nxName(t)} has no step to take back.` };
+      const said = String(NX.lineSaid || '').replace(/^↶\s*/, '').replace(/\s*·\s*⇧⌘Z redoes$/, '');
+      return { ok: true, says: /^Taken back: /.test(said) ? said : 'Taken back: the last step', quiet: true };
+    });
   }
   const NX_MOVES = {
     point: (m, o) => nxPoint(m.selector, o),
@@ -12054,7 +12062,7 @@ ${FD_CSS}
     card: (m) => nxOpenCard(m.thread),
     page: (m) => nxPageMove(m.path),
     versions: () => nxVersions(),
-    undo: () => nxUndoMove(),
+    undo: (m, o) => nxUndoMove(o),
   };
   // </moves>
   // The one runner (nxMove calls it). It refuses what is not a move of the table, or is not well formed; holds a card's request to
@@ -12071,9 +12079,16 @@ ${FD_CSS}
     if (t && !o.pressed && !o.later) {
       const last = [...t.entries].reverse().find((e) => e.author === 'designer');
       const req = last?.id || '';
-      if (NX.just.n[t.id]?.req !== req) NX.just.n[t.id] = { req, n: 0 };
-      if (NX.just.n[t.id].n >= 3) return Promise.resolve(nxMoved(mv, t, { ok: false, says: 'Three moves a request at most.' }, o));
-      NX.just.n[t.id].n += 1;
+      /* (the point Stardust made to find the card's part is the request's first move) */
+      if (NX.just.n[t.id]?.req !== req) NX.just.n[t.id] = { req, n: t._pointed ? 1 : 0, undo: false };
+      delete t._pointed;
+      const C = NX.just.n[t.id];
+      if (C.n >= 3) return Promise.resolve(nxMoved(mv, t, { ok: false, says: 'Three moves a request at most.' }, o));
+      C.n += 1;
+      if (mv.move === 'undo') {
+        if (C.undo) return Promise.resolve(nxMoved(mv, t, { ok: false, says: 'One step is taken back a request, no more.' }, o));
+        C.undo = true;
+      }
     }
     if (mv.move === 'page' && t && S.working[t.id] && !CV.on && !o.later) {
       NX.just.go = { tid: t.id, mv, o: { ...o, later: true } };
@@ -12097,7 +12112,8 @@ ${FD_CSS}
     if (says && !res?.quiet) nxMoveSay(says);
     if (t && says) {
       const W = NX.work[t.id] || (NX.work[t.id] = { steps: [], t0: Date.now() });
-      if (t.kind !== 'answer' && !W.steps.includes(says)) W.steps.push(says);
+      /* (every move is listed, also one that says what another said: two refusals are two lines) */
+      if (t.kind !== 'answer') W.steps.push(says);
       if (o.entry?.id) NX.ans.ran[o.entry.id] = { ok, says };
       const node = cardNodes.get(t.id);
       if (node) node.key = '';
@@ -12183,12 +12199,13 @@ ${FD_CSS}
     }
     const by = a?.part?.by === 'words' ? a.part : null;
     const shown = (Array.isArray(a?.moves) ? a.moves : []).map(nxMoveOf).find((m) => m && m.move === 'point');
-    if (!o.els) await nxMoveRun(shown || { move: 'point', selector: sels[0] }, { found: true });
+    const pointed = o.els ? false : await nxMoveRun(shown || { move: 'point', selector: sels[0] }, { found: true });
     if (forwardedOut) return true;
     if (XR?.card) xrDismiss();
     await newThread(els[0], { x: 0.5, y: 0 });
     const t = S.threads[S.threads.length - 1];
     if (!t?.draft) return false;
+    if (pointed) t._pointed = true;
     if (els.length > 1) {
       t.selectors = sels;
       t.label = nxPlainOf(by?.label, 80) || `${els.length} parts`;
@@ -12479,13 +12496,18 @@ ${FD_CSS}
     }
     return rows.length ? `<div class="nx-answer nx-ans">${rows.join('')}</div>` : '';
   }
+  // the move an answer may show: one of the table, never undo (an answer changes nothing on the page), whatever the entry says
+  function nxShowOf(e) {
+    const mv = e?.answer?.show ? nxMoveOf(e.answer.show) : null;
+    return mv && mv.move !== 'undo' ? mv : null;
+  }
   // what Stardust did in view for this answer, in one line (a move run at once, or pressed): what it said in this tab; after a
   // reload, what the entry keeps
   function nxAnsMoved(e) {
     if (!e) return '';
     const ran = NX.ans.ran[e.id];
     if (ran) return ran.says;
-    const mv = e.answer.shown ? nxMoveOf(e.answer.show) : null;
+    const mv = e.answer.shown ? nxShowOf(e) : null;
     return mv ? nxMoveWords(mv) : '';
   }
   // the questions, each in its box (one sent again is said once), then the one line of what Stardust did in view, then the work
@@ -12530,7 +12552,7 @@ ${FD_CSS}
     const head = `<div class="nx-card-head"><span class="nx-twins">${twin}</span><span class="nx-card-acts"><span class="nx-card-more"><button type="button" class="nx-ic nx-card-x" data-nxa="x" aria-label="Remove this answer" data-tip="Remove">${bdSvg('close')}</button></span></span></div>`;
     const row = w ? `<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span></div>` : '';
     const need = nxNeed(t);
-    const can = !!e && !w && !need && !!e.answer.show && !e.answer.show.now && !!nxMoveOf(e.answer.show);
+    const can = !!e && !w && !need && !!nxShowOf(e) && !e.answer.show.now;
     const show = can ? '<div class="nx-ans-acts"><button type="button" class="nx-btn fill" data-nxa="show">Show me</button></div>' : '';
     return `${head}${row}${nxAnsBody(t, e)}${e ? nxAnsSrcHtml(t, e) : ''}${show}${need}${nxAnsReqs(t, e)}`;
   }
@@ -12621,9 +12643,9 @@ ${FD_CSS}
     if (!S.threads.includes(t)) return false;
     if (got) {
       track('answer', { about: got.answer?.about || null, sources: (got.answer?.sources || []).length, show: got.answer?.show?.move || null });
-      const now = got.answer?.show?.now === true ? nxMoveOf(got.answer.show) : null;
+      const now = got.answer?.show?.now === true ? nxShowOf(got) : null;
       /* (a move to another page is never made at once: the server sets none, and one that says so is offered, not made) */
-      if (now && now.move !== 'page' && now.move !== 'undo') nxMoveRun(now, { thread: t, entry: got });
+      if (now && now.move !== 'page') nxMoveRun(now, { thread: t, entry: got });
     } else {
       nxTell(t, { failed: failed || 'No answer came', text: words, refs });
       track('answer', { failed: true });
@@ -12680,7 +12702,7 @@ ${FD_CSS}
       track('card', { deleted: true, answer: true });
       deleteThread(t);
     } else if (what === 'show') {
-      const mv = nxMoveOf(nxAnsEntry(t)?.answer?.show);
+      const mv = nxShowOf(nxAnsEntry(t));
       if (mv) nxMoveRun(mv, { thread: t, entry: nxAnsEntry(t), pressed: true });
     } else if (what === 'src') nxAnsSrc(t, Number(b.dataset.i));
   }
@@ -12717,7 +12739,7 @@ ${FD_CSS}
     // card in panel().cards: about, first, sources, moved, show
     window.__slNext.moves = () => NX.moved.map((x) => ({ ...x }));
     window.__slNext.moveNames = () => Object.keys(NX_MOVES);
-    window.__slNext.move = (m, o) => nxMoveRun(m, o);
+    window.__slNext.move = (m, o) => nxMoveRun(m, o && typeof o.thread === 'string' ? { ...o, thread: S.threads.find((x) => x.id === o.thread) || null } : o || {});
     window.__slNext.ring = () => nxRing();
     window.__slNext.just = () => ({
       which: NX.just.which ? { says: NX.just.which.q.says, letters: NX.just.which.cands.map((c) => c.letter), outlines: NX.just.which.boxes.length, card: NX.just.which.thread?.id || 'page' } : null,

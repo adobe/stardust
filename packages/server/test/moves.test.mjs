@@ -146,6 +146,10 @@ describe('the overlay\'s table of moves', () => {
     assert.match(src, /function nxSelOk\(s\) \{\n {4}return typeof s === 'string' && !!s && s\.length <= 300 && !NX_CTRL\.test\(s\) && !\/\[<\{\};`\]\/\.test\(s\);/);
     assert.ok(src.includes(`const NX_VIEWS = [${VIEWS.map((v) => `'${v}'`).join(', ')}];`)); assert.ok(src.includes(`const NX_WIDE = [${WIDTHS.map((v) => `'${v}'`).join(', ')}];`));
     assert.match(src, /if \(!Object\.hasOwn\(NX_MOVES, move\)\) return null;/); });
-  test('the runner holds a card\'s request to the list\'s three moves', () => {
-    assert.equal(MAX_MOVES, 3); assert.match(src, /if \(NX\.just\.n\[t\.id\]\.n >= 3\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/); });
+  test('the runner holds a card\'s request to the list\'s three moves, and to one undo', () => {
+    assert.equal(MAX_MOVES, 3); assert.match(src, /if \(C\.n >= 3\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/);
+    assert.match(src, /if \(mv\.move === 'undo'\) \{\n {8}if \(C\.undo\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'One step is taken back a request, no more\.' \}, o\)\);\n {8}C\.undo = true;/); });
+  test('undo is the card\'s own step, never the page\'s whole line', () => {
+    assert.match(table, /return Promise\.resolve\(nxUndoCard\(t\)\)/); assert.doesNotMatch(table, /\bnxUndo\s*\(/); assert.doesNotMatch(table, /\bnxRedo\s*\(/);
+    assert.match(table, /if \(!t\) return \{ ok: false, says: 'Stardust takes a step back only in the card that asked for it\.' \};/); });
 });

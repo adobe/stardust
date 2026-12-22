@@ -316,8 +316,8 @@ export default async function justAsk({ browser, page, $, step, open, before, wa
     const sent = posts();
     const toasts = [];
     const said = async () => (await $('.toastwrap .toast').allTextContents()).map((x) => x.trim()).at(-1) || '';
-    const run = async (m) => {
-      const ok = await page.evaluate((mv) => window.__slNext.move(mv), m);
+    const run = async (m, o = null) => {
+      const ok = await page.evaluate(([mv, opt]) => window.__slNext.move(mv, opt), [m, o]);
       await page.waitForTimeout(250);
       const last = (await page.evaluate(() => window.__slNext.moves())).at(-1);
       toasts.push({ move: m.move, ok, says: last?.says || '', toast: await said() });
@@ -333,7 +333,7 @@ export default async function justAsk({ browser, page, $, step, open, before, wa
     made.push(await run({ move: 'page', path }));
     made.push(await run({ move: 'versions' }));
     await page.keyboard.press('Escape');
-    made.push(await run({ move: 'undo' }));
+    made.push(await run({ move: 'undo' }, { thread: tid }));
     must(made.every((x) => x === true), 'a move of the list was not made', toasts);
     must(toasts.every((x) => !!x.says) && toasts.filter((x) => x.move !== 'undo').every((x) => x.toast === x.says), 'a move was not said in one line', toasts);
     must(new Set(toasts.map((x) => x.move)).size === 7, 'not each of the seven was run', toasts.map((x) => x.move));
@@ -365,6 +365,40 @@ export default async function justAsk({ browser, page, $, step, open, before, wa
     const wrote = sent.list.filter((x) => WRITES.test(x.route));
     must(!wrote.length, 'a move called a route that writes', wrote.map((x) => x.route));
     must(!(await page.evaluate(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.savecard, .sl-save-frame'))), 'a save card came');
+    await away();
+  });
+
+  // a request in a card, sent as the card's own (the thread's id), answered
+  const again = async (tid, text) => {
+    await page.evaluate(([id, tx]) => { window.__slReply(id, tx).catch(() => {}); }, [tid, text]);
+    await page.waitForFunction((id) => { const st = window.__stardustLive.state; const t = st.threads.find((x) => x.id === id); return !st.working[id] && t.entries.at(-1).author !== 'designer'; }, tid, { timeout: T(60) })
+      .catch(() => { throw new Error(`"${text}" was not answered`); });
+    await page.waitForTimeout(500);
+  };
+  const changesOn = (tid) => page.evaluate((id) => window.__stardustLive.state.threads.find((x) => x.id === id).entries.filter((e) => e.proposal).map((e) => !!window.__slPatches[e.proposal.id]), tid);
+
+  await step('undo in a card\'s answer takes back one step, of that card alone; a second undo is refused in words; the work says what was undone, once', async () => {
+    await open(page, `${API}/ask-i`);
+    const one = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id], one, { timeout: T(60) });
+    const two = await page.evaluate(() => window.__slAsk(document.querySelector('.teaser h2'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id], two, { timeout: T(60) });
+    await page.waitForTimeout(600);
+    must(j(await changesOn(one)) === '[true]' && j(await changesOn(two)) === '[true]', 'the two cards do not each start with a change on', { one: await changesOn(one), two: await changesOn(two) });
+    const sent = posts();
+    await again(two, 'Good, now take it all back');
+    sent.off();
+    const s = await state();
+    must(j(await changesOn(one)) === '[true]', 'an undo in one card\'s answer took back another card\'s change', await changesOn(one));
+    must(j(await changesOn(two)) === '[false]', 'the card\'s own last step was not taken back', await changesOn(two));
+    const undos = s.moves.filter((m) => m.move === 'undo');
+    must(undos.length === 3 && undos.filter((m) => m.ok).length === 1 && /^Taken back: /.test(undos.find((m) => m.ok).says), 'not one undo made, that says what it took back, and two refused', undos);
+    must(undos.filter((m) => !m.ok).every((m) => /one step/i.test(m.says)), 'the second undo was not refused in words', undos.map((m) => m.says));
+    must(sent.list.filter((x) => x.route === 'show').length === 1, 'more than one change was switched off on the server', sent.list.map((x) => x.route));
+    must(s.open?.id === two, 'another card was opened', s.open?.id);
+    if (!(await $('.nx-card.open .nx-work-steps').count())) await $('.nx-card.open [data-nx="work"]').click();
+    const work = await $('.nx-card.open .nx-work-steps li').allTextContents();
+    must(work.filter((w) => /^Taken back: /.test(w)).length === 1 && work.filter((w) => /one step/i.test(w)).length === 2, 'the card\'s work does not say what was undone once, and each refusal', work);
     await away();
   });
 
