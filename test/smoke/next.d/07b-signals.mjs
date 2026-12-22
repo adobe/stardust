@@ -60,11 +60,15 @@ export default async function signals({ browser, page, $, step, problems, before
   const place = (n) => $(`.nx-bar [data-n="${n}"]`);
   const forget = (n0) => { for (let i = problems.length - 1; i >= n0; i -= 1) if (/no usage data key/.test(problems[i])) problems.splice(i, 1); };
   // the page's read of its data view: what the server kept of `view`, or the server's own "no key"
-  const state = { view: null, kept: null, reads: 0 };
+  // (fail: the read fails instead: 'http' an answer of 502, 'event' an error said in the stream, 'abort' no answer at all)
+  const state = { view: null, kept: null, reads: 0, fail: null };
   const serve = (p) => p.route(`${new URL(p.url() === 'about:blank' ? API : p.url()).origin}/api/variants/data`, async (rt) => {
     state.reads += 1;
     const body = JSON.parse(rt.request().postData() || '{}');
     const sse = (ev) => rt.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify(ev)}\n\n` });
+    if (state.fail === 'http') return rt.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'The usage data could not be reached (HTTP 502).' }) });
+    if (state.fail === 'event') return sse({ type: 'error', message: 'The usage data service timed out.' });
+    if (state.fail === 'abort') return rt.abort('failed');
     if (!state.view) return sse({ type: 'error', code: 'nokey', domain: '127.0.0.1', message: 'There is no usage data key for 127.0.0.1 yet.' });
     const r = await p.request.post(`${API}/api/variants/data/keep`, { data: { url: body.url, space: body.space, sess: body.sess, data: state.view } });
     const kept = await r.json();
@@ -621,6 +625,136 @@ export default async function signals({ browser, page, $, step, problems, before
       await until(() => !window.__slNext.signals().on, null, 'D did not turn the signals off', p);
       await p.waitForTimeout(300);
       forget(n0);
+    });
+
+    await step('a read that fails says that it failed and why, with "Read again"; never "no usage data yet"; the work line ends and the suggested actions are still read', async () => {
+      const n0 = problems.length;
+      const errors = [];
+      const onError = (e) => errors.push(e.message);
+      page.on('pageerror', onError);
+      const WANT = { http: 'The usage data could not be read: The usage data could not be reached (HTTP 502).', event: 'The usage data could not be read: The usage data service timed out.', abort: /^The usage data could not be read: .*[Ff]etch.*\.$/ };
+      try {
+        for (const [i, mode] of ['http', 'event', 'abort'].entries()) {
+          await fresh(`${API}/used-${'hij'[i]}`);
+          state.fail = mode;
+          await blur();
+          await page.keyboard.press('d');
+          await read(`the signals did not come to rest after a read that fails (${mode})`);
+          await page.waitForTimeout(300);
+          const s = await sig();
+          const words = await $('.nx-sg-main').innerText();
+          const ok = typeof WANT[mode] === 'string' ? s.failed === WANT[mode] : WANT[mode].test(s.failed);
+          if (!ok || s.none || /no usage data yet/.test(words) || s.figure || s.charts.length || s.marks.bars || !(await $('.nx-sg-main [data-sg="again"]').count()) || await $('.nx-sg-main [data-sg="connect"]').count()) throw new Error(`a read that fails (${mode}): ${j({ failed: s.failed, none: s.none, figure: s.figure, words: words.slice(0, 200) })}`);
+          // the work line ended, and the suggested actions were read all the same
+          if (s.work || s.reading || /Reading what could be better/.test(words) || !/Suggested, from what the visitors do/.test(words)) throw new Error(`after a read that fails (${mode}) the panel still reads: ${j({ work: s.work, reading: s.reading, words: words.slice(-200) })}`);
+          // the same under "Usage data"
+          await $('.nx-sg-main [data-sg="add"]').click();
+          await $('.nx-sg-main .nx-sg-add [data-k="usage"]').click();
+          await until(() => window.__slNext.signals().screen === 'usage', null, '"Usage data" did not open');
+          const home = await $('.nx-sg-scr .nx-sg-scrb').innerText();
+          if (!/could not be read/.test(home) || /no usage data yet|NaN/.test(home) || !(await $('.nx-sg-scr [data-sg="again"]').count())) throw new Error(`"Usage data" after a read that fails (${mode}): ${home}`);
+          await $('.nx-sg-scr [data-sg="back"]').click();
+          // "Read again", once the data can be read: the figure
+          state.fail = null;
+          await $('.nx-sg-main [data-sg="again"]').click();
+          await until(() => window.__slNext.signals().figure?.value === '8,200 views in 30 days' && !window.__slNext.signals().failed, null, `"Read again" after a read that fails (${mode})`);
+          await page.mouse.move(700, 450);
+          await blur();
+          await page.keyboard.press('d');
+          await off('D did not turn the signals off');
+        }
+        if (errors.length) throw new Error(`a read that fails left an error on the page: ${errors.join('; ')}`);
+        if ((await toasts()).length) throw new Error(`a toast was shown: ${j(await toasts())}`);
+      } finally {
+        state.fail = null;
+        page.off('pageerror', onError);
+        for (let i = problems.length - 1; i >= n0; i -= 1) if (/variants\/data|usage data|Failed to fetch|fetch/i.test(problems[i])) problems.splice(i, 1);
+      }
+    });
+
+    await step('the marks follow their parts when the page\'s layout moves with no scroll: a banner that comes late, a block that grows', async () => {
+      await fresh(`${API}/used-k`);
+      await blur();
+      await page.keyboard.press('d');
+      await read('the signals did not come');
+      await page.waitForTimeout(300);
+      // where each mark is against the part it is about: a circle on its link, a bar beside its block, the ring on the picture
+      const gaps = () => page.evaluate(() => {
+        const l = document.querySelector('[data-nx-sg]').shadowRoot;
+        const mid = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        const top = (el) => el.getBoundingClientRect().top;
+        const link = mid(document.querySelector('.hero a[href="/apply"]'));
+        const circle = mid(l.querySelector('.circle'));
+        const blocks = ['hero', 'cards', 'faq'].map((b) => top(document.querySelector(`.${b}.block`)));
+        const bars = [...l.querySelectorAll('.bar:not(.most)')].map(top);
+        const chips = [...l.querySelectorAll('.chip')].filter((c) => /saw this/.test(c.textContent)).map(top);
+        return { circle: [Math.round(circle[0] - link[0]), Math.round(circle[1] - link[1])], bars: bars.map((y, i) => Math.round(y - blocks[i])), chips: chips.map((y, i) => Math.round(y - blocks[i])), strip: Math.round(l.querySelector('.strip').getBoundingClientRect().left), y: scrollY };
+      });
+      const at = (g) => g.circle.join() === '0,0' && g.bars.join() === '2,2,2' && g.chips.join() === '6,6,6' && g.strip === 0;
+      const g0 = await gaps();
+      if (!at(g0)) throw new Error(`at rest the marks are ${j(g0)}`);
+      // 300 px come at the top of the page, with no scroll and no press
+      await page.evaluate(() => { const b = document.createElement('div'); b.id = 'late'; b.style.height = '300px'; document.querySelector('main').prepend(b); });
+      await page.waitForFunction(() => { const l = document.querySelector('[data-nx-sg]').shadowRoot; const a = document.querySelector('.hero a[href="/apply"]').getBoundingClientRect(); const c = l.querySelector('.circle').getBoundingClientRect(); return Math.abs((c.top + c.height / 2) - (a.top + a.height / 2)) < 1.5; }, null, { timeout: T(2) }).catch(async () => { throw new Error(`300 px came at the top of the page and the marks stayed: ${j(await gaps())}`); });
+      const g1 = await gaps();
+      if (!at(g1) || g1.y !== 0) throw new Error(`after 300 px came at the top: ${j(g1)}`);
+      // a block grows (what an accordion or a picture that comes late does): the blocks under it move, and their marks
+      await page.evaluate(() => { document.querySelector('.hero.block').style.paddingBottom = '180px'; });
+      await page.waitForFunction(() => { const l = document.querySelector('[data-nx-sg]').shadowRoot; const b = document.querySelector('.cards.block').getBoundingClientRect(); const bars = [...l.querySelectorAll('.bar:not(.most)')]; return Math.abs(bars[1].getBoundingClientRect().top - b.top - 2) < 1.5; }, null, { timeout: T(2) }).catch(async () => { throw new Error(`a block grew and the marks under it stayed: ${j(await gaps())}`); });
+      const g2 = await gaps();
+      if (!at(g2)) throw new Error(`after a block grew: ${j(g2)}`);
+      await page.keyboard.press('d');
+      await off('D did not turn the signals off');
+    });
+
+    await step('the marks are on their parts on a page whose body is positioned and set off, and on a page that scrolls inside a container', async () => {
+      const gaps = () => page.evaluate(() => {
+        const l = document.querySelector('[data-nx-sg]').shadowRoot;
+        const mid = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        const link = mid(document.querySelector('.hero a[href="/apply"]'));
+        const circle = mid(l.querySelector('.circle'));
+        const block = document.querySelector('.cards.block').getBoundingClientRect();
+        const bar = [...l.querySelectorAll('.bar:not(.most)')][1].getBoundingClientRect();
+        const img = mid(document.querySelector('.hero img'));
+        const ring = mid(l.querySelector('.ring'));
+        return { circle: [Math.round(circle[0] - link[0]), Math.round(circle[1] - link[1])], bar: Math.round(bar.top - block.top), strip: Math.round(l.querySelector('.strip').getBoundingClientRect().left), barLeft: Math.round(bar.left), ring: [Math.round(ring[0] - img[0]) <= 0, Math.round(ring[1] - img[1]) <= 0] };
+      });
+      const want = '{"circle":[0,0],"bar":2,"strip":0,"barLeft":0,"ring":[true,true]}';
+      const pages = [
+        ['a body 1,000 px wide, centred and positioned', 'body{position:relative;width:1000px;margin:0 auto}'],
+        ['a positioned body that starts 60 px down', 'body{position:relative;margin-top:60px}'],
+        ['a body moved by a transform', 'body{transform:translate(40px,30px)}'],
+      ];
+      for (const [i, [name, css]] of pages.entries()) {
+        await fresh(`${API}/used-${'lmn'[i]}`);
+        await page.evaluate((c) => { const st = document.createElement('style'); st.textContent = c; document.head.append(st); }, css);
+        await page.waitForTimeout(200);
+        await blur();
+        await page.keyboard.press('d');
+        await read('the signals did not come');
+        await page.waitForTimeout(400);
+        const g = await gaps();
+        if (j(g) !== want) throw new Error(`on ${name} the marks are off their parts: ${j(g)}`);
+        if (i === 0) await shot('07b-body-set-off');
+        await page.keyboard.press('d');
+        await off('D did not turn the signals off');
+      }
+      // the page scrolls inside a container: the marks follow as it is scrolled
+      await fresh(`${API}/used-o`);
+      await page.evaluate(() => { const st = document.createElement('style'); st.textContent = 'html,body{height:100%;margin:0;overflow:hidden}main{height:100vh;overflow:auto}'; document.head.append(st); });
+      await page.waitForTimeout(200);
+      await blur();
+      await page.keyboard.press('d');
+      await read('the signals did not come');
+      await page.waitForTimeout(400);
+      let g = await gaps();
+      if (j(g) !== want) throw new Error(`on a page that scrolls inside a container the marks are off their parts: ${j(g)}`);
+      await page.evaluate(() => { document.querySelector('main').scrollTop = 140; });
+      await page.waitForFunction(() => { const l = document.querySelector('[data-nx-sg]').shadowRoot; const a = document.querySelector('.hero a[href="/apply"]').getBoundingClientRect(); const c = l.querySelector('.circle').getBoundingClientRect(); return Math.abs((c.top + c.height / 2) - (a.top + a.height / 2)) < 1.5; }, null, { timeout: T(2) }).catch(async () => { throw new Error(`the container was scrolled and the marks stayed: ${j(await gaps())}`); });
+      g = await gaps();
+      if (j(g) !== want) throw new Error(`after the container was scrolled: ${j(g)}`);
+      await page.keyboard.press('d');
+      await off('D did not turn the signals off');
     });
 
     await step("with the switch off: D is today's usage tool, the page's board with its Usage data panel, as it is; no signals, no marks", async () => {
