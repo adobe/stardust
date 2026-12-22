@@ -28,10 +28,15 @@ export const REPLY_LONG = '<title>Lighter hero heading</title>\n<did>Made the he
 // keeps the earlier change as history, switched off. For the one line of undo (next.d/04c-undo-line.mjs)
 export const ASK_PLACE = 'in its place';
 export const REPLY_PLACE = '<title>Lighter hero heading</title>\n<did>Made the heading lighter</did>\n<note>Made the hero heading lighter, at weight 300, in place of the bolder one.</note>\n<replaces>c1</replaces>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 300; }"}]}</patch>';
+// A fourth answer, only for a request that holds the words ASK_HIDE ("Hide it for now", say): a change the check after it refuses (the
+// paragraph under the heading no longer shows). The check's repair asks with the same request, so it gets the same change, and what
+// the check found stays: a finding in the card (next.d/02b-card.mjs)
+export const ASK_HIDE = 'hide it for now';
+export const REPLY_HIDE = '<title>Hidden paragraph</title>\n<did>Hid the paragraph</did>\n<note>Hid the paragraph under the heading.</note>\n<patch>{"ops":[{"op":"style","css":".hero p { display: none; }"}]}</patch>';
 // what the designer asked now, as the reply's request says it to the model ("Designer now says: …", its first line)
 const saidNow = (req) => { const u = [...(req?.messages || [])].reverse().find((m) => m.role === 'user'); const t = typeof u?.content === 'string' ? u.content : (Array.isArray(u?.content) ? u.content : []).map((x) => x?.text || '').join('\n');
   return (/^Designer now says: (.*)$/m.exec(t) || [])[1] || ''; };
-const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : REPLY; };
+const replyTo = (req) => { const said = saidNow(req).toLowerCase(); return said.includes(ASK_LONG) ? REPLY_LONG : said.includes(ASK_PLACE) ? REPLY_PLACE : said.includes(ASK_HIDE) ? REPLY_HIDE : REPLY; };
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });

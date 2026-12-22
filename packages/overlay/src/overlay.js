@@ -8337,7 +8337,7 @@ ${FD_CSS}
     if (shaped && 'failed' in o) plain = fo ? [fo.what, fo.why, fo.now].filter(Boolean).join(' ') : o.failed;
     else if (shaped) plain = o.held || o.note || o.did || o.work || '';
     if (!NEXT || !t || forwardedOut) {
-      if (plain !== '') toast(plain, ms);
+      if (plain !== '') toast(plain, ms ?? undefined);
       return false;
     }
     const id = t.id;
@@ -9700,7 +9700,7 @@ ${FD_CSS}
     if (!list.length) delete NX.wait[t.id];
     NX.drain.add(t.id);
     setTimeout(() => {
-      reply(t, w.text, w.refs).catch((e) => console.warn('[stardust live] a waiting request', e)).finally(() => {
+      reply(t, w.text, w.refs, { waited: true }).catch((e) => console.warn('[stardust live] a waiting request', e)).finally(() => {
         NX.drain.delete(t.id);
         if (!nxDrain(t)) render();
       });
@@ -10265,8 +10265,9 @@ ${FD_CSS}
       NX.more = null;
       NX.confirm = null;
       NX.work[t.id] = { steps: [], t0: Date.now() };
-      /* (the docked conversation is never in the panel: its request does not open it) */
-      if (!opts?.review && !isDock(t)) nxPanelOpen('sent');
+      /* (the docked conversation is never in the panel: its request does not open it; nor does a request that waited, sent now
+         by itself: the person sent it earlier, and may have closed the panel since) */
+      if (!opts?.review && !opts?.waited && !isDock(t)) nxPanelOpen('sent');
     });
     // reply, a question about to be asked for a comment's first request: the question is drawn in that comment's card, with the
     // request's words in their box (nxQuestion reads this once)
