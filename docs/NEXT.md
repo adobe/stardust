@@ -360,6 +360,7 @@ goes on the page.
 | `setCm` | `if (!NEXT && !S.select && !S.comments) { … }`: turning pointing off no longer closes the open card |
 | the Comments button | `$('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));` (the key C calls this click) |
 | the single keys' guard, `slKeyFree` | `(NEXT \|\| !XR?.q)`: a question waits in a card and does not hold V, C, B and D |
+| `dropDrafts`, its test | `&& !(NEXT && nxDraftKept(t))`: a draft whose question waits (or whose answer is on its way) is kept, with the question and the request's words in its card |
 | `captureScreen`, `takeBg`, `bdRoom` | each list of our pieces gains `.nx-panel` (a picture names it “panel”; “a card is shown” and a board's Fit also mean `.nx-panel.open`) |
 | `tnBox`, `tnhSync` | `&& !S.cmp`: no handles while a card shows its part as it was |
 | the `pagehide` listener, `resume` | the kept state gains `nx: nxKept()` (the panel open or closed, the requests that wait) and `nxResume(u.nx)` brings it back |
@@ -401,14 +402,24 @@ the card works waits: `nxWaitAdd`; a question with no part is asked with its req
   today's question card does, so a typed answer (`askTyped`) and the taste question's own guard hold. `XR.q` is an object whose
   `remove()` takes the question out of its card. A question with no part has a card of its own, tagged with the page's name and
   kept in the overlay only; the panel opens for it, since a request was sent. The taste question has a card of its own tagged
-  “Your taste”, the last of the list, with no number. It never opens the panel: it is kept until the panel is open.
+  “Your taste”, the last of the list, with no number. It never opens the panel: it is kept until the panel is open, and while
+  it is kept unseen it is not marked as asked for the tab (`nxTasteMark`), so a page loaded again brings it again.
+- A question is asked for a comment's first request, so its comment is still a draft with nothing in it. The draft is kept
+  while its question waits (`nxDraftKept`): Escape, the panel's cross and another part chosen fold the card, and the question
+  waits in it with the request. The words of a request are never dropped with its question (`nxWordsKeep`, `nxQuestionBack`):
+  a question that gives way to another, and Skip, put them in the ask of its card, after what is typed there; the cross of the
+  page's own card, and a question whose comment is gone (`nxQuestionGone`, at every draw, which also frees `XR.q`), put them in
+  the ask with no card. Delete, and a request sent in its place, close the question.
 - The cards of the overlay's own: `nxOwn`, `nxPage`, `nxOwnTidy`, `nxOwnDrop`.
 - A failure: `nxAgain` (“Send again”), `nxWordsBack` (“Change the words”), `nxFailReq`, `nxAskPut`. A request with no answer and
   nothing at work on it reads “No answer came.”, also after a reload (at full size, on a plain comment).
 - The requests that wait: `nxWaitAdd(t, text, refs)`, `nxDrain(t)`, `nxDrainIdle`. They are sent one by one when the work ends,
-  and stay waiting while the card holds a failure or a question.
+  and stay waiting while the card holds a failure or a question, and while the card is done with. A request sent from the ask at
+  a part whose card works waits too (`nxAskWaits`, one line in step 1's `nxAskGo`).
 - “more”: `nxDone(t, on)` (“Done with this” and “Bring back”: `thread/resolve`, after `keepLive`), Delete with its question in the
-  card (`deleteThread`).
+  card (`deleteThread`). “Done with this” is off while the card works or has requests waiting (`nxDoneOff`). The cursor stays in
+  the card: on Cancel after Delete, back on “more” after Cancel or Escape (`nxCursor`), on the card a row of the list by day
+  opened (`nxCursorCard`). The list by day is left when a card opens, a request is sent or the panel closes.
 - The value lines: `nxSnap`, `nxValues`, `nxValuesPost`, `nxValuesAgain`, `nxDecls`, `nxShort`, `nxRead`.
 - Undo and Compare: `nxCardUndo`, `nxRedoable`, `nxCompare`, `nxCompareEnd`, `nxReport`, `nxReportSync`, `nxAskHas`, `nxAskLet`,
   `nxSelect`. The card's Undo is the undo line's `nxUndoCard(t)`. Its button says Redo, and calls `nxRedo()`, only while the step
@@ -468,12 +479,17 @@ card. `kit.say` says a line of work, a result or a failure in a comment's card.
 `greys`, `options`, `buttons` (`{ words, filled }`), `waiting`, `question`, `need`, `said`, `told`, `menu`, `confirm`, `requests`,
 `live`, `work`, `count`, `line`, `sliders`) and `marks()` (`[{ id, tag, n, quiet, seen, edge }]`: what the parts wear).
 
-**Tests.** `test/smoke/next.d/02b-card.mjs`, 16 steps: a change and its card; Undo and Compare; the note's cap; with the panel
+**Tests.** `test/smoke/next.d/02b-card.mjs`, 23 steps: a change and its card; Undo and Compare; the note's cap; with the panel
 closed, the number on the part and the report at the part; the page as it is; Fit clear of the panel; a question in its card; a
 failure in its card; a request that waits; a finding, across a reload, and Leave it; more, the list by day and Bring back; the
 menu behind the title and the taste question; what an add-on says, a start card on the toolbar, words typed at a part; a tool that is not here, a request with no answer and a
 switch the server does not keep; no marks
-on a node; and, with the switch off, the same words as today's toasts. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
+on a node; with the switch off, the same words as today's toasts; then what a review found: a question that waits is kept with its
+request; a request sent from a part while its card works waits; the list by day gives way to the cards; the taste question not seen
+is asked again; “Done with this” is off while the card works; the cursor after Delete, Cancel and a row of the list by day; Skip
+and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, three steps that need a card's picture
+to fail use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
+thumbnail of one. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
 part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
 ### the toolbar (`next-03a-toolbar`)

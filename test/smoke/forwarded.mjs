@@ -243,6 +243,22 @@ const barOf = async (x) => ((await nxBar(x)) ? '.nx-bar' : '.bar');
 const who = async (x) => { if (await nxBar(x)) { const p = await x.page.evaluate(() => window.__slNext.bar().person); const title = { signed: `Signed in as ${p.name}`, checking: 'Checking who is signed in', unknown: 'Who is signed in could not be checked' }[p.state] || ''; return { shown: !!title, on: p.state === 'signed', title }; }
   const b = x.$('.bar .ims'); return { shown: (await b.filter({ visible: true }).count()) > 0, on: (await x.$('.bar .ims.on').count()) > 0, title: (await b.getAttribute('title')) || '' }; };
 const whoShown = (x) => who(x).then((p) => p.shown); const whoOn = (x) => who(x).then((p) => p.on);
+// A card that asks the API for a picture: the picture's failure is what makes the overlay check who is signed in. Today's column draws an
+// older redesign run's entry with its thumbnail. With E2E_UI=next the card draws no older redesign run (docs/NEXT.md, "The card and the
+// panel"): the picture an entry has in the new card is the one an add-on's entry hook draws, so the step adds an add-on with that hook,
+// opens the panel and the card (a card asks for its pictures only when it is open), and reads that the picture is drawn there. The
+// address is the same either way (the API's own, /api/card-thumb.png), so the failure and the check that follows are the same
+const pictureCard = async (x, tid, eid) => {
+  await x.page.evaluate(({ tid, eid, next, src }) => {
+    const s = window.__stardustLive.state; s.comments = true;
+    if (next) window.Stardust.use({ name: 'forwarded-picture', setup: () => ({ entry: (t, e) => (e.smokePicture ? `<div class="smoke-pic"><img data-src="${e.smokePicture}" alt=""></div>` : null) }) });
+    const entry = next ? { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), smokePicture: src } : { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } };
+    s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(), entries: [entry] }); window.__forwardedKit.render();
+  }, { tid, eid, next: NEXT, src: `${PREFIX}/api/card-thumb.png` });
+  if (!NEXT) return;
+  if (!(await x.page.evaluate(() => window.__slNext.panel().open))) await x.$('.nx-bar [data-n="changes"]').click();
+  await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open .smoke-pic img').waitFor({ state: 'attached', timeout: 3000 });
+};
 // (a press on the person: today the button itself; with E2E_UI=next the mark's menu, and its "Try again" where the check failed)
 const whoPress = async (x) => { if (!(await nxBar(x))) { await x.$('.bar .ims').click(); return; } await x.$('.nx-bar [data-n="mark"]').click(); await x.$('.menu').waitFor({ timeout: 3000 }); const again = x.$('.menu [data-a="who"]'); if (await again.count()) await again.click(); };
 const menuOpen = async (x) => { await x.$((await nxBar(x)) ? '.nx-bar [data-n="mark"]' : '.bar .more').click(); };
@@ -483,8 +499,7 @@ try {
 
   const knownCheck = holding('auth/me', 2);
   await step('a known person stays shown while a later auth check is pending', { kind: 'addon', me: ['person', 'person'], hold: knownCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_known_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_known_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
+    await settle(x); await pictureCard(x, 't_known_check', 'e_known_check');
     await knownCheck.here; const person = await who(x); if (!person.on || !/Signed in as/.test(person.title)) fail(`the pending check changed the known person to ${JSON.stringify(person.title)}`);
     knownCheck.release(); await knownCheck.done; await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'the later person answer');
   });
@@ -492,8 +507,7 @@ try {
   const hiddenCheck = holding('auth/me', 2);
   await step('a person hidden by auth me 404 stays hidden through a later failed check', { kind: 'addon', me: [404, 503], hold: hiddenCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
     await settle(x); if (await whoShown(x)) fail('the first 404 did not hide the person');
-    await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_hidden_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_hidden_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
+    await pictureCard(x, 't_hidden_check', 'e_hidden_check');
     await hiddenCheck.here; if (await whoShown(x)) fail('the pending check showed the hidden person');
     hiddenCheck.release(); await hiddenCheck.done; await turn(x); if (await whoShown(x)) fail('the failed check showed the hidden person');
   });
@@ -830,8 +844,7 @@ try {
   });
 
   await step('an API image auth probe 404 hides the person', { kind: 'addon', me: ['person', 404], assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image404', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image404', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
+    await settle(x); await pictureCard(x, 't_image404', 'e_image404');
     await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the failed image'); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the person to hide after auth/me 404');
   });
 

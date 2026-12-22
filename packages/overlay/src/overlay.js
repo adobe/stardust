@@ -892,7 +892,7 @@
 
   // a new comment with nothing in it goes when the designer moves on; one with words or attachments waiting stays, and one whose Edit panel is open
   const typedIn = (t) => cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.value.trim() || '';
-  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid)); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
+  const dropDrafts = () => { const n = S.threads.length; S.threads = S.threads.filter((t) => !(t.draft && !t.entries.length && !typedIn(t) && !(S.attach[t.id] || []).length && t.id !== S.edit?.tid && !(NEXT && nxDraftKept(t)))); if (S.open && !S.threads.some((t) => t.id === S.open)) S.open = null; S.exp.forEach((id) => { if (!S.threads.some((t) => t.id === id)) S.exp.delete(id); }); return n !== S.threads.length; };
   const firstDone = () => { if (!bar.classList.contains('named')) return; bar.classList.remove('named'); bar.parentNode.querySelector('.first')?.remove(); try { localStorage.setItem('sl:seen', '1'); } catch {} };
   async function newThread(el, offset) { firstDone(); S.wasOpen = { id: S.open, at: Date.now() }; if (!S.comments && !S.select) setCm('select', true); dropDrafts(); await takeBg(); const t = { id: `tmp_${Date.now()}`, selector: selectorFor(el), offset, label: partName(el).text, kind: 'designer', entries: [], createdAt: new Date().toISOString(), draft: true }; S.threads.push(t); S.round = new Set([t.id]); S.exp.add(t.id); S.open = t.id; t._grow = true; fsugLoad(t); render(); if (PH()) showTarget(t); cardNodes.get(t.id)?.el.querySelector('.reply textarea')?.focus({ preventScroll: PH() }); }
 
@@ -8483,6 +8483,8 @@ ${FD_CSS}
   // sent from a part: the part becomes a comment and the words its first request. It waits while a file is still being read. A
   // comment that could not be saved keeps the words: nxAskBack
   async function nxAskGo() { const v = XR.card?._nx?.ta.value.trim(); const refs = [...(S.attach[XC.id] || [])]; if ((!v && !refs.length) || !XR.level?.el) return; if (nxAskReading(refs)) { nxAskNote('The files are still being read.', { wait: true }); return; }
+    /* (next-02b-card: the part's card works: the request waits, as one typed in the panel does) */
+    if (NX.ask.has && S.working[NX.ask.has.id] && S.threads.includes(NX.ask.has)) return nxAskWaits(v, refs);
     const t = NX.ask.has ? nxAskHas(true) : await nxAskThread(); if (!t) return; nxPanelOpen('sent'); track('nx-ask', { at: 'part', sent: true, files: refs.length, form: null }); try { await reply(t, v, refs); } finally { nxAskBack(t, v, refs); } }
   // A comment that could not be saved keeps the words (the toast says why). Sent from a part or in a card they leave the ask at once;
   // when the comment is still a draft with no request of the person's once reply is back, they are in the ask of its card again, with
@@ -8580,6 +8582,8 @@ ${FD_CSS}
     NX.more = null;
     NX.confirm = null;
     Q.menu = false;
+    /* (the list by day is left: opened again, the panel shows its cards) */
+    Q.day = false;
     dropDrafts();
     render();
     nxPanelFit();
@@ -8919,6 +8923,8 @@ ${FD_CSS}
   }
   // an own card closed by its cross: what it held goes with it
   function nxOwnDrop(t) {
+    /* (a question that waits in it: the words of its request go back to the ask with no card) */
+    nxQuestionBack(t.id);
     if (NX.q[t.id]) xrQuestionClose();
     for (const m of [NX.q, NX.held, NX.said, NX.told, NX.fail, NX.live]) delete m[t.id];
     t.entries = [];
@@ -9358,7 +9364,7 @@ ${FD_CSS}
     const undoB = undo ? `<button type="button" class="nx-btn sm nx-undo" data-nx="undo">${NX_UNDO}${A.off || nxRedoable(t) ? 'Redo' : 'Undo'}</button>` : '';
     // the last piece of the head: a comment's card has the small "more" (Done with this, Delete); a card of the overlay's own has a cross
     const opened = NX.more === t.id;
-    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
+    const menu = opened ? `<div class="nx-menu" role="menu"><button type="button" role="menuitem" data-nx="done"${t.draft || nxDoneOff(t) ? ' disabled' : ''}>Done with this</button><button type="button" role="menuitem" data-nx="delete">Delete</button></div>` : '';
     const more = t.own
       ? `<button type="button" class="nx-ic nx-card-x" data-nx="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>`
       : `<button type="button" class="nx-ic nx-more${opened ? ' on' : ''}" data-nx="more" aria-label="More" aria-haspopup="menu" aria-expanded="${opened}">${bdSvg('more')}</button>${menu}`;
@@ -9379,6 +9385,8 @@ ${FD_CSS}
     if (!t || isDock(t)) return false;
     NX.more = null;
     NX.confirm = null;
+    /* (the list by day gives way to the card that opens) */
+    NX.panel.day = false;
     if (t.own) {
       /* (a card of the overlay's own: no comment is open then, and no part is selected) */
       S.exp.clear();
@@ -9443,6 +9451,20 @@ ${FD_CSS}
     ckHide();
     reply(t, `Fix what the check found: ${f}`);
   }
+  // the cursor put on a button of a card, after a press that took the pressed button away (it would fall to the page)
+  function nxCursor(t, what) {
+    const b = cardNodes.get(t.id)?.el.querySelector(`[data-nx="${what}"]`);
+    if (b) b.focus({ preventScroll: true });
+    return !!b;
+  }
+  // the cursor put on an open card itself (after a row of the list by day opened it): Tab goes on to its buttons
+  function nxCursorCard(t) {
+    const c = cardNodes.get(t.id)?.el;
+    if (!c?.classList.contains('open')) return false;
+    c.tabIndex = -1;
+    c.focus({ preventScroll: true });
+    return true;
+  }
   // a button of a card, or of the report at a part
   function nxCardAct(t, what, b = null) {
     if (what !== 'more' && NX.more) NX.more = null;
@@ -9468,12 +9490,18 @@ ${FD_CSS}
     else if (what === 'delete') {
       NX.confirm = t.id;
       render();
+      /* (the pressed button went with the menu: the cursor is on Cancel) */
+      nxCursor(t, 'cancel');
     } else if (what === 'cancel') {
       NX.confirm = null;
       render();
+      /* (and back on "more", where Delete was reached from) */
+      nxCursor(t, 'more');
     } else if (what === 'yes') {
       NX.confirm = null;
       if (NX.cmp === t.id) nxCompareEnd();
+      /* (a question that waits in the card goes with it: the person said Delete) */
+      if (NX.q[t.id]) xrQuestionClose();
       track('card', { deleted: true });
       deleteThread(t);
     } else if (what === 'drop') nxOwnDrop(t);
@@ -9621,6 +9649,8 @@ ${FD_CSS}
       if (t.resolved) return;
       Q.day = false;
       nxOpen(t);
+      /* (the row is gone: the cursor is on the card it opened) */
+      nxCursorCard(t);
     };
     Q.days.onclick = dayRow;
     Q.days.onkeydown = (e) => {
@@ -9834,9 +9864,15 @@ ${FD_CSS}
     const taste = !real && !from && !anchor;
     if (taste && !NX.panel.open) {
       NX.taste = { q, pick };
+      /* (not seen yet: the mark memAsk set for this tab is taken off, so that the question comes again when the page is loaded
+         again before the panel was opened; nxTasteAsk sets it once the question is shown) */
+      nxTasteMark(q, false);
       return;
     }
     nxAskAsked(anchor);
+    /* (a question that waits in another card gives way to this one: the words of its request go back to the ask of its card) */
+    const gave = Object.keys(NX.q).filter((k) => k !== (real ? real.id : taste ? 'taste' : 'page'));
+    gave.forEach((k) => nxQuestionBack(k));
     xrQuestionClose();
     const t = real || nxOwn(taste ? 'taste' : 'page');
     const key = t.id;
@@ -9847,6 +9883,7 @@ ${FD_CSS}
     NX.q[key] = mine;
     delete NX.fail[key];
     XR.q = {
+      key,
       remove: () => {
         if (NX.q[key] === mine) delete NX.q[key];
         nxOwnTidy();
@@ -9889,7 +9926,63 @@ ${FD_CSS}
     track('ask', { skipped: Q.q.key });
     xrQuestionClose();
     if (!t.own && Q.refs.length && !(S.attach[t.id] || []).length) S.attach[t.id] = [...Q.refs];
+    /* (an ask that already holds other words keeps them: the request's words go after them, nxWordsKeep) */
+    nxWordsKeep(t, Q.words);
     nxAskPut(t, Q.words);
+  }
+  // A comment's first request is the one a question is asked for, so the comment is still a draft with nothing in it while its
+  // question waits: it is kept all the same (dropDrafts' seam), with the question and the request's words in its card, whatever
+  // folds the card, closes the panel or chooses another part; and while the answer just given is on its way (NX.held)
+  function nxDraftKept(t) {
+    return !!NX.q[t.id] || !!NX.held[t.id];
+  }
+  // The words of a request that was not sent on are kept where the person can send them again: in the ask of its card (the card's
+  // own field), or in the ask with no card when the card is gone or is the overlay's own; after what is typed there already, on
+  // a line of their own. Its files go back with them
+  function nxWordsKeep(t, words, refs = []) {
+    const A = NX.ask;
+    const text = String(words || '').trim();
+    const mine = !!t && !t.own && S.threads.includes(t);
+    const box = mine ? cardNodes.get(t.id)?.el.querySelector('.reply textarea') : null;
+    const to = box ? t.id : XB.id;
+    if (refs.length && !(S.attach[to] || []).length) S.attach[to] = [...refs];
+    if (!text) return;
+    const had = (box ? box.value : A.typed.bar).trim();
+    if (had.includes(text)) return;
+    const all = had ? `${had}\n${text}` : text;
+    if (box) {
+      box.value = all;
+      return;
+    }
+    A.typed.bar = all;
+    const x = A.el?._nx;
+    if (A.at !== 'bar' || !x || x.ta.readOnly || x.ta.value === all) return;
+    x.ta.value = all;
+    x.grow();
+    x.draw();
+  }
+  // a question closed with no answer and no Skip (another question took its place, its card was closed, its comment is gone): the
+  // words of its request are kept (nxWordsKeep). True when there was one
+  function nxQuestionBack(key) {
+    const Q = NX.q[key];
+    if (!Q) return false;
+    nxWordsKeep(S.threads.find((t) => t.id === key) || null, Q.words, Q.refs);
+    return true;
+  }
+  // at every draw: a question whose comment is gone from under it (deleted from elsewhere, the page's comments read again) is
+  // closed, so that nothing waits unseen and holds the taste question and the first-time card back; its words are in the ask with
+  // no card. (Not through xrQuestionClose: its remove() draws, and this runs inside a draw)
+  function nxQuestionGone() {
+    for (const key of Object.keys(NX.q)) {
+      if (key === 'page' || key === 'taste' || S.threads.some((t) => t.id === key)) continue;
+      nxQuestionBack(key);
+      delete NX.q[key];
+      delete NX.held[key];
+      if (XR.q?.key !== key) continue;
+      XR.q = null;
+      XR.qPick = null;
+      nxAskTick();
+    }
   }
   // words put in the ask of a card (its own field, which the panel's foot reads), or in the ask with no card, when it is empty;
   // the cursor goes there
@@ -9959,8 +10052,14 @@ ${FD_CSS}
   }
   // Done with this: the card leaves the list (thread/resolve, after what is live in another tool is kept, as today's Resolve); its
   // changes stay on the page and its part wears no number. The list by day keeps it, with "Bring back"
+  // "Done with this" is off while the card works or has requests waiting: what is on its way would land on a card nobody sees
+  function nxDoneOff(t) {
+    return !!S.working[t.id] || !!(NX.wait[t.id] || []).length;
+  }
   async function nxDone(t, on = true) {
     if (!t || t.own || t.draft) return false;
+    /* (nor in the moment between a waiting request taken off the list and its work begun: NX.drain) */
+    if (on && (nxDoneOff(t) || NX.drain.has(t.id))) return false;
     if (NX.cmp === t.id) nxCompareEnd();
     await keepLive(t.id);
     if (forwardedOut) return false;
@@ -9988,6 +10087,17 @@ ${FD_CSS}
     render();
     return true;
   }
+  // A request sent from the ask at a part whose card works (the panel closed meanwhile, the part chosen again) waits as well: the
+  // card takes it (nxAskHas), the panel opens since a request was sent, and the card is the open one, with the request over the ask
+  function nxAskWaits(text, refs = []) {
+    const t = nxAskHas(true);
+    if (!t) return false;
+    delete S.attach[t.id];
+    delete S.strip[t.id];
+    nxPanelOpen('sent');
+    nxOpen(t);
+    return nxWaitAdd(t, text, refs);
+  }
   // The first request that waits for a card is sent, once nothing is at work on the card; the next when that one ends. They stay
   // waiting while the card holds a failure or a question: the person settles that first
   function nxDrain(t) {
@@ -9998,6 +10108,8 @@ ${FD_CSS}
       return false;
     }
     if (S.working[t.id] || NX.drain.has(t.id) || nxBusy(t) || NX.q[t.id] || nxFailOf(t)) return false;
+    /* (a card that is done with, from elsewhere: its requests stay waiting until it is brought back) */
+    if (t.resolved) return false;
     const w = list.shift();
     if (!list.length) delete NX.wait[t.id];
     NX.drain.add(t.id);
@@ -10471,7 +10583,17 @@ ${FD_CSS}
   // render's part: today's column is emptied, the list, the panel and the marks are drawn, then what render does after its cards
   // (the handles, the reach's outline, the add-ons' marks), and last what the other pieces add to every draw (the seam "drawn")
   // the taste question joins the list (from the draw: the state only, the draw in hand shows it)
+  // the mark that says a taste question was asked in this tab (memAsk's own, sl:tq:<key>): off while the question is kept unseen
+  function nxTasteMark(q, on) {
+    try {
+      if (on) sessionStorage.setItem(`sl:tq:${q.key}`, '1');
+      else sessionStorage.removeItem(`sl:tq:${q.key}`);
+    } catch {
+      /* (no storage: the question is asked once for each page view, as today) */
+    }
+  }
   function nxTasteAsk({ q, pick }) {
+    nxTasteMark(q, true);
     const t = nxOwn('taste');
     const mine = { q, at: Date.now(), words: '', refs: [] };
     NX.q.taste = mine;
@@ -10508,6 +10630,8 @@ ${FD_CSS}
     if (NX.ownOpen && (!NX.own[NX.ownOpen] || (S.open && S.exp.has(S.open)))) NX.ownOpen = null;
     if (NX.more && !nxIsOpen(S.threads.find((t) => t.id === NX.more))) NX.more = null;
     if (NX.confirm && !nxIsOpen(S.threads.find((t) => t.id === NX.confirm))) NX.confirm = null;
+    // a question whose comment is gone is closed, its words in the ask with no card
+    nxQuestionGone();
     // the taste question, kept until the panel is open and no other question waits
     if (NX.taste && NX.panel.open && !XR.q) {
       const held = NX.taste;
@@ -10562,6 +10686,8 @@ ${FD_CSS}
       delete NX.fail[t.id];
       delete NX.held[t.id];
       delete NX.told[t.id];
+      /* (a question that still waits in the card: another request was sent in its place, as words typed that answer nothing) */
+      if (NX.q[t.id]) xrQuestionClose();
       clearTimeout(NX.live[t.id]?.timer);
       delete NX.live[t.id];
       NX.more = null;
@@ -10569,6 +10695,8 @@ ${FD_CSS}
       NX.work[t.id] = { steps: [], t0: Date.now() };
       /* (the docked conversation is never in the panel: its request does not open it; nor does a request that waited, sent now
          by itself: the person sent it earlier, and may have closed the panel since) */
+      /* (the list by day gives way to the card that works; not for a request that waited, sent by itself) */
+      if (!opts?.review && !opts?.waited && !isDock(t)) NX.panel.day = false;
       if (!opts?.review && !opts?.waited && !isDock(t)) nxPanelOpen('sent');
     });
     // reply, a question about to be asked for a comment's first request: the question is drawn in that comment's card, with the
@@ -10629,11 +10757,14 @@ ${FD_CSS}
         /* (a list of the ask closed by this same key, by the listener before this one: nothing more closes) */
         if (e.defaultPrevented) return;
         if (NX.panel.menu || NX.more || NX.confirm) {
+          const asked = NX.confirm ? S.threads.find((t) => t.id === NX.confirm) : null;
           NX.panel.menu = false;
           NX.more = null;
           NX.confirm = null;
           took();
           render();
+          /* (Delete's question closed under the cursor: the cursor is back on "more") */
+          if (asked && !root.activeElement) nxCursor(asked, 'more');
         } else if (NX.ownOpen && NX.panel.open && !XR.card) {
           took();
           nxFold(NX.own[NX.ownOpen]);
