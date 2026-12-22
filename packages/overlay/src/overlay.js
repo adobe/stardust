@@ -15445,13 +15445,21 @@ ${FD_CSS}
   async function nxSysRun(id, words, at, L, snap, before) {
     const Y = NX.sys;
     const body = at ? { on: at } : {};
-    let r = await api('design/draft/ask', { id, text: words, ...body }).catch((e) => ({ error: String(e?.message || e) }));
+    /* (the seam 'sys:body': a later piece adds fields to the request's first call, for an answer of its own shape) */
+    const more = nxSeam('sys:body', words, at) || {};
+    let r = await api('design/draft/ask', { id, text: words, ...body, ...more }).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || CV.system !== id) return null;
     if (!r || r.error) {
       nxSysAsked({ text: words, on: at, failed: r?.error || 'no answer' });
       return r || { error: 'no answer' };
     }
     if (!r.changed) {
+      /* (the seam 'sys:answer': an answer that changed nothing and is another piece's to tell; what the part answers is the request's answer) */
+      const told = nxSeam('sys:answer', r, words, at, L);
+      if (told !== undefined) {
+        Y.live = null;
+        return told;
+      }
       nxSysAsked({ text: words, on: at, say: r.say || 'Nothing changed.' });
       return r;
     }

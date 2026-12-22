@@ -133,6 +133,12 @@ export default async function systemCards({ browser, step, before, watch, up, AP
       if (await p.locator('.sl-fd .last').count()) throw new Error('"The last change" is drawn on the system\'s card');
       const seen = await toasts(p);
       await pick(p);
+      // (the ask is put under the item by the loop that follows elements, at the next frame)
+      await p.waitForFunction(() => {
+        const ask = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-ask[data-at="part"]')?.getBoundingClientRect();
+        const it = document.querySelector('.sl-fd [data-fd="colours:0"]')?.getBoundingClientRect();
+        return !!ask && !!it && Math.abs(ask.top - it.bottom - 10) <= 2;
+      }, null, { timeout: T(5) }).catch(() => {});
       const at = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;
         const ask = r.querySelector('.nx-ask[data-at="part"]');
