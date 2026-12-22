@@ -36,7 +36,7 @@ import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, i
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
 import { readInput, decide, WHERE, toolsOf, foundPart, whichPart, POINT_SAYS } from './intake.mjs';
 import { moveOf, moveSays, MAX_MOVES } from './moves.mjs';
-import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf } from './define.mjs';
+import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf, siteFindingsId, siteActionsOf, siteSplitOf, siteRunsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
@@ -48,7 +48,7 @@ import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, win
 import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
-import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
+import { rolesOf, EVIDENCE_SYSTEM, SITE_EVIDENCE, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
 import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
@@ -386,6 +386,8 @@ async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') r
   const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
   let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
   return { types, blocks, notDrawn: int(raw.notDrawn), pages: known.length ? new Set(known.flatMap((t) => t.pages)).size : int(raw.pages), whole: sitePages(rec, idx).whole }; }
+// a site's name for what is kept for it as a whole (its findings: define.mjs siteFindingsId): <org>/<site> on Edge Delivery, else its host
+const siteNameOf = (url) => { const e = edsOf(url || ''); if (e) return `${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
 async function siteRecord(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
   return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null)) || null; }
@@ -1675,6 +1677,21 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // into the page itself and what becomes a variant, for the ones ticked (forced: a side the person chose). define/do: the ticked ones
   // kept as chosen intents (in the person's words), and the runs they start: one changed page, the variants, the block fixes
   if (route === 'define/actions' || route === 'define/split' || route === 'define/do') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
+    // At the site's reach ({ site: true }: the new interface's signals on the site, NEXT.md step 9): the findings kept for the site as a
+    // whole (site:<org/site>), each a suggested action that goes where it is about: the design system, one block on every page, or one
+    // page. No audience, no side to choose. define/do keeps the ticked ones as chosen intents of the site and answers the runs: one
+    // request on the design system (output design-system), a block fix for each block, a changed page for each page named.
+    if (body.site === true) { const sn = siteNameOf(url); if (!sn) return err('This page is not on a site Stardust knows.'); const sid = siteFindingsId(sn);
+      const [findings, intents] = await Promise.all([mem.findings(sid).catch(() => []), mem.intents(sid).catch(() => [])]); const actions = siteActionsOf(findings, { sid, intents });
+      if (route === 'define/actions') return ok({ site: sn, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(findings) });
+      const byId = new Map(actions.map((a) => [a.id, a])); const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = plainWords(clip(t.says, 600), 600); return { ...a, says: says || a.does }; });
+      const split = siteSplitOf(ticked); if (route === 'define/split') return ok({ split }); if (!ticked.length) return err('Tick what to do first.');
+      const have = new Set(findings.map((f) => f.id)); const kept = [];
+      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12);
+        const it = intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests: r, source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+        if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(sid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+        await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
+      return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
     const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
@@ -1959,13 +1976,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
     const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
     const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
-    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: 'Read these attachments into findings.' }] }] });
+    // (site: true: the files were attached on the site, at its reach. The same instructions, with a few lines more in the message: a
+    // finding is then the site's, kept under site:<org/site> in place of the last files' there, never under this page)
+    const sn = body.site === true ? siteNameOf(url) : ''; if (body.site === true && !sn) return err('This page is not on a site Stardust knows.');
+    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: sn ? `Read these attachments into findings.\n\n${SITE_EVIDENCE}` : 'Read these attachments into findings.' }] }] });
       text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); } catch (e) { return err(`The files could not be read: ${clip(e?.message || e, 160)}`, 502); }
-    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, { at: now(), page: path });
-    await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
+    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, sn ? { at: now(), site: sn } : { at: now(), page: path });
+    await memoryFor(ctx).saveFindings(sn ? siteFindingsId(sn) : page.id, { site: siteOf(url, ctx.profiles), replace: sn ? ['attachment', 'audit'] : ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
     return ok({ findings: list.map((f) => ({ id: f.id, kind: f.kind, says: f.says, strength: f.strength, quote: f.quote, file: f.source.id })), picked: picksOf(list) }); }
-  // the page's findings as the person's memory keeps them (a run's brief reads them), for the card
-  if (route === 'findings') { const bad = needPage(); if (bad) return bad; return ok({ findings: findingsCard(await memoryFor(ctx).findings(page.id).catch(() => [])) }); }
+  // the page's findings as the person's memory keeps them (a run's brief reads them), for the card; { site: true }: the site's
+  if (route === 'findings') { const bad = needPage(); if (bad) return bad; const sn = body.site === true ? siteNameOf(url) : ''; if (body.site === true && !sn) return err('This page is not on a site Stardust knows.');
+    return ok({ findings: findingsCard(await memoryFor(ctx).findings(sn ? siteFindingsId(sn) : page.id).catch(() => [])) }); }
   // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
   if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
     await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
