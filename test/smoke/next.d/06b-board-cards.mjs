@@ -133,13 +133,11 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await panelOn(p);
       g = await seen(p);
       if (!g.panel || g.panel.top !== 58 || g.under.length || g.out.length || !g.fit || g.pct < 18) throw new Error(`with the conversation open: ${j(g)}`);
-      // both panels: the left one (Usage data, until step 7) and the conversation
-      await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
-      await p.waitForTimeout(500);
-      g = await seen(p);
-      if (g.under.length || g.out.length || !g.fit || g.pct < 18) throw new Error(`with both panels open: ${j(g)}`);
+      // (there is no panel at the left any more: since the signals on boards a page's board builds no Usage data panel, and
+      // its button in the top bar is not drawn. next.d/07c-signals-boards.mjs holds Fit beside the signals, 640 px wide)
+      const left = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav'), button: document.querySelector('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)')?.getClientRects().length || 0 }));
+      if (left.nav || left.button) throw new Error(`a page's board has a panel at the left: ${j(left)}`);
       // a board too wide for the room stops at 18%, its first frames in sight
-      await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
       await board(p, '/blocks?sl-variants', 5);
       await panelOn(p);
       await p.locator('.sl-cv-bar .zoom [data-zoom="fit"]').click();

@@ -387,8 +387,9 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       for (let round = 1; round <= 5; round += 1) {
         await p.keyboard.press('b');
         await settled(p, 'board', `round ${round}: out`);
-        // the board's panel open (the usage data; the run panel is not made since the boards' conversation: a run is told in its
-        // card, in Stardust's own host), a frame selected so that its tools are in the body, and its menu
+        // neither of today's two panels is made on a page's board (the run is told in its card since the boards' conversation,
+        // the usage data is the signals' since the signals on boards, both in Stardust's own host); a frame selected so that
+        // its tools are in the body, and its menu
         await p.evaluate(() => {
           for (const q of ['.sl-cv-nav', '.sl-cv-props']) document.querySelector(q)?.classList.remove('shut');
           window.__slBoard.select('variant:/blocks/variants/set-aaaaa1/short');
@@ -397,7 +398,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         await p.locator('.sl-bd-tools button[data-t="more"]').click().catch(() => {});
         await p.waitForTimeout(150);
         const open2 = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav:not(.shut)'), props: !!document.querySelector('.sl-cv-props:not(.shut)'), tools: !!document.querySelector('.sl-bd-tools'), body: document.body.children.length }));
-        if (!open2.nav || open2.props || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
+        if (open2.nav || open2.props || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
         await p.keyboard.press('Escape');
         await p.keyboard.press('b');
         await settled(p, 'full', `round ${round}: in`);
