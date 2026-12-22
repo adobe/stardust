@@ -239,7 +239,7 @@ export default async function directions({ browser, step, before, watch, up, API
       // (a direction whose name a design already has is named "name 2")
       const names = (await drafts()).map((x) => x.name);
       if (c.stop !== 'person' || c.rows.map((r) => r.state).join() !== 'made,made,idle' || (await drafts()).length !== before4 + 2 || !names.includes('Warm paper 2') || !names.includes('Quiet ink 2') || new Set(names).size !== names.length) throw new Error(`after Stop: ${j({ stop: c.stop, rows: c.rows.map((r) => r.state), names })}`);
-      if (!c.text.includes('Its design is named “Warm paper 2”: another design has this name.') || c.rows[0].as !== 'Warm paper 2') throw new Error(`a direction whose name is taken: ${c.text}`);
+      if (!c.text.includes('Its design is named “Warm paper 2”.') || c.rows[0].as !== 'Warm paper 2') throw new Error(`a direction whose name is taken: ${c.text}`);
       const told = 'Stopped. 2 of 3 designs were made. Not made: “Bright signal”.';
       if (c.text.indexOf(told) < 0 || c.text.indexOf(told) > c.text.indexOf('Three directions for the whole site') || !c.text.includes('“Make the one not made” uses up to 3 of your requests to Stardust this hour') || c.buttons.map((b) => `${b.words}${b.filled ? '*' : ''}`).join('|') !== 'Make the one not made*') throw new Error(`the card after Stop: ${j({ text: c.text, buttons: c.buttons })}`);
       await shot(p, '4-stopped');

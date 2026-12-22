@@ -24168,7 +24168,7 @@ ${FD_CSS}
   const nxDirCount = (k) => (NX_COUNT[k] || String(k)).toLowerCase();
   function nxDirRowHtml(r) {
     const ic = r.state === 'made' ? bdSvg('check') : r.state === 'now' ? '<i class="nx-spin" aria-hidden="true"></i>' : r.state === 'failed' || r.state === 'unknown' ? bdSvg('alert') : '';
-    const said = r.state === 'now' ? r.step || 'Being made…' : r.state === 'failed' ? `Not made: ${r.why || 'no answer'}` : r.state === 'unknown' ? 'It was being made when the page was loaded again. See whether it is among the designs.' : r.state === 'wait' ? 'Waiting' : r.state === 'made' && r.as && r.as !== r.name ? `Its design is named “${r.as}”: another design has this name.` : '';
+    const said = r.state === 'now' ? r.step || 'Being made…' : r.state === 'failed' ? `Not made: ${r.why || 'no answer'}` : r.state === 'unknown' ? 'It was being made when the page was loaded again. See whether it is among the designs.' : r.state === 'wait' ? 'Waiting' : r.state === 'made' && r.as && r.as !== r.name ? `Its design is named “${r.as}”.` : '';
     return `<li class="nx-dir-row ${r.state}"><span class="nx-dir-ic">${ic}</span><span class="nx-dir-what"><b>${esc(r.name)}</b>${r.line ? `<span>${esc(r.line)}</span>` : ''}${said ? `<em>${esc(said)}</em>` : ''}</span></li>`;
   }
   // The first lines of a card that is done: what was made, and what was not, by name, with why the run ended
@@ -24371,20 +24371,26 @@ ${FD_CSS}
       r = ch;
     }
     if (own) {
-      const named = await api('design/draft/rename', { id, name: row.name }).catch(() => null);
-      const k = (K.drafts || []).find((y) => y.id === id);
-      if (named?.draft && k) k.name = named.draft.name;
-      if (named?.draft && sysDraft() === id && RP.d) RP.d = { ...RP.d, name: named.draft.name };
+      /* (the draft takes the direction's name, unless someone named it since the press: then it keeps that name) */
+      const now = String(r.draft?.name || '');
+      if (run.baseName && now && now !== run.baseName) row.as = nxDirOne(now, 40);
+      else {
+        const named = await api('design/draft/rename', { id, name: row.name }).catch(() => null);
+        const k = (K.drafts || []).find((y) => y.id === id);
+        if (named?.draft && k) k.name = named.draft.name;
+        if (named?.draft && sysDraft() === id && RP.d) RP.d = { ...RP.d, name: named.draft.name };
+        if (!named?.draft) row.as = nxDirOne(now, 40);
+      }
     }
     row.state = 'made';
     row.step = '';
   }
   // The run: the directions not made yet, two at a time (the one made in the request's own draft last, alone: the copies
   // are made of that draft as it was). Stop, a refusal and a board that was left start no other; what is under way ends
-  async function nxDirRun(c, rows) {
+  async function nxDirRun(c, rows, baseName = '') {
     const D = NX.dir;
     const Y = NX.sys;
-    const run = { card: c, stop: null, dead: false, gen: nxSt().gen };
+    const run = { card: c, stop: null, dead: false, gen: nxSt().gen, baseName };
     D.run = run;
     Y.busy = true;
     c.state = 'run';
@@ -24416,7 +24422,7 @@ ${FD_CSS}
         if (r.state === 'wait') r.state = 'idle';
         else if (r.state === 'now') {
           r.state = 'failed';
-          r.why = r.why || 'The site was left while it was being made.';
+          r.why = r.why || (run.gen !== nxSt().gen ? 'The site was left while it was being made.' : 'It did not end.');
         }
       }
       c.state = 'done';
@@ -24450,6 +24456,7 @@ ${FD_CSS}
     if (!rows.length || !CV.on || !CV.system || !nxSt().eds) return false;
     delete D.note[c.id];
     D.going = true;
+    let baseName = '';
     try {
       const K = nxSt();
       const gen = K.gen;
@@ -24472,11 +24479,12 @@ ${FD_CSS}
         say(`“${nxRdShown(base.name)}” changed since Stardust answered: it is at version ${base.version}. The designs would be made from it as it is now. Look, then press again.`);
         return false;
       }
+      baseName = base.name;
       nxDesignsView(true);
     } finally {
       D.going = false;
     }
-    nxDirRun(c, rows).catch((er) => console.warn('[stardust live] the directions', er));
+    nxDirRun(c, rows, baseName).catch((er) => console.warn('[stardust live] the directions', er));
     return true;
   }
   function nxDirPress(c, b, e) {

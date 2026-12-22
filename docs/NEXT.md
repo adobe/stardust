@@ -2109,7 +2109,7 @@ a reload, a move, a late answer or a click made by code start nothing. The press
 request was sent to must be there, at the version it had when Stardust answered; else nothing starts and the card says why
 (“… changed since Stardust answered: it is at version 4. The designs would be made from it as it is now. Look, then press
 again.”). Then the Redesign view comes up (in place) and each direction is made with the calls that exist, two at a time:
-`design/draft/new { name, from }` (no model; a name another design has becomes “name 2”, and the row says so), then
+`design/draft/new { name, from }` (no model; a name another design has becomes “name 2”, and the row says “Its design is named “name 2”.”), then
 `design/draft/ask { id, text: brief, on: { design: true } }`, never with `open`, then the measure as a request's (what the
 design's own frame drew before and after, sent back twice at most with the request's version). When the request started its
 own draft (the site as found), the first direction is made in that draft, last and alone, after the copies were made of it as
