@@ -117,7 +117,8 @@ export const LINE_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 // window.__SL_PAGE_URL set to its address on ACME_SITE is, for the server, a page of the site acme/shop. Each page is served as the site
 // serves it once decorated and, at <path>.plain.html, as authored (so the site's map can be read); one stylesheet with custom
 // properties, a shared button with two kinds, a link that reads badly on its ground, and a media query; a query index of four rows, three
-// of them with a template (home, product, product). What the server itself asks of ACME_SITE is answered here (the fetch at the foot of
+// of them with a template (home, product, product); a navigation and a footer that link to pages the index names and to no other, so
+// that a read which looks at them (site/read with keep) can call the map whole. What the server itself asks of ACME_SITE is answered here (the fetch at the foot of
 // this file): nothing leaves this machine. The site has no design folder: one is uploaded by the step that needs it
 export const ACME_SITE = 'https://main--shop--acme.aem.page';
 const ACME_PARTS = { hero: '<h1>A kettle that sings</h1><p>Water, boiled well.</p><p><a class="button" href="/acme/products/kettle">See the kettle</a></p>',
@@ -136,12 +137,13 @@ h2{font-size:28px;font-weight:600}
 main .section{padding:40px 24px}
 .cards{display:grid;gap:16px;box-shadow:0 1px 3px rgba(20,26,51,.2);border-top:1px solid #dde0ea}
 @media (min-width: 900px){main .section{padding:64px 32px}.cards{gap:24px}}
-`, '/acme-site/blocks/hero/hero.css': '.hero{padding:48px;background:#141a33;color:#ffffff}', '/acme-site/blocks/quote/quote.css': '.quote{font-style:italic;font-size:22px}',
+`, '/acme-site/nav.plain.html': '<div><ul><li><a href="/acme/home">Home</a></li><li><a href="/acme/products/kettle">The kettle</a></li><li><a href="/acme/products/teapot">The teapot</a></li></ul></div>',
+  '/acme-site/footer.plain.html': '<div><p><a href="/acme/about">About Acme</a></p></div>', '/acme-site/blocks/hero/hero.css': '.hero{padding:48px;background:#141a33;color:#ffffff}', '/acme-site/blocks/quote/quote.css': '.quote{font-style:italic;font-size:22px}',
   '/acme-site/query-index.json': JSON.stringify({ total: 4, offset: 0, limit: 500, data: Object.entries(ACME_PAGES).map(([path, p]) => ({ path, title: p.title, template: p.template })) }) };
 const acme = (res, url) => { const plain = url.pathname.endsWith('.plain.html'); const p = ACME_PAGES[url.pathname.replace(/\.plain\.html$/, '')];
   if (p) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(plain ? acmePlain(p) : acmePage(p)); return true; }
   if (!Object.hasOwn(ACME_FILES, url.pathname)) return false;
-  res.writeHead(200, { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : 'application/json', 'cache-control': 'no-store' }); res.end(ACME_FILES[url.pathname]); return true; };
+  res.writeHead(200, { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : url.pathname.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store' }); res.end(ACME_FILES[url.pathname]); return true; };
 const refuse = { css: 0, js: 0, skip: 0, only: '', crowd: 0, refused: 0 }; const asked = []; // (asked: when each page of /eds was asked for)
 // /late.gif: a picture that comes 3 s late (the gate waits for pictures, and counts only those that fail)
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
@@ -165,10 +167,10 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // what the server itself asks of the made-up site (its index, its pages as authored, its stylesheets): answered by this server. The
-// site's own files by convention (/query-index.json, /styles/…, /blocks/…) are kept under /acme-site/, so no other page of the smoke has them
+// site's own files by convention (/query-index.json, /nav and /footer as authored, /styles/…, /blocks/…) are kept under /acme-site/, so no other page of the smoke has them
 { const net = globalThis.fetch;
   globalThis.fetch = (input, init) => { const u = typeof input === 'string' ? input : String(input?.url || input); if (!u.startsWith(`${ACME_SITE}/`)) return net(input, init);
-    const p = u.slice(ACME_SITE.length); return net(`http://127.0.0.1:${process.env.PORT}${/^\/(query-index\.json|sitemap\.xml|styles\/|blocks\/)/.test(p) ? `/acme-site${p}` : p}`, init); }; }
+    const p = u.slice(ACME_SITE.length); return net(`http://127.0.0.1:${process.env.PORT}${/^\/(query-index\.json|sitemap\.xml|nav\.plain\.html|footer\.plain\.html|styles\/|blocks\/)/.test(p) ? `/acme-site${p}` : p}`, init); }; }
 
 // SMOKE_SIGNED_OUT=1: a server that asks for a sign-in and knows nobody, so every request but the open ones is refused as signed out
 const signedOut = process.env.SMOKE_SIGNED_OUT ? { auth: { config: { required: true, signIn: null }, user: async () => null } } : {};

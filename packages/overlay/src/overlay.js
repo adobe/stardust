@@ -13237,9 +13237,8 @@ ${FD_CSS}
     RP.types = [{ name: nxPageName(), example: path, pages: [path], blocks: [], from: 'none' }];
     nxSt().typesFrom = 'none';
   }
-  // sysLoad's seam. With a draft: its board, as today (the site's map read first when the server has none), and what
-  // design/site says of the site. As found: design/site, then the map when none is kept or it is older than a day, then
-  // design/site again, and only then the foundation. A draft that is gone: the standing card, and the site as found. A host
+  // sysLoad's seam. First the site's map (site/read with keep), then: with a draft its board, as today, and what design/site
+  // says of the site; as found design/site, and only then the foundation (asked with keep: the site's CSS as kept for a day). A draft that is gone: the standing card, and the site as found. A host
   // that is not Edge Delivery: what the browser read from the open page
   async function nxSiteLoad() {
     const K = nxSt();
@@ -13252,19 +13251,24 @@ ${FD_CSS}
       K.drafts = l.drafts;
       nxSiteSync();
     }).catch(() => {});
-    const id = sysDraft();
-    if (id) {
-      let r = await api('design/draft/board', { id }).catch((e) => ({ error: String(e?.message || e) }));
+    // The site's map first, as it is kept or read now. keep: true asks for the read that also looks at the navigation and the
+    // footer, the only one after which the server can call the map whole (pages.whole is the server's word alone). Where the
+    // server cannot read the site (behind a login) the browser reads it, as today. A host no route reads answers in words
+    K.reading = true;
+    bdRender();
+    const m = await api('site/read', { keep: true }).catch((e) => ({ error: String(e?.message || e) }));
+    if (stale()) return;
+    if (m?.need) {
+      await pvSiteRead().catch(() => null);
       if (stale()) return;
-      if (r?.draft && !r.mapped) {
-        K.reading = true;
-        bdRender();
-        await pvSiteRead().catch(() => null);
-        K.reading = false;
-        if (stale()) return;
-        r = await api('design/draft/board', { id }).catch(() => r);
-        if (stale()) return;
-      }
+    }
+    K.reading = false;
+    const other = !!m?.error && /not on a site/.test(m.error);
+    const id = other ? null : sysDraft();
+    if (other && sysDraft()) nxSiteRekey(null);
+    if (id) {
+      const r = await api('design/draft/board', { id }).catch((e) => ({ error: String(e?.message || e) }));
+      if (stale()) return;
       if (r?.draft) {
         drafts();
         nxSiteRemember(id);
@@ -13291,9 +13295,9 @@ ${FD_CSS}
       if (sysProject() === id) nxSiteRemember(null);
       nxStand('That redesign is not there any more.', { button: 'See the site as found', run: 'found' });
     }
-    let s = await api('design/site', {}).catch((e) => ({ error: String(e?.message || e) }));
+    const s = other ? { error: m.error } : await api('design/site', {}).catch((e) => ({ error: String(e?.message || e) }));
     if (stale()) return;
-    if (s?.error && /Edge Delivery/.test(s.error)) {
+    if (other || (s?.error && /Edge Delivery/.test(s.error))) {
       K.eds = false;
       K.of = { site: null, state: 'no-source', note: '', from: null, mine: false, sha: null, tokens: 0, contracts: 0, name: '', upload: null };
       RP.blocks = [];
@@ -13313,20 +13317,6 @@ ${FD_CSS}
     }
     drafts();
     nxSiteTake(s);
-    bdRender();
-    if (!s.mapped || !s.pages?.fresh) {
-      K.reading = true;
-      bdRender();
-      await pvSiteRead().catch(() => null);
-      K.reading = false;
-      if (stale()) return;
-      const again = await api('design/site', {}).catch(() => null);
-      if (stale()) return;
-      if (again && !again.error) {
-        s = again;
-        nxSiteTake(s);
-      }
-    }
     if (!RP.types.length) nxSiteAlone();
     bdRender();
     nxFdLoad();
@@ -13606,8 +13596,8 @@ ${FD_CSS}
     const find = said.length ? `<section class="nx-fd-sec${open ? ' open' : ''}" data-g="find"><button type="button" class="nx-fd-g" aria-expanded="${open}"><b>What Stardust could not find</b><small>${said.length}</small><span class="nx-fd-sp"></span>${bdSvg('down')}</button><div class="nx-fd-b"${open ? '' : ' hidden'}><ul class="nx-fd-find">${said.map((x, i) => `<li><span>${esc(x)}</span>${K.asks[i] ? `<button type="button" class="nx-fd-ask" data-ask="${i}">Ask</button>` : ''}</li>`).join('')}</ul></div></section>` : '';
     return `<div class="sl-fd nx-fd" data-sl-chrome>${lastHtml}${head}${groups.map(sec).join('')}${find}</div>`;
   }
-  // The foundation read: with the draft's id, or with none (the site as found). Asked for only once the map is there (the
-  // route would read the site's pages itself). On a host that is not Edge Delivery nothing is asked: the page was read
+  // The foundation read: with the draft's id, or with none (the site as found), and with keep (the site's CSS reading as the
+  // server keeps it for a day, for this view). Asked for only once the map is there (the route would read the site's pages itself). On a host that is not Edge Delivery nothing is asked: the page was read
   async function nxFdLoad() {
     const K = nxSt();
     if (!CV.system || !K.eds) return;
@@ -13615,7 +13605,7 @@ ${FD_CSS}
     const id = sysDraft();
     const v = RP.d?.version;
     if (id && !v) return;
-    const r = await api('design/foundation', id ? { id } : {}).catch((e) => ({ error: String(e?.message || e) }));
+    const r = await api('design/foundation', id ? { id, keep: true } : { keep: true }).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || gen !== K.gen || sysDraft() !== id || RP.d?.version !== v) return;
     if (!r?.foundation) {
       K.fdErr = `The colours and type could not be read${r?.error ? `: ${r.error}` : '.'}`;
@@ -14071,8 +14061,11 @@ ${FD_CSS}
     document.body.append(m);
     K.menu = m;
     nxSiteMenuDraw();
+    // (under its button, inside the window, and clear of the panel when it is open: the panel lies over the board's own pieces)
     const r = from.getBoundingClientRect();
-    m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+    const pr = NX.panel?.open ? NX.panel.el?.getBoundingClientRect() : null;
+    const right = pr && pr.width ? Math.min(innerWidth, pr.left) : innerWidth;
+    m.style.left = `${Math.max(8, Math.min(r.left, right - m.offsetWidth - 8))}px`;
     m.style.top = `${r.bottom + 6}px`;
     from.setAttribute('aria-expanded', 'true');
     m.addEventListener('click', (e) => {
@@ -14560,9 +14553,9 @@ ${FD_CSS}
       }
       if (CV.on && !CV.page) return undefined;
       if (!S.visible) return undefined;
-      nxSiteMount(id, { push: false }).then((ok) => {
-        if (ok) nxSt().pushed = history.state?.slNx === 'site';
-      });
+      // (the entry in hand is the site's own when this document pushed it: B then goes back over it)
+      K.pushed = history.state?.slNx === 'site';
+      nxSiteMount(id, { push: false });
       return true;
     }
     if (!K.up) {
@@ -14616,6 +14609,7 @@ ${FD_CSS}
       typesFrom: K.typesFrom,
       blocks: BD.model.filter((n) => n.kind === 'sblock').map((n) => n.block),
       more: K.more,
+      pages: K.pages ? { read: K.pages.read, known: K.pages.known, from: K.pages.from, whole: !!K.pages.whole, typed: K.pages.typed } : null,
       drawn: box?.querySelectorAll('[data-fd]').length || 0,
       groups,
       gaps: [...(box?.querySelectorAll('.nx-fd-gap') || [])].map((x) => x.textContent),
