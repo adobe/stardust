@@ -1029,6 +1029,54 @@ track dragged and one stepped with a key, with no error on the page; a list item
 the list and by ⌘Z, with nothing refused and the item shown after a reload. No fold while Compare is lit. With the switch off: no fold, no choice made or posted; a choice already kept has no row in today's card, is built as a
 keyword and stays kept. The smoke's server kept a choice itself until `tunerList` read one (`server.mjs`: it steps aside now).
 
+### a save's plan, and by hand one at a time (`next-04-save-plan`)
+
+Two faults of step 4, each in a section of its own in `overlay.js`.
+
+**A save's plan** (section `next: a save's plan`). A plan's ops run in their order on the page as the site serves it. With the switch
+on changes come off and go back on in any order, so the page on screen can hold a later change, and an op read there was written
+with a later change's class in its selector: it found nothing on the site. With the switch on the plan is read from the page as
+each change found it. The changes come off for the time of the plan, last first, from the first one whose ops the plan reads by
+their elements. They go back on in the order they came on, a change of the plan op by op. A change that rests on one that came on
+after it waits for that one. The rules are read first, from the finished page, in the order of their sheets. All of it is inside
+one task: nothing is painted between. A plan that throws puts every change back.
+
+| Where | The line | What it keeps off with the switch off |
+|---|---|---|
+| `planOf`, before its loop | `const nxp = NEXT ? nxPlanStart(v.patches \|\| [], DOM_OP) : null;` then `try {` | the plan's own lists |
+| `planOf`, the loop's head | `for (const p of (NEXT ? nxp.list : v.patches \|\| []))` | the order the changes came on in |
+| `planOf`, a change's turn | `const steps = NEXT ? nxPlanTurn(nxp, p) : <today's test>;` and `if (steps && !NEXT) { patchBusy = true; removePatch(p.id, true); }` | every change of the plan replayed op by op |
+| `planOf`, after a change | `if (NEXT) nxPlanBack(nxp); else { <today's three statements> }` | the change put back as it went |
+| `planOf`, after its loop | `} finally { if (NEXT) nxPlanEnd(nxp); }` | every change back on, the hold on lost changes let go |
+
+New names: `nxPlanSort`, `nxPlanStart`, `nxPlanList`, `nxPlanWaits`, `nxPlanOff`, `nxPlanOn`, `nxPlanTurn`, `nxPlanBack`, `nxPlanEnd`.
+
+Known, and not mended:
+
+- A change with a behaviour or a placed block beside its other ops is replayed op by op only where today's plan does. Its own class
+  op is still written with that class in its selector.
+- A change whose op rests on a change that is now off is written without that op, and the plan says so (`left`).
+- Two changes that rest on each other in a circle: the plan ends and says what it leaves out. The pass that brings a lost change
+  back still makes both again at every change that comes on.
+- An op on the block itself is written with the selector `:scope >`, which finds nothing. In both interfaces.
+- With the switch off the plan is today's, with today's faults.
+
+**By hand, one at a time** (section `next: by hand, one at a time`). The server keeps a page's comments as one record. A request
+reads it, changes its comment and writes all of it back. A slider's keep and the comment that words typed in place make, under way
+at once, took each other's work away. With the switch on what the hand writes takes turns for the whole page (`nxHandTurn`).
+
+| Where | The line | What it keeps off with the switch off |
+|---|---|---|
+| `tnKeep` | `if (NEXT) return nxHandTurn(run);` before today's chain | a keep waits for the page's turn (today: for its comment's) |
+| `tnThreadFor` | `return NEXT ? nxHandTurn(make) : make();` | the comment made by words or a picture waits for its turn |
+| `nxHandSetFor` (by hand's) | `await nxHandTurn(() => api('thread/add', …))` | an entry by hand waits for its turn |
+
+Known, and not mended: the server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's
+interface can still lose a write in the same way. The mend is on the server: one page's writes one at a time.
+
+The tests: `test/smoke/next.d/04g-save-plan.mjs` (11 steps) and `04h-words-beside-a-keep.mjs` (3 steps). The smoke's server can make
+one request's store writes slow: `/smoke/hold?route=…&key=…&ms=…&n=…`.
+
 ### where you are (`next-05a-where`)
 
 One address and one state, in sight in every view. The address is Site, then the page or the block, then a draft. The state says
