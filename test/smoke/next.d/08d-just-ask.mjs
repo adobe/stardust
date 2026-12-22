@@ -95,7 +95,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
   };
   // the letters of the candidates' outlines on the page, in the letters' order (the layer holds the newest first)
   // the line Stardust said last where it says what it does (the toolbar's passing line; a toast where there is no toolbar's line)
-  const lineSaid = async (p = page) => ((await p.locator('#stardust-host .toastwrap .toast').allTextContents()).map((x) => x.trim()).at(-1) || '');
+  const lineSaid = (p = page) => p.evaluate(() => window.__slNext.bar().words);
   const outlines = () => $('.xbox.nx-cand').evaluateAll((els) => els.map((el) => el.querySelector('.xtag')?.textContent || '').sort());
 
   // a request in a card, sent as the card's own (the thread's id), answered
@@ -228,6 +228,13 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     must(s.versions && c.moved === 'Opened Versions' && s.moves[0].move === 'versions' && s.moves[0].ok && !c.show, 'Versions was not opened at once and said in the card', { versions: s.versions, moved: c.moved, moves: s.moves, show: c.show });
     must(/^Answered in \d+s$/.test(c.work), 'the card does not say how long the answer took', c.work);
     must(s.ring && s.ringed, 'the mark has no ring while the answer\'s card is open', { ring: s.ring, ringed: s.ringed });
+    // the ring as it is drawn: 2 px of the amber that means "selected", around the toolbar's mark
+    const drawn = await $('.nx-bar button[data-n="mark"]').evaluate((el) => ({ shadow: getComputedStyle(el).boxShadow, signal: getComputedStyle(el).getPropertyValue('--nx-signal').trim() }));
+    const amber = await page.evaluate((c) => { const x = document.createElement('i'); x.style.color = c; document.body.append(x); const v = getComputedStyle(x).color; x.remove(); return v; }, drawn.signal);
+    must(drawn.shadow.includes(amber) && /0px 0px 0px 2px/.test(drawn.shadow), 'the ring is not drawn on the toolbar\'s mark', { drawn, amber });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(4200);
+    must(/^1 part changed/.test(await lineSaid()), 'the toolbar counts the answer among the parts changed', await lineSaid());
     must(numbered(s) === numbered(s0) && s.threads === s0.threads + 1, 'the answer is counted with the changes', { before: numbered(s0), after: numbered(s) });
     must(await $('.nx-card.open [data-nx="undo"], .nx-card.open [data-nx="compare"]').count() === 0 && await $('.nx-card.open [data-nxa="x"]').count() === 1, 'the answer\'s card has Undo or Compare, or no cross');
     must(sent.list.filter((x) => x.route === 'answer').length === 1 && !sent.list.some((x) => x.route === 'reply'), 'the question did not go to the route answer alone', sent.list.map((x) => x.route));
@@ -241,7 +248,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     const kept = r.cards.find((x) => x.kind === 'answer');
     must(!!kept && kept.about === 'docs' && kept.n === 0 && kept.moved === 'Opened Versions', 'the answer is not in the list after a reload', r.cards.map((x) => ({ kind: x.kind, about: x.about })));
     must(r.moves.length === 0 && !r.versions, 'a move ran again after a reload', { moves: r.moves, versions: r.versions });
-    if (!r.panel) await $('.cmt').click();
+    if (!r.panel) await $('.nx-bar button[data-n="changes"]').click();
     if (r.card?.kind !== 'answer') await $('.nx-card.folded').filter({ hasText: 'In Versions, on the toolbar.' }).first().click();
     await $('.nx-card.open [data-nxa="x"]').waitFor({ timeout: T(10) });
     const folded = await state();
@@ -396,11 +403,18 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     must(j(moved.filter((x) => CHANGES.test(x))) === '["show"]', 'the moves changed more than undo\'s one step', [...new Set(moved)]);
     must(!(await page.evaluate(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.savecard, .sl-save-frame'))), 'a save card came');
     must(new Set(ran.filter((x) => x.ok).map((x) => x.move)).size === 6, 'not each of the six that stay on the page was made', ran.filter((x) => x.ok).map((x) => x.move));
-    // on a board: full size waits for the piece that steps in, a point and a width are refused, each in words
-    for (const m of [{ move: 'view', view: 'full' }, { move: 'point', selector: '.hero h1' }, { move: 'width', width: 'phone' }]) {
+    // on a board: a point and a width are refused, each in words; full size steps back into the page, in place
+    for (const m of [{ move: 'point', selector: '.hero h1' }, { move: 'width', width: 'phone' }]) {
       r = await run(m);
       must(r.ok === false && r.says.length > 10, `on a board, ${m.move} was not refused in words`, r);
     }
+    r = await run({ move: 'view', view: 'full' });
+    await page.waitForFunction(() => !document.getElementById('sl-cv-css'), null, { timeout: T(20) }).catch(() => { throw new Error('the move view did not show the page at full size again'); });
+    must(r.ok === true && r.says === 'Showed the page at full size' && await page.evaluate(() => location.pathname) === path, 'the page was not shown at full size, in place', r);
+    must(new Set(ran.filter((x) => x.ok).map((x) => `${x.move}${x.says === 'Showed the page at full size' ? ':full' : ''}`)).size === 7, 'the step in was not counted', ran.filter((x) => x.ok).map((x) => x.move));
+    await page.waitForTimeout(800);
+    const stepped = sent.list.slice(mid).map((x) => x.route);
+    must(!stepped.some((x) => WRITES.test(x)) && j(stepped.filter((x) => CHANGES.test(x))) === '["show"]', 'stepping out and in wrote or changed something kept', [...new Set(stepped)]);
     sent.off();
     // back at full size: what a move needs that is not here yet is refused in words
     await open(page, `${API}/ask-g`);
@@ -430,7 +444,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await page.evaluate(() => { window.__slNext.move({ move: 'page', path: '/ask-k' }, { pressed: true }); });
     await page.waitForURL(`${API}/ask-k`, { timeout: T(15) }).catch(() => { throw new Error('the pressed move did not go to the page'); });
     await tags(page);
-    await page.waitForFunction(() => /Went to \/ask-k$/.test([...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.toastwrap .toast, .nx-bar-line')].map((x) => x.textContent.trim()).join('|')), null, { timeout: T(10) })
+    await page.waitForFunction(() => /Went to \/ask-k$/.test(window.__slNext.bar().words), null, { timeout: T(10) })
       .catch(async () => { throw new Error(`the line was not said on arrival: ${j(await lineSaid())}`); });
     // a page cannot make Stardust say words of its choice on arrival: what was kept must be this page's own path, letter for letter
     await page.evaluate(() => sessionStorage.setItem('sl:nx-arrived', '/x/../ask-k'));
@@ -492,9 +506,9 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     must((await state()).open?.id === tid, 'Escape also closed the card');
     // pointing turned off ends it
     await press();
-    await $('.sel, .nx-bar [data-nx-bar="point"]').first().click();
+    await $('.nx-bar button[data-n="use"]').click();
     await left('pointing turned off');
-    if (!(await page.evaluate(() => window.__stardustLive.state.select))) await $('.sel, .nx-bar [data-nx-bar="point"]').first().click();
+    if (!(await page.evaluate(() => window.__stardustLive.state.select))) await $('.nx-bar button[data-n="point"]').click();
     // the panel closed ends it, and a click on a part afterwards is a click as any other: the card does not move, nothing is sent
     await press();
     await shut();
@@ -584,7 +598,7 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     await page.waitForTimeout(800);
     const r = await state();
     must(r.address === '/ask-o' && r.moves.length === 0, 'something moved after a reload', { address: r.address, moves: r.moves });
-    if (!r.panel) await $('.cmt, .nx-bar [data-nx-bar="changes"]').first().click();
+    if (!r.panel) await $('.nx-bar button[data-n="changes"]').click();
     if (r.open?.id !== tid) await $('.nx-card.folded').first().click();
     await $('.nx-card.open [data-nxa="go"]').waitFor({ timeout: T(10) });
     await $('.nx-card.open [data-nxa="go"]').click();

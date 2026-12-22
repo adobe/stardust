@@ -147,8 +147,8 @@ describe('the overlay\'s table of moves', () => {
     assert.ok(src.includes(`const NX_VIEWS = [${VIEWS.map((v) => `'${v}'`).join(', ')}];`)); assert.ok(src.includes(`const NX_WIDE = [${WIDTHS.map((v) => `'${v}'`).join(', ')}];`));
     assert.match(src, /if \(!Object\.hasOwn\(NX_MOVES, move\)\) return null;/); });
   test('the runner holds a card\'s request to the list\'s three moves, and to one undo', () => {
-    assert.equal(MAX_MOVES, 3); assert.match(src, /if \(C\.n >= 3\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/);
-    assert.match(src, /if \(mv\.move === 'undo'\) \{\n {8}if \(C\.undo\) return Promise\.resolve\(nxMoved\(mv, t, \{ ok: false, says: 'One step is taken back a request, no more\.' \}, o\)\);\n {8}C\.undo = true;/); });
+    assert.equal(MAX_MOVES, 3); assert.match(src, /if \(C\.n >= 3\) return Promise\.resolve\(nxMoveDone\(mv, t, \{ ok: false, says: 'Three moves a request at most\.' \}, o\)\);/);
+    assert.match(src, /if \(mv\.move === 'undo'\) \{\n {8}if \(C\.undo\) return Promise\.resolve\(nxMoveDone\(mv, t, \{ ok: false, says: 'One step is taken back a request, no more\.' \}, o\)\);\n {8}C\.undo = true;/); });
   // What the seven call outside the marks. The list is closed: a new name here is a decision, read by a person. Each of those
   // that could reach further (the undo line's, out and in's, going to a page, the width, the panel) is read too: its own text
   // saves, publishes, deletes and signs nothing and calls no route. Versions is the one place whose text holds saves, behind its

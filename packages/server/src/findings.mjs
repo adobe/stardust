@@ -67,7 +67,8 @@ export function findingOf(x) {
   if (!STRENGTHS.includes(x.strength)) return { error: `A finding is ${STRENGTHS.join(', ')}.` };
   return obj({ id: x.id, source: obj({ kind: s.kind, id: clip(s.id, 160), at: clip(s.at, 40), label: str(s.label, 80), start: str(s.start, 40), end: str(s.end, 40), days: num(s.days) ?? undefined }),
     kind: x.kind, says, where: whereOf(x.where), who: whoOf(x.who), numbers: (Array.isArray(x.numbers) ? x.numbers : []).slice(0, 40).map(numberOf).filter(Boolean),
-    strength: x.strength, quote: str(x.quote, 400), measure: measureOf(x.measure), about: aboutOf(x.about) });
+    // (fix: what the reading suggests to do about it, in a few words: a file read at the site's reach may give one, define.mjs siteActionsOf)
+    strength: x.strength, quote: str(x.quote, 400), measure: measureOf(x.measure), about: aboutOf(x.about), fix: str(x.fix, 200) });
 }
 
 // what is wrong with a set of findings: the figures rule (every figure cited as given, with what it counts and on what sample), shapes

@@ -77,7 +77,8 @@ From step 1 there is one line to type in, and one at a time. It is one piece, `.
   and is not drawn. What is typed in the ask is written through to the composer's field and read from it, so what reads that field
   keeps working (an empty draft is dropped only when really empty, a card that is built again keeps the words, a reload brings them back);
 - above the toolbar (`at: 'bar'`) when neither is there: 460 px wide, centred over the toolbar wherever it was dragged, 12 px above it,
-  under it when there is no room. It gives way while a menu, the references or a start card is docked on the toolbar.
+  under it when there is no room. A menu, the references or a start card is docked over it and it stays in sight (“the toolbar”,
+  under “The pieces”); it gives way only under the sign-in gate's card and under the older redesign's docked card.
 
 `nxAskWhere()` says the place. `nxAskSync()` makes the screen agree: one piece, in that place, with its grey words, labels and send. It
 never calls `render`. `nxAskTick()` queues one sync after the work in hand; `render`, `xrDismiss` and `xrAskBarScope` each ask for one,
@@ -226,15 +227,15 @@ second copy. The stubs are declarations, so they exist before anything runs. Unt
 | `nxPanelOpen(why)`, `nxPanelClose(why)`, `nxPanelToggle()` | the card and the panel | landed: the panel opens and closes (“the card and the panel”, below) |
 | `nxTell(t, o, ms)` | the card and the panel | landed: said in the comment's card; a toast with the switch off or with no comment |
 | `nxFail(t, o)` | the card and the panel | landed: a failure in the comment's card, through `nxTell` |
-| `nxBarSay(html, ms)` | the toolbar | a toast with the markup's words |
-| `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | a toast once for each key; off forgets the key |
+| `nxBarSay(html, ms)` | the toolbar | landed: the toolbar's passing line, as markup, for 4 s when no time is given (“the toolbar”, below); a toast where the line cannot be read |
+| `nxBarStand(key, o)`, `nxBarStandOff(key)` | the toolbar; saving gives the real states | landed: a state that stands on the toolbar's line with at most one small button, `o` is `{ html, button, run, tip }`; a toast once where the line cannot be read |
 | `nxNote(el, text)` | the first of the boards' conversation and saving | a toast |
 | `nxUndo()`, `nxRedo()` | the undo line | what Command-Z and Shift-Command-Z do today: Edit's own while a change is edited, else the open card's sliders; `true` when it was handled (Edit's own stack answers `true` with nothing to take back) |
 | `nxUndoCard(t)` | the undo line | the last change of the card's part that is on is switched off; `true` when there was one |
 | `nxWidth(w)` | width | built: the page at a phone's or a tablet's width (“width”, under “The pieces”); `true` when it then shows as asked, `false` where it cannot |
-| `nxWhere()` | where you are | `{ view, crumbs, state }` read from today's top bar: `'board'` or `'full'`, the crumbs as drawn, no state |
-| `nxStepOut()` | out and in | today's `pvMount` |
-| `nxStepIn()`, `nxBoardLeave()` | out and in | today's link back, a load |
+| `nxWhere()` | where you are | built: the address and the state as the screen says them (under “where you are”) |
+| `nxStepOut(o)` | out and in | built: from a page to its board, in place (under “out and in”) |
+| `nxStepIn(id, o)`, `nxBoardLeave()` | out and in | built: from a page's board into the page, in place; on a block's and the design system's board still today's link back, a load |
 | `nxUnsaved()` | the boards' conversation | the open page's changes that are on and in no saved version, each `{ id, threadId }`; nothing for the site |
 | `nxSayFor(threadId)` | the boards' conversation | returns the run panel's line, else a toast |
 | `nxFrameAct(n)` | the boards' conversation | `null`: the frame keeps its own tools |
@@ -359,6 +360,7 @@ goes on the page.
 | `setCm` | `if (!NEXT && !S.select && !S.comments) { … }`: turning pointing off no longer closes the open card |
 | the Comments button | `$('.cmt').onclick = () => (NEXT ? nxPanelToggle() : setCm('comments', !S.comments));` (the key C calls this click) |
 | the single keys' guard, `slKeyFree` | `(NEXT \|\| !XR?.q)`: a question waits in a card and does not hold V, C, B and D |
+| `dropDrafts`, its test | `&& !(NEXT && nxDraftKept(t))`: a draft whose question waits (or whose answer is on its way) is kept, with the question and the request's words in its card |
 | `captureScreen`, `takeBg`, `bdRoom` | each list of our pieces gains `.nx-panel` (a picture names it “panel”; “a card is shown” and a board's Fit also mean `.nx-panel.open`) |
 | `tnBox`, `tnhSync` | `&& !S.cmp`: no handles while a card shows its part as it was |
 | the `pagehide` listener, `resume` | the kept state gains `nx: nxKept()` (the panel open or closed, the requests that wait) and `nxResume(u.nx)` brings it back |
@@ -400,14 +402,24 @@ the card works waits: `nxWaitAdd`; a question with no part is asked with its req
   today's question card does, so a typed answer (`askTyped`) and the taste question's own guard hold. `XR.q` is an object whose
   `remove()` takes the question out of its card. A question with no part has a card of its own, tagged with the page's name and
   kept in the overlay only; the panel opens for it, since a request was sent. The taste question has a card of its own tagged
-  “Your taste”, the last of the list, with no number. It never opens the panel: it is kept until the panel is open.
+  “Your taste”, the last of the list, with no number. It never opens the panel: it is kept until the panel is open, and while
+  it is kept unseen it is not marked as asked for the tab (`nxTasteMark`), so a page loaded again brings it again.
+- A question is asked for a comment's first request, so its comment is still a draft with nothing in it. The draft is kept
+  while its question waits (`nxDraftKept`): Escape, the panel's cross and another part chosen fold the card, and the question
+  waits in it with the request. The words of a request are never dropped with its question (`nxWordsKeep`, `nxQuestionBack`):
+  a question that gives way to another, and Skip, put them in the ask of its card, after what is typed there; the cross of the
+  page's own card, and a question whose comment is gone (`nxQuestionGone`, at every draw, which also frees `XR.q`), put them in
+  the ask with no card. Delete, and a request sent in its place, close the question.
 - The cards of the overlay's own: `nxOwn`, `nxPage`, `nxOwnTidy`, `nxOwnDrop`.
 - A failure: `nxAgain` (“Send again”), `nxWordsBack` (“Change the words”), `nxFailReq`, `nxAskPut`. A request with no answer and
   nothing at work on it reads “No answer came.”, also after a reload (at full size, on a plain comment).
 - The requests that wait: `nxWaitAdd(t, text, refs)`, `nxDrain(t)`, `nxDrainIdle`. They are sent one by one when the work ends,
-  and stay waiting while the card holds a failure or a question.
+  and stay waiting while the card holds a failure or a question, and while the card is done with. A request sent from the ask at
+  a part whose card works waits too (`nxAskWaits`, one line in step 1's `nxAskGo`).
 - “more”: `nxDone(t, on)` (“Done with this” and “Bring back”: `thread/resolve`, after `keepLive`), Delete with its question in the
-  card (`deleteThread`).
+  card (`deleteThread`). “Done with this” is off while the card works or has requests waiting (`nxDoneOff`). The cursor stays in
+  the card: on Cancel after Delete, back on “more” after Cancel or Escape (`nxCursor`), on the card a row of the list by day
+  opened (`nxCursorCard`). The list by day is left when a card opens, a request is sent or the panel closes.
 - The value lines: `nxSnap`, `nxValues`, `nxValuesPost`, `nxValuesAgain`, `nxDecls`, `nxShort`, `nxRead`.
 - Undo and Compare: `nxCardUndo`, `nxRedoable`, `nxCompare`, `nxCompareEnd`, `nxReport`, `nxReportSync`, `nxAskHas`, `nxAskLet`,
   `nxSelect`. The card's Undo is the undo line's `nxUndoCard(t)`. Its button says Redo, and calls `nxRedo()`, only while the step
@@ -467,17 +479,134 @@ card. `kit.say` says a line of work, a result or a failure in a comment's card.
 `greys`, `options`, `buttons` (`{ words, filled }`), `waiting`, `question`, `need`, `said`, `told`, `menu`, `confirm`, `requests`,
 `live`, `work`, `count`, `line`, `sliders`) and `marks()` (`[{ id, tag, n, quiet, seen, edge }]`: what the parts wear).
 
-**Tests.** `test/smoke/next.d/02b-card.mjs`, 16 steps: a change and its card; Undo and Compare; the note's cap; with the panel
+**Tests.** `test/smoke/next.d/02b-card.mjs`, 23 steps: a change and its card; Undo and Compare; the note's cap; with the panel
 closed, the number on the part and the report at the part; the page as it is; Fit clear of the panel; a question in its card; a
 failure in its card; a request that waits; a finding, across a reload, and Leave it; more, the list by day and Bring back; the
 menu behind the title and the taste question; what an add-on says, a start card on the toolbar, words typed at a part; a tool that is not here, a request with no answer and a
 switch the server does not keep; no marks
-on a node; and, with the switch off, the same words as today's toasts. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
+on a node; with the switch off, the same words as today's toasts; then what a review found: a question that waits is kept with its
+request; a request sent from a part while its card works waits; the list by day gives way to the cards; the taste question not seen
+is asked again; “Done with this” is off while the card works; the cursor after Delete, Cancel and a row of the list by day; Skip
+and the cross of the page's own card keep the request's words. In `test/smoke/forwarded.mjs`, three steps that need a card's picture
+to fail use, with `E2E_UI=next`, the picture of an add-on's entry in the open card: the new card draws no older redesign run, so no
+thumbnail of one. `packages/figma/test/ui.test.mjs` holds the Figma add-on's
 part: its entry with no face in the new interface and as it was with it off, and its words about a comment through `kit.say`.
 
 ### the toolbar (`next-03a-toolbar`)
 
-Not built yet.
+The toolbar says where one is, what a click does and how the page is shown. It holds no input, never acts on a thing and keeps its
+width. It is a second element, `.nx-bar`, beside today's toolbar: today's stays in the tree, not drawn (its buttons are wired at the
+top level, and a phone draws with it), and `bar` names the new one while the switch is on, so what measures or marks the toolbar
+follows it (`dock`, `placeBar`, `closeMenu`, the ask's place, the first-time card's place).
+
+Its places, in order, each a button with its name in `data-n`: `mark` (its menu) and `board` (B) | `point` and `use`, one switch of
+two (V) | `used`, “As it is used” (D), and `width` | `changes` (C) and `versions` | the line of words, with at most one small button |
+`close` (Esc). The pill follows `DESIGN.md`: 16 px rounded, 6 px padding, 40 px places with 19 px icons and 10 px corners, centred
+14 px above the bottom edge, solid navy (white over a blur in the light theme); the mark is white on its deep tile in both themes.
+A place that is lit is a square in the fill pair. A place that cannot work here is drawn at 38%, says why in its tooltip, and says
+it on the line when it is pressed. Tooltips are today's one white label (`barTipOn`): a name, an em space, its key.
+
+- **The mark.** A press opens the menu; a press that moves more than 4 px drags the toolbar, which stays where it was left
+  (`placeBar`, `sl:barpos`, as today); a double press puts it back. In a wall's tile a press tucks the toolbar to its mark, as today.
+  While its menu or the key card is open it wears a ring in the fill colour; while Stardust works, a softer ring, and the mark breathes.
+- **Behind the mark** (`nxMarkMenu`, drawn with `openMenu`): the person first (“Signed in as …” with the address and “Sign out”;
+  the sign-in's own label when signed out; where the host carries the sign-in “Signed in as …”, “Checking who is signed in”, or
+  “Who is signed in could not be checked” with “Try again”; no row where there is no sign-in), then the rows of today's menu that
+  stay, with today's names in `data-a`, today's conditions and today's handlers: `theme`, `memory`, `design`, `improve`, `migrate`,
+  `why`, `split` and `wall` (with the extension, when the feature is on), `key` (“What the toolbar says”, where “Take the tour”
+  stood), `reset`, `close`. Not there: the older redesign's row, “New page”, “The page's board”, the tour.
+- **The key card** (`nxKeyCard`): five questions, each with the places that answer it, drawn as a menu.
+- **Point or Use.** Always one. `point` is `setCm('select', true)`, `use` is `setCm('select', false)`: they set, they do not switch;
+  V switches. Pointing is on at the first open in a tab (`nxPointAtStart`: not in Save mode, on a touch screen, in a wall's tile,
+  with the toolbar switched off, or on a board); across a reload the tab keeps the choice, as today.
+- **The line of words** (`nxWords`), in a slot 268 px wide, so the toolbar never changes width when the words do; words that are
+  cut stand whole in the tooltip. One line at a time, the first that holds: a set-up state that stands, with at most one small
+  button (`nxBarStand`); what just happened, for 4 s (`nxBarSay`); a way of clicking or showing that is on (“Keeping references ·
+  click a part · Esc ends”, the width view's words, “Using the page · V to point at parts again”); what is changed (“2 parts
+  changed”, with “, the last yesterday” when the newest change is from an earlier day); else nothing. The count (`nxChanged`) is the
+  cards the panel numbers that have a change on the page. Where the line cannot be read (the toolbar switched off or tucked to its
+  mark, its line folded away, Stardust hidden) a passing line is today's toast, and a standing state is a toast once, with its
+  button. What passes while a state stands is a toast too, so that it is not lost. Behind the sign-in gate the line says nothing.
+- **The room beside the panel.** `nxBarSync` sets `--nx-room` on the host to the room the open panel takes (its width and its
+  distance from the right edge: 372 px), and the toolbar centres in what is left. Where less than 740 px are left, the line folds
+  away (`.nx-tight`) so that the places still fit.
+- **Docked over the ask.** A menu, the references or a start card is docked over the ask when the ask stands above the toolbar, and
+  the ask stays in sight (until this piece it gave way). A menu and a start card are as wide as the ask (460 px, more when they ask
+  for more), the references as wide as the toolbar; none has a notch (the place that opened it is lit). The ask gives way only
+  under the sign-in gate's card and the older redesign's docked card; and, by the card's rule, the panel's foot holds no ask
+  while a start card is up and no card is open. A press on Stardust outside a menu and outside the toolbar closes the menu.
+- **The board where the page's board is switched off** (the server's list holds `variants`): drawn off, with its reason. On a
+  board the place is the way back, whatever is switched off.
+- **The keyboard.** Every place shows the focus ring. The menu stands before the toolbar in the tree, so a menu opened from the
+  keyboard takes the focus on its first row (`nxMenuFocus`; the key card on itself), and the place that opened it gets the focus
+  back at Escape or after a row pressed from the keyboard (`nxMenuBack`). Opened with the pointer a menu takes no focus, and a
+  place pressed with the pointer does not keep it. The places with a menu say `aria-expanded` and promise no popup role.
+- **The sign-in gate** (`nxShut`): the first-time card and the width view are taken away, the panel is closed through
+  `nxPanelClose('gate')`, “Changes” is not lit, and what the line was saying ends.
+- **Escape.** A menu or the key card closes before anything else, before Save mode ends (a listener of the toolbar's own; a field of
+  the menu keeps its own Escape). `nxEsc()` closes the first-time card, else the width view, when neither closed by its own
+  listener, before Stardust closes.
+
+The lines added to old functions (plain form: only this piece enters them), and the lines changed in place:
+
+| Where | The line |
+|---|---|
+| the markup, after today's toolbar | `${NEXT ? '<div class="nx-bar" role="toolbar" aria-label="Stardust"></div>' : ''}` (empty here; `nxBarMount` fills it) |
+| `bar` | `const bar = $(NEXT ? '.nx-bar' : '.bar');` |
+| `versionsMenu`, its last line | `NEXT ? nxBarItem('versions') : $('.views')` as the button the menu opens from |
+| `dock`, the box it docks on | `const b = NEXT ? nxDockBox(el) : bar.getBoundingClientRect();` |
+| `startFrom`, first statement | `if (NEXT) return nxBarFrom(c);` |
+| `saveToggle`, its toast | `if (!NEXT && !S.board.length) toast(…)` (the line says it while the mode is on) |
+| `forwardedShut`, first statement | `if (NEXT) nxShut();` |
+| the last Escape handler, before `toggle()` | `if (NEXT && nxEsc()) return;` |
+| `firstUse`, first statement | `if (NEXT) return nxPointAtStart();` (the first-time card's line after `setCm` is gone) |
+| `openLinkedVersion` | `NEXT ? nxBarSay(…) : toast(…)`: “Showing ‘name’” on the line |
+| `nxAskWhere` (step 1's) | one clause: `if ($('.startwrap > *') && (NX.panel?.open || gated || $('.startwrap > .card.docked'))) return null;`. The ask is nowhere under a start card only while the panel is open (the card's rule), under the sign-in gate's card and under the older redesign's docked card; no longer under every menu, the references or a start card |
+| `captureScreen`, its list | `.nx-bar` joins the pieces of the interface a picture of the screen names (kind “toolbar”) |
+| the menu's handler | the reset is lifted out, word for word, into `resetPage()`; today's row calls it, and so does the new menu |
+| the person's menu | the sign-out is lifted out, word for word, into `imsSignOut()`; today's row calls it, and so does the new menu |
+| the first-time card, its first row (`nxFirstShow`) | `nxMarkSvg(16)` in place of the four-point spark: the row begins with the icon the mark has on the toolbar |
+
+The parts:
+
+| Seam | The part |
+|---|---|
+| `slKeys` | `nxKey`: it takes no key and passes each on. While the switch is on today's table does what the places do: V is `setCm('select', …)`, C is `nxPanelToggle` (the card's seam in today's Comments handler), B the way back from a board or the page's board, D the Usage data tool. So out and in takes B and the signals take D when they are there, and no later part is cut off. The part only brings the toolbar up to date after the key |
+| `drawn` | `nxBarSync`: what is lit, what is off, the room, the line |
+
+The stubs replaced in place: `nxBarSay(html, ms)` (markup; 4 s when no time is given), `nxBarStand(key, o)` (`o` is `{ html, button,
+run, tip }`: the button's label and what it does, or `button: { label, run }`; set again under its key it is drawn again; with
+several keys the first set shows) and `nxBarStandOff(key)`.
+
+The section “next: the toolbar” holds `NX.bar`; the icons (`NX_BAR_I`, `nxBarSvg`, `nxMarkSvg`, `nxBarBars`); `nxBarText`;
+`nxBarMount`, `nxBarDrag`; `nxBarItem(name)`, `nxBarFrom(card)`; `nxBarPress`, `nxBarAct(name)`, `nxBarTuck`, `nxBarBoard`,
+`nxBarUsed(from)`, `nxBarWidth`, `nxMenuFocus`, `nxMenuBack`; `nxKey`; `nxBarUsedWhy`, `nxBarBoardWhy`, `nxBarWidthWhy`, `nxBarEdited`,
+`nxBarVersion`, `nxBarSync`; `nxChanged`, `nxBarDay`,
+`nxBarMode`, `nxWords`, `nxBarReads`; `nxPerson`, `nxMarkMenu`, `nxKeyCard`; `nxPointAtStart`, `nxEsc`, `nxShut`; `nxDockBox`,
+`nxDockTick`; two listeners on the window (Escape, a press), two observers (a card coming to the toolbar, a menu closing). Its rules
+are under “next: the toolbar” in `NX_CSS`, every one under `.nx-bar` but four: today's toolbar is not drawn, no notch on what is
+docked, and the key card's inside a menu. Nothing in `NX_PAGE_CSS`. Tracked: `bar` with `place` (and `row` for a row behind the
+mark, `moved` for a drag); `says` with `text` and `kind` (`passing`, `standing`).
+
+What it calls of other pieces: `nxPanelToggle` (Changes); `nxStepOut`, or `nxB` when out and in is there (the board); `nxWidthMenu`,
+`nxWidthWhyNot`, `nxWidthSays`, `NX.width.w` and `nxWidth(null)` (Width: its menu, why it is off, its words on the line, whether it
+is lit, and leaving the view at Escape and at the gate); `nxFirstAway` (Escape, the gate); `usageBtn` (“As it is used”, in `nxBarUsed`: the signals replace that one body, and what lights the place and draws it off
+in `nxBarSync` and `nxBarUsedWhy`).
+
+For tests, `window.__slNext.bar()`: `items` (the places drawn, in order), `lit`, `off`, `words` and `button` (the line's words, and
+its button's label or `null`), `width` (the toolbar's own), `person` (`{ state: 'signed' | 'out' | 'checking' | 'unknown' | 'none',
+name }`), and more than the plan gives: `tips` (each place's tooltip), `busy`, `folded`, `room`. `window.__slNext.bar.say`, `.stand`
+and `.standOff` are the line's three functions. `test/smoke/next.d/03a-toolbar.mjs` holds its rules: the nine places, nothing to
+type in, one width at rest, with a part selected and with the panel open; Point or Use, always one, and Use giving the page back
+to its visitor; the keys, never with a modifier, in a field or while closed; behind the mark, the key card and a menu over the ask;
+the line and its order (what passes while a state stands is a toast); Versions and a version opened from a link; Width from its
+place; the mark dragged, keyboard focus, and the focus in and out of a menu opened from the keyboard; the reset; a block's board;
+D and B from a page; a narrow window (a standing state's toast keeps its button); and today's toolbar, menu and keys with the
+switch off. In `test/smoke/forwarded.mjs` the steps that read the toolbar ask the page which one it draws; “the gate closes tools
+and menus” holds, with `E2E_UI=next`, that the panel is closed, “Changes” not lit and the line empty behind the gate. The steps of `next.mjs` and of the pieces before this one
+that pressed today's toolbar press the new one.
+
+Until the pieces around it land: the board is today's way out and back (a load on the way back); “As it is used” is today's Usage data tool; the standing line has no real state.
 
 ### width (`next-03b-width`)
 
@@ -563,7 +692,7 @@ The lines added to old functions (plain form: only this piece enters them):
 | `tourStart`, first statement | `if (NEXT) return;` (the tour never starts with the switch on, from anywhere) |
 | `maybeTour`, first statement | `if (NEXT) return nxFirst();` (each start, once the sign-in is done) |
 | `askName`, first statement | `if (NEXT) return Promise.resolve('');` (boot does not wait for a name: the card asks it) |
-| `firstUse`, after `setCm('select', true);` | `if (NEXT) return;` (pointing is turned on as today, and the first-use line is not drawn). The toolbar's piece moves this to the first statement with its own rule for pointing at a start |
+| `firstUse` | no line of this piece any more: the toolbar's `if (NEXT) return nxPointAtStart();` is its first statement, so the first-use line is not drawn and pointing is turned on by the toolbar's rule (“the toolbar”, above) |
 
 The parts, all three passing the call on:
 
@@ -686,9 +815,82 @@ every part, a version that cannot be opened); after a reload; words said as type
 fails as it is made; which keys the line takes, and that a key with nothing to take back stays the page's; and, with the switch
 off, the keys as they are today. The loader takes a file named with its piece's letter.
 
+Raised by another piece: `NX.lineBusy` is also raised by a draft at full size, from the moment a draft stands in the document
+until the page is back (`nxDraftDraw`, `nxDraftAway`, under “a draft at full size”). The page's comments are set aside and its
+changes are off the page then, so a draw would find no change and the line would drop every step; with the counter raised the
+line adopts nothing, and it is as it was when the page comes back. Command-Z is taken there too, before the line's own part.
+
 ### by hand (`next-04d-by-hand`)
 
-Not built yet.
+What is faster done than said is in the same card as what was asked. The sliders of a part are rows in its card; a slider, a
+handle on the part, words typed in place and a dropped picture are each a line of that card. The tuners' own model (`TN`, `tnSet`,
+`tnScrubOn`, `tnScrubOff`, `tnApply`, `tnKeep`) is shared and does the work, as today (`TUNERS.md`, "By hand").
+
+**The section** `next: by hand` holds:
+
+- The rows: `nxTunersHtml(t)`, `nxTunersWire(c, t)`, `nxTunersRefresh(t)`, `nxTunerHot(tk, on)`. A row is the label (it drags, ⇧
+  ten times faster; the part's name is left out of it), a thin track with its knob, the value (a field when clicked; ↑ ↓ step it)
+  with its start value in grey before it once moved, and ◇ for a token of the site. A colour is a disc and its value; words are a
+  field; a dropped picture has no row. The rows carry today's class names where something reads them by name (`.tnf`, `.tns`,
+  `.tnc`, `.ein`, `.etok`): ⌘Z in a slider's field (`inTuner`), the handles' lit row, the tests. A card that is built again gives the
+  cursor back to the control that had it.
+- Which sliders a card shows, and the hand moves. `nxTunerLive(t)`: the card's live sets, every set but one whose change is off the
+  page (a set with no change yet is live). A card may hold several: a set made by hand and a request's, two requests'. Where two
+  hold a slider on one property of one part the later one is the page's: the earlier is shadowed (`nxTunerShadowed`) and has no
+  row and no handle. `nxTunerSets(t)` is what the card shows (none while it shows its part as it was); `nxTunerSet(t)` the set the
+  handles are for; `nxTunerSetFor(t, prop)` the set a drag on the selection's box moves. `nxTunerOwner(t, key, eid)` is the set
+  that owns a slider: the one the gesture was made on (a gesture's items keep its entry, `eid`), else the last live set that
+  holds it. `nxHandSetFor(t, el, kind)` is the set that takes words or a picture: the live set that already holds that part's,
+  else the last live set, else a holder entry of its own; never a set whose change is off the page.
+- The card's lines: `nxCardValues(t, e, out)` joins the hand's values into the change's measured lines, one line for each property
+  from its first value to its last; `nxByHand(t)` says what the hand moved, in every live set of the card (numbers and colours, words,
+  pictures, how many, whether every gesture was on the page) and `nxHandSays` makes the one sentence of the grey line; `nxHandAnswer(t, A)` puts them in the
+  card's answer (a holder entry's own words are not drawn; "Picture replaced" with the two pictures); `nxHandCount(t, reqs)` is the
+  folded card's count; `nxHandWord(t)` the tag's words ("words changed"); `nxHandCard(t)` gives a card made by hand its number.
+- The weight's handle: `nxWeightHandle` ("B" after "Aa"; a drag sideways steps the weight by 100 for every 14 px) and
+  `nxWeightShift` (the tracking's chip steps aside for it).
+- What the toasts of words and pictures become: `nxHandSay(kind, el, words)`. `part` and `drop` are notes (`nxNote`); `placing` is
+  the card's work line while the picture's part has a card (`nxTell`'s line of work), else a working tag on the picture; `failed`
+  is one small line of the card ("Not placed: …", through `nxTell`, until the next try), else a note on the picture; `placed`
+  says nothing.
+- `window.__slNext.tuners(tid)`: the rows as the card draws them, `[{ key, label, kind, value, from, by, off, token, drawn }]`.
+
+**Lines added to old functions** (each behind `NEXT`, none in a marked part):
+
+| Function | The line |
+|---|---|
+| `tnWire` | `if (NEXT && c.classList.contains('nx-card')) return nxTunersWire(c, t);` first |
+| `tnRefresh` | `if (NEXT && nxTunersRefresh(t)) return;` first (it answers false for a card that is today's, the docked one) |
+| `tnhRowHot` | `if (NEXT) return nxTunerHot(tk, on);` first |
+| `tnhKind` | `if (p === 'font-weight') return NEXT ? 'weight' : null;` |
+| `tnhMake` | `if (kind === 'weight') return nxWeightHandle(t, e, tn, el, add, set);` and, where the tracking's chip is put, `+ (NEXT && kind === 'track' ? nxWeightShift(t, e, el) : 0)` |
+| `tnhEntry`, `tnBox`, `tnHandle` | the set is `NEXT ? nxTunerSet(t) : …` (`nxTunerSetFor(t, prop)` in `tnHandle`; today's choice after the colon, unchanged) |
+| `tnOwner` | `(NEXT && nxTunerOwner(t, key, eid)) \|\| <today's answer>`; its callers `tnScrubOff`, `tnSwap` and the undo line's `nxHandStep` pass the item's `eid` |
+| `tnSet`, `tnSwap` | a gesture's item keeps its entry: `...(NEXT ? { eid: e.id } : {})`, carried through an undo |
+| `tnhSync` | a shadowed slider has no handle: `if (tn.off \|\| (NEXT && nxTunerShadowed(t, e, tn))) continue;` |
+| `tnWordsTuner` | the set that takes the words or the picture: `NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t)` |
+| `tnTextStart`, `tnImageDrop` | `if (NEXT && nxHandOff(true)) return;`: on a draft shown at full size nothing is changed by hand, and the toolbar's line says "A draft is changed by asking." (`nxHandOff` reads `nxDraftOn`, the piece "a draft at full size", only where that function is in the file; `nxTunerSets` answers none there too, so no rows, no handles, no box) |
+| `tnThreadFor` | the entry it adds: `{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }` |
+| `tnWordsTuner`, `tnImageDrop` | each of the eight toasts: `NEXT ? nxHandSay('<kind>', <element>, '<words>') : toast(…)` |
+| `tnKeep` | `...(NEXT ? { learn: true } : {})` in the body of `proposal/tune` |
+
+**Lines of the card's section** (`next: the card and the panel`) that call this one: `nxNumber` (a card made by hand counts),
+`nxWord` (the tag's words), `nxLines` (the hand's lines, in place of today's "Tuned by you" wording), `nxAnswerOf` and `nxAnswer`
+(the sentence, the pictures), `nxSliders` (the rows), `nxFoldHtml` (the count), `nxWorkOf` (a holder entry is no answer).
+
+**Stored and sent:** a tuner's `by`; an entry's `kind: 'hand'` (through `thread/add`, which keeps it); `learn: true` in
+`proposal/tune`. Nothing else. Rules under `/* next: by hand */` in `NX_CSS`; none in `NX_PAGE_CSS`.
+
+**Tests:** `test/smoke/next.d/04d-by-hand.mjs`, nine steps on pages of their own (`/line-h` to `/line-l`, `/line-v` to `/line-z`; the fake gives a second
+slider, the weight, for a request that names it): the rows (a label dragged, a value typed, one line for each property, ⌘Z in the
+field, no rows and no handles while Compare is lit, `learn` and `by` as posted); the handles with "B" (its place, its drag, the
+row it lights, the sentence, the folded count); words typed in place (a card with its number, the line, the sentence, the tag,
+the entry of kind `hand`, kept across a reload); a dropped picture (the working tag, the card, the two pictures, the card's work
+line for a second one, one that does not arrive); two requests on one card, then its slider (kept on the set the row is of, taken
+back, there after a reload); a change by hand that a request follows (it stays in the card); words typed twice with a request
+between (one slider, from the page's own words), and words on a part whose change is off (it stays off); two pictures on their way
+at once; and, with the switch off, today's rows, no handle for the weight, a
+tuning kept without `learn`, today's entry and today's toasts.
 
 ### the quick edit (`next-04e-quick-edit`)
 
@@ -700,15 +902,359 @@ Not built yet.
 
 ### where you are (`next-05a-where`)
 
-Not built yet.
+One address and one state, in sight in every view. The address is Site, then the page or the block, then a draft. The state says
+in words what that is and what it holds (“Live page · 2 changes · 1 changed page · 2 variants, 1 saved”). On a board both stand in
+the top bar. At full size they stand in a chip at the bottom left, on the toolbar's line. One model gives the words to both, and to
+the tests. Stepping out and in is the next piece's: a stop that is a way calls `nxStepOut`, `nxStepIn` or `bdRoot`, and does nothing
+else. Beside a draft the page keeps its own name: it is read when Stardust starts, before a draft is drawn over the document. A
+draft is named as the person named it on the board, where they did (what the site keeps of its boards), else by its own title.
+
+The words, by view:
+
+| Where | The address | The state |
+|---|---|---|
+| the live page at full size | Site, the page | “Live page”, then “n changes”: the parts with a change that is on |
+| a draft at full size (`?sl-draft`) | Site, the page, the draft | “Draft”, or “Saved” once it is written |
+| a new page's draft at full size (`?sl-np`) | Site, the last part of its path | “Draft · new page”, or “Saved · new page” |
+| a migrated page (`?sl-mig`) | Site, the page, the design's name | “Draft of the system”, then “approved” |
+| a page's board | Site, the page | “Live page”, the changes, then what the board holds, each kind by its name, with “, n saved” after a kind |
+| a page's board that starts on a variant | Site, the page, the variant | the variant's own state, then what was made from it |
+| a block's board | the page it was opened from, the block | “Used on n pages” where the site's map knows them, then today's counts |
+| the design system's board | the page, Redesign, the draft's name | today's words |
+
+The chip shows the last two stops. Which stops are ways: at full size the page above a draft (it steps out); on a page's board the
+page's own name (it steps in) and, above a variant, the page (the board one level up, `bdRoot`); on a block's and the design
+system's board the first stop, which keeps today's way back. The site's name is drawn and is no way until the site is a stop.
+
+The lines added to old functions (seven; none is in a `see-frame` part), and one line of shared code changed in place:
+
+| Where | The line |
+|---|---|
+| `bdBar`, where its markup is built | `${NEXT ? nxCrumbsHtml() : …}` in place of the crumbs and the count |
+| `bdBar`, after its markup is set | `if (NEXT) nxCrumbsWire(bar);` |
+| `migShow`, its last statement | `NEXT ? nxAt('migrated', { path, name, approved }) : toast(…)` |
+| the start, a draft opened by its address (`sl-draft`), the draft missing | `return NEXT ? nxGone('draft') : toast(…)` |
+| the same, the draft drawn | `NEXT ? nxAt('draft', { variant, set, slug }) : toast(…)` |
+| the start, a new page's draft opened by its address (`sl-np`), the draft missing | `return NEXT ? nxGone('newpage') : toast(…)` |
+| the same, the draft drawn | `NEXT ? nxAt('newpage', { thread, path, title, written }) : toast(…)` |
+| `captureScreen`, the list of Stardust's own pieces blanked in the picture of the tab | `, .nx-ask, .nx-where, .nx-gone` joins the list (with the switch off no such piece exists) |
+
+The part added with `nxOn`: `drawn`, which draws the chip and the standing card again, and on a board the top bar (`nxWhereDraw`).
+
+Three seams of the new interface's own, for the pieces after this one:
+
+- `where`, given the model before it is drawn: `{ view, crumbs, lead, rest, on }`. A part changes it in place. It is an event, as
+  `drawn` is: every part runs, whatever a part returns.
+  `crumbs` are the stops, each `{ name, here, way }` with what the screen needs to take its way (`go`, `href`, `key`, `title`);
+  `lead` is the state's first words, drawn bold; `rest` the words after it. The site and the design system's cards give their
+  address and their state here.
+- `where:switch`, given the model and `'bar'` or `'chip'`: the markup of a switch that stands after the state (in the top bar it
+  is drawn after the gap, before the zoom). The first part that returns markup gives it.
+- `where:wire`, given the switch's slot once its markup is in the document, the model and `'bar'` or `'chip'`. A part wires it.
+  It is an event too: every part runs.
+
+`nxWhereDraw()` draws the address and the state again: call it after anything that changes them.
+
+The section “next: where you are” holds: `NX.where` (through `nxW`); `nxSiteName`, `nxPageName`, `nxWhereChanges`, `nxWhereHolds`;
+`nxWhereFull`, `nxWherePage`, `nxWhereBlock`, `nxWhereSystem`, `nxWhereModel`; `nxStateHtml`; `nxCrumbHtml`, `nxCrumbsHtml`,
+`nxCrumbGo`, `nxWhereWire`, `nxCrumbsWire`; `nxChipStop`, `nxChip`, `nxChipPlace`; `nxAt`, `nxAtNamed`, `nxGone`, `nxGoneOut`,
+`nxGoneOff`, `nxGoneDraw`; `nxWhereDraw`.
+Its rules: the chip (`.nx-where`), the state (`.nx-state`) and the standing card (`.nx-gone`) in `NX_CSS`; the stops, the state
+and the switch's slot in a board's top bar in `NX_PAGE_CSS`.
+
+The stub replaced, in place: `nxWhere()`. It answers `{ view: 'full' | 'board', crumbs: [{ name, here, way }], state, on }`:
+`state` is the words as drawn, or `null` where there are none; `on` is the id of what one is on (`page:/…`, `variant:/…`,
+`newpage:<thread>`, a block), or `null`. `window.__slNext.where()` answers the same.
+
+What a person sees, beside the address:
+
+- The chip takes the toolbar's height, corners and line from the toolbar as it is drawn, and the toolbar's ground. Where the
+  address would run under the toolbar its stops are cut to the room there is, with “…”. Where that room is under about 220 px,
+  and in a window under 720 px, it shows the state alone; where that has no room, the state's first words alone. Where nothing
+  has room beside the toolbar (the toolbar with its line of words leaves none under about 1,000 px), the chip stands above the
+  toolbar's line, at the left, 36 px high, with the state alone, or its first words alone where it would run under the ask or
+  what is docked above the toolbar; where even that has no room, or the toolbar was dragged over its place, it is not drawn.
+  It follows the toolbar while the toolbar is dragged (by its mark, the new toolbar's and today's). It is not drawn on a board, on a
+  phone, in a pane whose toolbar is off, in a wall's tile, or while Stardust is closed.
+- A link to a draft or a new page that is not there any more shows a card that stands in the view: “This draft is not there any
+  more.” and one button, “Step out to the board”. The button takes the word that named the draft out of the address and steps
+  out. Any other step out beside the card does the same (`nxGoneOff`), so the card does not stand again after stepping in.
+  `nxGone` also takes other words as the card's words.
+- A board's top bar is navy in both themes, as before this piece. The address and the state keep the bar's own inks there, named
+  once as four properties on the bar; the piece that makes the bar follow the theme sets them again for the light theme.
+
+The tests: `test/smoke/next.d/05a-where.mjs`, nine steps, on a server of its own with the smoke's seeded pages (the port after
+the three of `next.mjs`). The chip on the live page with its place beside the toolbar; a draft and a new page's draft opened by
+their address; a draft that is gone; a page's board and one opened on a variant; a block's board opened by its address (the twin
+of the first smoke's step on the block's board); a page with a heading beside a draft with another, the draft's own name, names
+of ordinary length and the toolbar dragged over the chip; the light theme; a narrow window and a phone; and the switch off, where the top
+bar, the page and the toasts are today's. The smoke's loader takes a piece's letter after its step's number
+(`NNa-<piece>.mjs`), so that the pieces of one step each have a file.
 
 ### out and in (`next-05b-out-and-in`)
 
-Not built yet.
+A page's board is entered and left in place. Stepping out mounts the board in the same document, as B always did, and adds the
+board's word to the address as a history entry. Stepping in takes the board down and goes back over that entry. No document is
+loaded either way: a mark set on `window` before is still there after. The page comes back as it was: its scroll, the heights of
+its parts, its changes, its classes. Nothing of the board is left in the document. What was selected is selected again.
+
+The ways:
+
+| Move | How |
+|---|---|
+| Out, from full size | B; the chip's ancestor beside a draft; “Step out and make it” on a request that is made on the board; “Step out to the board” on the standing card; Forward of the browser |
+| In, from a page's board | B; a press on the frame that already wears the selection, let go where it was pressed; Enter with the page's frame selected; the page's name in the top bar; Back of the browser |
+
+A first press on a frame selects it, as before. A frame that is not the page's is the next piece's to step into (the seam
+`stepIn`). On a block's board and on the design system's board B and the first stop keep today's way back, a load. A press during
+a move is dropped. Back or Forward during a move is taken when the move has ended. While a draft is being made, stepping in is
+not done, by any way: “A draft is being made. Stop it, or wait.” (through `nxNote`), and after Back the address is the board's
+again. Under reduced motion nothing moves: the view changes at once.
+
+The motion is the board's own view. Out: once the page's frame holds its page and is measured tall enough for what the window
+showed (0.7 s at most), the view is the frame at its real size, its corner at the window's, moved up by the page's scroll; it
+moves to the fitted board in 480 ms (`cubic-bezier(.2,.7,.2,1)`), and the top bar, the names and the lines come in over 300 ms,
+200 ms later. Until the frame holds its page a layer in the page's ground colour, with the page's name, stands over the window;
+it fades as the frame shrinks. In: the bars go, the view moves to the same place in 430 ms (`cubic-bezier(.4,0,.2,1)`), and the
+board is taken from under the frame in the same turn. A board that starts on a variant has no frame of the page: no motion.
+
+A request made at full size that is made on the board asks first, in the shape of act or ask's questions, and is not sent to the
+server: “This makes a draft of the whole page. Drafts live on the board, beside the page.” (a changed page, variants) or “A new
+page is made on the board, beside this page.”, with “Step out and make it” and “Not now”. On yes the board is entered in place
+and the run starts there; the address carries no request, and what was attached above the toolbar goes with it. “Not now” puts
+the words back in the ask (the new page's form, for a new page). “What to improve” typed in words asks first as well: “What to
+improve is read from the usage data, which is shown on the board.”, with “Step out and show it” and “Not now”. Only the press
+(the usage data's tool, its key D) steps out with no question, opens the usage data, and says “Usage data is shown on the
+board.” (through `nxBarSay`). What “Step out and make it” starts is held until it has started (`nxHold`): a step in asked for
+meanwhile waits, then is taken or says that a draft is being made, so the request is never dropped. The question is drawn in a
+card of the panel, as every question is (the card's piece): the request's words stand above it (`NX.asking`), and Skip puts
+them back in the ask as “Not now” does. While it waits, words sent that do not answer it (an option's number or first words)
+are not sent: they stay where they were typed and the ask says “Answer the question first.”, so neither request's words are
+lost (a part on the seam `askSend`, below under “a draft at full size”). The same holds for a
+request a board is handed by its address (`sl-ask`) or by the page before (a new page): it starts a moment after the mount, and
+a step in within that moment waits for it, so it never starts on a page.
+
+What a page's board does differently with the switch on, whoever mounts it (B, the menu's row, the address):
+
+- The page under it is hidden with opacity and visibility, never with `display: none` (the class `sl-nx-pg` on `<html>`, set in
+  the same turn as `sl-cv`). A block's board and the design system's board hide the page as before.
+- Nothing Stardust ties to a part of the page is drawn there: the pins, the numbers, the outlines and the handles (the attribute
+  `data-nx-pg` on the host hides their layer), and the ask at a part goes home. Its part, its words and what was attached are
+  kept, and the ask is at the part again after stepping in. A piece that draws on a part asks `nxPartsOff()` first.
+- The consent manager is hidden by the style and not removed (on every board, with the switch on), and nothing is taken off
+  the page for it: a scroll lock stays the page's own, so one the page takes off itself under the board is not put back on
+  leaving.
+- The page's parts under the board are `inert` (set when the board comes, taken off when it leaves), so a part the site itself
+  keeps `visibility: visible` takes no cursor and is not read while it is not seen.
+- Leaving puts back what of the page had the cursor, the scroll restoration the site had, and a `<body>` with no class
+  attribute where it had none.
+
+The lines added to old functions (three; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `pvHandTo`, first statement | `if (NEXT && nxHandTo(text, { n, output })) return;` |
+| `npStart`, after its first statement | `if (NEXT && nxNewPage(req)) return;` |
+| the history listener (`popstate`), first statement | `if (NEXT && nxPop()) return;` |
+
+Each answers false where it does not take the call (from a block's board, or where the boards are off), and today's code runs.
+
+Shared code changed in place, neutral with the switch off:
+
+| Where | What |
+|---|---|
+| `CV_PAGE_CSS`, its first rule | each of its three selectors starts `:where(html:not(.sl-nx-pg))`. The class is set only by this piece, so with the switch off the rule hides what it hid, with the weight it had (`:where` adds none: a site's own rule wins and loses against it as before) |
+| `pvTurn` | `fr._slTurnEnd = end;`: the end of a frame's turn is kept on the frame, so that leaving can give the turn back |
+| `cvNoConsent` | the observer is kept (`cvNoConsent.mo`); with the switch on its sweep does nothing: no node removed, no scroll lock taken off |
+
+The parts added with `nxOn`: `slKeys` (B: it takes the key at full size and on a page's board, and passes it on a block's and
+the design system's board); `pvPanels` (it returns nothing: it is where a page's board says it is coming, inside `canvasMount`
+and before anything is drawn).
+
+Three seams of the new interface's own, for the pieces after this one. Each is a decision: the first part that answers takes it.
+
+- `stepOut`, given `o`, before stepping out. A draft at full size puts the page back first. A part that takes it returns true or
+  false.
+- `stepIn`, given the frame's node and `o`, for a frame that is not the page's. A part that takes it returns true or false.
+- `pop`, given the address's query, on Back and Forward, before this piece reads the address. A part that took the step returns
+  true.
+
+The stubs replaced, in place: `nxStepOut(o)` (`o.select`: the frame to select on the board; it answers true when the board is
+coming and does not wait), `nxStepIn(id, o)` (`id`: the frame, none for the page; `o.el`: the control pressed, for the note),
+`nxBoardLeave()` (the board taken down at once; it moves neither the address nor the scroll; a board still mounting is not
+left, and it answers false). `nxMoved()` is the promise of the move under way. `NX.where` gains `back` (the page's scroll and
+selected part while on the board), `pushed` (this document pushed the board's entry), `moving`, `wait`, `left` (what the board
+had selected when it was taken down), `hold` (the promise of a request about to start on the board), `inert`, `had` (what of
+the page had the cursor), `restoration`.
+
+The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMounted`, `nxWhenMounted`; `nxPartKeep`, `nxPartBack`,
+`nxOpenPart`; `nxComing`, `nxHold`; `nxPush`, `nxOut`, `nxOutRun`, `nxOutFailed`; `nxInEl`, `nxIn`, `nxInRun`, `nxAddressIn`; `nxBoardDown` (the body of `nxBoardLeave()`; the card's piece has an `nxLeave` of its own, “Leave it” on a finding);
+`nxPop`; `nxB` (the key B, and the toolbar's board place, which calls it); the three listeners (Enter, and a press on the selected frame); `nxBezier`, `nxStageTop`, `nxViewAt`,
+`nxFrameHeld`, `nxZoom`, `nxZoomEnd`, `nxCoverOn`, `nxCoverOff`, `nxZoomOut`, `nxZoomIn`; `nxOutAsk`, `nxOutWaits` and its part on the ask's send, `nxOutThen`, `nxOutWords`,
+`nxHandTo`, `nxNewPage`; `window.__slNext.step`. Its rules: the layer over the window and the pins' layer on a page's board in
+`NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
+
+For tests: `window.__slNext.step()` answers `{ moving, pushed, back: { x, y, part } or null, mounted, partsOff }`.
+(`window.__slNext.move` is just ask's: it runs a move from an answer.)
+
+How a later piece tells that out and in is there: in the overlay, `nxStepIn.length >= 1` (the function takes the frame and
+`o`; the stub it replaced declared no argument), which is what just ask's move to full size reads; in a test,
+`typeof window.__slNext.step === 'function'`.
+
+The tests: `test/smoke/next.d/05b-out-and-in.mjs`, twelve steps, on a server of its own with the smoke's seeded pages (the second
+port after the three of `next.mjs`), the page made a few screens tall. Three rounds out and in by B with the page at its middle
+and a part selected: no load, the page equal each time, nothing of the board left, the part selected again with its words, the
+motion read at every frame. The ways in. A frame still loading gives its turn back, and a press during a move is dropped. Five
+rounds with the board's two panels open: the document holds what it held before any board. A request that is made on the board
+asks first (the twin of the request handed to the board), and nothing steps in while a draft is being made. A new page asked for
+at full size (the twin of the new page's step). B, never in a field, with a modifier or while closed (the twin of the keys'
+step). A consent manager and a carousel that waits for the end of a transition, both made up for the test. A board opened by its
+address, the standing card, reduced motion. After the piece's review: a scroll lock the page takes off itself under the board
+is not put back; a request handed to a board starts before a step in is taken; “what to improve” typed asks first and the press
+does not; a request that waits after “Step out and make it” is not dropped by B; nothing of the page takes the cursor under the
+board, and the cursor, the scroll restoration and a body with no class come back. And the switch off and a phone, where B, the
+hiding (a site's own rule against it wins as before), the consent manager and a request are today's.
+
+#### Step 5's spike: what was tried
+
+Tried on three real pages and on the smoke's pages, with no model. A page's board can be taken down in place: `nxBoardLeave()`
+removes what mounting added, and the page is as it was (its scroll, the heights of its parts, its classes, nothing of the board
+left), three rounds on each page. Mounting again is quick: the page's own frame holds its page 0.05 to 0.15 s after stepping out,
+so no board is kept hidden. Leaving has to do five things that mounting does not suggest. The page under a board is hidden with
+opacity and visibility, never with `display: none`: a carousel that waits for the end of a transition stopped for good under
+`display: none` and kept turning otherwise. A frame still loading gives its turn back, or the next board waits 12 s. The consent
+manager is hidden by a style and its scroll lock is put back; removed, it stays gone (the build, after its review, takes no
+lock off at all: one put back could be one the page has since taken off itself). `#sl-nx-css` leaves the head, or its
+properties are sent to the model as the page's. Stepping in waits for the mount to end. A draft is stepped into at full size in
+place too: it is drawn in a `main` of its own, put before the page's `main`, which stays in the document, hidden; the site's code
+decorates it within 0.1 s; stepping out removes it and the page is as it was. Setting the page's content aside, out of the
+document, stopped the same carousel, so that way is not taken. A load in the same tab, the fall-back, is not needed. The motion is
+the board's own view moved to the frame at its real size at the window's corner: there the frame equals the page, except for what
+the page fixes to the window. Not tried: a real consent manager, a site that loads slowly, a run under way, a block's board.
+
+What the build added to it: `#sl-cv-css` leaves the head as well, so that the head holds what it held before any board. A frame
+is one screen tall until it is measured, some time after its page has loaded: the motion out measures it and waits for it. The
+build was run for three rounds on one real page with a carousel: the page equal each time, the carousel turning under the board
+and after, no load, no error.
 
 ### a draft at full size (`next-05c-draft-at-full-size`)
 
-Not built yet.
+A draft is opened at full size and left again in place: no document is loaded and no tab is opened. From its frame on a page's
+board (the Open tool, whose tip reads “Open at full size” there; a press on the frame that wears the selection; Enter) the frame
+grows to the window in 430 ms and the draft is the page. Stepping out (B, the page's name in the chip, Back) comes back to the
+board with the draft's frame selected, the draft shrinking into its frame in 480 ms. The address and the state say the draft: the
+chip reads Page, the draft's name, “Draft” (or “Draft · new page”), and the address carries `sl-draft=<set>:<slug>` or
+`sl-np=<thread>` as a history entry of its own, so a reload stays and Back and Forward move between the page, its board and the
+draft. Stepping out goes back over that entry; a draft opened by its address (a link, a reload) has nothing to go back over, and
+its entry becomes the board's.
+
+How a draft stands in the document (the way the spike chose, below under “out and in”):
+
+- It is drawn in a `main` of its own, put before the page's `main`, by the function that draws a draft today (`pvDrawDoc`, which
+  takes the document's first `main`; not changed). The page's `main` stays in the document, drawn and not seen
+  (`data-sl-nx-kept`, and `inert`), so what the site runs on it keeps running. An `id` on the page's `main` is worn by the
+  draft's meanwhile, so it stays the only one of its name. Stepping out removes the draft's `main` and the page is as it was.
+- From a board the draft is drawn under the board while its frame grows, so when the board goes from under the frame the draft
+  is there.
+- The page's changes that are on are taken off (`removePatch(id, true)`, last first by the order they came on, so that none
+  comes off and on again for another's sake) and put back after, in the order they came on (`applyPatch(patch, true)`): their
+  selectors would find the draft's parts. What is kept at a draft is a list in that order: a change taken off there leaves
+  it, one put on joins its end, so the page after is what the same calls would have made of it with no draft. A change of the page that arrives meanwhile (an
+  answer that lands, another window's change) is kept for the page and goes back as it came, forced or not, when the page
+  comes back.
+- Versions are the page's, and a save reads what is on the page: while a draft stands the Versions menu does not open, no
+  version is saved and none is opened (parts on the seams `versionsMenu`, `saveVersion`, `applyView`), each saying “Versions
+  are the page's. Step out of the draft to open or save one.” on the toolbar's line (`nxBarSay`); the toolbar's Versions
+  place wears no dot there and is not lit. Command-Z takes
+  nothing of the page back at a draft, and the one line of undo reads nothing while a draft stands (`NX.lineBusy`), so the
+  page's steps are neither dropped nor taken for switched off.
+- The page's comments are set aside (`S.threads`), so no pin, card or number of the page is drawn on the draft, and a press on a
+  part of the draft never opens a comment of the page. They come back joined by id: the same objects, or the newer one where
+  a comment was read again meanwhile.
+- What was added for the draft leaves with it: its style for the looks and blocks made in its run (`#sl-pv-made`), a look's
+  script, the scripts the overlay used to import the site's code, the page's title where a new page's draft set its own. What
+  the site's own code added while decorating the draft (a block's stylesheet it had not loaded yet) is the site's, and stays.
+- A draft opened by its address is drawn the same way (two seams at the start), once the start has drawn the page's own
+  comments and changes; so stepping out from it loads nothing either.
+
+Nothing asked at a draft becomes a comment of the page (the plan's default: a change asked of a draft makes a draft from it).
+A request sent there, at a part or above the toolbar, asks first, as every request that is made on the board does: “This makes a
+draft from this one. Drafts live on the board, beside the page.”, with “Step out and make it” and “Not now”. On yes the board
+is entered in place with the draft's frame selected and the run starts from the draft (`pvRun({ from })`), the part the ask was
+at named in the request's words (“About this part of the draft: …” with its name and its selector). “Not now” keeps the words
+where they were typed. Act or ask is not called at a draft. A new page's draft has nothing made from it yet: the ask says “A new
+page's draft cannot be changed by asking yet.” and keeps the words. Changes by hand are off on a draft: words typed in place and
+a picture dropped on the page are taken before today's listeners see them, so is a press on an add-on's tool in the ask at a
+part (it would make the part a comment at once and take the ask down with its words), a press with Comments on makes no
+comment, and the ask says the one line, “A draft is changed by asking.” (the ask at a part of a draft carries it from the start). A piece that
+draws sliders or handles asks `nxDraftOn()` first.
+
+A draft that is written has an address of its own: the frame grows, then the tab goes there (a load, in the same tab; with no
+extension the address names this server, as a tab opened from the board does). Back returns to the board's address; where the
+browser brings the board's document back from its own cache, the move ends as the document is shown again (`pageshow`) and the
+board is as it was. With the extension, such a document came with a port the browser had closed: the extension's bridge
+(`packages/extension/bridge.js`) lets that port go on `pageshow` when the page was kept, so the next message connects again,
+and a port's end reported late ends nothing of the port in hand. No message and no permission is new. This one listener runs
+for everyone, with the switch off too, and was never run in a real extension: one run there before a release.
+
+With the switch off, and on a phone, nothing changes: the Open tool reads “Open in a tab” and opens one, and `?sl-draft` draws
+the draft over the page's own `main` with today's toast.
+
+The lines added to old functions (seven; none is in a `see-frame` part):
+
+| Where | The line |
+|---|---|
+| `applyPatch`, first statement | `if (NEXT && nxDraftHolds(patch, force)) return;` (a change of the page that arrives while a draft stands is kept for the page) |
+| `removePatch`, first statement | `if (NEXT) nxDraftLets(id);` (one switched off meanwhile is not put back) |
+| `newThread`, first statement | `if (NEXT && nxDraftNoComment()) return;` (at a draft no comment of the page is made) |
+| `nxAskSend` (the one ask), a line of its own before the ask at a part sends | `{ const r = nxSeam('askSend', at, x); if (r !== undefined) return r; }` |
+| `bdTools`, the Open tool's tip | `NEXT && CV.page ? 'Open at full size' : 'Open in a tab'` |
+| the start, `sl-draft`, before the draft is drawn | `if (NEXT) return nxDraftStart({ kind: 'draft', set: dr[1], slug: dr[2] }, x);` |
+| the start, `sl-np`, before the draft is drawn | `if (NEXT) return nxDraftStart({ kind: 'newpage', thread: nt }, x);` |
+
+The two at the start leave the earlier piece's two (`NEXT ? nxAt(…) : toast(…)`) unreached with the switch on: `nxDraftStart`
+says the same through `nxAt` once the draft is drawn. Outside the overlay: the one listener in `bridge.js`.
+
+The parts added with `nxOn`: `stepIn` (a frame that is a draft's), `stepOut` (from a draft, its own way out), `pop` (Back and
+Forward: the address names a draft, or names none while a draft is the view), `bdAct` (Open on a page's board steps in: the
+page's frame to the page, a draft's to the draft; anything else there keeps today's Open), `pvPanels` (a page's board mounted
+by another way while a draft is the view: the page is put back first, in the same turn), `askSend`, `versionsMenu`,
+`saveVersion`, `applyView` (each taken while a draft stands) and `drawn` (the dot off the Versions button there).
+
+One seam of the new interface's own, for the pieces after this one: `askSend`, given the ask's place (`'part'`, `'panel'`,
+`'bar'`) and the ask's own object, when the ask is sent and before it becomes a comment or a routed request. A part that takes
+the request returns `null`; one that passes returns nothing.
+
+What the boards' conversation calls for “Open at full size” and “Open the draft” on a frame's card: `nxStepIn(n.id, { el })`,
+with the frame's node id and the control pressed. It answers true when the step is taken; a note beside the control says why
+not while a draft is being made.
+
+The section “next: a draft at full size” holds: `NX_DRAFT_CSS` (the one rule for the page's kept `main`, put in the page's
+head as `#sl-nx-kept` only while a draft is the view: the board's sheet leaves the head with the board), `nxDr`, `nxDraftOn`;
+`nxDraftOf`, `nxDraftNamed`, `nxDraftSame`, `nxDraftAddress`, `nxDraftDoc`, `nxDraftSig`; `nxDraftDraw`, `nxDraftDress`,
+`nxDraftShow`, `nxDraftAway`; `nxDraftHolds`, `nxDraftLets`, `nxDraftNoComment`; `nxDraftStart`; `nxDraftZoomIn`, `nxDraftIn`,
+`nxDraftInRun`, `nxDraftGo`; `nxDraftAddressOut`, `nxDraftFrameIs`, `nxDraftZoomOut`, `nxDraftOutRun`, `nxDraftToPage`; `nxDraftNoVersions`; the
+listeners for changes by hand, an add-on's tool, the ask's line and Command-Z; `window.__slNext.draft`. `NX.where` gains `draft`: what is kept while a
+draft stands in the document.
+
+For tests: `window.__slNext.draft()` answers null, or `{ kind, node, shown, drawn, pushed, off: [ids of the page's changes kept],
+forced: [those that go back forced], kept: the count of the page's comments set aside }`.
+
+The tests: `test/smoke/next.d/05c-draft-at-full-size.mjs`, eleven steps, on a server of its own with the smoke's seeded pages (the
+third port after the three of `next.mjs`). Three rounds in and out of a draft, by each way in and each way out, with the page at
+its middle and a part selected: no load, the address and the state at each stop, the two `main`s and how the page's is kept, the
+page's change off under the draft, the motion read at every frame, the page equal after each round with its change on and its
+part selected again. A draft its site decorates, five rounds. A request at a part of a draft: the line, the question, “Not
+now”, then the run asked from the draft on the board, and no call that makes or answers a comment. Above the toolbar, with
+Comments on, and at a new page's draft. Back and Forward across the three views, a reload, and a draft opened by its address
+left with no load. A new page's draft, and reduced motion. A change that arrives at a draft (one forced, one not), the comments
+read again meanwhile, and a written draft. After the piece's review: at a draft of a page on a saved version nothing is saved
+or opened, the version holds its change on the server after, the line of undo is as it was; an add-on's tool keeps the words;
+a second request while the question waits. Two changes of one part (an attribute, an element's markup, a style), on at the
+page or arriving at the draft, taken off and put back there in another order: the page after is what that order makes, and
+they come off in any order; and the line of undo across a draft, with a change taken back out of order after. “Leave it” on a
+finding, at full size and with the board up (two pieces had a
+function of one name, and the later one won). The switch off and a phone.
 
 ### the boards' conversation (`next-06b-board-cards`)
 
