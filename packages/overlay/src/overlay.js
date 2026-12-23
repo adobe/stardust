@@ -3658,16 +3658,16 @@
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT) plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
           const bg = img.closest('.section-background') ? (() => { try { return new URL(was, location.href).pathname; } catch { return null; } })() : null;
           const all = [...root.querySelectorAll('picture, img')].filter((x) => (x.localName === 'picture' || !x.closest('picture')) && (b || !blockOf(x))); plan.images.push({ block: b ? blockName(b) : null, blockIndex: b ? blocksNamed(blockName(b)).indexOf(b) : 0, index: all.indexOf(pic), media, ...(bg ? { bg } : {}), alt: img.alt || '', ...ref }); continue; }
-        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) continue; }
+        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) { if (NEXT) plan.left.push('a attr that sets only an inline style: a save writes rules'); continue; } }
       const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null; if (NEXT) sets = nxPlanSets(nxp, o, sets);
       // whole sections moved among main's sections: the document's sections in the new order (sections nested in them go along)
-      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; continue; }
+      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; if (NEXT) nxPlanMoved(nxp, p); continue; }
       if (!NEXT && o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
       let roots = [...new Set(sets.flat().map(blockOf))];
       // a change for every block of the name: every element must be in a block of that name; the op is written against the first block and replays on each
@@ -15264,36 +15264,81 @@ ${FD_CSS}
     const isRule = (o) => o.op === 'style';
     const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
     const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
-    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [] };
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [], kept: new Map(), size: 0, now: null, picBy: new Map(), pictures: 0, moved: [] };
     x.list = nxPlanList(x);
     return x;
   }
   // the plan's changes in the order they are planned in, one at a time as planOf asks for the next: the rules, then the others
   function* nxPlanList(x) {
     for (const p of x.rules) {
+      x.now = p.id;
       yield p;
       nxPlanLeft(x, p);
     }
     nxPlanCopy(x);
     for (const p of x.rest) {
       nxPlanBefore(x, p);
+      x.now = p.id;
       yield p;
       nxPlanAfter(x);
       nxPlanLeft(x, p);
     }
     nxPlanWhich(x);
   }
-  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`
+  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`. And what the plan kept of
+  // that change (`byChange`): how many things it holds more than before the change's turn, how many lines it left
   function nxPlanLeft(x, p) {
     const lines = x.plan.left;
+    const k = nxPlanKept(x, p.id);
     for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanItem(p.id, lines[i]));
+    k.left += lines.length - x.said;
     x.said = lines.length;
+    for (let i = x.pictures; i < x.plan.images.length; i += 1) x.picBy.set(i, p.id);
+    x.pictures = x.plan.images.length;
+    const size = nxPlanSize(x.plan);
+    k.written += size - x.size;
+    x.size = size;
+  }
+  // What a save's plan kept of each change handed to it (`plan.byChange`, for the save's card): { id, written, left }, whole
+  // numbers. One thing written is one entry the plan holds for the save: a rule for one selector in a block's or the site's CSS
+  // (a rule with three selectors is three, each placed on its own), a keyframes rule, an op in a block's code, a picture
+  // (`images`), a placed block (`placed`), a move of sections whose new order is written (`sections`). One thing left is one
+  // line of `left` that the change brought (each has its item in `leftBy` under the change's id), or a move of sections whose
+  // new order is not written (the line for that is one for the plan, of no change)
+  function nxPlanKept(x, id) {
+    if (!x.kept.has(id)) x.kept.set(id, { id, written: 0, left: 0 });
+    return x.kept.get(id);
+  }
+  function nxPlanSize(plan) {
+    let n = plan.images.length + (plan.placed || []).length;
+    for (const part of Object.values(plan.code)) n += part.css.length + part.ops.length + (part.raw || []).length;
+    return n;
+  }
+  // planOf's seam where an op moves whole sections: the change it is of. Whether that move is written is known at the end
+  function nxPlanMoved(x, p) {
+    x.moved.push(p.id);
+  }
+  // The moves of sections, once the plan is whole. Written where the plan holds the new order (`sections`). Else left: on a
+  // page that holds a section a change put in, today's line says so; in a redesign's version, where the document is written
+  // from the redesign's own sections and today's plan drops the move with no word, a line says so here
+  const NX_PLAN_RUN = 'the new order of sections: a redesign is saved with the sections it made, in their order';
+  function nxPlanOrder(x) {
+    if (!x.moved.length) return;
+    const wrote = !!x.plan.sections;
+    if (!wrote && !x.plan.left.some((l) => /^the new order of sections/.test(l))) x.plan.left.push(NX_PLAN_RUN);
+    for (const id of x.moved) {
+      const k = nxPlanKept(x, id);
+      if (wrote) k.written += 1;
+      else k.left += 1;
+    }
   }
   // One thing a plan says of a change, for the save's card: the change (id), its comment (thread), the name of its part as its
   // card shows it (card), the change's own words there (says), what of it the line is about (what), why in words a person can
   // act on (why), and the plan's own line (line, as in `left`)
-  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour' };
+  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour', picture: 'a picture' };
   const NX_PLAN_WHY = [
+    [/^a picture set on a part that is no picture/, 'It sets a picture on a part that is no picture on the page, so the document has no picture there to replace. Ask for it on the picture itself.'],
+    [/sets only an inline style/, 'It sets a style on the part itself, and a save writes rules. Ask for it as a style of that part.'],
     [/a part that a behaviour of a change makes/, 'It is written. It shows on the site only where the behaviour has made that part by the time the block is drawn: look at the saved page.'],
     [/ block itself/, 'It changes the block itself, and a save writes only to the parts inside a block. Ask for it on a part inside the block, or set it as the block’s style in the document.'],
     [/^a style for .*nothing on the page matches/, 'Its rule finds no part on the page as it is now. Take the change off, or ask for it again.'],
@@ -15541,8 +15586,16 @@ ${FD_CSS}
   // planOf's seam for a picture a second change of the plan replaces: the later picture takes the earlier one's place in the
   // plan (the picture it was, and where it stands, are the first one's: they are read from the page as found)
   function nxPlanPic(x, pic, ref) {
-    const im = x.plan.images[x.pics.get(pic)];
-    if (im) Object.assign(im, ref);
+    const at = x.pics.get(pic);
+    const im = x.plan.images[at];
+    if (!im) return;
+    Object.assign(im, ref);
+    /* (the picture is now the later change's: it counts as written for that one, and no longer for the earlier one) */
+    const was = x.picBy.has(at) ? x.picBy.get(at) : x.now;
+    if (was === x.now) return;
+    nxPlanKept(x, was).written -= 1;
+    nxPlanKept(x, x.now).written += 1;
+    x.picBy.set(at, x.now);
   }
   // the plan is made, or it threw: the copy is let go. The page was never touched
   function nxPlanEnd(x) {
@@ -15554,17 +15607,21 @@ ${FD_CSS}
   // new order of sections that cannot be written) gets its item as every line has one: it is of no change (id null). And the
   // placed blocks are handed over as the screen has them
   const NX_PLAN_ORDER = 'The sections are in a new order on screen, and a save cannot write it: the page holds a section that a change put in (a block added to the page), which the document does not have yet. The document keeps its own order. A save writes a new order only when every section on the page is one of the document’s.';
+  const NX_PLAN_ORDER_RUN = 'The sections are in a new order on screen, and a save of a redesign does not write it: the document is written with the sections the redesign made, in their order.';
   function nxPlanTail(x) {
     nxPlanPlaced(x.plan);
+    nxPlanOrder(x);
     const lines = x.plan.left;
     for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanLate(lines[i]));
     x.said = lines.length;
     if (x.by.length) x.plan.leftBy = x.by;
+    if (x.kept.size) x.plan.byChange = [...x.kept.values()];
   }
   // the item of a line that is of no change
   function nxPlanLate(line) {
     const order = /^the new order of sections/.test(line);
-    return { id: null, thread: null, card: '', says: '', what: order ? 'the order of the sections' : '', why: order ? NX_PLAN_ORDER : line, line };
+    const why = line === NX_PLAN_RUN ? NX_PLAN_ORDER_RUN : NX_PLAN_ORDER;
+    return { id: null, thread: null, card: '', says: '', what: order ? 'the order of the sections' : '', why: order ? why : line, line };
   }
   // A block placed after a section stands right after it, above the blocks placed there before it (applyPatch: sec.after). The
   // save puts the placed blocks of one section and side into the document in the plan's order, the first nearest the top. So
