@@ -752,13 +752,62 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
       out.undoBare = await call(() => N.move('undo'));
       out.page = await call(() => N.move({ move: 'page', path: '/ask-k' }, { thread: id, pressed: true }));
       out.pageBare = await call(() => N.move({ move: 'page', path: '/ask-k' }, { pressed: true }));
+      // a move that answers one name when it is first read and another after (a getter): it is read once, so what was
+      // checked is what is made. Here: "versions" at the first read, "undo" at every later one, in the card's name
+      let reads = 0;
+      out.turned = await call(() => N.move({ get move() { reads += 1; return reads === 1 ? 'versions' : 'undo'; } }, { thread: id }));
+      out.turnedReads = reads;
+      // the same for the card it is asked in the name of: no card at the first read, the card after
+      let asked = 0;
+      out.turnedCard = await call(() => N.move({ move: 'undo' }, { get thread() { asked += 1; return asked === 1 ? 'no-such-comment' : id; } }));
+      out.turnedCardReads = asked;
       return out;
     }, tid);
+    // (the first of the two opened Versions, which is all it may do: its list is closed again)
+    await page.waitForTimeout(300);
+    if ((await state()).versions) await page.keyboard.press('Escape');
     await page.waitForTimeout(1500);
     sent.off();
     must(got.undoCard === 'undefined' && got.card === 'threw' && !got.all.length, 'window.__slNext still has a hook that takes a step back', got);
     must(got.undo === false && got.undoPressed === false && got.undoBare === false, 'a move asked of the hook took a step back', got);
     must(got.page === false && got.pageBare === false && await page.evaluate(() => location.pathname) === path, 'a move asked of the hook left the page', got);
+    must(got.turned === true && got.turnedReads === 1 && got.turnedCard === false && got.turnedCardReads === 1, 'a move that changes its answer was read more than once (the first: Versions opened, read once; the second: refused, read once)', got);
+    // every other hook that takes an object reads each of its fields once, and never again: a field that counts its reads,
+    // handed to each, then the overlay drawn again
+    const counted = await page.evaluate(async () => {
+      const N = window.__slNext;
+      const n = {};
+      // (n[name]: the most times any one field of the object was read)
+      const obj = (name, fields) => {
+        n[name] = 0;
+        const o = {};
+        for (const [k, v] of Object.entries(fields)) {
+          let reads = 0;
+          Object.defineProperty(o, k, { enumerable: true, get() { reads += 1; n[name] = Math.max(n[name], reads); return v; } });
+        }
+        return o;
+      };
+      const quiet = async (fn) => {
+        try {
+          await fn();
+        } catch {}
+      };
+      await quiet(() => N.bar.stand('smoke-counted', obj('bar.stand', { html: 'Counted' })));
+      await quiet(() => N.saving.setup('access', obj('saving.setup', { html: 'Counted', tip: 'Counted' })));
+      await quiet(() => N.saving.note('bar:versions', 'Counted', obj('saving.note', { ms: 400 })));
+      await quiet(() => N.saving.says('version', obj('saving.says', { view: null })));
+      await quiet(() => N.saving.versSaved(obj('saving.versSaved', { id: 'v_counted' }), false));
+      await quiet(() => N.saving.details([obj('saving.details', { html: 'Counted' })]));
+      await quiet(() => N.runTry('thread', obj('runTry', { id: 't_counted' })));
+      for (let i = 0; i < 4; i += 1) {
+        window.dispatchEvent(new Event('resize'));
+        await new Promise((ok) => { setTimeout(ok, 150); });
+      }
+      await quiet(() => N.bar.standOff('smoke-counted'));
+      await quiet(() => N.saving.setupOff('access'));
+      return n;
+    });
+    must(Object.values(counted).every((x) => x <= 1) && counted['bar.stand'] === 1 && counted['saving.setup'] === 1, 'a hook read a field of what it was handed more than once', counted);
     const line1 = await page.evaluate(() => window.__slNext.line());
     must(j(await changesOn(tid)) === '[true]' && j(line1.steps) === j(line0.steps) && line1.redo === line0.redo && await page.evaluate(() => getComputedStyle(document.querySelector('.hero h1')).fontWeight) === weight0,
       'the page, its change or its line of undo is not as it was', { on: await changesOn(tid), line: line1 });

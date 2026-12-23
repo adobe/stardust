@@ -9334,6 +9334,34 @@ ${FD_CSS}
   // same name, same arguments, in this section, never a second copy. They are declarations, so they are there before anything runs.
   // They run only when called
 
+  // next-small-overlay: what a hook on window is handed from outside, read once. A hook's caller is any script of the page, and
+  // an object of its making can answer one thing when it is checked and another when it is used (a getter). So a hook that
+  // takes an object takes a plain copy: each own field read once, five levels down at most, and nothing reads the outside
+  // object again. A function is the caller's own to run and a node of the document is a node: both are taken as they are. A
+  // field that throws when it is read is left out
+  function nxOutside(x, depth = 0) {
+    if (x === null || typeof x !== 'object') return x;
+    if (x instanceof Node) return x;
+    if (depth > 4) return null;
+    if (Array.isArray(x)) return Array.from(x).slice(0, 200).map((v) => nxOutside(v, depth + 1));
+    const out = {};
+    let keys = [];
+    try {
+      keys = Object.keys(x);
+    } catch {
+      return out;
+    }
+    for (const k of keys.slice(0, 200)) {
+      try {
+        out[k] = nxOutside(x[k], depth + 1);
+      } catch {
+        /* (left out) */
+      }
+    }
+    return out;
+  }
+  // a function behind a hook, handed plain copies of what the hook was handed
+  const nxHanded = (fn) => (...a) => fn(...a.map((x) => nxOutside(x)));
   // for tests (the smoke's own step on the seam list): a part added from the page, as nxOn adds one
   if (NEXT) window.__slNext.seam = nxOn;
 
@@ -12374,8 +12402,8 @@ ${FD_CSS}
         room: B.room,
       };
     };
-    window.__slNext.bar.say = (html, ms) => nxBarSay(html, ms);
-    window.__slNext.bar.stand = (key, o) => nxBarStand(key, o);
+    window.__slNext.bar.say = nxHanded((html, ms) => nxBarSay(typeof html === 'string' ? html : '', typeof ms === 'number' ? ms : undefined));
+    window.__slNext.bar.stand = nxHanded((key, o) => nxBarStand(key, o));
     window.__slNext.bar.standOff = (key) => nxBarStandOff(key);
   }
 
@@ -19292,8 +19320,11 @@ ${FD_CSS}
         return p;
       };
     }
-    window.__slNext.runTry = (step, a, b) => {
+    window.__slNext.runTry = (step, a0, b0) => {
       if (!CV.on || !CV.page) return false;
+      /* (what the hook is handed is read once, into plain copies: nxOutside) */
+      const a = nxOutside(a0);
+      const b = nxOutside(b0);
       if (step === 'start') {
         PV.running = true;
         PV.checking = false;
@@ -22093,11 +22124,15 @@ ${FD_CSS}
   // the card the move counts for). It never takes a step back: an undo is given no card, and the runner refuses it in its own
   // words (the model's undo comes in a card's answer; a person's is ⌘Z or the card's Undo). And it never says a press was made:
   // another page is gone to only by the person's press on "Go to …" in a card
+  // What it is handed is read once: the move into the plain copy nxMoveOf makes, the card's id into a string. What was read
+  // is what is run: the runner is never handed the outside object (one that answers "versions" when it is checked and "undo"
+  // when it is run would have taken the step back)
   function nxMoveShown(m, o) {
     const mv = nxMoveOf(m);
-    const tid = o && typeof o.thread === 'string' ? o.thread : '';
+    const named = o ? o.thread : '';
+    const tid = typeof named === 'string' ? named : '';
     const t = tid && mv?.move !== 'undo' ? S.threads.find((x) => x.id === tid) || null : null;
-    return nxMoveRun(m, { thread: t });
+    return nxMoveRun(mv || {}, { thread: t });
   }
   function nxMoveDone(mv, t, res, o = {}) {
     const ok = !!res?.ok;
@@ -30834,7 +30869,8 @@ ${FD_CSS}
       return out;
     };
     window.__slNext.toasts = () => [...NX.toasts];
-    window.__slNext.saving = { note: nxNoteAt, setup: nxSetup, setupOff: nxSetupOff, signin: nxSetupSignin, github: nxSetupGithub, access: nxSetupAccess, says: nxSaveSays, saved: nxSaved, details: nxDetails, versSaved: nxVersSaved, refSaid: nxRefSaid };
+    /* (each is handed plain copies of what the hook was handed: nxHanded) */
+    window.__slNext.saving = { note: nxHanded(nxNoteAt), setup: nxHanded(nxSetup), setupOff: nxHanded(nxSetupOff), signin: nxHanded(nxSetupSignin), github: nxHanded(nxSetupGithub), access: nxHanded(nxSetupAccess), says: nxHanded(nxSaveSays), saved: nxHanded(nxSaved), details: nxHanded(nxDetails), versSaved: nxHanded(nxVersSaved), refSaid: nxHanded(nxRefSaid) };
   }
 
   /* ---------- next: a board's saves ---------- */
