@@ -3175,7 +3175,7 @@
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not deleted' }, 4000); S.views = r.views || S.views; }
     for (const e of patchLastFirst(t.entries, (x) => x.proposal?.id)) if (e.proposal) removePatch(e.proposal.id); S.threads = S.threads.filter((x) => x !== t); S.site = S.site.filter((c) => c.threadId !== t.id); S.exp.delete(t.id); if (S.open === t.id) S.open = null; if (S.hoverT === t.id) S.hoverT = null; render(); }
-  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
+  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([(NEXT ? nxHandAsk : api)('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) {
@@ -3658,16 +3658,16 @@
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT) plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
           const bg = img.closest('.section-background') ? (() => { try { return new URL(was, location.href).pathname; } catch { return null; } })() : null;
           const all = [...root.querySelectorAll('picture, img')].filter((x) => (x.localName === 'picture' || !x.closest('picture')) && (b || !blockOf(x))); plan.images.push({ block: b ? blockName(b) : null, blockIndex: b ? blocksNamed(blockName(b)).indexOf(b) : 0, index: all.indexOf(pic), media, ...(bg ? { bg } : {}), alt: img.alt || '', ...ref }); continue; }
-        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) continue; }
+        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) { if (NEXT) plan.left.push('a attr that sets only an inline style: a save writes rules'); continue; } }
       const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null; if (NEXT) sets = nxPlanSets(nxp, o, sets);
       // whole sections moved among main's sections: the document's sections in the new order (sections nested in them go along)
-      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; continue; }
+      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; if (NEXT) nxPlanMoved(nxp, p); continue; }
       if (!NEXT && o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
       let roots = [...new Set(sets.flat().map(blockOf))];
       // a change for every block of the name: every element must be in a block of that name; the op is written against the first block and replays on each
@@ -3686,6 +3686,7 @@
     // on a redesign the run's units are the document's order already
     if (reorder && !v.runId) { const secs = [...document.querySelectorAll('main .section')]; if (secs.every((x) => x.hasAttribute('data-sl-n'))) plan.sections = secs.map((x) => ({ n: +x.dataset.slN, text: ownText(x) }));
       else plan.left.push('the new order of sections: a section on the page was not there before the changes'); }
+    if (NEXT) nxPlanTail(nxp); /* NEXT: a line added after the changes has its item, the placed blocks are in the screen's order (next: a save's plan) */
     return plan; }
   // the plan for some ops on their own, for tests: applied for a moment, planned, taken off
   window.__slSitePlan = (v) => sitePlan(v); window.__slShown = () => proposals().filter((p) => shownOf(p) && P[p.id]).map((p) => ({ id: p.id, ops: p.ops, reach: p.reach })); // for tests
@@ -15118,39 +15119,95 @@ ${FD_CSS}
   // part while a slider's keep on another part was on its way were lost (their comment went with the keep's write), and a keep was
   // lost to a comment being made. With the switch on what the hand writes takes turns, for the whole page: a slider's keep
   // (tnKeep's seam), the comment that words typed in place or a dropped picture make (tnThreadFor's seam), and an entry by hand
-  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be answered
-  // or to fail, never for a clock: a write let go beside one still under way is the loss again. After 8 seconds of waiting the
-  // toolbar's line says that a change is waiting, until its turn comes. The promise is of what fn gives, or of null where fn fails
+  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be over, never
+  // for a clock: a write let go beside one still under way is the loss again. A turn is over when what it does is done and
+  // every comment it asked the server to make is answered or has failed (nxHandAsk): the request that makes a comment gives up
+  // after 20 seconds (saveDraft) while its write can still be under way, and the next write must not leave beside it. Once a turn
+  // has waited a second the toolbar's line says that a change is waiting, for as long as any turn waits. No turn starts once the
+  // page is going (pagehide): its request would be cut, or would make a comment that the page never fills. The promise is of
+  // what fn gives, or of null where fn fails or the page is going
   NX.handTurn = Promise.resolve();
+  NX.handWaits = 0;
+  NX.handIn = false;
+  NX.handAsks = new Set();
+  NX.handLeft = false;
   function nxHandTurn(fn) {
     const before = NX.handTurn;
     const mine = (async () => {
-      const slow = setTimeout(() => nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' }), 8000);
+      NX.handWaits += 1;
+      const slow = setTimeout(nxHandSlow, 1000);
       try {
         await before;
       } finally {
         clearTimeout(slow);
-        nxBarStandOff('hand-waits');
+        NX.handWaits -= 1;
+        if (!NX.handWaits) nxBarStandOff('hand-waits');
       }
-      return fn();
+      if (NX.handLeft) return null;
+      NX.handIn = true;
+      try {
+        return await fn();
+      } finally {
+        NX.handIn = false;
+      }
     })().catch((e) => {
       console.warn('[stardust live] by hand, a turn failed', e?.message || e);
       return null;
     });
-    NX.handTurn = mine;
+    NX.handTurn = mine.then(nxHandAsked);
     return mine;
+  }
+  function nxHandSlow() {
+    nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' });
+  }
+  // saveDraft's seam: the request that makes a comment, asked for in a turn by hand, is remembered until it is answered or
+  // fails, whatever the 20 seconds said meanwhile
+  function nxHandAsk(route, body) {
+    const asked = api(route, body);
+    if (!NX.handIn) return asked;
+    const over = asked.then(() => {}, () => {});
+    NX.handAsks.add(over);
+    over.then(() => NX.handAsks.delete(over));
+    return asked;
+  }
+  // every comment a turn asked for is answered or has failed
+  async function nxHandAsked() {
+    while (NX.handAsks.size) await Promise.all([...NX.handAsks]);
+  }
+  if (NEXT) {
+    addEventListener('pagehide', () => {
+      NX.handLeft = true;
+    });
+    /* (a page that comes back from the browser's own keep of it takes turns again) */
+    addEventListener('pageshow', () => {
+      NX.handLeft = false;
+    });
   }
   // tnTextCommit's seam: the words typed in place stay in sight while their comment is made and waits for its turn (today they
   // go back to the old words for that time). The old words are put back the moment the change is applied (tnWordsTuner's seam:
-  // the change keeps what the element held before it), or when nothing could take the words
+  // the change keeps what the element held before it), or when nothing could take the words. handShown: for each part whose
+  // typed words are in sight and no change yet, what the part holds under them. Words typed again on a part that still waits
+  // do not take that away (the part's own words stay the first change's start, and are the start of the second); handTyped:
+  // the words typed on a part that still wait, in the order typed. When one of them has had its turn the latest that still
+  // waits is in sight again, over what the part holds by then
   NX.handShown = new Map();
+  NX.handTyped = new Map();
   async function nxHandWords(el, before, after, from) {
-    NX.handShown.set(el, before);
+    const waits = NX.handShown.has(el);
+    const held = waits ? NX.handShown.get(el) : before;
+    if (!waits) NX.handShown.set(el, before);
+    const typed = NX.handTyped.get(el) || [];
+    const mine = { after };
+    typed.push(mine);
+    NX.handTyped.set(el, typed);
     el.innerHTML = after;
     try {
-      await tnWordsTuner(el, 'text', after, from, 'Words');
+      await tnWordsTuner(el, 'text', after, from === before ? held : from, 'Words');
     } finally {
       nxHandPut(el);
+      typed.splice(typed.indexOf(mine), 1);
+      if (typed.length) nxHandShow(el, typed[typed.length - 1].after);
+      else NX.handTyped.delete(el);
     }
   }
   function nxHandPut(el) {
@@ -15158,6 +15215,10 @@ ${FD_CSS}
     const before = NX.handShown.get(el);
     NX.handShown.delete(el);
     el.innerHTML = before;
+  }
+  function nxHandShow(el, words) {
+    NX.handShown.set(el, el.innerHTML);
+    el.innerHTML = words;
   }
 
   /* ---------- next: a save's plan ---------- */
@@ -15203,36 +15264,81 @@ ${FD_CSS}
     const isRule = (o) => o.op === 'style';
     const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
     const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
-    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [] };
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [], kept: new Map(), size: 0, now: null, picBy: new Map(), pictures: 0, moved: [] };
     x.list = nxPlanList(x);
     return x;
   }
   // the plan's changes in the order they are planned in, one at a time as planOf asks for the next: the rules, then the others
   function* nxPlanList(x) {
     for (const p of x.rules) {
+      x.now = p.id;
       yield p;
       nxPlanLeft(x, p);
     }
     nxPlanCopy(x);
     for (const p of x.rest) {
       nxPlanBefore(x, p);
+      x.now = p.id;
       yield p;
       nxPlanAfter(x);
       nxPlanLeft(x, p);
     }
     nxPlanWhich(x);
   }
-  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`
+  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`. And what the plan kept of
+  // that change (`byChange`): how many things it holds more than before the change's turn, how many lines it left
   function nxPlanLeft(x, p) {
     const lines = x.plan.left;
+    const k = nxPlanKept(x, p.id);
     for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanItem(p.id, lines[i]));
+    k.left += lines.length - x.said;
     x.said = lines.length;
+    for (let i = x.pictures; i < x.plan.images.length; i += 1) x.picBy.set(i, p.id);
+    x.pictures = x.plan.images.length;
+    const size = nxPlanSize(x.plan);
+    k.written += size - x.size;
+    x.size = size;
+  }
+  // What a save's plan kept of each change handed to it (`plan.byChange`, for the save's card): { id, written, left }, whole
+  // numbers. One thing written is one entry the plan holds for the save: a rule for one selector in a block's or the site's CSS
+  // (a rule with three selectors is three, each placed on its own), a keyframes rule, an op in a block's code, a picture
+  // (`images`), a placed block (`placed`), a move of sections whose new order is written (`sections`). One thing left is one
+  // line of `left` that the change brought (each has its item in `leftBy` under the change's id), or a move of sections whose
+  // new order is not written (the line for that is one for the plan, of no change)
+  function nxPlanKept(x, id) {
+    if (!x.kept.has(id)) x.kept.set(id, { id, written: 0, left: 0 });
+    return x.kept.get(id);
+  }
+  function nxPlanSize(plan) {
+    let n = plan.images.length + (plan.placed || []).length;
+    for (const part of Object.values(plan.code)) n += part.css.length + part.ops.length + (part.raw || []).length;
+    return n;
+  }
+  // planOf's seam where an op moves whole sections: the change it is of. Whether that move is written is known at the end
+  function nxPlanMoved(x, p) {
+    x.moved.push(p.id);
+  }
+  // The moves of sections, once the plan is whole. Written where the plan holds the new order (`sections`). Else left: on a
+  // page that holds a section a change put in, today's line says so; in a redesign's version, where the document is written
+  // from the redesign's own sections and today's plan drops the move with no word, a line says so here
+  const NX_PLAN_RUN = 'the new order of sections: a redesign is saved with the sections it made, in their order';
+  function nxPlanOrder(x) {
+    if (!x.moved.length) return;
+    const wrote = !!x.plan.sections;
+    if (!wrote && !x.plan.left.some((l) => /^the new order of sections/.test(l))) x.plan.left.push(NX_PLAN_RUN);
+    for (const id of x.moved) {
+      const k = nxPlanKept(x, id);
+      if (wrote) k.written += 1;
+      else k.left += 1;
+    }
   }
   // One thing a plan says of a change, for the save's card: the change (id), its comment (thread), the name of its part as its
   // card shows it (card), the change's own words there (says), what of it the line is about (what), why in words a person can
   // act on (why), and the plan's own line (line, as in `left`)
-  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour' };
+  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour', picture: 'a picture' };
   const NX_PLAN_WHY = [
+    [/^a picture set on a part that is no picture/, 'It sets a picture on a part that is no picture on the page, so the document has no picture there to replace. Ask for it on the picture itself.'],
+    [/sets only an inline style/, 'It sets a style on the part itself, and a save writes rules. Ask for it as a style of that part.'],
     [/a part that a behaviour of a change makes/, 'It is written. It shows on the site only where the behaviour has made that part by the time the block is drawn: look at the saved page.'],
     [/ block itself/, 'It changes the block itself, and a save writes only to the parts inside a block. Ask for it on a part inside the block, or set it as the block’s style in the document.'],
     [/^a style for .*nothing on the page matches/, 'Its rule finds no part on the page as it is now. Take the change off, or ask for it again.'],
@@ -15480,8 +15586,16 @@ ${FD_CSS}
   // planOf's seam for a picture a second change of the plan replaces: the later picture takes the earlier one's place in the
   // plan (the picture it was, and where it stands, are the first one's: they are read from the page as found)
   function nxPlanPic(x, pic, ref) {
-    const im = x.plan.images[x.pics.get(pic)];
-    if (im) Object.assign(im, ref);
+    const at = x.pics.get(pic);
+    const im = x.plan.images[at];
+    if (!im) return;
+    Object.assign(im, ref);
+    /* (the picture is now the later change's: it counts as written for that one, and no longer for the earlier one) */
+    const was = x.picBy.has(at) ? x.picBy.get(at) : x.now;
+    if (was === x.now) return;
+    nxPlanKept(x, was).written -= 1;
+    nxPlanKept(x, x.now).written += 1;
+    x.picBy.set(at, x.now);
   }
   // the plan is made, or it threw: the copy is let go. The page was never touched
   function nxPlanEnd(x) {
@@ -15489,12 +15603,67 @@ ${FD_CSS}
     if (x.by.length) x.plan.leftBy = x.by;
     if (x.notes.length) x.plan.notes = x.notes;
   }
+  // planOf's seam at its end, when the plan is whole. A line of `left` that was added after the changes had their turns (the
+  // new order of sections that cannot be written) gets its item as every line has one: it is of no change (id null). And the
+  // placed blocks are handed over as the screen has them
+  const NX_PLAN_ORDER = 'The sections are in a new order on screen, and a save cannot write it: the page holds a section that a change put in (a block added to the page), which the document does not have yet. The document keeps its own order. A save writes a new order only when every section on the page is one of the document’s.';
+  const NX_PLAN_ORDER_RUN = 'The sections are in a new order on screen, and a save of a redesign does not write it: the document is written with the sections the redesign made, in their order.';
+  function nxPlanTail(x) {
+    nxPlanPlaced(x.plan);
+    nxPlanOrder(x);
+    const lines = x.plan.left;
+    for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanLate(lines[i]));
+    x.said = lines.length;
+    if (x.by.length) x.plan.leftBy = x.by;
+    if (x.kept.size) x.plan.byChange = [...x.kept.values()];
+  }
+  // the item of a line that is of no change
+  function nxPlanLate(line) {
+    const order = /^the new order of sections/.test(line);
+    const why = line === NX_PLAN_RUN ? NX_PLAN_ORDER_RUN : NX_PLAN_ORDER;
+    return { id: null, thread: null, card: '', says: '', what: order ? 'the order of the sections' : '', why: order ? why : line, line };
+  }
+  // A block placed after a section stands right after it, above the blocks placed there before it (applyPatch: sec.after). The
+  // save puts the placed blocks of one section and side into the document in the plan's order, the first nearest the top. So
+  // those placed after one section are handed over last first, in the places they hold in the list: the site then has them as
+  // the screen has them, and an op that tells its block by its place (nth, read on the copy) means the same block there.
+  // Those placed before a section are in the screen's order already
+  function nxPlanPlaced(plan) {
+    const placed = plan.placed || [];
+    const after = new Map();
+    placed.forEach((p, i) => {
+      if (p.position !== 'after') return;
+      after.set(p.section, [...(after.get(p.section) || []), i]);
+    });
+    for (const at of after.values()) {
+      const items = at.map((i) => placed[i]).reverse();
+      at.forEach((i, k) => {
+        placed[i] = items[k];
+      });
+    }
+  }
+  // Words typed by hand that still wait for their turn (NX.handShown) are on screen and are no change yet: no plan can hold
+  // them. A save's plan asked for meanwhile says so, a line for each part with its item (of no change: id null). The plan does
+  // not wait for the turn instead: the kit's plan is answered at once, and a request that never answers would hold it for good
+  const NX_PLAN_HAND = 'They are on the page and not kept yet: an earlier change by hand is still being written, and they wait for it. Save when the line no longer says that a change by hand is waiting.';
+  function nxPlanHand(plan) {
+    if (!plan?.left || !NX.handShown.size) return;
+    const by = plan.leftBy || [];
+    for (const el of NX.handShown.keys()) {
+      const words = String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const line = `words typed by hand (“${words}”): they wait to be kept, and are not in this save`;
+      plan.left.push(line);
+      by.push({ id: null, thread: null, card: '', says: '', what: 'words typed by hand', why: NX_PLAN_HAND, line });
+    }
+    plan.leftBy = by;
+  }
   // the kit's seam (the plan a save asks for, before its card): that the plan leaves something out stands on the toolbar's line,
   // in few words that fit it (which things: the card's to show, from `leftBy`; here they are the line's tooltip). It stands
   // until the card says it is closed (the kit's planDone), a plan is asked for that leaves nothing out, or a change comes on or
   // goes off (the plan is then no longer the page's: seen at the next draw)
   NX.planSaid = null;
   function nxPlanSaid(plan) {
+    nxPlanHand(plan);
     const n = (plan?.left || []).length;
     if (!n) {
       nxPlanUnsaid();
