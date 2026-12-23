@@ -167,12 +167,17 @@ export default async function where({ browser, step, before, watch, up, sweep, A
       await until(np.p, () => window.__slNext?.where?.().state === 'Draft · new page', null, 'a new page\'s draft at full size');
       w = await said(np.p);
       const last = SEEDED_NEWPAGE.path.split('/').pop();
-      if (w.crumbs.length !== 2 || w.crumbs[1].name !== last || ways(w).join() !== 'plain,here' || w.on !== `newpage:${SEEDED_NEWPAGE.thread}`) throw new Error(`where() on a new page's draft: ${JSON.stringify(w)}`);
+      // (the page the new page was asked from is in the address, before the new page's own name, and is the way out to its board,
+      // as for a draft: Site > the page > the new page. Before, the address read Site > the new page, without the page's name)
+      if (!same(names(w).slice(1), ['/blocks', last]) || ways(w).join() !== 'plain,way,here' || w.on !== `newpage:${SEEDED_NEWPAGE.thread}`) throw new Error(`where() on a new page's draft: ${JSON.stringify(w)}`);
       c = await chip(np.p);
-      if (!same(c.stops, names(w)) || c.state !== 'Draft · new page') throw new Error(`the chip on a new page's draft: ${JSON.stringify(c)}`);
+      if (!same(c.stops, ['/blocks', last]) || c.tags.join() !== 'button,b' || c.state !== 'Draft · new page') throw new Error(`the chip on a new page's draft: ${JSON.stringify(c)}`);
       toast = await np.p.evaluate(() => document.getElementById('stardust-host').shadowRoot.querySelector('.toast')?.textContent || '');
       if (/new page/.test(toast)) throw new Error(`a toast still says what the tab shows: ${toast}`);
       await shot(np.p, 'chip-new-page');
+      // the page's name in the chip steps out to the page's board, with the new page's frame selected
+      await np.p.locator('#stardust-host .nx-where [data-nx-way="out"]').click();
+      await until(np.p, (id) => window.__slNext.where().view === 'board' && window.__slBoard?.state?.sel === id, `newpage:${SEEDED_NEWPAGE.thread}`, 'the page\'s name in the chip of a new page\'s draft did not step out to the board');
       clean(np.problems, 'a new page\'s draft at full size');
     });
 

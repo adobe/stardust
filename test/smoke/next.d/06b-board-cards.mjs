@@ -31,6 +31,10 @@ export default async function boardCards({ browser, step: step0, before, watch, 
   const port = Number(new URL(API).port) + 5;
   const MINE = `http://127.0.0.1:${port}`;
   const j = (x) => JSON.stringify(x);
+  // the seeded variant that is written was saved an hour ago: "saved today", but for the hour after midnight, when an hour ago
+  // was yesterday and its band says the day ("saved 22 Dec"). The step holds the words that are true when it runs
+  const SHORT_SAVED = new Date(Date.now() - 3600e3);
+  const shortAge = () => (SHORT_SAVED.toDateString() === new Date().toDateString() ? 'saved today' : `saved ${SHORT_SAVED.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][SHORT_SAVED.getMonth()]}`);
   const seed = async (state) => {
     await seedPages(state, { port, space: PAGES });
     await seedNewPage(state, { port, space: NEWPAGE });
@@ -47,7 +51,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       if (v.slug !== 'short') continue;
       delete v.draft;
       v.url = `${MINE}${v.path}`;
-      v.savedAt = new Date(Date.now() - 3600e3).toISOString();
+      v.savedAt = SHORT_SAVED.toISOString();
     }
     await writeFile(file('variants', PROG), JSON.stringify(sets));
     await writeFile(file('views', PROG), JSON.stringify([{ id: 'v_seeded1', kind: 'version', name: 'The first version', at: '2026-12-12T09:00:00.000Z', patches: [], runId: null }]));
@@ -673,7 +677,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       const faded = drawn.filter((x) => x.opacity !== '1' || x.filter !== 'none' || x.box !== '1' || x.outline !== 'none');
       const short = drawn.find((x) => x.id === `variant:${SEEDED.short}`);
       const draft = drawn.find((x) => x.id === qf);
-      if (faded.length || short.band !== 'rgb(228, 233, 255)' || short.ink !== 'rgb(43, 69, 198)' || short.age !== 'saved today' || draft.band !== 'rgb(227, 230, 239)' || draft.ink !== 'rgb(79, 86, 117)') throw new Error(`the bands: ${j({ faded, short, draft })}`);
+      if (faded.length || short.band !== 'rgb(228, 233, 255)' || short.ink !== 'rgb(43, 69, 198)' || short.age !== shortAge() || draft.band !== 'rgb(227, 230, 239)' || draft.ink !== 'rgb(79, 86, 117)') throw new Error(`the bands: ${j({ faded, short, draft })}`);
       const bar = await p.locator('.sl-cv-bar .nx-seg button').evaluateAll((bs) => bs.map((x) => `${x.textContent}${x.classList.contains('on') ? '*' : ''}`));
       if (j(bar) !== j(['Everything', 'In progress*'])) throw new Error(`the switch in the top bar: ${j(bar)}`);
       await shot(p, 'in-progress-on-a-board');

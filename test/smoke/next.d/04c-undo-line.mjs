@@ -16,6 +16,8 @@
 // (/line, /line-b …: server.mjs), so none starts on another's comments.
 // Until the card's piece and the by-hand piece land, the slider is today's row in today's card and the switch is today's Show
 // switch: `slide` and `flip` below are the two places to change when those pieces replace them.
+import { cardUndo } from '../harness.mjs';
+
 export default async function undoLine({ browser, page, $, step, open, tags, before, watch, problems, API, T }) {
   const inHost = (p) => (s) => p.locator(`#stardust-host ${s}`);
   const line = (p = page) => p.evaluate(() => window.__slNext.line());
@@ -172,8 +174,8 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     if (!first || !words) throw new Error('the step before did not leave its comments');
     // the line holds the heading's two steps, then the words', then the picture's (made last). The words' card's Undo:
     const was = await look();
-    const done = await page.evaluate((tid) => window.__slNext.undoCard(tid), words);
-    if (done !== true) throw new Error(`the card's Undo answered ${done}`);
+    const word = await cardUndo(page, words);
+    if (word !== 'Undo') throw new Error(`the card's button reads ${word}`);
     let l = await at(3, 1, "after the card's Undo");
     await shows({ ...was, words: 'Its words.' }, "after the card's Undo");
     if (l.steps.some((s) => s.tid === words) || l.steps[2].kind !== 'hand' || !/picture/.test(l.steps[2].say)) throw new Error(`the steps left: ${j(l.steps)}`);
@@ -184,12 +186,11 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await shows(was, 'the words put back');
     if (l.steps[3].tid !== words) throw new Error(`the step put back is not the last: ${j(l.steps)}`);
     // the heading's card: its last step is the slider, though two steps of other parts were made after it
-    await page.evaluate((tid) => window.__slNext.undoCard(tid), first);
+    await cardUndo(page, first);
     l = await at(3, 1, "after the heading's card's Undo");
     await shows({ ...was, size: '58px' }, "after the heading's card's Undo");
-    // and a card with no step answers false and says nothing
-    const none = await page.evaluate(() => window.__slNext.undoCard('no-such-comment'));
-    if (none !== false) throw new Error(`a card with no step answered ${none}`);
+    // (a card's Undo is its button, pressed: no hook on window takes a step back, so nothing here asks one for a comment that is not there)
+    if (await page.evaluate(() => 'undoCard' in window.__slNext)) throw new Error('window.__slNext still has a hook that takes a step back');
   });
 
   await step('a change that took the place of another, taken back, brings the earlier one back as it was tuned', async () => {
@@ -227,10 +228,24 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     if (!same(await on(), [false, true])) throw new Error(`after both were put back: ${j(await on())}`);
     // the earlier change, back on, is stored so (the server keeps it marked as the one that was replaced, and that is no hindrance):
     // after a reload it is the one on the page, as tuned, and the line's one step
+    // (the switch is posted before the page is loaded again: every post of it that starts is waited for, then a quiet moment)
+    const posts = { seen: 0, open: new Set() };
+    const isShow = (rq) => rq.method() === 'POST' && new URL(rq.url()).pathname === '/api/show';
+    const onStart = (rq) => { if (isShow(rq)) { posts.seen += 1; posts.open.add(rq); } };
+    const onEnd = (rq) => { posts.open.delete(rq); };
+    page.on('request', onStart);
+    page.on('requestfinished', onEnd);
+    page.on('requestfailed', onEnd);
     await back();
     await at(1, 1, 'the second change taken back again');
-    // (the line takes one turn at a time: this one ends when the switch before it was posted)
-    await page.evaluate(() => window.__slNext.undoCard('no-such-comment'));
+    for (let i = 0, quiet = 0; i < 100 && quiet < 3; i += 1) {
+      quiet = posts.seen > 0 && posts.open.size === 0 ? quiet + 1 : 0;
+      await page.waitForTimeout(100);
+    }
+    page.off('request', onStart);
+    page.off('requestfinished', onEnd);
+    page.off('requestfailed', onEnd);
+    if (!posts.seen || posts.open.size) throw new Error(`the switch was not posted before the reload: ${posts.seen} started, ${posts.open.size} with no answer yet`);
     await page.reload();
     await tags(page);
     const l2 = await at(1, 0, 'after a reload');
@@ -397,13 +412,16 @@ export default async function undoLine({ browser, page, $, step, open, tags, bef
     await forth();
     await forth();
     await at(2, 0, 'both put back');
-    // the server refuses the switch: the page followed, so the answer is true and the step is on the redo side
+    // the server refuses the switch: the page followed, and the step is on the redo side (the card's Undo, pressed)
     await page.route('**/api/show', (route) => route.abort());
-    const answer = await page.evaluate((id) => window.__slNext.undoCard(id), tid);
+    const unheard = page.waitForEvent('requestfailed', { predicate: (rq) => new URL(rq.url()).pathname === '/api/show', timeout: T(10) });
+    // (the card stays open, as the person left it: its slider is moved below)
+    await cardUndo(page, tid, { rest: false });
+    await nowhere();
+    await unheard.catch(() => { throw new Error('the card\'s Undo posted no switch'); });
     await page.unroute('**/api/show');
     l = await at(1, 1, 'a switch the server did not hear');
     await shows({ size: '40px', weight: '400' }, 'a switch the server did not hear');
-    if (answer !== true) throw new Error(`a switch the server did not hear answered ${answer}`);
     await forth();
     await at(2, 0, 'the change put back');
     await shows({ size: '58px', weight: '600' }, 'the change put back');

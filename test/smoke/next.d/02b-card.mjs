@@ -1080,4 +1080,76 @@ export default async function card({ page, browser, problems, before, watch, $, 
     }
     await shut();
   });
+
+  await step('what a card is told while nobody sees it is still seen: on its folded row, and on the toolbar\'s line when the panel is closed', async () => {
+    await line('/line-s2');
+    await page.evaluate(() => { window.Stardust.use({ name: 'smoke-say-unseen', setup: (kit) => { window.__sayKit = kit; return {}; } }); });
+    const tid = await page.evaluate(() => window.__slAsk(document.querySelector('.hero h1'), 'Make it bolder').then((t) => t.id));
+    await page.waitForFunction((id) => !window.__stardustLive.state.working[id] && window.__slNext.panel().cards.some((c) => c.open && c.kind === 'change'), tid, { timeout: T(60) });
+    const say = (o, ms) => page.evaluate(([id, what, t]) => { window.__sayKit.say(id, what, t); }, [tid, o, ms ?? null]);
+    const row = () => cardOf((c) => c.id === tid);
+    const bar = () => page.evaluate(() => window.__slNext.bar().words);
+    const j = (x) => JSON.stringify(x);
+    // the card folded, the panel open: its row has its own line (the value that changed)
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__stardustLive.state.open && window.__slNext.panel().open, null, { timeout: T(5) });
+    const own = (await row()).line;
+    const rest = await bar();
+    if (!own || /other tool/.test(own)) throw new Error(`the folded row's own line: ${j(own)}`);
+    // a line of work: the row's line while it is live, with a spinner; no toast
+    await say({ work: 'Opening in the other tool…' }, 60000);
+    let c = await row();
+    if (c.open || c.line !== 'Opening in the other tool…' || await $('.nx-card:not(.open) .nx-fold-line .nx-spin').count() !== 1 || (await toasts()).length) throw new Error(`a line of work said to a folded card: ${j({ open: c.open, line: c.line, spinner: await $('.nx-card:not(.open) .nx-fold-line .nx-spin').count(), toasts: await toasts() })}`);
+    // the work ends: the row's own line again
+    await say({ work: '' });
+    c = await row();
+    if (c.line !== own) throw new Error(`after the work ended the folded row reads ${j(c.line)}, not ${j(own)}`);
+    // one small line: the row says it. A result: what was done, markup in it text
+    await say('Edited in the other tool');
+    c = await row();
+    if (c.line !== 'Edited in the other tool') throw new Error(`one small line said to a folded card: the row reads ${j(c.line)}`);
+    await say({ did: 'Opened <i>there</i>', lines: ['Layers\u00a03 → 5'], note: 'Edits there show here.' });
+    c = await row();
+    if (c.line !== 'Opened <i>there</i>' || await $('.nx-fold-line i:not(.nx-spin)').count() || (await toasts()).length) throw new Error(`a result said to a folded card: ${j({ line: c.line, markup: await $('.nx-fold-line i:not(.nx-spin)').count(), toasts: await toasts() })}`);
+    // with the panel open the toolbar's line said none of it: the row did
+    if ((await bar()) !== rest) throw new Error(`with the panel open the toolbar's line changed: ${j(await bar())}, was ${j(rest)}`);
+    // the card opened: the result is in it; folded again, the row has its own line (what was told was seen)
+    await $('.nx-card:not(.open)').first().click();
+    await page.waitForFunction((id) => window.__stardustLive.state.open === id, tid, { timeout: T(5) });
+    c = await row();
+    if (c.told.join('|') !== 'Opened <i>there</i>|Layers 3 → 5|Edits there show here.') throw new Error(`the card opened after it was told: ${j(c.told)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__stardustLive.state.open, null, { timeout: T(5) });
+    c = await row();
+    if (c.line !== own) throw new Error(`folded again after it was seen, the row reads ${j(c.line)}, not ${j(own)}`);
+    // the panel closed: what the card is told is on the toolbar's line (markup in it text), and is no toast
+    await shut();
+    await say('Saved in the <b>other</b> tool', 3000);
+    await page.waitForFunction(() => window.__slNext.bar().words === 'Saved in the <b>other</b> tool', null, { timeout: T(3) }).catch(async () => { throw new Error(`said with the panel closed, the toolbar's line reads ${j(await bar())}; toasts ${j(await toasts())}`); });
+    if (await $('.nx-bar .nx-say-w b').count() || (await toasts()).length) throw new Error(`said with the panel closed: ${j({ bold: await $('.nx-bar .nx-say-w b').count(), toasts: await toasts() })}`);
+    // a line of work stands there while it is live, and leaves when the work ends
+    await say({ work: 'Opening in the other tool…' }, 60000);
+    await page.waitForFunction(() => window.__slNext.bar().words === 'Opening in the other tool…', null, { timeout: T(3) }).catch(async () => { throw new Error(`a line of work with the panel closed: the toolbar's line reads ${j(await bar())}`); });
+    await say({ work: '' });
+    await page.waitForFunction((w) => window.__slNext.bar().words === w, rest, { timeout: T(3) }).catch(async () => { throw new Error(`after the work ended the toolbar's line reads ${j(await bar())}, not ${j(rest)}`); });
+    // the panel opened again: the row says what was said while it was closed
+    await $('.nx-bar [data-n="changes"]').click();
+    await $('.nx-panel.open').waitFor({ timeout: T(5) });
+    c = await row();
+    if (c.open || c.line !== 'Saved in the <b>other</b> tool') throw new Error(`the panel opened after the card was told: ${j({ open: c.open, line: c.line })}`);
+    // the panel open on something else than the cards ("In progress"): the card's row is not drawn, so the toolbar's line says it
+    await page.waitForFunction((w) => window.__slNext.bar().words === w, rest, { timeout: T(8) }).catch(async () => { throw new Error(`the toolbar's line did not come to rest: ${j(await bar())}`); });
+    await page.evaluate(() => { window.__slNext.progress(true); });
+    await page.waitForFunction(() => window.__slNext.progress().on === true, null, { timeout: T(5) });
+    await page.waitForTimeout(300);
+    const drawnRow = () => page.evaluate((id) => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-panel .nx-card')].some((x) => x._tid === id && x.getClientRects().length > 0), tid);
+    if (await drawnRow()) throw new Error('with "In progress" on, the card\'s row is still drawn: this part of the step holds nothing');
+    await say('Told while the panel shows what is in progress', 3000);
+    await page.waitForFunction(() => window.__slNext.bar().words === 'Told while the panel shows what is in progress', null, { timeout: T(3) }).catch(async () => { throw new Error(`told while the panel shows "In progress": the toolbar's line reads ${j(await bar())}, toasts ${j(await toasts())}`); });
+    await page.evaluate(() => { window.__slNext.progress(false); });
+    await page.waitForFunction(() => window.__slNext.progress().on === false, null, { timeout: T(5) });
+    c = await row();
+    if (c.line !== 'Told while the panel shows what is in progress') throw new Error(`back on the cards, the row reads ${j(c.line)}`);
+    await shut();
+  });
 }
