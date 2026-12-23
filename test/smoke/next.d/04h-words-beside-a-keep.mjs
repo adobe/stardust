@@ -15,7 +15,7 @@
 // writes last writes the record as it read it: what the other wrote is gone. So words typed while a keep was on its way were lost:
 // at once (the new comment was no longer there when its entry was added) or after a reload (the comment went with the keep's write).
 // Here the store is made slow to write for one request (/smoke/hold, server.mjs), so that the two overlap on every run. Each step
-// has a page of its own (/line-a, /line-a1 to /line-a6).
+// has a page of its own (/line-a, /line-a1 to /line-a8).
 export default async function wordsBesideAKeep({ page, step, open, API, T }) {
   const inHost = (s) => page.locator(`#stardust-host ${s}`);
   const j = (x) => JSON.stringify(x);
@@ -249,6 +249,85 @@ export default async function wordsBesideAKeep({ page, step, open, API, T }) {
       if (off !== own) bad.push(`with both changes off the heading reads ${j(off)}, not its own words ${j(own)}`);
       const after = await again(address, tid);
       if (after.words !== 'Second words') bad.push(`after a reload the heading reads ${j(after.words)}: ${j(after.comments)}`);
+      if (bad.length) throw new Error(bad.join(' || '));
+    } finally {
+      w.off();
+    }
+  });
+
+  // Words typed twice, and the first change taken off while the second words still wait. The second words stay in sight;
+  // their change, when its turn comes, starts from what the heading holds by then (its own words: the first change is off);
+  // with every change of words off the heading reads its own words
+  await run('words typed twice, the first change taken off while the second words still wait: they stay in sight, and with every change of words off the heading reads its own words', async () => {
+    const address = `${API}/line-a7`;
+    await start(address);
+    const own = (await look()).words;
+    const w = writes();
+    const bad = [];
+    const on = () => Object.values(window.__slPatches).filter((r) => (r.patch?.ops || []).some((o) => o.op === 'content')).length;
+    try {
+      await holdWrites('proposal/tune', 5000);
+      const kept = page.waitForRequest((rq) => rq.url() === `${API}/api/proposal/tune`, { timeout: T(10) });
+      await slide();
+      await kept;
+      await holdTaken();
+      await holdWrites('threads', 2500, 2);
+      await typeInPlace('.second h2', 'First words');
+      await page.waitForTimeout(400);
+      await typeInPlace('.second h2', 'Second words');
+      await page.waitForFunction(on, null, { timeout: T(15) }).catch(() => { throw new Error(`the first words never became a change; sent ${j(w.sent)}`); });
+      const first = (await typed())[0];
+      await page.evaluate((id) => window.__stardustLive.removePatch(id), first);
+      // (read in a task of its own: what a person sees after the change went off)
+      const after = await page.evaluate((fn) => ({ words: document.querySelector('.second h2').textContent, on: new Function(`return (${fn})()`)() }), on.toString());
+      if (after.on) bad.push(`the moment after the first change went off was not seen: ${after.on} changes of words are on`);
+      else if (after.words !== 'Second words') bad.push(`right after the first change went off the heading shows ${j(after.words)}: the second words wait and must stay in sight`);
+      await page.waitForFunction(on, null, { timeout: T(15) }).catch(() => { throw new Error(`the second words never became a change; sent ${j(w.sent)}`); });
+      await page.waitForTimeout(2500);
+      const end = await page.evaluate(() => ({ words: document.querySelector('.second h2').textContent, was: Object.values(window.__slPatches).filter((r) => (r.patch?.ops || []).some((o) => o.op === 'content')).map((r) => { const d = document.createElement('div'); d.append(...(r.content[0].kids || []).map((n) => n.cloneNode(true))); return r.content[0].kids ? d.textContent : r.content[0].html; }) }));
+      if (end.words !== 'Second words' || j(end.was) !== j([own])) bad.push(`settled, the heading shows ${j(end.words)}, and its change keeps ${j(end.was)} as what the heading held before it (its own words: ${j(own)})`);
+      const off = await page.evaluate((list) => {
+        for (const id of [...list].reverse()) window.__stardustLive.removePatch(id);
+        return document.querySelector('.second h2').textContent;
+      }, await typed());
+      if (off !== own) bad.push(`with every change of words off the heading reads ${j(off)}, not its own words ${j(own)}`);
+      if (w.over.length) bad.push(`a write by hand left beside another: ${j(w.over)}`);
+      if (bad.length) throw new Error(bad.join(' || '));
+    } finally {
+      w.off();
+    }
+  });
+
+  // The page hidden while typed words wait, and shown again (as a page that comes back from the browser's own keep of it:
+  // the two events are made here, the smoke has no such keep). No turn starts while the page is hidden; the words stay in
+  // sight and the line says that they wait; when the page is shown again the turns go on, and the words are kept
+  await run('the page hidden while typed words wait, then shown again: no comment is made meanwhile, the words stay in sight with the line, and they are kept when the page is back', async () => {
+    const address = `${API}/line-a8`;
+    const tid = await start(address);
+    const w = writes();
+    const bad = [];
+    try {
+      await holdWrites('proposal/tune', 4000);
+      const kept = page.waitForRequest((rq) => rq.url() === `${API}/api/proposal/tune`, { timeout: T(10) });
+      await slide();
+      const size = (await look()).size;
+      await kept;
+      await typeInPlace('.second h2', WORDS);
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })); });
+      // the held keep is answered while the page is hidden
+      await page.waitForTimeout(Math.max(0, 6500 - w.since()));
+      const hidden = { words: (await look()).words, line: await bar(), made: w.sent.filter((x) => x !== 'proposal/tune') };
+      if (hidden.made.length) bad.push(`while the page was hidden ${j(hidden.made)} was sent`);
+      if (hidden.words !== WORDS || hidden.line !== WAITS) bad.push(`while the page was hidden, the keep answered: the heading shows ${j(hidden.words)}, the line says ${j(hidden.line)}`);
+      await page.evaluate(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+      await page.waitForFunction((s) => document.querySelector('.second h2').textContent === s && Object.values(window.__slPatches).some((r) => (r.patch?.ops || []).some((o) => o.op === 'content')), WORDS, { timeout: T(10) })
+        .catch(async () => { bad.push(`after the page was shown again the words did not become a change: the heading shows ${j((await look()).words)}; sent ${j(w.sent)}`); });
+      await page.waitForTimeout(2500);
+      if (await bar() === WAITS) bad.push('settled, the line still says that a change waits');
+      if (w.over.length) bad.push(`a write by hand left beside another: ${j(w.over)}`);
+      const after = await again(address, tid);
+      if (after.words !== WORDS || after.size !== size) bad.push(`after a reload the heading reads ${j(after.words)} and the first heading is ${after.size} (the slider left ${size}): ${j(after.comments)}`);
       if (bad.length) throw new Error(bad.join(' || '));
     } finally {
       w.off();
