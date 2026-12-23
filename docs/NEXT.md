@@ -1070,11 +1070,19 @@ the page itself, as today: where two like blocks have no class to tell them apar
 - Which block an op is for is read on the copy as it ends, which is the page the site will have. An op read when the page had
   one block of its name does not run on a like block that a later change placed: it carries `only` (a class of the block's own,
   else the plan's mark) or `nth` (its place), as today's plan gives an op on one of several like blocks.
+- The placed blocks (`placed`) of one section and side are handed over in the order the screen has them. A block placed after a
+  section stands right after it, above the ones placed there before it, and the save puts the placed blocks of one section and
+  side into the document in the plan's order. So those placed after one section are handed over last first. Two like blocks
+  placed after one section come out on the site as on screen, and an op's `nth` means there the block it meant on screen.
+  Today's plan hands them over in the order they came on: on the site the two stand the other way round, and a change made
+  on one of them lands on the other.
 
 **What a plan says of a change, for the save's card.** Three fields:
 
 - `left`: a line for each thing the plan does not write, as today (strings). Nothing that is written is in it.
-- `leftBy`: one item for each line of `left`, in the same order. There only when something is left out.
+- `leftBy`: one item for each line of `left`, in the same order. There only when something is left out. A line that is of no
+  change has its item too, with `id: null`: the new order of sections that cannot be written (below), and words typed by hand
+  that still wait (below).
 - `notes`: one item for each thing that is written with a caution. There only when there is one. Today the one caution is an op
   on a part that a behaviour of a change made: it shows on the site only where the behaviour has made that part by the time the
   block is drawn. Nothing reads `notes` as left out: the check of a change for every page and a block's code read `left` only.
@@ -1083,11 +1091,11 @@ An item of `leftBy` or `notes` is `{ id, thread, card, says, what, why, line }`:
 
 | Field | What it holds |
 |---|---|
-| `id` | the change's id |
+| `id` | the change's id; `null` where the line is of no change |
 | `thread` | its comment's id, or `null` where it has none |
 | `card` | the name of the comment's part, as the card's tag shows it ("Heading"); `''` where it has none |
 | `says` | the change's own words on its card (its note); `''` where it has none |
-| `what` | what of the change the item is about: "a class or an attribute", "words", "a part put in", "a part moved", "parts wrapped", "a press", "a rule", "a behaviour"; `''` where the line names none |
+| `what` | what of the change the item is about: "a class or an attribute", "words", "a part put in", "a part moved", "parts wrapped", "a press", "a rule", "a behaviour"; "the order of the sections" and "words typed by hand" for the two lines of no change; `''` where the line names none |
 | `why` | the reason, in words a person can act on ("It is on a part that stands in no block, and a save writes the code of blocks. Change that part in the document itself.") |
 | `line` | the plan's own line, the same words as in `left` |
 
@@ -1096,6 +1104,19 @@ leave 1 thing out." It is whole (it fits the line), and it stands. Its tooltip s
 It goes when the card says it is closed (`kit.planDone()`, new with the switch on), when a plan is asked for that leaves nothing
 out, or at the first draw after a change came on or went off. Until the card calls `planDone` the line stays up after a save or
 a cancel until one of the other two happens.
+
+Two lines are of no change:
+
+- **The new order of sections.** Sections moved on a page that holds a section a change put in (a placed block stands in one)
+  cannot be written: the document does not have that section yet. Today's line says so ("the new order of sections: a section
+  on the page was not there before the changes"). It is added after the changes had their turns, and its item is
+  `{ id: null, what: 'the order of the sections', why: … }`.
+- **Words typed by hand that still wait.** Words typed in place stay in sight while their comment waits for its turn (below).
+  They are on screen and are no change yet, so no plan can hold them. Where a save asks for its plan (the kit's `plan`) while
+  they wait, the plan says so: a line in `left` for each part ("words typed by hand (“…”): they wait to be kept, and are not in
+  this save"), with its item (`id: null`, `what: 'words typed by hand'`). The plan does not wait for the turn instead: the kit's
+  `plan` is answered at once, and a request that never answers would hold it for good. A plan asked for another way (the
+  check of a change for every page, a block's code, the tests' `__slSitePlan`) does not carry this line.
 
 | Where | The line | What it keeps off with the switch off |
 |---|---|---|
@@ -1111,19 +1132,21 @@ a cancel until one of the other two happens.
 | `planOf`, which block an op is for | `&& !(NEXT && nxPlanLater(nxp, op, b, name))` in the test before today's lines | the block told apart on the copy as it ends |
 | `planOf`, after each op | `finally { if (NEXT) nxPlanDid(nxp, o); <today's> }` | the op done again in the copy |
 | `planOf`, after its loop | `} finally { if (NEXT) nxPlanEnd(nxp); }` | the copy let go, `leftBy` |
+| `planOf`, its end | `if (NEXT) nxPlanTail(nxp);` before `return plan;` | the item of a line added after the changes, the placed blocks in the screen's order |
 | the add-ons' kit | `plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v))` and `...(NEXT ? { planDone: () => nxPlanUnsaid() } : {})` | the toolbar's line, and the way to take it off |
 | the event `drawn` | `nxOn('drawn', …)` in the section | the line taken off once the page's changes are others |
 
 New names: `nxPlanDoc`, `nxPlanSlice`, `nxPlanSort`, `nxPlanStart`, `nxPlanList`, `nxPlanLeft`, `nxPlanPair`, `nxPlanTwin`,
 `nxPlanCopy`, `nxPlanUndo`, `nxPlanRedo`, `nxPlanBefore`, `nxPlanSets`, `nxPlanDid`, `nxPlanAfter`, `nxPlanPic`, `nxPlanEnd`,
-`nxPlanSaid`, `nxPlanUnsaid`, `nxPlanItem`, `nxPlanLater`, `nxPlanWhich`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`; `NX.planDoc`,
-`NX.planSaid`.
+`nxPlanSaid`, `nxPlanUnsaid`, `nxPlanItem`, `nxPlanLater`, `nxPlanWhich`, `nxPlanTail`, `nxPlanLate`, `nxPlanPlaced`,
+`nxPlanHand`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`, `NX_PLAN_ORDER`, `NX_PLAN_HAND`; `NX.planDoc`, `NX.planSaid`.
 
 What the plan leaves out, and says:
 
 - An op on the block itself (its class, an element put into it at its top): the block's code cannot reach its own element.
 - An op that found nothing when its change came on.
 - A change outside every block, and what today's plan leaves out.
+- A new order of sections on a page that holds a section a change put in, and words typed by hand that still wait (above).
 
 For a change made for every block of a name these lines are findings of the check after the answer, as every line of `left` is:
 an op on the block itself, which was written `:scope >` and passed unseen before, now has the check find the change broken.
@@ -1143,14 +1166,30 @@ Known, and not mended:
   still makes both again at every change that comes on.
 - On a board where a block is not drawn by its code, a plan takes no part of it, in both interfaces.
 - With the switch off the plan is today's, with today's faults: a class op with its own class in its selector, an op on the block
-  itself written `:scope >`, the first of two pictures saved, the page touched by a change that moves, wraps or inserts.
+  itself written `:scope >`, the first of two pictures saved, the page touched by a change that moves, wraps or inserts, two like
+  blocks placed after one section handed over in the other order.
+- The order of the placed blocks is made by the rule above, from the order the changes came on. It is not read from the screen.
+- A new order of sections beside a placed block is said and not written. What a person can do about it is not tested: the
+  item's `why` says only what holds (a save writes a new order when every section on the page is one of the document's).
 
 **By hand, one at a time** (section `next: by hand, one at a time`). The server keeps a page's comments as one record. A request
 reads it, changes its comment and writes all of it back. A slider's keep and the comment that words typed in place make, under way
 at once, took each other's work away. With the switch on what the hand writes takes turns for the whole page (`nxHandTurn`).
-A turn waits for the answer or the failure of the one before it, never for a clock. After 8 seconds of waiting the toolbar's line
-says "A change by hand is waiting." until its turn comes. Words typed in place stay on the page while their comment waits; the
-old words go back only for the moment the change is applied, in the same task.
+A turn waits for the one before it to be over, never for a clock. A turn is over when what it does is done and every comment
+it asked the server to make is answered or has failed. The request that makes a comment gives up after 20 seconds (`saveDraft`,
+today's clock): the card then says that the request did not go and the old words come back, as today. Its write can still be
+under way, so the turn is held until that request is answered, and the keep or the comment after it leaves only then.
+
+Once a turn has waited a second the toolbar's line says "A change by hand is waiting." It stands for as long as any turn waits,
+and goes when none does. No turn starts once the page is going (`pagehide`): the request that was under way is cut by
+the browser, and the turn after it would make a comment that the page never fills. Typed words that waited then are lost with the
+page; the line said that they waited.
+
+Words typed in place stay on the page while their comment waits; the old words go back only for the moment the change is
+applied, in the same task. Words typed a second time into a part that still waits: the part's own words stay what the first
+change keeps as its start, and they are the start of the second change too. With both changes off the part reads its own
+words. Two comments are made, one for each time, as before. When the first has had its turn the second words are in sight
+again until theirs.
 
 | Where | The line | What it keeps off with the switch off |
 |---|---|---|
@@ -1160,13 +1199,32 @@ old words go back only for the moment the change is applied, in the same task.
 | `nxChoiceRetire` (more to tune's) | `nxHandTurn(run);` | a choice put back waits for its turn |
 | `tnTextCommit` | `if (NEXT) nxHandWords(el, before, after, …); else tnWordsTuner(…);` | the typed words in sight while their comment waits |
 | `tnWordsTuner` | `if (NEXT) nxHandPut(el);` before the change is applied | the old words back for the moment the change is applied |
+| `saveDraft` | `(NEXT ? nxHandAsk : api)('threads', …)` in place of `api('threads', …)` | the request that makes a comment in a turn by hand is remembered until it is answered |
+| the events `pagehide`, `pageshow` | `if (NEXT) { addEventListener(…) }` in the section | no turn starts while the page is going |
 
-Known, and not mended: a request that never answers holds every later write by hand, with the line saying so. A second edit of
-the same words while the first waits starts from the words in sight. And the server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's
-interface can still lose a write in the same way. The mend is on the server: one page's writes one at a time.
+New names: `nxHandTurn`, `nxHandSlow`, `nxHandAsk`, `nxHandAsked`, `nxHandWords`, `nxHandPut`, `nxHandShow`; `NX.handTurn`,
+`NX.handWaits`, `NX.handIn`, `NX.handAsks`, `NX.handLeft`, `NX.handShown`, `NX.handTyped`.
 
-The tests: `test/smoke/next.d/04g-save-plan.mjs` (21 steps) and `04h-words-beside-a-keep.mjs` (4 steps). The smoke's server can make
-one request's store writes slow: `/smoke/hold?route=…&key=…&ms=…&n=…`.
+Known, and not mended:
+
+- A request that never answers holds every later write by hand, with the line saying so.
+- A comment whose request gave up after 20 seconds and whose write landed later is on the server with no entry, and the page
+  still holds its draft with the card's "did not go". As today. The writes after it are no longer lost to it.
+- Typed words whose own request is slow, with no turn waiting behind another, are in sight with no line. A save's plan asked
+  for meanwhile says that they are not in it.
+- A slider moved on the first comment of a part while second words typed into that part still wait puts the first words in
+  sight until the second have their turn (read in the code, not run).
+- The server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's interface can still
+  lose a write in the same way. The mend is on the server: one page's writes one at a time.
+
+The tests: `test/smoke/next.d/04g-save-plan.mjs` (23 steps) and `04h-words-beside-a-keep.mjs` (7 steps). In `04g`: a line added
+after the changes has its item (a like block placed by the hero, then a section moved; alone, and with another thing left out
+beside it); two like blocks placed after one section and two before another come out on the site as on screen, with a change
+on one of them; with the switch off the plan of two like blocks placed after one section is today's. In `04h`: words typed twice
+into one heading while a keep hangs; the page left while typed words wait (the line within 2.5 s, the kit's plan, no comment
+made as the page goes); a new comment's write held 23 s, longer than the 20 s its request waits (no write beside it, the
+keep and the later words there after a reload). The smoke's server can make one request's store writes slow:
+`/smoke/hold?route=…&key=…&ms=…&n=…` (`?peek` says how many are left).
 
 ### where you are (`next-05a-where`)
 
