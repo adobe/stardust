@@ -16,7 +16,7 @@
 // with the smoke's seeded pages (seed-pages.mjs), on the third port after the three of next.mjs, and windows of its own.
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
-import { startApi } from '../harness.mjs';
+import { startApi, cardUndo } from '../harness.mjs';
 import { seedPages, seedNewPage, SEEDED_NEWPAGE } from '../seed-pages.mjs';
 
 const PAGES = 'sp_smokepages';
@@ -901,7 +901,7 @@ export default async function draftAtFullSize({ browser, step, before, watch, up
       if (JSON.stringify(l1.steps) !== JSON.stringify(l0.steps) || l1.redo !== 0 || (await on()) !== on0) throw new Error(`the line after the draft: ${JSON.stringify(l1)}, on: ${await on()}, before: ${JSON.stringify(l0.steps)}, ${on0}`);
       // the first change's card takes it back while the second is on; the second stays on, and Redo puts the first back
       const first = l0.steps[0];
-      const took = await u.p.evaluate((tid) => window.__slNext.undoCard(tid), first.tid);
+      const took = (await cardUndo(u.p, first.tid)) === 'Undo';
       const l2 = await steps(1, 1, 'the first change taken back out of order');
       const on2 = await on();
       if (!took || l2.steps[0].id !== l0.steps[1].id || on2.split(',').length !== on0.split(',').length - 1 || on2.split(',').some((id) => !on0.split(',').includes(id))) throw new Error(`after the draft, the first change taken back: ${JSON.stringify({ took, steps: l2.steps.map((x) => x.id), on: on2, before: on0 })}`);

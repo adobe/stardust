@@ -812,8 +812,8 @@ switch (`setShown`), a version by opening the one that was open before (`applyVi
 **The stubs replaced:** `nxUndo()`, `nxRedo()`, `nxUndoCard(t)`. They answer a promise where the stubs answered `true` or `false`.
 
 **`window.__slNext`:** `line()` answers `{ steps: [{ id, kind, tid, tag, say }], redo, marks: [{ view, say, after }], said }`:
-the steps, the count of steps that can be put back, the marks, and the words the line said last. `undoCard(tid)` is a card's Undo,
-for tests.
+the steps, the count of steps that can be put back, the marks, and the words the line said last. No hook takes a step back: a
+card's Undo is its button, pressed, and ⌘Z (the smoke presses them: `cardUndo` in `test/smoke/harness.mjs`).
 
 **Tracked:** `undo`, with `{ kind, back, card }`, each time a step is taken back or put back.
 
@@ -1184,7 +1184,7 @@ The words, by view:
 |---|---|---|
 | the live page at full size | Site, the page | “Live page”, then “n changes”: the parts with a change that is on |
 | a draft at full size (`?sl-draft`) | Site, the page, the draft | “Draft”, or “Saved” once it is written |
-| a new page's draft at full size (`?sl-np`) | Site, the last part of its path | “Draft · new page”, or “Saved · new page” |
+| a new page's draft at full size (`?sl-np`) | Site, the page it was asked from (the way out to its board), the last part of its path | “Draft · new page”, or “Saved · new page” |
 | a migrated page (`?sl-mig`) | Site, the page, the design's name | “Draft of the system”, then “approved” |
 | a page's board | Site, the page | “Live page”, the changes, then what the board holds, each kind by its name, with “, n saved” after a kind |
 | a page's board that starts on a variant | Site, the page, the variant | the variant's own state, then what was made from it |
@@ -1364,7 +1364,8 @@ The section “next: out and in” holds: `nxO`, `nxPartsOff`, `nxMoved`, `nxMou
 `NX_CSS`; the softer hiding and the bars during a move in `NX_PAGE_CSS`.
 
 For tests: `window.__slNext.step()` answers `{ moving, pushed, back: { x, y, part } or null, mounted, partsOff }`.
-(`window.__slNext.move` is just ask's: it runs a move from an answer.)
+(`window.__slNext.move` is just ask's: it shows a move, for tests. It never takes a step back and never goes to another page:
+“the hooks” under the small faults of the overlay.)
 
 How a later piece tells that out and in is there: in the overlay, `nxStepIn.length >= 1` (the function takes the frame and
 `o`; the stub it replaced declared no argument), which is what just ask's move to full size reads; in a test,
@@ -3142,3 +3143,39 @@ board's tools, `says` in each plan, `nxSaved` and `nxDetails` after each save, t
 ### a board's saves (`next-11b-board-saves`)
 
 Not built yet.
+
+### small faults of the overlay (`next-small-overlay`)
+
+Six small things the end-to-end drivers and the reviews showed, and one mark for the server. Each is mended in the function that
+had it; each has a step in the smoke file of the piece it belongs to.
+
+| What a person saw | What changed | Where | The smoke's step |
+|---|---|---|---|
+| What an add-on said (`kit.say`) to a comment whose card was folded was nowhere on screen | The folded row says it in place of its own line: a line of work while it is live, with the spinner; one small line or a result until the card is opened. Where the card's row is not in sight (the panel closed, or open on the signals, “In progress” or the list by day: `nxCardShown`) the toolbar's line says it too, 6 s at most (a toast where the line cannot be read); a line of work leaves the line when the work ends | `nxTell` (two calls of `nxToldUnseen`), `nxFoldHtml`, `nxCardKey`; new under the card's anchor: `NX.unseen`, `NX.unseenBar`, `nxToldUnseen`, `nxFoldTold`, a part of `drawn`; new under the toolbar's: `nxBarUnsay` | `02b-card`, “what a card is told while nobody sees it is still seen …” |
+| “Chosen from your words, ““Our products””.” | Words that hold quotes of their own, alone or beside other words, are given no pair round them (“the heading “An opening””  is now: the heading “An opening”) | `nxChosenLine` | `08d-just-ask`, “a part found from quoted words …” |
+| At 720 px the open panel pushed the toolbar off the left edge, and lay over its right end | Where the room beside the panel is less than the folded toolbar (432 px) and 8 px each side, the panel ends 8 px above the toolbar and the toolbar keeps the whole width. At 820 px and wider nothing changes; `--nx-room` is not changed | `nxBarSync` (two lines); new under the toolbar's anchor: `nxBarOver`, `NX_BAR_FOLDED`, the host's `data-nx-over`, two rules in `NX_CSS` | `03a-toolbar`, “every place of the toolbar can be reached at 860, 820, 720 and 640 px …” |
+| On the site the navigator listed no “Colours and type” when it was open before they were read | The navigator is drawn again when the site's foundation is read, or fails; meanwhile the group's place is held (“Reading…”), and when the list is built again the row under the pointer stays under it where the list scrolls and the focused row keeps the focus | `nxFdLoad` (`CV.navDraw?.()`, twice), `nxNavListHtml` (one condition), `nxNavDraw` | `09c-navigator-block`, “the navigator open on the site before the colours and type are read …” |
+| A new page's draft at full size read Site › the new page | Site › the page › the new page, the page the way out to its board, as for a draft | `nxWhereFull` (one line) | `05a-where`, “a draft and a new page's draft opened by their address …” |
+| A draft's CSS still said a value typed at a token after version 1 was brought back | Nothing in the overlay: the draft was clean, and the one line was the CSS's head comment, which named the draft (a draft started by a value typed is named from the token and the value). Named designs took the name out of that head (`draft.mjs`, `draftCss`); the step holds it | none | `09b-site`, “a draft started by a value typed at a token …” |
+
+**The mark `outsideQuotes: true`.** The server reads quoted words in a request as content only for a request that carries it.
+With the switch on every request to `ask/route`, `define/actions`, `define/split` and `define/do` carries it: `askRoute` (the one
+caller of act or ask), `pvActs`, `pvActsSplit`, `pvDoThese` (each `...(NEXT ? { outsideQuotes: true } : {})`), `nxSgActs`, and the
+board's and the site's own calls (`nxSgb…`, `nxSs…`). With the switch off the bodies are today's, byte for byte. The smoke
+(`07b-signals`, “act or ask and the suggested actions are sent the mark …”) compares one body of each route both ways and names
+any line of the overlay that asks one of the four routes without the mark: **a piece that adds a caller adds the mark.**
+
+**The hooks on `window.__slNext` read, or show in this tab; none writes.** A hook on `window` is any script's of the page to
+call, so none starts a write, a call that costs, an approval or a delete. Two did, and are mended: `undoCard(tid)` is gone (a
+card's Undo is its button, pressed, and ⌘Z); `move(m, o)` goes through `nxMoveShown`: it shows a point, a view, a width, a card
+or the versions' list, gives an `undo` no card (the runner refuses it in words: the model's undo comes in a card's answer) and
+never says a press was made (another page is gone to only by the person's press on “Go to …”). **What a hook is handed is
+read once**: `nxMoveShown` hands the runner the plain copy `nxMoveOf` made, never the outside object (one that answered
+“versions” when checked and “undo” when run took the step back); and every other hook that takes an object (`bar.say`,
+`bar.stand`, `runTry`, `saving.*`) is handed a plain copy (`nxOutside`, `nxHanded`: each own field read once, five levels down,
+functions and nodes as they are). A move in a reply's stream is JSON as the server sent it. The smoke
+(`08d-just-ask`, “no hook on window takes a step back or leaves the page …”) calls them as a script of the page would and holds
+that nothing is posted that writes or changes what is kept, then presses the card's Undo and holds its one switch. **A piece
+that adds a hook adds a reader**; what must act for a test is reached by the control (the smoke's `cardUndo`) or by the fake's
+reply. Today's hooks (`__slAsk`, `__slReply`, `__slSystem.ask/edit/change/migrate`, `__slActOrAsk.act`, the saves) are as they
+were, with the switch off and on: they are listed in the run's notes, for the owner to decide.

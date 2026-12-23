@@ -50,6 +50,42 @@ export function watch(page, api, problems = []) {
 // the overlay's own parts: a selector inside its host
 export const inHost = (page) => (s) => page.locator(`#stardust-host ${s}`);
 
+// A card's Undo, pressed as a person presses it (the new interface: no hook on window takes a step back). The panel is opened by its
+// place on the toolbar when it is closed, the comment's card by a click on its row when it is folded, then its Undo is pressed with
+// the mouse. `rest` (the default): the card is folded and the panel closed after, and the cursor is in no field, as before the press.
+// Answers the button's word ("Undo", or "Redo" when the card's last step was taken back)
+export async function cardUndo(page, tid, { timeout = 10000, rest = true } = {}) {
+  const host = inHost(page);
+  if (!(await page.evaluate(() => window.__slNext.panel().open))) await host('.nx-bar [data-n="changes"]').click();
+  await host('.nx-panel.open').waitFor({ timeout }).catch(async () => { throw new Error(`the panel did not open for the card's Undo: ${JSON.stringify(await page.evaluate(() => ({ panel: window.__slNext.panel().open, shown: window.__slNext.panel().shown, ask: window.__slNext.ask().at, menu: !!window.__stardustLive.state.menu, visible: window.__stardustLive.state.visible, focus: document.getElementById('stardust-host').shadowRoot.activeElement?.className || '' })))}`); });
+  const isOpen = () => page.evaluate((id) => window.__slNext.panel().cards.find((c) => c.id === id)?.open === true, tid);
+  if (!(await isOpen())) {
+    const at = await page.evaluate((id) => {
+      const c = [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-panel .nx-card')].find((x) => x._tid === id);
+      if (!c) return null;
+      c.scrollIntoView({ block: 'nearest' });
+      const b = (c.querySelector('.nx-fold-row') || c).getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    }, tid);
+    if (!at) throw new Error(`the panel has no card for the comment ${tid}`);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction((id) => window.__slNext.panel().cards.find((c) => c.id === id)?.open === true, tid, { timeout }).catch(() => { throw new Error(`the card of the comment ${tid} did not open on a click on its row`); });
+  }
+  const b = host('.nx-card.open [data-nx="undo"]');
+  await b.waitFor({ timeout }).catch(() => { throw new Error(`the open card of the comment ${tid} has no Undo`); });
+  const word = (await b.textContent()).trim();
+  await b.click();
+  if (!rest) return word;
+  await page.waitForTimeout(200);
+  if (await isOpen()) await page.keyboard.press('Escape');
+  if (await host('.nx-panel.open').count()) {
+    await host('.nx-panel .nx-panel-x').click();
+    await host('.nx-panel.open').waitFor({ state: 'detached', timeout }).catch(async () => { throw new Error(`the panel did not close after the card's Undo: ${JSON.stringify(await page.evaluate(() => { const P = window.__slNext.panel(); return { panel: P.open, shown: P.shown, cards: P.cards.map((c) => ({ id: c.id, open: c.open, kind: c.kind, line: c.line })), ask: window.__slNext.ask().at, working: Object.keys(window.__stardustLive.state.working || {}).length }; }))}`); });
+  }
+  await page.evaluate(() => { document.getElementById('stardust-host').shadowRoot.activeElement?.blur(); document.activeElement?.blur?.(); });
+  return word;
+}
+
 // a step: it fails on what it throws and on a problem recorded while it ran; its result joins `steps`, its picture goes to `out`
 export function stepper({ page, problems, steps, out }) { let n = 0;
   return async (label, fn) => { const s0 = Date.now(); const before = problems.length;

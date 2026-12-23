@@ -16,7 +16,7 @@
 const NINE = ['mark', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions', 'close'];
 const USE = 'Using the page · V to point at parts again';
 
-export default async function toolbar({ browser, page, $, step, problems, before, watch, open, tags, shut, ask, settled, box, near, API, API_OFF, PAGES_SPACE, T }) {
+export default async function toolbar({ browser, page, $, step, problems, before, watch, open, tags, shut, ask, settled, box, near, API, API_OFF, PAGES_SPACE, OUT, T }) {
   const j = (x) => JSON.stringify(x);
   const bar = (p = page) => p.evaluate(() => window.__slNext.bar());
   const place = (n) => $(`.nx-bar [data-n="${n}"]`);
@@ -786,6 +786,83 @@ export default async function toolbar({ browser, page, $, step, problems, before
       await p.waitForTimeout(500);
       const w = await p.evaluate(() => { const r = document.getElementById('stardust-host').shadowRoot; const t = r.querySelector('.nx-bar').getBoundingClientRect(); const q = r.querySelector('.nx-panel').getBoundingClientRect(); return { folded: window.__slNext.bar().folded, c: t.left + t.width / 2, right: t.right, panel: q.left }; });
       if (w.folded || !near(w.c, (1280 - 372) / 2, 2) || w.right > w.panel) throw new Error(`at 1280 px with the panel open: ${j(w)}`);
+    });
+
+    await step('every place of the toolbar can be reached at 860, 820, 720 and 640 px: the panel open and closed, on a page and on a board, the navigator shut and open', async () => {
+      const p = await context({ width: 1440, height: 800 });
+      const $p = $in(p);
+      const n0 = problems.length;
+      // (the seeded pages' space: its page's board is up at once)
+      await p.goto(`${API}/demo`);
+      await p.evaluate((sp) => localStorage.setItem('sl:space', sp), PAGES_SPACE);
+      await open(p, `${API}/blocks?small`);
+      await $p('.nx-bar').waitFor({ timeout: T(15) });
+      // each place that is drawn, where its middle is: in the window, and the thing a pointer meets there is that place
+      const read = () => p.evaluate(() => {
+        const host = document.getElementById('stardust-host');
+        const r = host.shadowRoot;
+        const tb = r.querySelector('.nx-bar');
+        const b = tb.getBoundingClientRect();
+        const q = r.querySelector('.nx-panel.open');
+        const pr = q ? q.getBoundingClientRect() : null;
+        const lost = [];
+        const names = [];
+        for (const x of tb.querySelectorAll('button[data-n]')) {
+          if (!x.getClientRects().length) continue;
+          names.push(x.dataset.n);
+          const c = x.getBoundingClientRect();
+          const mx = c.left + c.width / 2;
+          const my = c.top + c.height / 2;
+          const inside = c.left >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight;
+          const top = document.elementFromPoint(mx, my);
+          const mine = r.elementFromPoint(mx, my);
+          if (!inside || top !== host || !(mine === x || x.contains(mine))) lost.push(`${x.dataset.n} at ${Math.round(c.left)}${inside ? '' : ', outside the window'}${top === host ? '' : `, under ${top?.className || top?.localName}`}${mine === x || x.contains(mine) ? '' : `, under ${mine?.className || mine?.localName}`}`);
+        }
+        const over = !!pr && pr.left < b.right && pr.right > b.left && pr.top < b.bottom && pr.bottom > b.top;
+        return { names: names.join(), lost, bar: [Math.round(b.left), Math.round(b.right)], panel: pr ? [Math.round(pr.left), Math.round(pr.top), Math.round(pr.bottom)] : null, over, top: Math.round(b.top), set: host.hasAttribute('data-nx-over'), folded: window.__slNext.bar().folded };
+      });
+      const panel = async (open) => {
+        if ((await p.evaluate(() => window.__slNext.panel().open)) !== open) await p.keyboard.press('c');
+        await p.waitForFunction((o) => window.__slNext.panel().open === o, open, { timeout: T(5) });
+        await p.waitForTimeout(450);
+      };
+      const walk = async (where) => {
+        for (const w of [860, 820, 720, 640]) {
+          await p.setViewportSize({ width: w, height: 800 });
+          await p.waitForTimeout(350);
+          for (const open of [false, true]) {
+            await panel(open);
+            const g = await read();
+            const what = `${where}, ${w} px, the panel ${open ? 'open' : 'closed'}`;
+            if (g.names !== NINE.join()) throw new Error(`${what}: the places drawn are ${g.names}`);
+            if (g.lost.length) throw new Error(`${what}: ${g.lost.join('; ')} cannot be reached (the toolbar from ${g.bar[0]} to ${g.bar[1]}, the panel ${j(g.panel)})`);
+            if (g.over) throw new Error(`${what}: the panel lies over the toolbar (the toolbar from ${g.bar[0]} to ${g.bar[1]} at ${g.top}, the panel ${j(g.panel)})`);
+            // (where the folded toolbar fits beside the panel, 820 px and wider, nothing changed: the panel has its whole height)
+            if (open && w >= 820 && (g.set || g.panel[2] !== 788)) throw new Error(`${what}: the panel was moved though the toolbar fits beside it: ${j(g)}`);
+            if (open && w < 820 && (!g.set || g.panel[2] > g.top - 4)) throw new Error(`${what}: the panel does not end above the toolbar: ${j(g)}`);
+            if (!open && g.set) throw new Error(`${what}: the host still says the panel is over the page`);
+            if (w === 720) await p.screenshot({ path: `${OUT}/03a-small-720-${where.replace(/[^a-z]+/g, '-')}-${open ? 'open' : 'closed'}.png` }).catch(() => {});
+          }
+          await panel(false);
+        }
+        await p.setViewportSize({ width: 1440, height: 800 });
+        await p.waitForTimeout(300);
+      };
+      await walk('a page');
+      // the page's board (in place), its navigator shut, then open
+      await p.keyboard.press('b');
+      await p.locator('.sl-cv-bar').waitFor({ timeout: T(20) });
+      await p.waitForFunction(() => window.__slNext.step().mounted && !window.__slNext.step().moving && !!document.querySelector('.sl-bd-node'), null, { timeout: T(40) }).catch(() => { throw new Error('the page’s board did not come'); });
+      await p.waitForTimeout(400);
+      const nav = () => p.evaluate(() => { const n = document.querySelector('.nx-nav'); return n ? !n.classList.contains('shut') : null; });
+      if ((await nav()) === null) throw new Error('the page’s board has no navigator');
+      if (await nav()) await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      await p.waitForFunction(() => document.querySelector('.nx-nav').classList.contains('shut'), null, { timeout: T(5) });
+      await walk('a board the navigator shut');
+      await p.locator('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)').click();
+      await p.waitForFunction(() => !document.querySelector('.nx-nav').classList.contains('shut'), null, { timeout: T(5) });
+      await walk('a board the navigator open');
+      for (let i = problems.length - 1; i >= n0; i -= 1) if (/no usage data key/.test(problems[i])) problems.splice(i, 1);
     });
 
     await step("with the switch off: today's toolbar, its menu and its keys, as they are", async () => {
