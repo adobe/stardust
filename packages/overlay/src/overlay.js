@@ -6640,7 +6640,7 @@ ${FD_CSS}
   // ---------- the pointer: a node selects and drags (by its card, or by its label while Select picks parts); the board pans; ⌘/pinch zooms ----------
   function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar || NEXT) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); if (NEXT) nxFrameSel(BD.sel); }
   function bdWire() { const st = CV.stage; if (!st || st.dataset.wired) return; st.dataset.wired = '1';
-    st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
+    st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut || (NEXT && e.isTrusted !== true)) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
       if (e.target.closest?.('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
       // a node: selected, and dragged once the pointer moves (while Select is on, its card is the page's: its parts are picked, the label drags)
       if (el && el.dataset.id && (onLabel || !(S.select || S.comments || S.save || S.edit))) { e.preventDefault(); const id = el.dataset.id; bdSelect(id);

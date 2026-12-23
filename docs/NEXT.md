@@ -3355,6 +3355,7 @@ what `run().told.words` answers).
 | `bdTools` | the tooltips of `da` and `code` (`nxBsTip`) |
 | `bdAct` | a look of a block made here: `nxBsVersions()` in place of the toast; a copy the browser refuses: `nxBsNote(address, { select: true })` |
 | `pgAct` | the More menu's row “Save its new looks and blocks for the developers”, pressed (`nxBsPress`); a copy the browser refuses |
+| `bdWire` (the board's `pointerdown` listener) | `if (e.button !== 0 \|\| forwardedOut \|\| (NEXT && e.isTrusted !== true)) return;`: with the switch on a pointer down that is not the browser's own selects no frame, starts no drag and pans nothing |
 
 Parts added with `nxOn`: `bdAct` (the press), `bdMenu` (`nxBsMenuPlace`), `drawn` (`nxBsSync`). Listeners, with the switch on
 only: `pointerdown` and `keydown` on the window (the card's button a press started on), `keydown` (Escape). Changed in the new
@@ -3362,6 +3363,13 @@ interface's own code, in place: `nxActOf` and `nxLabelDraw` (the words), `nxRunL
 thread, and the failures' first words), the line a run's card draws for what a save told (a block, not a paragraph, so that
 “Details” holds its lines), `nxMarkupWords` (above), `nxFrameSel` (one call of `nxNoteSync()`), the card's button of a new page
 (`nxBsNpSave`), `nxSaveSays` (below).
+
+**A pointer down a script makes is no press on the board.** Today's listener took any `pointerdown` on a frame: it selected
+the frame and started a drag of it. A script's pointer down on a frame's name left that drag on (the name is drawn again when
+its frame is selected, so the script's pointer up never reached the board): at the person's next move the frame came under
+their mouse and took their press, and on the Redesign view the wrong design was chosen. With the switch on the listener
+passes only the browser's own events; with it off it is today's. Held by `10d-designs`, “a pointer down a script makes on a
+design's frame …”.
 
 **The toasts of the step's second part** (the audit's numbers): 5 and 124 are notes at the frame; 114 and 119 a note (“Saving for
 the developers needs the Stardust extension.”); 116 and 121 the standing state `signin`; 115, 117, 120, 122 the failure in the
