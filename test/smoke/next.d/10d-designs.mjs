@@ -302,7 +302,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await chosen(p, last);
       await tool(p, 'del').waitFor({ timeout: T(5) });
       const tools = await p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => `${b.dataset.t}:${b.dataset.tip}`));
-      if (tools.join('|') !== 'ask:Ask|ask:menu:Ask: choices|open:Open its board|push:Push it to a design branch|prompt:The prompt for the whole site|del:Delete') throw new Error(`a design's tools: ${j(tools)}`);
+      if (tools.join('|') !== 'ask:Ask|ask:menu:Ask: choices|open:Open its board|push:Save for the developers|prompt:The prompt for the whole site|del:Delete') throw new Error(`a design's tools: ${j(tools)}`);
       // a press made by code asks nothing
       await p.evaluate(() => document.querySelector('.sl-bd-tools button[data-t="del"]').click());
       if ((await ds(p)).sure) throw new Error('a press made by code on Delete was taken');
