@@ -70,6 +70,7 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
   // A window of its own: the switch as asked (null: today's interface), a theme. Its design routes get the site's address;
   // what it sends is kept (`sent`). `rule(route, path)` may answer a call in the server's place: it returns { status, body },
   // or nothing to let the call through. With `hold.on` a call to redraw a page waits until `release(path)` (or `release()`)
+  const TABS = new Map();
   const tab = async ({ ui = 'next', theme = 'dark', width = 1440, height = 900 } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height } });
     made.push(ctx);
@@ -90,6 +91,13 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
     const sent = [];
     const hold = { on: false, only: '', waiting: new Map(), flying: 0, most: 0 };
     const t = { p, problems, sent, hold, rule: null };
+    // (the calls of the page that have no answer yet, for the message of a board that did not come)
+    const flight = new Map();
+    p.on('request', (r) => {
+      if (r.url().startsWith(`${MINE}/api/`)) flight.set(r, Date.now());
+    });
+    for (const end of ['requestfinished', 'requestfailed']) p.on(end, (r) => flight.delete(r));
+    TABS.set(p, { problems, flight });
     t.release = (pth) => {
       for (const [k, go] of [...hold.waiting]) {
         if (pth && k !== pth) continue;
@@ -146,7 +154,9 @@ export default async function rolloutSave({ browser, step: run, before, watch, u
       const s = window.__slSystem?.state;
       return !!s && s.nodes.filter((n) => n.kind === 'ptype').length === k && /^(live|still|-)+$/.test(s.frames) && (s.frames.match(/live|still/g) || []).length >= 1;
     }, types, { timeout: T(40) }).catch(async () => {
-      throw new Error(`the design's board did not come: ${j(await p.evaluate(() => window.__slSystem?.state).catch(() => null)).slice(0, 700)}`);
+      const k = TABS.get(p);
+      const waiting = [...(k?.flight || [])].map(([r, at]) => `${new URL(r.url()).pathname.slice(5)} ${Math.round((Date.now() - at) / 1000)} s`);
+      throw new Error(`the design's board did not come: ${j(await p.evaluate(() => window.__slSystem?.state).catch(() => null)).slice(0, 700)}; calls with no answer yet: ${j(waiting)}; problems: ${j(k?.problems || [])}`);
     });
     if (reads) await until(p, (want) => window.__slNext?.system().design?.reads.pages === want, reads, 'the card did not read the pages redrawn before');
   };
