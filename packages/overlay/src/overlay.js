@@ -1580,39 +1580,39 @@
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (NEXT) { const r = nxSeam('pvSave', st, vs); if (r !== undefined) return r; } if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
-    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to ${NEXT ? 'the site' : 'DA'}…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
-    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths }); let w;
+    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, ...(NEXT ? nxBsSays('drafts', { variants: drafts }) : {}) }); let w;
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
-      w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(`Not saved: ${esc(e)}`); if (!done.length) return; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`); }
+      w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(NEXT ? nxBsNot('site', e) : `Not saved: ${esc(e)}`); if (!done.length) return; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('site', ex.error) : `Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [], ...(NEXT ? nxBsSays('drafts', { variants: drafts }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(NEXT ? nxBsNot('site', w.error) : `Not saved: ${esc(w.error)}`); }
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
-    say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
+    say(NEXT ? nxBsDone('drafts', { st, drafts, saved, of: docs.length }) : `Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
   // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document among the page's
   // versions in the site's drafts (/drafts/stardust/<page path>/versions/<slug>) and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
   // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
   // server is told (variants/written with version): the set keeps where, and the page's Versions list it
   async function pvSaveVersion(st, v, name = null) { if (NEXT) { const r = nxSeam('pvSaveVersion', st, v, name); if (r !== undefined) return r; } if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
-    const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(`Saving “${esc(name)}” as a version of the page…`);
+    const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(NEXT ? `Keeping “${esc(name)}” as the page…` : `Saving “${esc(name)}” as a version of the page…`);
     const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
     const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
-    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}) }); let w;
-    if (ex.grant) { const ver = ex.version || {}; const doc = await ex.op('writeDocument', { path: ver.path, html: d.html }); if (doc.error) return say(`Not saved: ${esc(doc.error)}`);
-      const c = await ex.op('writeCode', { path: page, blocks, looks }); if (c.error) return say(`Not saved: ${esc(c.error)}`);
+    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? nxBsSays('drafts', { variants: [v] }) : {}) }); let w;
+    if (ex.grant) { const ver = ex.version || {}; const doc = await ex.op('writeDocument', { path: ver.path, html: d.html }); if (doc.error) return say(NEXT ? nxBsNot('page', doc.error) : `Not saved: ${esc(doc.error)}`);
+      const c = await ex.op('writeCode', { path: page, blocks, looks }); if (c.error) return say(NEXT ? nxBsNot('page', c.error) : `Not saved: ${esc(c.error)}`);
       const pv = await ex.op('preview', { paths: [ver.path], ...(c.branch ? { branch: c.branch } : {}) });
       w = { version: { slug: ver.slug, branch: c.branch || '', path: ver.path, url: pv.urls?.[ver.path] || ver.url, name }, left: [...(c.left || []), ...(pv.left || [])], code: !!c.branch && !!(looks.length || blocks.length), via: 'browser' }; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`);
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('page', ex.error) : `Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? nxBsSays('drafts', { variants: [v] }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(NEXT ? nxBsNot('page', w.error) : `Not saved: ${esc(w.error)}`);
       w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
     for (const l of w.left || []) say(esc(l));
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
     PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
-    say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
-  async function pvSaveCode(st) { if (NEXT) { const r = nxSeam('pvSaveCode', st); if (r !== undefined) return r; } if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
-    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
+    say(NEXT ? nxBsDone('version', { name, version: w.version }) : `Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
+  async function pvSaveCode(st) { if (NEXT) { const r = nxSeam('pvSaveCode', st); if (r !== undefined) return r; } if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return NEXT ? nxBsNote('These variants have no new looks or blocks to save.') : toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
+    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say(NEXT ? 'Saving for the developers…' : 'Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.title = title || ''; // (its address when its turn comes, at the end: pvTurn)
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     let first = true; nx.addEventListener('load', () => { if (!nx.getAttribute('src')) return; pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); pvTurn(el, nx, src); }
@@ -1864,11 +1864,11 @@
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
       PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.measured = PV.sets.find((x) => x.id === set.id) || set; PV.card?.(); PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
-      say(set.output === 'changed-page' ? 'A changed page, a draft: drawn on the page, nothing written. <b>Save as a version</b> when you are happy with it: the page itself stays as it is.' : 'Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page', output });
+      say(NEXT ? nxBsDrafts(set.output === 'changed-page') : set.output === 'changed-page' ? 'A changed page, a draft: drawn on the page, nothing written. <b>Save as a version</b> when you are happy with it: the page itself stays as it is.' : 'Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page', output });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures); then the gate
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
-      const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
+      const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing ${NEXT ? 'saved' : 'written to DA'} yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
     finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; PV.slots = null; PV.shownRun = set?.id || null; /* (the panel holds this run as it was told: selecting its drafts keeps it) */ pvFrames(); xrAskBarScope(); if (NEXT) nxRunEnded(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
@@ -2195,15 +2195,15 @@
   // is asked once more, and a no leaves the branch as it was)
   async function pvCode(setId, base, folder, made, say, saving = false) { const st = PV.sets.find((x) => x.id === setId);
     const pages = (st?.variants || []).map((v) => v.path); const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || [];
-    const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages }) : { server: true }; let w;
+    const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages, ...(NEXT ? nxBsSays('code', { blocks, looks }) : {}) }) : { server: true }; let w;
     if (ex.grant) { w = await ex.op('writeCode', { path: base, set: folder, blocks, looks }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { path: base, set: folder, branch: w.branch, blocks, looks }); if (p.error) w.left = [...(w.left || []), p.error]; else { w.pr = p.pr; w.left = [...(w.left || []), ...(p.left || [])]; } } w.via = 'browser'; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return heldNo(w) ? (saving ? undefined : say('Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('developers', ex.error) : `Not saved: ${esc(ex.error)}`); return; }
+    else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks, ...(NEXT ? nxBsSays('code', { blocks, looks }) : {}) }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) return heldNo(w) ? (saving ? undefined : say(NEXT ? nxBsNot('held') : 'Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(NEXT ? nxBsNot(saving ? 'developers' : 'again', w.error) : saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
     // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
     // the set's record stays whole
     if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
-    if (w?.branch) say(`${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
+    if (w?.branch) say(NEXT ? nxBsDone('code', { saving, blocks, looks, branch: w.branch, pr: w.pr }) : `${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
     let revised = null; await stream('variants/review', { setId, review: { images, findings: findings.slice(0, 20) } }, (ev) => { if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result' && ev.entry.variant) say(`Fixed <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); else if (ev.type === 'result' && !ev.entry.review && ev.entry.author === 'stardust' && !ev.entry.plans) say(esc(ev.entry.text)); else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') say(`The look stopped: ${esc(ev.message)}`); });
@@ -2363,7 +2363,7 @@
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
   async function dsPush(id, base) { const plan = await api('design/draft/push/plan', { id, ...(NEXT && Number.isInteger(base) ? { base } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error, ...(NEXT && Number.isInteger(plan.version) ? { version: plan.version } : {}) };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
-    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
+    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, ...(NEXT ? nxBsSays('design', { name: plan.name, version: plan.version, examples: plan.examples }) : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
@@ -2434,16 +2434,16 @@
     return { url: p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser' }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     if (x.missing?.length) return { error: `This page uses ${x.missing.join(', ')}, made in another draft that is not there any more, and the site's code does not have ${x.missing.length === 1 ? 'it' : 'them'}: it cannot be saved as it is. Ask for the page again, or for ${x.missing.length === 1 ? 'that block' : 'those blocks'} again first. Nothing was written.` };
-    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
+    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [], ...(NEXT ? nxBsSays('page', { path: x.path, title: x.title }) : {}) }); let w;
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
-    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
+    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [], ...(NEXT ? nxBsSays('page', { path: x.path, title: x.title }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server' }).catch(() => null);
     const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
   // in the new page's thread: its draft, opened or saved from there; once written, where
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
     return `${npChecksHtml(np.checks)}${np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
-      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`}`; };
+      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">${NEXT ? 'Save to the site' : 'Save to DA'}</button></p>`}`; };
   // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
   // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
   const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
@@ -2519,13 +2519,13 @@
       // a draft: nothing is written until the creator saves it from its node (its thread keeps it)
       window.__slNewPage = { path: np.path, threadId: th?.id || null, checks: np.checks || null }; // for tests
       if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true), 'np-lists');
-      say(`<b>A new page made</b>: a draft of ${esc(np.path)}, nothing written to DA yet. Select its node to open it in a tab or save it.`, 'sum'); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true, board: true }); }
+      say(`<b>A new page made</b>: a draft of ${esc(np.path)}, nothing ${NEXT ? 'saved' : 'written to DA'} yet. Select its node to open it in a tab or save it.`, 'sum'); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true, board: true }); }
     catch (e) { say(`It stopped: ${esc(String(e?.message || e).slice(0, 200))}`); }
     finally { pvTodoDrop(PV.np?.key); PV.npDone = th?.id || null; PV.np = null; PV.running = false; PV.checking = false; PV.planned = []; PV.shownRun = th ? `newpage:${th.id}` : null; pvFrames(); xrAskBarScope(); if (NEXT) nxRunEnded(); } }
   // its node's tools: saved through the extension's card (npSave), told in the run panel
-  async function npSaveNode(n) { if (NEXT) { const r = nxSeam('npSaveNode', n); if (r !== undefined) return r; } const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say('Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
-    if (w?.error) { say(`Not written: ${esc(w.error)}`); if (!NEXT) toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
-    say(`<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
+  async function npSaveNode(n) { if (NEXT) { const r = nxSeam('npSaveNode', n); if (r !== undefined) return r; } const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say(NEXT ? 'Saving to the site…' : 'Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
+    if (w?.error) { say(NEXT ? nxBsNot('site', w.error) : `Not written: ${esc(w.error)}`); if (!NEXT) toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
+    say(NEXT ? nxBsDone('newpage', { path: n.np.path, url: w.url, branch: w.branch }) : `<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
   // the run panel for a new page's node: what was asked, what was done, what was left out, where it stands
   function npRunOf(n) { if (NEXT) return; const run = CV.props; if (!CV.page || !run || PV.running || PV.checking || PV.shownRun === n.id) return; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = n.id; PV.card = null;
     const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say; log.innerHTML = '';
@@ -6355,20 +6355,20 @@ ${FD_CSS}
   const bdBoardOf = (name) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask']) u.searchParams.delete(k); u.searchParams.set('sl-component', name); return `${u.pathname}${u.search}`; };
   // a direction saved: the block's own code rewritten, on a branch of its own with its pull request (choosing it, merging, replaces the
   // block's code); written by the extension after its card, as a block's other code is
-  async function cvSaveDirection(name) { const mm = cvMadeOf(name); const of = mm?.block?.direction?.of; if (!of) return; const m = { ...mm, block: { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' } }; /* (a made block's rules are its change's own) */ if (!BR) { toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
-    const ex = await extWrites({ kind: 'block', block: of, direction: m.block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a direction to the site needs the Stardust extension, signed in.', 6000); return; }
-    const w = await ex.op('writeCode', { block: of, blocks: [m.block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return; }
+  async function cvSaveDirection(name) { const mm = cvMadeOf(name); const of = mm?.block?.direction?.of; if (!of) return; const m = { ...mm, block: { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' } }; /* (a made block's rules are its change's own) */ if (!BR) { NEXT ? nxBsNote('Saving for the developers needs the Stardust extension.') : toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
+    const ex = await extWrites({ kind: 'block', block: of, direction: m.block, looks: [], revisions: [], ...(NEXT ? nxBsSays('block', { block: of, direction: m.block }) : {}) }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') NEXT ? nxBsFail(ex.error) : toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) NEXT ? nxBsSignin() : toast('Saving a direction to the site needs the Stardust extension, signed in.', 6000); return; }
+    const w = await ex.op('writeCode', { block: of, blocks: [m.block], looks: [], revisions: [] }); if (w.error) { NEXT ? nxBsFail(w.error) : toast(`Not saved: ${w.error}`, 7000); return; }
     const pr = w.branch ? await ex.op('openPullRequest', { block: of, branch: w.branch, blocks: [m.block], looks: [], revisions: [] }) : null;
     await api('block/written', { block: of, branch: w.branch, ...(pr?.pr ? { pr: pr.pr } : {}), looks: [], revisions: [], via: 'extension' }).catch(() => null);
-    toast(`The ${cvWords(m.block.direction.slug || name)} direction is saved on ${w.branch}${pr?.pr ? ', with its pull request' : ''}: choosing it replaces the ${cvWords(of)} block's code.`, 9000); track('block', { saved: true, direction: true }); return w; }
+    NEXT ? nxBsDone('direction', { name: m.block.direction.slug || name, of, branch: w.branch, pr: pr?.pr }) : toast(`The ${cvWords(m.block.direction.slug || name)} direction is saved on ${w.branch}${pr?.pr ? ', with its pull request' : ''}: choosing it replaces the ${cvWords(of)} block's code.`, 9000); track('block', { saved: true, direction: true }); return w; }
   // a block spun off, saved from its node: a new block's folder on a branch of its own with its pull request (no page uses it until an
   // author places it); a direction: cvSaveDirection
-  async function cvSaveMade(name) { const mm = cvMadeOf(name); if (!mm) return null; if (mm.block.direction) return cvSaveDirection(name); if (!BR) { toast('Saving a block to the site needs the Stardust extension.', 6000); return null; }
+  async function cvSaveMade(name) { const mm = cvMadeOf(name); if (!mm) return null; if (mm.block.direction) return cvSaveDirection(name); if (!BR) { NEXT ? nxBsNote('Saving for the developers needs the Stardust extension.') : toast('Saving a block to the site needs the Stardust extension.', 6000); return null; }
     const block = { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' };
-    const ex = await extWrites({ kind: 'block', block: name, spun: block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a block to the site needs the Stardust extension, signed in.', 6000); return null; }
-    const w = await ex.op('writeCode', { block: name, blocks: [block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return w; }
+    const ex = await extWrites({ kind: 'block', block: name, spun: block, looks: [], revisions: [], ...(NEXT ? nxBsSays('block', { block: name, spun: block }) : {}) }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') NEXT ? nxBsFail(ex.error) : toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) NEXT ? nxBsSignin() : toast('Saving a block to the site needs the Stardust extension, signed in.', 6000); return null; }
+    const w = await ex.op('writeCode', { block: name, blocks: [block], looks: [], revisions: [] }); if (w.error) { NEXT ? nxBsFail(w.error) : toast(`Not saved: ${w.error}`, 7000); return w; }
     const pr = w.branch ? await ex.op('openPullRequest', { block: name, branch: w.branch, blocks: [block], looks: [], revisions: [] }) : null;
-    toast(`${cvWords(name)} is saved as a new block on ${w.branch}${pr?.pr ? ', with its pull request' : ''}.`, 9000); track('block', { saved: true, spun: true }); return w; }
+    NEXT ? nxBsDone('spun', { name, branch: w.branch, pr: pr?.pr }) : toast(`${cvWords(name)} is saved as a new block on ${w.branch}${pr?.pr ? ', with its pull request' : ''}.`, 9000); track('block', { saved: true, spun: true }); return w; }
   window.__slSaveDirection = (name) => cvSaveMade(name); /* (for tests) */
   // a node with no frame: a skeleton (being made), the empty new block
   function bdSkel(n) { let el = BD.skels.get(n.id); if (!el) { el = document.createElement('div'); el.className = 'sl-bd-node'; el.dataset.slChrome = ''; el.innerHTML = '<div class="sl-bd-lbl"></div><div class="sl-bd-card"></div><span class="sl-bd-port in"></span><span class="sl-bd-port out"></span>'; BD.skels.set(n.id, el); }
@@ -6668,15 +6668,15 @@ ${FD_CSS}
   const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], found: ['ask'], typefound: ['ask', 'open'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], spun: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], dvar: ['ask', 'view', 'compare', 'open', 'review', '|', 'more'] };
   const bdKind = (n) => (NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? 'It is saved to DA' : 'It is written to DA: it stays there')
-    : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? (NEXT ? 'It is saved to the site' : 'It is saved to DA') : (NEXT ? 'It is on the site: it stays there' : 'It is written to DA: it stays there'))
+    : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? (NEXT ? 'It is kept as the page' : 'It is saved as a version') : (NEXT ? 'It is saved to the site' : 'It is saved to DA')) : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? (NEXT ? 'It is on the site: it stays there' : 'It is written to DA: it stays there') : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
     const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : NEXT && CV.page ? 'Open at full size' : NEXT && n.sys && (n.kind === 'sblock' || n.kind === 'ptype') ? nxOpenTip(n) : NEXT && n.kind === 'design' ? 'Open its board' : 'Open in a tab'),
-      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', NEXT ? 'Redraw its page in this design' : 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', NEXT ? 'Save for the developers' : 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
+      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', NEXT ? 'Redraw its page in this design' : 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', NEXT ? nxBsTip('da', n) : n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', NEXT ? nxBsTip('code', n) : n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', NEXT ? 'Save for the developers' : 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
   function bdToolsPlace() { const t = BD.tools; if (!t || t.hidden) return; const el = BD.sel && bdEl(BD.sel); if (!el) { t.hidden = true; return; } const c = bdCard(el).getBoundingClientRect(); const top = c.top;
@@ -6731,11 +6731,11 @@ ${FD_CSS}
   // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
   // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
   // its card (writes.js, kind block), else by the server (blocks/code); a new look is for authors to apply: no page's document changes
-  async function cvSaveCode(block, route = null) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
-    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
+  async function cvSaveCode(block, route = null) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return NEXT ? nxBsNote(`There is no change to ${cvWords(block)} to save yet.`) : toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
+    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', NEXT ? 'Save the block for the developers' : 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
     const close = () => { d.remove(); XR.cvSave = null; }; const what = [code.looks.length ? `${code.looks.length} new look${code.looks.length === 1 ? '' : 's'} (${code.looks.map((l) => l.class).join(', ')})` : '', code.revisions.length ? `${code.revisions.length} revision${code.revisions.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
-    d.innerHTML = `<h2>Save the ${esc(cvWords(block))} block's code</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
-      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>Save code</button></div>`;
+    d.innerHTML = `<h2>${NEXT ? `Save ${esc(cvWords(block))} for the developers` : `Save the ${esc(cvWords(block))} block's code`}</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
+      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>${NEXT ? 'Save for the developers' : 'Save code'}</button></div>`;
     const box = d.querySelector('.cvs-pages'), log = d.querySelector('.np-log'), go = d.querySelector('[data-cs=save]'); const say = (h) => { const li = document.createElement('li'); li.innerHTML = h; log.append(li); };
     d.querySelector('[data-cs=cancel]').onclick = close; d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     const found = []; const rep = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
@@ -6751,7 +6751,7 @@ ${FD_CSS}
       found.push(...(r.findings || [])); }
     for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found, replayed: rep }; // for tests
     if (code.refused.length) { say(`Its code cannot be saved: ${esc(code.refused.slice(0, 3).join('; '))}.`); go.textContent = 'Cannot be saved'; return; }
-    go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
+    go.disabled = false; go.onclick = async (e) => { if (NEXT && !nxBsPress(go, e)) return; go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = NEXT ? 'Save for the developers' : 'Save code'; } }; }
   // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
   async function cvDraftOn(holder, path, block, code, js = '', hidden = null) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
     await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
@@ -6765,13 +6765,13 @@ ${FD_CSS}
     if (!seen) { for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); } fr.style.width = '1440px'; await pause(300); }
     try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
     return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)], via: seen ? 'hidden frames' : 'the card' }; }
-  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
+  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions, ...(NEXT ? nxBsSays('block', { block, looks: code.looks, revisions: code.revisions }) : {}) }); let w;
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
-    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) { if (!heldNo(w)) say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('developers', ex.error, true) : `Not saved: ${esc(ex.error)}`); return null; }
+    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions, ...(NEXT ? nxBsSays('block', { block, looks: code.looks, revisions: code.revisions }) : {}) }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) { if (!heldNo(w)) say(NEXT ? nxBsNot('developers', w.error, true) : `Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
     await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
-    say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
+    say(NEXT ? nxBsDone('block', { block, looks: code.looks, revisions: code.revisions, branch: w.branch, pr: w.pr }) : `Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
   window.__slCvSaveCode = (block, route) => cvSaveCode(block || CV.id, route); // for tests: a change checked on one page by one route (hidden: the extension's frames; card: a frame of this page, as the card's), nothing shown
   window.__slCvCheckOn = async (path, block, code, route) => { const holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:200px;height:120px;overflow:hidden'; document.body.append(holder); const abs = new URL(path, location.origin).href;
     const hidden = route === 'hidden' ? pvSee({ block: { name: block, pages: [{ url: abs, label: cvPageName(path) }], looks: code.looks || [], revisions: (code.revisions || []).map((r) => ({ css: r.css })), js: code.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).then((r) => r?.block?.[abs] || null) : null;
@@ -6819,7 +6819,7 @@ ${FD_CSS}
     if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!openOn(href, '')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
-    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
+    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); NEXT ? nxBsVersions() : ($('.views')?.click(), toast('Saving a version writes the block\'s code: Save in Versions.', 5000)); return; }
     if (k === 'del') { if (n.pending) { BD.asked.delete(n.tid); bdSelect(null); bdRender(); return; } if (n.kind !== 'look') return; const ch = bdLookChanges(n.cls);
       const map = Object.fromEntries(ch.own.map((id) => [id, false])); for (const c of S.site || []) if (ch.site.includes(c.proposalId) && !map[c.proposalId]) { c.shown = false; removePatch(c.proposalId); }
       if (ch.own.length) setShown(map); if (ch.site.length) api('show', { shown: Object.fromEntries(ch.site.map((id) => [id, false])) }).catch(() => {});
@@ -6827,7 +6827,7 @@ ${FD_CSS}
     if (k === 'more') { const asm = (CV.asm || []).length && !n.parent;
       return bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${asm ? `<button type="button" data-m="alone">${bdSvg('block')}Show ${esc(CV.b?.name || 'it')} alone</button>` : ''}${bdCanDup(n) ? `<button type="button" data-m="dup">${bdSvg('copy')}Duplicate</button>` : `<button type="button" data-m="dup" aria-disabled="true">${bdSvg('copy')}Duplicate<small>${n.state === 'making' ? 'once made' : n.kind === 'look' && CV.b?.made ? 'ask Stardust for a copy' : 'ask for a variant'}</small></button>`}`, (m, _b, menu) => {
         if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
-        else if (m === 'copy') { bdMenuClose(); navigator.clipboard?.writeText(new URL(bdHref(n.id), location.href).href).then(() => toast('Its address is copied.', 2500)).catch(() => toast(new URL(bdHref(n.id), location.href).href, 6000)); }
+        else if (m === 'copy') { bdMenuClose(); navigator.clipboard?.writeText(new URL(bdHref(n.id), location.href).href).then(() => toast('Its address is copied.', 2500)).catch(() => NEXT ? nxBsNote(new URL(bdHref(n.id), location.href).href, { select: true }) : toast(new URL(bdHref(n.id), location.href).href, 6000)); }
         else if (m === 'alone') { bdMenuClose(); CV.asm = []; cvShow(); }
         else if (m === 'dup') { bdMenuClose(); bdDuplicate(n); } }); }
   }
@@ -6839,12 +6839,12 @@ ${FD_CSS}
       toast(`${n.name} is off the board.`, 6000, { label: 'Not my taste', run: () => api('variants/why', { setId: st.id, slug: n.v.slug, why: 'not-my-taste' }).then((w) => { track('taste', { why: 'not-my-taste', ok: !w?.error }); toast(w?.error ? `Not noted: ${w.error}` : 'Noted: not your taste. Stardust learns from it, a little.', 3500); }).catch(() => {}) }); }).catch(() => {}); return null; }
     if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
     const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;
-    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}Save its new code<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
+    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}${NEXT ? 'Save its new looks and blocks for the developers' : 'Save its new code'}<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
       if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
-      else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => toast(href, 6000)); }
+      else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => NEXT ? nxBsNote(href, { select: true }) : toast(href, 6000)); }
       else if (m === 'dup') { bdMenuClose(); pvDuplicate(n); }
       else if (m === 'why') { bdMenuClose(); pvWhy(n.v, n.set); }
-      else if (m === 'code') { bdMenuClose(); pvSaveCode(st); }
+      else if (m === 'code') { const mine = !NEXT || nxBsPress(_b); bdMenuClose(); if (mine) pvSaveCode(st); }
       else if (m === 'share') { bdMenuClose(); const on = !st.shared; const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return NEXT ? nxFrameNote(n, `Its run was not shared: ${r.error}`) : toast(r.error, 5000);
         PV.sets = pvMine(r.sets); pvFrames(); track('variants', { share: on }); say(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.'); }
       else if (m === 'aside') { bdMenuClose(); if (PV.running) return toast('Variants are being made: set them aside once they are done.', 3500); try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} bdSelect(null); pvFrames(); track('variants', { startOver: true }); }
@@ -8437,6 +8437,7 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-sgb-sentw .nx-sg-grey{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--nx-ink)}
 
     /* next: just ask */
+    :host([data-ui="next"]) .xmem :is(.it,li).nx-mem-at{outline:1.5px solid var(--nx-signal-edge);outline-offset:-2px;border-radius:6px}
     /* ---- step 8: just ask (the section "next: just ask") ---- */
     /* a candidate on the page while "which part" waits: a 1 px dashed outline with its letter, the same in both themes (it sits on
        the site's page); the one pulse of a part Stardust points at, still under reduced motion */
@@ -8689,6 +8690,10 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-details-in p{margin:0 0 2px}
 
     /* next: a board's saves */
+    :host([data-ui="next"]) .nx-bs-told{margin:8px 4px 0 0}
+    :host([data-ui="next"]) .nx-bs-told .nx-run-told{margin-top:0}
+    :host([data-ui="next"]) .nx-bs-told a{color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
+    :host([data-ui="next"]) .npdlg.cvsave .np-log .nx-details-in a{color:inherit}
 
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
@@ -10554,18 +10559,8 @@ ${FD_CSS}
       b.onclick = () => reply(t, b.dataset.sug);
     });
     c.querySelectorAll('[data-npsave]').forEach((b) => {
-      b.onclick = async () => {
-        b.disabled = true;
-        b.textContent = 'Writing…';
-        const w = await npSave(b.dataset.npsave);
-        if (!w?.cancelled && !w?.error) {
-          toast(`Written and previewed: ${w.url}`, 5000);
-          return;
-        }
-        b.disabled = false;
-        b.textContent = 'Save to DA';
-        if (w.error) toast(`Not written: ${w.error}`, 6000);
-      };
+      /* (a new page saved from its thread's card: nxBsNpSave, "next: a board's saves") */
+      b.onclick = (e) => nxBsNpSave(t, b, e);
     });
     c.querySelectorAll('img[data-src]').forEach(async (im) => {
       const src = await imgUrl(im.dataset.src);
@@ -17944,7 +17939,7 @@ ${FD_CSS}
         else if (e.text) lines.push({ html: esc(e.text) });
       }
       if (np?.checks?.lines?.length) lines.push({ html: npChecksHtml(np.checks, true), cls: 'np-lists' });
-      if (np) lines.push({ html: np.written ? `<b>Written and previewed</b>: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a>` : '<b>A draft</b>: drawn on the page it was started from, nothing written to DA yet.', cls: 'sum' });
+      if (np) lines.push({ html: np.written ? `<b>Saved to the site</b>, in its preview: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a>` : '<b>A draft</b>: drawn on the page it was started from, nothing saved yet.', cls: 'sum' });
       return lines;
     }
     for (const e of t.entries || []) {
@@ -17965,7 +17960,7 @@ ${FD_CSS}
       const changed = set.output === 'changed-page';
       const k = set.variants?.length || 0;
       const saved = (set.variants || []).filter((v) => v.url).length;
-      const made = changed ? `<b>A changed page made</b>${saved ? ': saved as a version of the page' : ': a draft, nothing written yet'}` : `<b>${k} variant${k === 1 ? '' : 's'} made</b>${saved ? `: ${saved} saved to DA` : `: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}`;
+      const made = changed ? `<b>A changed page made</b>${saved ? ': kept as the page' : ': a draft, nothing written yet'}` : `<b>${k} variant${k === 1 ? '' : 's'} made</b>${saved ? `: ${saved} saved to the site` : `: draft${k === 1 ? '' : 's'}, nothing saved yet`}`;
       lines.push({ html: `${made}${set.at ? `, ${esc(ago(set.at).toLowerCase())}` : ''}.`, cls: 'done' });
     }
     return lines;
@@ -17986,7 +17981,7 @@ ${FD_CSS}
   // The sentences that say what a run, or a save, could not do. They are today's own words (a run that stopped, a design system
   // that could not be read, drafts that were not looked at or could not be drawn, a draft taken back, a save that failed): a card
   // says them in its first lines, open and folded, and never only in the folded work
-  const NX_FAULT = /^(It stopped|Stopped:|No variant was made|No page was made|The look (at the variants )?stopped|Still broken|Something is still broken|Its behaviour cannot|Its code cannot|Not saved|Not written|These variants have no)|could not be (read|drawn)|(was|were) not (looked at|checked)/;
+  const NX_FAULT = /^(It stopped|Stopped:|No variant was made|No page was made|The look (at the variants )?stopped|Still broken|Something is still broken|Its behaviour cannot|Its code cannot|Not saved|Not kept|Not written|Not given|These variants have no)|could not be (read|drawn)|(was|were) not (looked at|checked)/;
   // how many things a run made of how many it planned, when fewer: [made, planned], else null. Planned: its plan as kept in
   // its thread, else as counted while it ran in this tab. Made: the most of what its thread, its set and that count say (a
   // draft discarded afterwards was made)
@@ -18293,7 +18288,8 @@ ${FD_CSS}
       }
       const grey = nxRunGreys(M)[0];
       if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
-      if (told && told.kind !== 'failed') ans.push(`<p class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : ''}<span>${told.html}</span></p>`);
+      /* (a block of its own, not a paragraph: what a save told can end with "Details", whose folded lines are paragraphs) */
+      if (told && told.kind !== 'failed') ans.push(`<div class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : ''}<span>${told.html}</span></div>`);
       if (ans.join('')) rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
       const R = nxRunRests(M);
       if (R && (R.rests.length || R.changes.length)) {
@@ -18610,7 +18606,7 @@ ${FD_CSS}
   }
   // The one action of a frame, in words: what its filled button says and which tool of the frame's own toolbar it presses
   // (k: 'full' steps into the frame); its quiet partners. A button whose tool cannot work is not drawn (the toolbar keeps the
-  // tool, with its reason). Null: the frame has no action in words. The words of saving are today's until step 11
+  // tool, with its reason). Null: the frame has no action in words. A save's words are one of the three verbs (nxBsVerb)
   function nxActOf(n) {
     if (!n || !CV.on) return null;
     /* (the seam 'frame:act': the one action of a frame of another board, or null) */
@@ -18621,11 +18617,11 @@ ${FD_CSS}
     const can = (k) => tools.includes(k) && !bdWhyNot(k, n);
     let fill = null;
     if (n.todo?.block) fill = { words: 'Open its board', k: 'open' };
-    else if (n.kind === 'variant' && can('da')) fill = { words: n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA', k: 'da' };
+    else if (n.kind === 'variant' && can('da')) fill = { words: nxBsVerb(n), k: 'da' };
     else if (n.kind === 'newpage' && !n.np?.written) fill = { words: 'Open at full size', k: 'full' };
     else if (['look', 'direction', 'spun'].includes(n.kind) && can('code') && nxSavedKnown(n.id) !== true) {
       const works = n.made ? n.kind !== 'dvar' : !!CV.b && !CV.b.made && !CV.fresh;
-      if (works) fill = { words: 'Save code', k: 'code' };
+      if (works) fill = { words: nxBsVerb(n), k: 'code' };
     }
     const quiet = [];
     if (can('del')) quiet.push({ words: 'Discard', k: 'del' });
@@ -18774,7 +18770,9 @@ ${FD_CSS}
   function nxLabelDraw(n, el = n ? BD.els.get(n.id) : null) {
     const lbl = el?.querySelector('.sl-bd-lbl');
     if (!n || !lbl) return;
-    const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
+    const [ic, today] = BD_STATE[n.state] || BD_STATE.draft;
+    /* (the two states that name where a save went read the new verbs: nxBsState, "next: a board's saves") */
+    const words = nxBsState(n.state, today);
     const making = n.state === 'making' ? `${n.planning ? 'Planning' : 'Making'}${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words;
     const c = nxFrameCard(n.id);
     const num = c && !c.site ? nxNumber(c) : 0;
@@ -23049,8 +23047,36 @@ ${FD_CSS}
     nxDrain(t);
     return !!got;
   }
+  // A source that is something Stardust remembers: "What Stardust remembers" opens at its row, the row in sight and marked.
+  // Something agreed for the site is the row of its id; a record of the person's own is the row of what they stated in it
+  // (the label is those words: answer.mjs answerPacks); a record of someone else's is its line among what people with access
+  // did, unfolded. A record the view lists nothing of (it states nothing) is said in the view's foot, by its label
+  async function nxAnsMem(s) {
+    await memOpen();
+    const d = MEM.el;
+    const m = MEM.data;
+    if (!d || !m || m.error || forwardedOut) return;
+    const find = () => {
+      if (s.id.startsWith('sm_')) return [...d.querySelectorAll('.it[data-id]')].find((x) => x.dataset.id === s.id) || null;
+      const i = (m.mine || []).findIndex((x) => x.record === s.id || (x.same || []).some((y) => y.record === s.id));
+      if (i >= 0) return d.querySelector(`.it[data-i="${i}"]`);
+      const k = (m.shared || []).slice(0, 20).findIndex((x) => x.id === s.id);
+      const fold = k >= 0 ? d.querySelector('.body details') : null;
+      if (!fold) return null;
+      fold.open = true;
+      return fold.querySelectorAll('li')[k] || null;
+    };
+    const row = find();
+    if (!row) {
+      memDraw(`“${s.title.replace(/ · \d{4}-\d\d-\d\d$/, '')}” is a record of what was done. This view lists what was stated or agreed, and that record states nothing.`);
+      return;
+    }
+    row.classList.add('nx-mem-at');
+    const body = d.querySelector('.body');
+    if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
+  }
   // a source pressed: a section of the guide unfolds its text under the answer (the route `guide`: no model, nothing written),
-  // and folds again; a record or something agreed for the site opens "What Stardust remembers"
+  // and folds again; a record or something agreed for the site opens "What Stardust remembers" at its row (nxAnsMem)
   async function nxAnsSrc(t, i) {
     const s = nxAnsSources(nxAnsEntry(t))[i];
     const again = () => {
@@ -23061,7 +23087,7 @@ ${FD_CSS}
     if (!s) return;
     track('answer', { source: s.kind });
     if (s.kind === 'memory') {
-      memOpen();
+      nxAnsMem(s);
       return;
     }
     if (s.kind !== 'guide') return;
@@ -32279,20 +32305,30 @@ ${FD_CSS}
   //   'drafts'   o.variants: each one's title and its one-line description
   //   'page'     o.path, o.title: a new page
   //   'block'    o.looks, o.revisions, o.direction, o.spun: a block's looks and changes by name
+  //   'code'     o.looks, o.blocks: a set's new looks and blocks · 'design' o.name, o.version, o.examples: a design system
   function nxSaveSays(kind, opts) {
     const o = opts || {};
     const out = [];
     if (kind === 'version') {
       const ids = new Set(o.view ? (o.view.patches || []).map((x) => x.id) : working());
+      const parts = new Map();
       for (const t of S.threads) {
         const e = [...t.entries].reverse().find((x) => x.proposal && ids.has(x.proposal.id));
         if (!e) continue;
         const lines = nxLines(t, e).map((l) => String(l).replace(/\u00a0/g, ' '));
         const what = lines.join(', ') || e.did || topLine(e.proposal.note || e.text);
-        /* (two comments at one part are one line: the part is named once) */
-        const same = out.find((l) => l.name === nxName(t));
-        if (!same) out.push({ name: nxName(t), what });
-        else if (!same.what.includes(what)) same.what = `${same.what}, ${what}`;
+        /* (one line for each part the save writes. Two comments at one part are one line, the part named once and a change
+           said once; two parts of one name are two lines, each with its own change, the same or not) */
+        const key = nxPart(t, 0).el || `at:${t.selector || t.id}`;
+        const same = parts.get(key);
+        if (!same) {
+          const line = { name: nxName(t), what, whats: [what] };
+          parts.set(key, line);
+          out.push(line);
+        } else if (!same.whats.includes(what)) {
+          same.whats.push(what);
+          same.what = same.whats.join(', ');
+        }
       }
     } else if (kind === 'drafts') {
       for (const v of o.variants || []) out.push({ name: v?.title || v?.name || v?.slug, what: v?.description || v?.why || v?.note || '' });
@@ -32303,6 +32339,12 @@ ${FD_CSS}
       if (o.spun) out.push({ name: o.spun.title || o.spun.name, what: 'a new block' });
       for (const l of o.looks || []) out.push({ name: l?.title || l?.class || l?.name, what: 'a new look' });
       for (const r of o.revisions || []) out.push({ name: r?.title || r?.name || o.block || 'The block', what: r?.note || 'a change to the block' });
+    } else if (kind === 'code') {
+      for (const l of o.looks || []) out.push({ name: l?.class || l?.name, what: l?.block ? `a new look of ${l.block}` : 'a new look' });
+      for (const b of o.blocks || []) out.push({ name: b?.title || b?.name, what: 'a new block' });
+    } else if (kind === 'design') {
+      out.push({ name: o.name || 'The design system', what: Number.isInteger(o.version) ? `version ${o.version}` : 'a design system' });
+      for (const x of o.examples || []) out.push({ name: x?.title || x?.name || x?.path, what: 'an approved example' });
     }
     return nxSaysClip(out);
   }
@@ -32641,6 +32683,223 @@ ${FD_CSS}
   }
 
   /* ---------- next: a board's saves ---------- */
+  // Step 11, second part (docs/NEXT.md, "a board's saves"). A save from a board says where it goes in one of three verbs: "Save
+  // to the site" (a variant, a new page: the site's preview), "Keep as the page" (a changed page), "Save for the developers" (a
+  // look, a block's changes, a direction, a block spun off, a set's new looks and blocks, a design). A path, a branch or a pull
+  // request stands only behind "Details" (nxDetails). What a save writes, where and as whom is today's: the words change, each
+  // plan gains `says` (nxSaveSays), and a save is the person's own press on its control (nxPressed).
+  // The state: bs.frame the frame whose save was pressed last, bs.told what a save said of a frame of a block's board (by the
+  // frame's id: { kind: 'done' | 'failed', html }), bs.refused how many presses on a save were not the person's own
+  NX.bs = { frame: null, told: {}, refused: 0 };
+  const NX_BS_VERB = { site: 'Save to the site', developers: 'Save for the developers', page: 'Keep as the page' };
+  // where a frame's save goes: 'page' (a changed page, kept as the page), 'site' (a variant, a new page), 'developers' (code)
+  function nxBsDest(n) {
+    if (!n) return '';
+    if (n.kind === 'variant') return n.set?.output === 'changed-page' ? 'page' : 'site';
+    if (n.kind === 'newpage') return 'site';
+    return 'developers';
+  }
+  // the verb of a frame's save: its card's one filled button (nxActOf)
+  function nxBsVerb(n) {
+    return NX_BS_VERB[nxBsDest(n)] || '';
+  }
+  // the tooltip of a frame's save tool (the seams in bdTools): k is 'da' or 'code'
+  function nxBsTip(k, n) {
+    if (k === 'da') return NX_BS_VERB[n?.set?.output === 'changed-page' ? 'page' : 'site'];
+    if (n?.kind === 'direction') return `${NX_BS_VERB.developers}: choosing it replaces the block's code`;
+    if (n?.kind === 'spun') return `${NX_BS_VERB.developers}, as a new block`;
+    return NX_BS_VERB.developers;
+  }
+  // a frame's state in words: the two that name where a save went (nxLabelDraw reads them here; BD_STATE keeps today's)
+  function nxBsState(state, words) {
+    return { saved: 'Saved to the site', version: 'Kept as the page' }[state] || words;
+  }
+  // the line that closes a run that made drafts (the seam in pvRun)
+  function nxBsDrafts(changed) {
+    if (changed) return `A changed page, a draft: drawn on the page, nothing written. <b>${NX_BS_VERB.page}</b> when you are happy with it.`;
+    return `Drafts: drawn on the page, nothing saved. <b>${NX_BS_VERB.site}</b> each when you are happy with it.`;
+  }
+  // what is in a save, for its plan and for the call a deployment's server holds for its card: { says } (nxSaveSays), or
+  // nothing when there is no line
+  function nxBsSays(kind, o) {
+    const says = nxSaveSays(kind, o);
+    return says.length ? { says } : {};
+  }
+  // whether the person pressed the control b of a save (the one press test, nxPressed); a press that is not theirs is counted
+  function nxBsPress(b, e) {
+    const own = nxPressed(b, e);
+    if (!own) NX.bs.refused += 1;
+    return own;
+  }
+  // a note at a frame: the one whose save was pressed, else the selected one (o.select: the selected one, its words selected
+  // to copy). While that frame is the selected one the note stands over its toolbar, clear of the tools, and goes when the
+  // toolbar is used again or the frame is let go; else beside the frame; with no frame, over Stardust's toolbar
+  function nxBsNote(words, o) {
+    const sel = CV.on && BD.sel && bdNode(BD.sel) ? BD.sel : null;
+    const saved = CV.on && NX.bs.frame && bdNode(NX.bs.frame) ? NX.bs.frame : null;
+    const id = o?.select ? sel : saved || sel;
+    const tools = id && BD.sel === id && BD.tools && !BD.tools.hidden ? BD.tools : null;
+    if (!tools) return nxNoteAt(id, words, o);
+    return nxNoteAt(tools, words, { ...(o || {}), until: () => BD.tools.hidden || BD.sel !== id });
+  }
+  // a save that needs the extension signed in: the standing line with the way to sign in; where there is none, a note
+  function nxBsSignin() {
+    const words = 'Saving for the developers needs the Stardust extension, signed in.';
+    return nxSetupSignin(words) || nxBsNote(words);
+  }
+  // the names of what a save for the developers holds: the looks by their class, the blocks by their name, three at most
+  function nxBsNames(o) {
+    const all = [...(o.looks || []).map((l) => l?.class || l?.name), ...(o.blocks || []).map((b) => b?.title || b?.name)].filter(Boolean).map(String);
+    if (!all.length) return 'their new looks and blocks';
+    return all.length > 3 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ');
+  }
+  // the card of a frame of a block's board, where a save of that frame is said: its comment's card, open, the frame selected
+  function nxBsCardEl(id) {
+    if (!id || !CV.on || CV.page || CV.system || !NX.panel.open || BD.sel !== id) return null;
+    const c = nxFrameCard(id);
+    if (!c || c.run || c.site || !nxIsOpen(c)) return null;
+    return cardNodes.get(c.id)?.el || null;
+  }
+  // what a save said of a frame of a block's board is kept by the frame, and drawn in its card (nxBsSync)
+  function nxBsTold(kind, html) {
+    const id = CV.on && NX.bs.frame && bdNode(NX.bs.frame) ? NX.bs.frame : null;
+    if (!id) return false;
+    NX.bs.told[id] = { kind, html: String(html) };
+    render();
+    return !!nxBsCardEl(id);
+  }
+  // A save that failed, in words (markup: the reason is text). dest: 'site', 'page', 'developers'; 'again' (a set's code not
+  // given again after a fix); 'held' (the save card said no to giving it again). block: a save of a frame of a block's board,
+  // said in the frame's card too
+  function nxBsNot(dest, why, block) {
+    if (dest === 'held') return `Fixed here. What the developers were given is as it was: “${NX_BS_VERB.developers}” gives it to them again.`;
+    const reason = esc(String(why ?? '').trim());
+    if (dest === 'again') return `Not given to the developers again: ${reason}`;
+    const lead = { site: 'Not saved to the site.', page: 'Not kept as the page.', developers: 'Not saved for the developers.' }[dest] || 'Not saved.';
+    if (block) nxBsTold('failed', `<b>${lead}</b> ${reason} Nothing was written.`);
+    return `${lead} ${reason}`;
+  }
+  // a direction's or a spun-off block's save failed (they have no window and no run's card): in the frame's card, and where
+  // that card is not in sight a note at the frame
+  function nxBsFail(why) {
+    const reason = String(why ?? '').trim();
+    const shown = nxBsTold('failed', `<b>Not saved for the developers.</b> ${esc(reason)} Nothing was written.`);
+    if (!shown) nxBsNote(`Not saved for the developers. ${reason} Nothing was written.`);
+    return false;
+  }
+  // a link, as a line of "Details"
+  const nxBsLink = (lead, href) => ({ html: `${esc(lead)}<a href="${esc(href)}" target="_blank" rel="noopener">${esc(href)}</a>` });
+  // A save that ended well: its sentence for the card that says it (markup), with where it went exactly behind "Details"; the
+  // toolbar's line says it once (nxSaved). kind:
+  //   'drafts'    o.drafts, o.saved (path → address), o.of: variants saved to the site
+  //   'version'   o.name, o.version ({ url, branch }): a changed page kept as the page
+  //   'newpage'   o.path, o.url, o.branch: a new page saved to the site
+  //   'code'      o.saving, o.looks, o.blocks, o.branch, o.pr: a set's new looks and blocks
+  //   'block'     o.block, o.looks, o.revisions, o.branch, o.pr: a block's looks and changes (its window's list)
+  //   'direction' o.name, o.of, o.branch, o.pr · 'spun' o.name, o.branch, o.pr: said in the frame's card
+  function nxBsDone(kind, o) {
+    const where = [];
+    if (o.branch) where.push(`On the branch ${o.branch}.`);
+    if (o.pr) where.push(nxBsLink('Its pull request: ', o.pr));
+    let html = '';
+    if (kind === 'drafts') {
+      const urls = Object.values(o.saved || {}).filter(Boolean);
+      const k = Object.keys(o.saved || {}).length;
+      const one = (o.drafts || []).length === 1 ? o.drafts[0] : null;
+      html = `Saved to the site, in its preview: ${k} of ${o.of}.${nxDetails(urls.map((u) => nxBsLink('It opens at ', u)))}`;
+      if (k) nxSaved('site', one ? String(one.title || one.slug || '') : `${k} variants`);
+    } else if (kind === 'version') {
+      const v = o.version || {};
+      const open = v.url ? `: <a href="${esc(v.url)}" target="_blank" rel="noopener">open it</a>` : '';
+      html = `Kept as the page. The page people see is untouched${open}.${nxDetails([v.branch ? `On the branch ${v.branch}.` : '', v.url ? nxBsLink('It opens at ', v.url) : ''])}`;
+      nxSaved('page', String(o.name || ''));
+    } else if (kind === 'newpage') {
+      html = `<b>Saved to the site</b>, in its preview: <a href="${esc(o.url)}" target="_blank" rel="noopener">open ${esc(o.path)}</a>.${o.branch ? ' Its new blocks are saved for the developers.' : ''}${nxDetails(where)}`;
+      nxSaved('site', String(o.path || ''));
+    } else if (kind === 'code') {
+      const names = nxBsNames(o);
+      html = `${o.saving ? 'Saved for the developers' : 'Given to the developers again'}: ${esc(names)}.${nxDetails(where)}`;
+      if (o.saving) nxSaved('developers', names);
+    } else {
+      const name = cvWords(kind === 'block' ? o.block : o.name);
+      const holds = [];
+      if (kind === 'block' && (o.looks || []).length) holds.push(`${o.looks.length} new look${o.looks.length === 1 ? '' : 's'} (${o.looks.map((l) => l.class).join(', ')})`);
+      if (kind === 'block' && (o.revisions || []).length) holds.push(`${o.revisions.length} change${o.revisions.length === 1 ? '' : 's'} to the block`);
+      const more = kind === 'direction' ? " Choosing it replaces the block's code on every page that uses it." : kind === 'spun' ? ' No page uses it until an author places it.' : '';
+      html = `Saved for the developers: ${esc(name)}.${more}${nxDetails([holds.length ? `${holds.join(' and ')}.` : '', ...where])}`;
+      nxBsTold('done', html);
+      nxSaved('developers', name);
+      nxProgAfterSave();
+    }
+    return html;
+  }
+  // the look of a block made here has no code of its own to save: the version's save writes it. The versions card opens with
+  // one grey line at its head
+  function nxBsVersions() {
+    return nxNoteAt('versions:head', "Saving the version to the site writes this block's code.", { grey: true });
+  }
+  // a new page saved from its thread's card (the card's button, where that card is drawn): the person's own press, the verb,
+  // and what came of it in the card
+  async function nxBsNpSave(t, b, e) {
+    if (!nxBsPress(b, e)) return;
+    b.disabled = true;
+    b.textContent = 'Saving…';
+    const w = await npSave(b.dataset.npsave);
+    if (forwardedOut) return;
+    if (w && !w.cancelled && !w.error) {
+      const np = [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy)?.newPage;
+      nxTell(t, { did: 'Saved to the site, in its preview', note: w.branch ? 'Its new blocks are saved for the developers.' : '' });
+      nxSaved('site', String(np?.path || ''));
+      return;
+    }
+    b.disabled = false;
+    b.textContent = NX_BS_VERB.site;
+    if (w?.error) nxFail(t, { what: 'Not saved to the site.', why: w.error, now: 'Nothing was written.' });
+  }
+  // after every draw: what a save said of the selected frame of a block's board stands in its card, over the way forward
+  function nxBsSync() {
+    const L = NX.panel.list;
+    if (!L) return;
+    const id = CV.on ? BD.sel || '' : '';
+    const el = nxBsCardEl(id);
+    const x = el ? NX.bs.told[id] : null;
+    const html = x ? `<div class="nx-run-told ${x.kind}">${x.kind === 'failed' ? bdSvg('alert') : ''}<span>${x.html}</span></div>` : '';
+    for (const old of L.querySelectorAll('.nx-bs-told')) {
+      if (old.parentNode !== el || old._html !== html) old.remove();
+    }
+    if (!el || !html || el.querySelector(':scope > .nx-bs-told')) return;
+    const box = document.createElement('div');
+    box.className = 'nx-bs-told';
+    box._html = html;
+    box.innerHTML = html;
+    el.insertBefore(box, el.querySelector(':scope > .nx-way-box') || el.querySelector(':scope > .nx-reqs') || el.querySelector(':scope > .reply'));
+  }
+  if (NEXT) {
+    // A frame's save on a page's or a block's board (the tools `da` and `code`; a design's board is the roll-out's) counts
+    // only as the person's own press: on the tool of the frame's toolbar, for the tool it was and the frame that was selected
+    // when the press started (the start kept in NX.sys.roll.tool, as for a design's tools), or on the button of the frame's
+    // card that names that tool and that frame. Any other call is taken and nothing is saved. One press is one save
+    nxOn('bdAct', (k, b, n) => {
+      if (!n || n.sys || (k !== 'da' && k !== 'code')) return undefined;
+      const T = NX.sys.roll.tool;
+      const tool = !!b && typeof b.matches === 'function' && b.matches('.sl-bd-tools button[data-t]');
+      let own = false;
+      if (tool) own = !!T && !T.used && T.start === NX.press.start && T.b === b && T.k === k && T.sel === n.id && nxPressed(b);
+      else own = !!b && b.dataset?.nxAct === k && b.dataset?.node === n.id && nxPressed(b);
+      if (!own) {
+        NX.bs.refused += 1;
+        return null;
+      }
+      if (tool) T.used = true;
+      NX.bs.frame = n.id;
+      delete NX.bs.told[n.id];
+      return undefined;
+    });
+    nxOn('drawn', () => nxBsSync());
+    // for tests: the verbs, the frame whose save was pressed last, what a save said of a block's board's frames, how many
+    // presses were refused. It reads
+    window.__slNext.saves = () => ({ verbs: { ...NX_BS_VERB }, frame: NX.bs.frame, refused: NX.bs.refused, told: Object.entries(NX.bs.told).map(([frame, x]) => ({ frame, kind: x.kind, words: nxMarkupWords(x.html) })) });
+  }
 
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
