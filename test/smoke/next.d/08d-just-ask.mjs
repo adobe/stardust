@@ -715,6 +715,12 @@ export default async function justAsk({ browser, page, $, step, open, tags, befo
     // (the server gives the words as the person quoted them, with their quotes: the line adds none)
     must(s.open.chosen.words === '“An opening”', 'the words kept are not the quoted words, with their quotes', s.open.chosen.words);
     must(s.card.grey === 'Chosen from your words, “An opening”. Not this part?', 'the grey line does not quote the words once', s.card.grey);
+    // a word beside the quoted ones: the words hold their quotes, and the line adds no pair round them
+    await open(page, `${API}/ask-t`);
+    await send('make the heading “An opening” stand out');
+    const beside = await done('the request on the part found from a word and quoted words');
+    must(beside.part === 'h1:An opening' && /“An opening”/.test(beside.open?.chosen?.words || '') && !/^[“"]/.test(beside.open.chosen.words), 'the words kept are not a word beside the quoted ones', beside.open?.chosen);
+    must(beside.card.grey === `Chosen from your words, ${beside.open.chosen.words}. Not this part?` && !/““|””/.test(beside.card.grey), 'the grey line quotes words that hold quotes once more', beside.card.grey);
     // words that carry no quotes are quoted, as before
     await open(page, `${API}/ask-r`);
     await send('make the hero heading stand out');
