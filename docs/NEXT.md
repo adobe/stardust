@@ -3162,10 +3162,11 @@ to 9 of your requests to Stardust this hour (one for each design, and up to two 
 12 calls to the model.” Then “Not now” and the filled “Make the three designs”. Every call of `design/draft/ask` counts as one
 of the person's requests of the hour, the measure's rounds too: a design is up to three.
 
-**Made only on the person's own press** on that button (`nxRdPress`, as a design's own acts: the browser's event aimed at
-the button itself, inside its box, never a label's; a press counts half a second after the one before it, so a key held is
-one press). An address,
-a reload, a move, a late answer or a click made by code start nothing. The press reads `design/drafts` first: the design the
+**Made only on the person's own press** on that button, and Stop the same. The piece has no press test of its own: it asks
+`nxRdPress`, as a design's own acts do, which is the one press test of the new interface (`nxPressed`, “What the press test
+holds, and what it does not” above): the browser's own click that started on the button and ended on it, inside its box,
+never a label's. A press counts half a second after the one before it. An address,
+a reload, a move, a late answer, a click made by code or a pointer down, pointer up and click a script makes start nothing. The press reads `design/drafts` first: the design the
 request was sent to must be there, at the version it had when Stardust answered; else nothing starts and the card says why
 (“… changed since Stardust answered: it is at version 4. The designs would be made from it as it is now. Look, then press
 again.”). Then the Redesign view comes up (in place) and each direction is made with the calls that exist, two at a time:
@@ -3203,12 +3204,15 @@ No line of an old function is touched. Parts: `sys:body`, `sys:answer`, `list`, 
 put first (`unshift`; the first only notes that a request came in with no draft on the board, the second takes the Ask's
 choices of the site as it is on the Redesign view). Section “next: several designs from one request”, after “next: designs”:
 `nxDirections`, `nxDirAsks`, `nxDirRows`, `nxDirGo`, `nxDirRun`, `nxDirMake`, `nxDirSnap`, `nxDirFrame`, `nxDirCard`,
-`nxDirCards`; its rules under the same comment in `NX_CSS`. For tests: `window.__slNext.directions()`.
+`nxDirCards`; its rules under the same comment in `NX_CSS`. For tests: `window.__slNext.directions()`, a reader (it takes
+nothing and writes nothing).
 
 With the switch off, and on a phone, nothing changes: the same words are today's request, with no `open`.
 
-Tests: `test/smoke/next.d/10e-directions.mjs`, seven steps (what sends `open`, and the card; nothing without a press; the run;
-Stop, a refusal, what was not made; as found, and a model's words as text; a reload; the switch off and a phone). The fake
+Tests: `test/smoke/next.d/10e-directions.mjs`, nine steps (what sends `open`, and the card; nothing without a press; the run;
+what is kept for the tab; a label for the button; Stop, a refusal, what was not made; as found, and a model's words as text;
+a reload; the switch off and a phone). Every press in it is the mouse's on the control, and no hook is asked to act:
+`window.__slNext.directions()` reads and takes nothing. The fake
 model answers directions and each brief (`test/smoke/server.mjs`). Server: `packages/server/test/draft.test.mjs`.
 
 ### saving (`next-11a-saving`)
