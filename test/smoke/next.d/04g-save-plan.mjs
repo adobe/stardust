@@ -681,6 +681,113 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
     if (got.notes?.length !== 1 || got.notes[0].id !== 'pg_l' || !/^It is written\./.test(got.notes[0].why)) throw new Error(`the caution: ${j(got.notes)}`);
   });
 
+  // A line the plan adds after its changes (the new order of sections, which it cannot write while the page holds a section that
+  // a change put in: a placed block stands in one) has its item as every other line has: the card is told of each thing left out
+  await run("a line a save's plan adds after its changes has its item too: the new order of sections beside a placed block, alone and with another thing left out", async () => {
+    await fresh();
+    await page.evaluate(() => window.Stardust.use({ name: 'smoke-save-plan-order', setup: (kit) => { window.__pgKit = kit; return {}; } }));
+    await page.waitForFunction(() => !!window.__pgKit, null, { timeout: T(5) });
+    await page.evaluate(() => {
+      window.__pgP = { id: 'pg_p', ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'cards', html: '<div class="cards"><div><div><h3>P one</h3><p>Placed.</p></div></div><div><div><h3>P two</h3><p>Placed.</p></div></div></div>' }] };
+      window.__stardustLive.applyPatch(window.__pgP, true);
+    });
+    await page.waitForFunction(() => document.querySelectorAll('main [data-sl-patch="pg_p"] .cards-card h3').length === 2, null, { timeout: T(10) }).catch(() => { throw new Error('the placed block was not decorated by the site\'s code'); });
+    const got = await page.evaluate(() => {
+      const L = window.__stardustLive;
+      const order = () => [...document.querySelectorAll('main > .section[data-sl-n]')].map((s) => s.dataset.slN).join(' ');
+      const out = { ui: L.ui, was: order() };
+      // (the first section moved after the second: a new order of sections; the closing paragraph stands in no block)
+      const m = { id: 'pg_m', ops: [{ op: 'move', target: 'main > .section[data-sl-n="0"]', parent: 'main > .section[data-sl-n="1"]', position: 'afterend' }] };
+      const b = { id: 'pg_b', ops: [{ op: 'attr', target: 'main > .section[data-sl-n="2"] p', set: { class: 'closing' } }] };
+      L.applyPatch(m, true);
+      L.applyPatch(b, true);
+      out.now = order();
+      const alone = window.__pgKit.plan({ patches: [window.__pgP, m] });
+      const bar = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-bar');
+      out.alone = { left: alone.left, by: alone.leftBy || null, sections: alone.sections || null, placed: (alone.placed || []).length, words: window.__slNext.bar().words, tips: [...bar.querySelectorAll('[title]')].map((e) => e.title) };
+      window.__pgKit.planDone();
+      const beside = window.__slSitePlan({ patches: [window.__pgP, b, m] });
+      out.beside = { left: beside.left, by: beside.leftBy || null };
+      for (const id of ['pg_b', 'pg_m', 'pg_p']) L.removePatch(id);
+      return out;
+    });
+    if (got.ui !== 'next' || got.was !== '0 1 2' || got.now !== '1 0 2') throw new Error(`the sections were ${got.was} and are ${got.now} after the move (0 1 2, then 1 0 2)`);
+    const a = got.alone;
+    if (a.left.length !== 1 || !/^the new order of sections/.test(a.left[0]) || a.sections || a.placed !== 1) throw new Error(`the plan of the placed block and the move: left ${j(a.left)}, sections ${j(a.sections)}, ${a.placed} placed`);
+    const it = a.by?.[0] || {};
+    if (a.by?.length !== 1) throw new Error(`the plan leaves out ${j(a.left)} and has ${a.by ? a.by.length : 'no'} item for it: ${j(a.by)}`);
+    if (j(Object.keys(it)) !== j(['id', 'thread', 'card', 'says', 'what', 'why', 'line']) || it.id !== null || it.thread !== null || it.what !== 'the order of the sections' || it.line !== a.left[0] || it.why === it.line || !/order/.test(it.why) || !/section/.test(it.why)) throw new Error(`what the plan says of the order it leaves out: ${j(it)}`);
+    if (a.words !== 'A save would leave 1 thing out.' || !a.tips.some((t) => t.includes(it.why))) throw new Error(`the toolbar's line is ${j(a.words)}, its tooltips ${j(a.tips)}: the reason must be there (${j(it.why)})`);
+    const s = got.beside;
+    if (s.left.length !== 2 || s.by?.length !== 2 || s.by.some((y, i) => y.line !== s.left[i]) || s.by[0].id !== 'pg_b' || s.by[1].id !== null || s.by[1].what !== 'the order of the sections') throw new Error(`with another thing left out beside it: left ${j(s.left)}, the items ${j(s.by)} (one item for each line, in the same order)`);
+  });
+
+  // Two like blocks placed after one section: the one placed last stands first on screen (each goes right after the section).
+  // The document gets the placed blocks of one section and side in the plan's order, so the plan must hand them over as the
+  // screen has them; and an op on one of them that tells its block by its place (nth) then means the same block on the site
+  const PLACED = (w) => `<div class="cards"><div><div><h3>${w} one</h3><p>${w} first.</p></div></div><div><div><h3>${w} two</h3><p>${w} second.</p></div></div><div><div><h3>${w} three</h3><p>${w} third.</p></div></div></div>`;
+  // the site's page: the plan's class on the block it marks, each placed block in a section of its own where the save puts it
+  // (those before a section in the plan's order, then the section, then those after it in the plan's order), drawn as the
+  // block's code draws it
+  const SITE = ({ marks, placed }) => {
+    const secs = [...document.querySelectorAll('main .section')];
+    for (const mk of marks || []) {
+      const sec = secs[mk.section];
+      if (mk.block == null) sec.classList.add(mk.cls);
+      else [...sec.querySelectorAll(`.${mk.block}`)][mk.index].classList.add(mk.cls);
+    }
+    const last = new Map();
+    for (const x of placed || []) {
+      const sec = document.createElement('div');
+      sec.className = 'section';
+      sec.innerHTML = `<div class="${x.block}-wrapper">${x.html}</div>`;
+      const blk = sec.querySelector(`.${x.block}`);
+      blk.classList.add('block');
+      blk.dataset.blockName = x.block;
+      blk.dataset.blockStatus = 'loaded';
+      [...blk.children].forEach((c) => c.classList.add('cards-card'));
+      if (x.position === 'before') {
+        secs[x.section].before(sec);
+        continue;
+      }
+      (last.get(x.section) || secs[x.section]).after(sec);
+      last.set(x.section, sec);
+    }
+  };
+  const BLOCKS = () => ({ blocks: [...document.querySelectorAll('main .cards')].map((b) => b.querySelector('h3')?.textContent || ''), big: [...document.querySelectorAll('main h3.big')].map((h) => h.textContent) });
+  await run("a save's plan with two like blocks placed after one section: the site gets them in the order the screen has them, and a change on one of them lands on that one", async () => {
+    await fresh();
+    await page.evaluate((src) => {
+      const html = new Function('w', `return (${src})(w)`);
+      const L = window.__stardustLive;
+      const at = (id, w, target, position) => ({ id, ops: [{ op: 'block', target, position, block: 'cards', html: html(w) }] });
+      // (P and Q after the hero, R and S before the closing section)
+      window.__pgPlaced = [at('pg_p', 'P', '.hero h1', 'afterend'), at('pg_q', 'Q', '.hero h1', 'afterend'), at('pg_r', 'R', 'main > .section[data-sl-n="2"] p', 'beforebegin'), at('pg_s', 'S', 'main > .section[data-sl-n="2"] p', 'beforebegin')];
+      for (const c of window.__pgPlaced) L.applyPatch(c, true);
+    }, PLACED.toString());
+    await page.waitForFunction(() => ['pg_p', 'pg_q', 'pg_r', 'pg_s'].every((id) => document.querySelectorAll(`main [data-sl-patch="${id}"] .cards-card h3`).length === 3), null, { timeout: T(10) }).catch(() => { throw new Error('the four placed blocks were not decorated by the site\'s code'); });
+    const got = await page.evaluate((src) => {
+      const L = window.__stardustLive;
+      // (a class on the second heading of the block placed first, which stands second on screen)
+      const a = { id: 'pg_a', ops: [{ op: 'attr', target: '[data-sl-patch="pg_p"] .cards > :nth-child(2) h3', set: { class: 'big' } }] };
+      L.applyPatch(a, true);
+      const out = { ui: L.ui, screen: new Function(`return (${src})()`)() };
+      out.plan = window.__slSitePlan({ patches: [...window.__pgPlaced, a] });
+      for (const id of ['pg_a', 'pg_s', 'pg_r', 'pg_q', 'pg_p']) L.removePatch(id);
+      return out;
+    }, BLOCKS.toString());
+    const ops = got.plan.code?.cards?.ops || [];
+    if (got.ui !== 'next' || j(got.screen.blocks) !== j(['Q one', 'P one', 'One', 'R one', 'S one']) || j(got.screen.big) !== j(['P two'])) throw new Error(`on screen the blocks of cards are ${j(got.screen.blocks)} and the class is on ${j(got.screen.big)}`);
+    if (got.plan.left.length || ops.length !== 1 || (got.plan.placed || []).length !== 4) throw new Error(`the plan: ${j(opsOf(got.plan))}, ${(got.plan.placed || []).length} placed, left ${j(got.plan.left)}`);
+    await page.goto(`${HERE}/eds`);
+    await page.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3 && [...document.querySelectorAll('main .block')].every((b) => b.dataset.blockStatus === 'loaded'), null, { timeout: T(15) });
+    await page.evaluate(SITE, { marks: got.plan.marks || [], placed: got.plan.placed });
+    await page.evaluate((src) => new Function(src)(), replaySnippet('cards', ops));
+    const site = await page.evaluate(BLOCKS);
+    const said = `the plan's placed blocks ${j(got.plan.placed.map((x) => `${/<h3>(\w+) one/.exec(x.html)?.[1]} ${x.position} ${x.section}`))}, its op ${j(ops[0])}`;
+    if (j(site.blocks) !== j(got.screen.blocks) || j(site.big) !== j(got.screen.big)) throw new Error(`on the site the blocks of cards are ${j(site.blocks)} and the class is on ${j(site.big)}; on the screen ${j(got.screen.blocks)}, the class on ${j(got.screen.big)}; ${said}`);
+  });
+
   // A change made on a block's board is planned by the same code, for every block of the name. In the page: two changes on the
   // board's block (a class on its first heading or paragraph, then an attribute found through that class), the plan, and its ops
   // run on the block as it was found
@@ -785,6 +892,26 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
         if (j(seen[c.name]) !== j(TODAY[c.name])) found.push(`${c.name}: ${j(seen[c.name])}, not ${j(TODAY[c.name])}`);
       }
       if (process.env.SAVE_PLAN_TODAY) console.log(`TODAY = ${j(seen)}`);
+      // two like blocks placed after one section, then a class on a heading of the first one placed: today's plan hands the
+      // placed blocks over in the order they came on and names the block by its place on screen (read on the overlay from
+      // before the new interface: the fault is in it as it is)
+      await fresh(p, HERE_OFF, API_OFF);
+      await p.evaluate((src) => {
+        const html = new Function('w', `return (${src})(w)`);
+        window.__pgPlaced = ['P', 'Q'].map((w) => ({ id: `pg_${w.toLowerCase()}`, ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'cards', html: html(w) }] }));
+        for (const c of window.__pgPlaced) window.__stardustLive.applyPatch(c, true);
+      }, PLACED.toString());
+      await p.waitForFunction(() => ['pg_p', 'pg_q'].every((id) => document.querySelectorAll(`main [data-sl-patch="${id}"] .cards-card h3`).length === 3), null, { timeout: T(10) }).catch(() => { throw new Error('with the switch off the two placed blocks were not decorated by the site\'s code'); });
+      const two = await p.evaluate(() => {
+        const L = window.__stardustLive;
+        const a = { id: 'pg_a', ops: [{ op: 'attr', target: '[data-sl-patch="pg_p"] .cards > :nth-child(2) h3', set: { class: 'big' } }] };
+        L.applyPatch(a, true);
+        const plan = JSON.stringify(window.__slSitePlan({ patches: [...window.__pgPlaced, a] }));
+        for (const id of ['pg_a', 'pg_q', 'pg_p']) L.removePatch(id);
+        return { ui: L.ui, plan };
+      });
+      const today = j({ code: { cards: { css: [], ops: [{ op: 'attr', set: { class: 'big' }, target: ':scope .big', nth: 1 }] } }, images: [], left: [], placed: ['P', 'Q'].map((w) => ({ section: 0, position: 'after', block: 'cards', html: PLACED(w) })) });
+      if (two.ui !== 'now' || two.plan !== today) found.push(`two like blocks placed after one section: ${two.plan}, not ${today}`);
       if (found.length) throw new Error(found.join(' || '));
     } finally {
       await ctx.close();

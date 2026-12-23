@@ -3686,6 +3686,7 @@
     // on a redesign the run's units are the document's order already
     if (reorder && !v.runId) { const secs = [...document.querySelectorAll('main .section')]; if (secs.every((x) => x.hasAttribute('data-sl-n'))) plan.sections = secs.map((x) => ({ n: +x.dataset.slN, text: ownText(x) }));
       else plan.left.push('the new order of sections: a section on the page was not there before the changes'); }
+    if (NEXT) nxPlanTail(nxp); /* NEXT: a line added after the changes has its item, the placed blocks are in the screen's order (next: a save's plan) */
     return plan; }
   // the plan for some ops on their own, for tests: applied for a moment, planned, taken off
   window.__slSitePlan = (v) => sitePlan(v); window.__slShown = () => proposals().filter((p) => shownOf(p) && P[p.id]).map((p) => ({ id: p.id, ops: p.ops, reach: p.reach })); // for tests
@@ -15488,6 +15489,41 @@ ${FD_CSS}
     NX.planDoc = null;
     if (x.by.length) x.plan.leftBy = x.by;
     if (x.notes.length) x.plan.notes = x.notes;
+  }
+  // planOf's seam at its end, when the plan is whole. A line of `left` that was added after the changes had their turns (the
+  // new order of sections that cannot be written) gets its item as every line has one: it is of no change (id null). And the
+  // placed blocks are handed over as the screen has them
+  const NX_PLAN_ORDER = 'The sections are in a new order on screen, and a save cannot write it: the page holds a section that a change put in (a block added to the page), which the document does not have yet. The document keeps its own order. A save writes a new order only when every section on the page is one of the document’s.';
+  function nxPlanTail(x) {
+    nxPlanPlaced(x.plan);
+    const lines = x.plan.left;
+    for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanLate(lines[i]));
+    x.said = lines.length;
+    if (x.by.length) x.plan.leftBy = x.by;
+  }
+  // the item of a line that is of no change
+  function nxPlanLate(line) {
+    const order = /^the new order of sections/.test(line);
+    return { id: null, thread: null, card: '', says: '', what: order ? 'the order of the sections' : '', why: order ? NX_PLAN_ORDER : line, line };
+  }
+  // A block placed after a section stands right after it, above the blocks placed there before it (applyPatch: sec.after). The
+  // save puts the placed blocks of one section and side into the document in the plan's order, the first nearest the top. So
+  // those placed after one section are handed over last first, in the places they hold in the list: the site then has them as
+  // the screen has them, and an op that tells its block by its place (nth, read on the copy) means the same block there.
+  // Those placed before a section are in the screen's order already
+  function nxPlanPlaced(plan) {
+    const placed = plan.placed || [];
+    const after = new Map();
+    placed.forEach((p, i) => {
+      if (p.position !== 'after') return;
+      after.set(p.section, [...(after.get(p.section) || []), i]);
+    });
+    for (const at of after.values()) {
+      const items = at.map((i) => placed[i]).reverse();
+      at.forEach((i, k) => {
+        placed[i] = items[k];
+      });
+    }
   }
   // the kit's seam (the plan a save asks for, before its card): that the plan leaves something out stands on the toolbar's line,
   // in few words that fit it (which things: the card's to show, from `leftBy`; here they are the line's tooltip). It stands
