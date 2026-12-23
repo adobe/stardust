@@ -3241,12 +3241,103 @@ note; what is in a save; Copy link; a linked version that is gone; the standing 
 how long it stays; the card that frames a save card; “Details”; the light values; the toasts that stay; and, with the switch off,
 today's menu, today's toasts and the same call to `views/save`.
 
-**Waiting for other pieces.** The signals: `usage`. The note (`nxNote`): the fold above. A board's saves (`next-11b-board-saves`): the three verbs on a
-board's tools, `says` in each plan, `nxSaved` and `nxDetails` after each save, the notes at a frame.
+**Waiting for other pieces.** The signals: `usage`. The note (`nxNote`): the fold above. A board's saves are built (below).
 
 ### a board's saves (`next-11b-board-saves`)
 
-Not built yet.
+Step 11, its second part. A save from a board says where it goes in one of three verbs: “Save to the site” (a variant, a new page:
+the site's preview), “Keep as the page” (a changed page), “Save for the developers” (a look, a block's changes, a direction, a block
+spun off, a set's new looks and blocks, a design). A path, a branch or a pull request stands only behind “Details”. What a save
+writes, where and as whom is today's. With the switch off, and on a phone, every word, toast and call is today's.
+
+**The section** `next: a board's saves` holds:
+
+- The state `NX.bs`: `frame` (the frame whose save was pressed last), `told` (what a save said of a frame of a block's board, by
+  the frame's id), `refused` (how many presses on a save were not the person's own).
+- The words: `NX_BS_VERB`; `nxBsDest(n)` (where a frame's save goes: `site`, `page`, `developers`); `nxBsVerb(n)` (the card's one
+  filled button: `nxActOf` of the boards' conversation reads it); `nxBsTip(k, n)` (the tooltips of the tools `da` and `code`);
+  `nxBsState(state, words)` (“Saved to the site”, “Kept as the page”: `nxLabelDraw` reads them, `BD_STATE` keeps today's);
+  `nxBsDrafts(changed)` (the line that closes a run that made drafts).
+- What a save says: `nxBsSays(kind, o)` (`{ says }` for a plan and for the call a deployment's server holds, from `nxSaveSays`,
+  which gains the kinds `code` and `design`); `nxBsNot(dest, why, block)` (a failure: “Not saved to the site. …”, “Not kept as
+  the page. …”, “Not saved for the developers. …”); `nxBsDone(kind, o)` (a result: its sentence, `nxDetails` with the branch, the
+  pull request and the address, `nxSaved` once on the toolbar's line); `nxBsFail(why)` and `nxBsTold(kind, html)` (a direction's
+  and a spun-off block's save have no window and no run's card: what came of them is kept by the frame); `nxBsSync()` (after
+  every draw, what a save said of the selected frame of a block's board stands in its comment's card, over the way forward).
+- Where a refusal goes: `nxBsNote(words, o)` (a note over the toolbar of the frame, clear of its tools, until the toolbar is used
+  again or the frame is let go; `o.select`: an address to copy); `nxBsSignin()` (the standing state `signin`); `nxBsVersions()`
+  (the versions card opens with one grey line at its head).
+- The press: `nxBsPress(b, e)` (the one press test, `nxPressed`, counted when refused); `nxBsNpSave(t, b, e)` (a new page saved
+  from its thread's card, where that card is drawn).
+
+**A save is the person's own press.** A part on `bdAct` takes the tools `da` and `code` on a page's and a block's board (a
+design's board is the roll-out's): the call passes only for a press that started and ended on the tool of the frame's toolbar,
+for the tool it was and the frame that was selected when the press started (the start the roll-out keeps in
+`NX.sys.roll.tool`), or on the button of the frame's card that names that tool and that frame. One press is one save. The More
+menu's row and the button of the window before a block is saved ask the same test in their own lines. A click made by code, a
+label, and a key held elsewhere save nothing. Today's hooks for tests (`__slPvSave`, `__slPvSaveCode`, `__slPvSaveVersion`,
+`__slNpSave`, `__slCvSaveCode`, `__slSaveDirection`) are as they were, with the switch off and on; each still goes through the
+save card of the extension or the hold of a deployment's server, and they are the owner's to decide with the other hooks.
+
+**Where a save is said.** On a page's board a save's lines go to the card of the frame saved (the boards' conversation's
+`nxSayFor`): the live line while it works, then the result or the failure. On a block's board a look's or the block's own save
+keeps its window, whose list says the result; the window closes by itself, so the result is also kept by the frame and drawn in
+its card. The toolbar's line says a result once (“✓ Saved to the site: …”, “✓ Kept as the page: …”, “✓ Saved for the
+developers: …”). No save raises a toast.
+
+**The seams** (each a ternary or a spread that names `NEXT`; nothing in a `see-frame` part):
+
+| Old function | What the seam changes |
+|---|---|
+| `pvSave` | “Saving … to the site…”; `says` in the plan and in `pages/write`; three failures (`nxBsNot('site', …)`); the result (`nxBsDone('drafts', …)`) |
+| `pvSaveVersion` | “Keeping “…” as the page…”; `says` in the plan and in `pages/write`; four failures (`nxBsNot('page', …)`); the result (`nxBsDone('version', …)`) |
+| `pvSaveCode` | the toast for a set with no code (`nxBsNote`); “Saving for the developers…” |
+| `pvCode` | `says` in the plan and in `pages/code`; the failures (`nxBsNot('developers' \| 'again' \| 'held', …)`); the result (`nxBsDone('code', …)`) |
+| `pvRun` | the line that closes a run (`nxBsDrafts`); “nothing saved yet” |
+| `npRun`, `npHtml` | “nothing saved yet”; the button's word in the thread's card |
+| `npSave` | `says` in the plan and in `pages/write` |
+| `npSaveNode` | “Saving to the site…”; the failure; the result (`nxBsDone('newpage', …)`) |
+| `dsPush` | `says` in the plan handed to the extension (the calls to the server are as they were) |
+| `cvSaveDirection`, `cvSaveMade` | `says` in the plan; five toasts each: no extension (`nxBsNote`), two failures (`nxBsFail`), not signed in (`nxBsSignin`), the result (`nxBsDone('direction' \| 'spun', …)`) |
+| `cvSaveCode` | the toast for a block with nothing to save (`nxBsNote`); the window's label, title and button; the press on its button (`nxBsPress`) |
+| `cvWriteCode` | `says` in the plan and in `blocks/code`; two failures (`nxBsNot('developers', …, true)`); the result (`nxBsDone('block', …)`) |
+| `bdWhyNot` | five reasons: “It is saved to the site”, “It is kept as the page”, “It is on the site: it stays there” |
+| `bdTools` | the tooltips of `da` and `code` (`nxBsTip`) |
+| `bdAct` | a look of a block made here: `nxBsVersions()` in place of the toast; a copy the browser refuses: `nxBsNote(address, { select: true })` |
+| `pgAct` | the More menu's row “Save its new looks and blocks for the developers”, pressed (`nxBsPress`); a copy the browser refuses |
+
+Parts added with `nxOn`: `bdAct` (the press), `drawn` (`nxBsSync`). Changed in the new interface's own code, in place: `nxActOf` and
+`nxLabelDraw` (the words), `nxRunLines` and `NX_FAULT` (the sentences from a thread, and the failures' first words), the line a
+run's card draws for what a save told (a block, not a paragraph, so that “Details” holds its lines), the card's button of a new
+page (`nxBsNpSave`), `nxSaveSays` (below).
+
+**The toasts of the step's second part** (the audit's numbers): 5 and 124 are notes at the frame; 114 and 119 a note (“Saving for
+the developers needs the Stardust extension.”); 116 and 121 the standing state `signin`; 115, 117, 120, 122 the failure in the
+frame's card, and a note at the frame when that card is not in sight; 118 and 123 the result in the frame's card with “Details”,
+and the toolbar's line; 131 the versions card with one grey line; 134 and 140 a note with the address, selected. That is 15 of
+15. The two toasts of a new page saved from its thread's card are said in that card. `11a-saving`'s count of toasts left
+without a seam is 65.
+
+**The Figma add-on** (`packages/figma/addon/figma-ui.js`): a part that is gone is `kit.note` beside its button; “Closed in
+Figma: …” and “In Figma: n of N layers linked …” are said in the card of the comment whose session holds that capture, else on
+the toolbar's line (`kit.line`). With the switch off: today's toasts.
+
+**Two small faults mended here.** What is in a version (`nxSaveSays('version', …)`) is one line for each part the save writes:
+it joined two parts of one name into one line and dropped the second part's change when it was the same; a line is now kept by
+the part itself (two comments at one part are still one line). A source of an answer that is something Stardust remembers opens
+“What Stardust remembers” at its row (`nxAnsMem`, in `next: just ask`): the row in sight and marked; a record the view lists
+nothing of is said in the view's foot. The server titles a record that states something by what it states (`answer.mjs`), so the
+label and the row are the same words.
+
+**For tests**: `window.__slNext.saves()` answers `{ verbs, frame, refused, told: [{ frame, kind, words }] }`; it reads.
+
+**The smoke** `next.d/11b-board-saves.mjs`, seven steps: the twins of today's two board steps (the words on a frame's tools, its
+card, its state, its menu, both ways); a save as the person's own press, with what the plan says, “Details”, the frame and the
+line; a failure, a changed page kept and a new page saved; a look saved through its window, a copy refused, a block made here;
+what is in a version; a source that is something remembered.
+
+**Not built.** The frames' marks “not saved yet” and “saved lately” on a design's board; “Save again” as a button of its own on
+a failure (the card's one filled button is the verb itself); the server's refusal sentences are shown as given.
 
 ### small faults of the overlay (`next-small-overlay`)
 
