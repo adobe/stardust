@@ -117,7 +117,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (NEXT) nxHandUnder(); if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level }; if (NEXT) rec.n = (patchN += 1);
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
@@ -298,7 +298,7 @@
   // several changes taken off in one go: last first, so that none comes off and on for another's sake. With the switch off, in the
   // order they are given, as before. idOf: the id of an item's change ('' for an item that is not going off)
   const patchLastFirst = (list, idOf) => (NEXT ? [...list].sort((a, b) => (P[idOf(b)]?.n || 0) - (P[idOf(a)]?.n || 0)) : list);
-  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
+  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (NEXT) nxHandUnder(); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
     // with the switch on, the later changes that meet this one come off first, last first, and go back on after it, in their order
     // (none, in the usual case: the change taken off is the last that came on, or the others are elsewhere). With the switch off
     // there is never one: the change is taken off as before
@@ -3599,7 +3599,7 @@
       // CSS is the change's, in plan.code under their name)
       const made = new Map(); for (const x of withReach.patches) { const b = proposals().find((p) => p.id === x.id)?.block || S.site.find((c) => c.proposalId === x.id)?.block;
         if (b?.name && !made.has(b.name)) made.set(b.name, { name: b.name, title: b.title || '', note: b.note || '', js: b.js || '', contract: b.contract || null, md: b.md || '' }); }
-      if (made.size) plan.newBlocks = [...made.values()]; return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
+      if (made.size) plan.newBlocks = [...made.values()]; if (NEXT) nxPlanMade(plan, withReach.patches); return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
   function planOf(v) { const plan = { code: {}, images: [], left: [] }; let reorder = false; const add = (name, part) => { const k = name || '_global'; plan.code[k] = plan.code[k] || { css: [], ops: [] }; return plan.code[k]; }; const pics = new Set();
     // one selector of a CSS rule: where its elements live decides the layer and the rebased selector; the rebased selector must pick on the
     // page what the rule picked (a rule for one hero must not reach every section with a background), else the block's or section's own
@@ -3658,7 +3658,7 @@
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT) plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT && el?.localName !== 'source') plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
@@ -15249,13 +15249,17 @@ ${FD_CSS}
   // every comment it asked the server to make is answered or has failed (nxHandAsk): the request that makes a comment gives up
   // after 20 seconds (saveDraft) while its write can still be under way, and the next write must not leave beside it. Once a turn
   // has waited a second the toolbar's line says that a change is waiting, for as long as any turn waits. No turn starts once the
-  // page is going (pagehide): its request would be cut, or would make a comment that the page never fills. The promise is of
-  // what fn gives, or of null where fn fails or the page is going
+  // page is going (pagehide): its request would be cut, or would make a comment that the page never fills. A turn whose time
+  // comes then waits on, and is counted as waiting: on a page that is gone it never starts; on a page that is shown again
+  // (pageshow: it came back from the browser's own keep of it) the turns go on from there, and nothing is lost. The promise
+  // is of what fn gives, or of null where fn fails
   NX.handTurn = Promise.resolve();
   NX.handWaits = 0;
   NX.handIn = false;
   NX.handAsks = new Set();
   NX.handLeft = false;
+  NX.handBack = null;
+  NX.handBackNow = null;
   function nxHandTurn(fn) {
     const before = NX.handTurn;
     const mine = (async () => {
@@ -15263,12 +15267,12 @@ ${FD_CSS}
       const slow = setTimeout(nxHandSlow, 1000);
       try {
         await before;
+        while (NX.handLeft) await NX.handBack;
       } finally {
         clearTimeout(slow);
         NX.handWaits -= 1;
         if (!NX.handWaits) nxBarStandOff('hand-waits');
       }
-      if (NX.handLeft) return null;
       NX.handIn = true;
       try {
         return await fn();
@@ -15299,14 +15303,21 @@ ${FD_CSS}
   async function nxHandAsked() {
     while (NX.handAsks.size) await Promise.all([...NX.handAsks]);
   }
+  function nxHandHides() {
+    if (NX.handLeft) return;
+    NX.handLeft = true;
+    NX.handBack = new Promise((ok) => {
+      NX.handBackNow = ok;
+    });
+  }
+  function nxHandComes() {
+    if (!NX.handLeft) return;
+    NX.handLeft = false;
+    NX.handBackNow();
+  }
   if (NEXT) {
-    addEventListener('pagehide', () => {
-      NX.handLeft = true;
-    });
-    /* (a page that comes back from the browser's own keep of it takes turns again) */
-    addEventListener('pageshow', () => {
-      NX.handLeft = false;
-    });
+    addEventListener('pagehide', nxHandHides);
+    addEventListener('pageshow', nxHandComes);
   }
   // tnTextCommit's seam: the words typed in place stay in sight while their comment is made and waits for its turn (today they
   // go back to the old words for that time). The old words are put back the moment the change is applied (tnWordsTuner's seam:
@@ -15314,10 +15325,34 @@ ${FD_CSS}
   // typed words are in sight and no change yet, what the part holds under them. Words typed again on a part that still waits
   // do not take that away (the part's own words stay the first change's start, and are the start of the second); handTyped:
   // the words typed on a part that still wait, in the order typed. When one of them has had its turn the latest that still
-  // waits is in sight again, over what the part holds by then
+  // waits is in sight again, over what the part holds by then.
+  // A change that comes on or goes off while typed words are in sight must read and keep the part itself, never the typed
+  // words (a change taken off would leave what the part held with it on as the start of the words that wait). So before any
+  // change comes on or goes off (nxHandUnder: applyPatch's and removePatch's seam) every such part holds again what it holds
+  // under the words (handBare: the parts that stand so); when the changes of that task are done (nxHandOver) what each part
+  // holds then is read again, and the words are back in sight. A part being typed in is left alone
   NX.handShown = new Map();
   NX.handTyped = new Map();
+  NX.handBare = new Set();
+  function nxHandUnder() {
+    /* (a change can come on before this section is reached: nothing is typed then) */
+    if (!NX.handShown?.size) return;
+    for (const [el, under] of NX.handShown) {
+      if (NX.handBare.has(el) || TNW?.el === el) continue;
+      if (!NX.handBare.size) queueMicrotask(nxHandOver);
+      NX.handBare.add(el);
+      el.innerHTML = under;
+    }
+  }
+  function nxHandOver() {
+    for (const el of [...NX.handBare]) {
+      NX.handBare.delete(el);
+      const typed = NX.handTyped.get(el) || [];
+      if (NX.handShown.has(el) && typed.length) nxHandShow(el, typed[typed.length - 1].after);
+    }
+  }
   async function nxHandWords(el, before, after, from) {
+    nxHandOver();
     const waits = NX.handShown.has(el);
     const held = waits ? NX.handShown.get(el) : before;
     if (!waits) NX.handShown.set(el, before);
@@ -15339,6 +15374,8 @@ ${FD_CSS}
     if (!NX.handShown.has(el)) return;
     const before = NX.handShown.get(el);
     NX.handShown.delete(el);
+    /* (a part that stands bare holds what is under the words already, as the changes of this task left it) */
+    if (NX.handBare.delete(el)) return;
     el.innerHTML = before;
   }
   function nxHandShow(el, words) {
@@ -15435,9 +15472,23 @@ ${FD_CSS}
     return x.kept.get(id);
   }
   function nxPlanSize(plan) {
-    let n = plan.images.length + (plan.placed || []).length;
+    let n = plan.images.filter((im) => !im.css).length + (plan.placed || []).length;
     for (const part of Object.values(plan.code)) n += part.css.length + part.ops.length + (part.raw || []).length;
     return n;
+  }
+  // sitePlan's seam, once the plan holds the blocks made in Stardust that its changes bring (`newBlocks`): the files of a made
+  // block (its module, its contract, its document) are one thing written of the block's own change, the first of the plan's
+  // changes that carries that block, as sitePlan takes it. So that change never reads as wholly left out while the save adds
+  // the block's files
+  function nxPlanMade(plan, patches) {
+    const names = new Set((plan.newBlocks || []).map((b) => b.name));
+    if (!names.size || !plan.byChange) return;
+    for (const c of patches) {
+      const b = proposals().find((y) => y.id === c.id)?.block || S.site.find((y) => y.proposalId === c.id)?.block;
+      if (!b?.name || !names.delete(b.name)) continue;
+      const k = plan.byChange.find((y) => y.id === c.id);
+      if (k) k.written += 1;
+    }
   }
   // planOf's seam where an op moves whole sections: the change it is of. Whether that move is written is known at the end
   function nxPlanMoved(x, p) {
@@ -30983,7 +31034,7 @@ ${FD_CSS}
   // not; css what each design draws with, by its id ({ v, css, reading, err }); home the page the frames draw; want and
   // choosing the design being chosen (the last press wins, one read at a time); sure a Delete asked once; edit the name being
   // typed; busy the act under way; press the click the browser is handing around; note one line a card was told
-  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, note: {}, selWas: null, ph: '', pushed: false };
+  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, down: null, note: {}, selWas: null, ph: '', pushed: false };
   const NX_RD = 'redesign';
   const nxRdOn = () => NEXT && CV.on && !!CV.system && BD.rootCls === NX_RD && nxSt().eds !== false;
   const nxRdNode = (id) => `design:${id}`;
@@ -31328,6 +31379,26 @@ ${FD_CSS}
   // it is being dispatched, with the control on its path. Nothing is kept of it once it has been handed around
   function nxRdPressed(control) {
     return nxRdPress(NX.rd.press, control);
+  }
+  // Point is on (or a mode that works as it does on a board): the board selects a frame by the row above it only
+  function nxRdPoint() {
+    return !!(S.select || S.comments || S.save || S.edit);
+  }
+  // The pointer coming down on the view, before the board has it: where it is the person's own press on a design's frame
+  // (its picture or its row; not a control inside the picture, which the board passes over too), the frame is kept for the
+  // listener that chooses, with the event itself. Nothing is kept of a press once it has been handed around
+  function nxRdDown(e) {
+    const R = NX.rd;
+    R.down = null;
+    if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
+    const el = e.target?.closest?.('.sl-bd-node');
+    const nid = el?.dataset.id || '';
+    if (!nxRdIdOf(nid) || BD.els.get(nid) !== el) return;
+    if (e.target.closest('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
+    /* (the row above a frame can stand out of the frame's own box, where the board is drawn small: the row is then the control) */
+    const row = e.target.closest('.sl-bd-lbl');
+    if (!nxRdPress(e, el) && !(row && el.contains(row) && nxRdPress(e, row))) return;
+    R.down = { e, el, nid };
   }
   // A press is the person's own on a control when the event is the browser's, is being dispatched, was aimed at the control
   // itself (the control or what is in it, never a label for it: a control that has a label takes no press) and, for a
@@ -31834,17 +31905,28 @@ ${FD_CSS}
     window.addEventListener('click', (e) => {
       NX.rd.press = e;
     }, true);
-    // a press on a design's frame chooses it: the person's own press, on the frame the board has just selected
+    // A press on a design's frame chooses it: the person's own press, on its picture or on the row above it, whether Point
+    // is on or off. The press is read as it comes down, before the board has it (nxRdDown): the board draws the row of a
+    // frame it selects again, and the press would then be aimed at a part that is gone. When the board has had it, the
+    // frame is chosen. With Point on the board selects a frame by its row only (a press in a frame is the page's there), so
+    // the frame is selected here
+    document.addEventListener('pointerdown', nxRdDown, true);
     document.addEventListener('pointerdown', (e) => {
       const R = NX.rd;
+      const down = R.down;
+      R.down = null;
       /* (a Delete asked once is asked again once another frame, or none, is selected) */
       if (R.sure && !R.sure.menu && BD.sel !== nxRdNode(R.sure.id)) R.sure = null;
       /* (the ask's grey words follow the selection) */
       if (R.on || R.ph) nxRdPh();
-      if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
-      const id = nxRdIdOf(BD.sel);
-      const el = id ? BD.els.get(BD.sel) : null;
-      if (!el || !nxRdPress(e, el)) return;
+      if (!down || down.e !== e || !nxRdOn() || BD.els.get(down.nid) !== down.el) return;
+      if (BD.sel !== down.nid) {
+        /* (with Point off the board selects the frame of every press it takes: one it passed over stays passed over) */
+        if (!nxRdPoint()) return;
+        bdSelect(down.nid);
+        nxRdPh();
+      }
+      const id = nxRdIdOf(down.nid);
       nxChoose(id);
       if (NX.panel.open) nxDesignShow(id);
     });

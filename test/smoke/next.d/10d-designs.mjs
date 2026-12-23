@@ -189,6 +189,72 @@ export default async function designs({ browser, step, before, watch, up, API, O
       clean(problems, 'problems while choosing');
     });
 
+    // Point (the key V) is on when a person comes to the view from a page where they picked a part. The board then selects a
+    // frame by the row above it only: a press in a frame is the page's there. On this view a frame is a design, and the card
+    // says "A press on its frame chooses it": so it does, with Point on as with Point off, on its picture and on its name
+    await step('with Point on a press on a design’s frame selects it, chooses it and opens its card, on its picture and on its name, as with Point off; a click made by code chooses nothing', async () => {
+      await openPanel(p);
+      const point = (on) => p.evaluate(() => { const st = window.__stardustLive.state; return !!(st.select || st.comments); }).then(async (is) => {
+        if (is === on) return;
+        await p.mouse.move(720, 40);
+        await p.keyboard.press('v');
+        await p.waitForFunction((want) => { const st = window.__stardustLive.state; return !!(st.select || st.comments) === want; }, on, { timeout: T(5) }).catch(() => { throw new Error(`the key V did not turn Point ${on ? 'on' : 'off'}`); });
+      });
+      const name = (id) => p.locator(`.sl-bd-node[data-node="design:${id}"] .sl-bd-lbl .name`);
+      const told = async (id) => {
+        const d = await ds(p);
+        const c = d.cards.find((x) => x.design === id);
+        return { sel: d.sel, chosen: d.chosen, card: c?.open ? (/Not chosen/.test(c.text) ? 'open, not chosen' : /Chosen\./.test(c.text) ? 'open, chosen' : 'open') : 'not open' };
+      };
+      // (a press settles: the design is read and drawn, or nothing is on its way)
+      const settle = async () => {
+        await p.waitForTimeout(400);
+        await until(p, () => { const d = window.__slNext.designs(); return !d.choosing && !d.busy; }, null, 'a press did not settle');
+        await p.waitForTimeout(300);
+      };
+      const WANT = (id) => j({ sel: `design:${id}`, chosen: id, card: 'open, chosen' });
+      const bad = [];
+      try {
+        // with Point off, as the steps before: the picture, then the other design's name
+        await point(false);
+        await node(p, A).click();
+        await settle();
+        const offPicture = j(await told(A));
+        await name(B).click();
+        await settle();
+        const offName = j(await told(B));
+        if (offPicture !== WANT(A)) bad.push(`with Point off a press on the picture: ${offPicture}`);
+        if (offName !== WANT(B)) bad.push(`with Point off a press on the name: ${offName}`);
+        // with Point on, the same two presses
+        await point(true);
+        await node(p, A).click();
+        await settle();
+        const onPicture = j(await told(A));
+        if (onPicture !== WANT(A)) bad.push(`with Point on a press on the picture: ${onPicture}`);
+        await name(B).click();
+        await settle();
+        const onName = j(await told(B));
+        if (onName !== WANT(B)) bad.push(`with Point on a press on the name: ${onName}`);
+        // a click made by code on the other design's picture and on its name chooses nothing
+        await p.evaluate((a) => {
+          document.querySelector(`.sl-bd-node[data-node="design:${a}"] > .box`).click();
+          document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`).click();
+        }, A);
+        await settle();
+        const byCode = await told(B);
+        if (byCode.chosen !== B) bad.push(`a click made by code chose: ${j(byCode)}`);
+      } finally {
+        // as the step before left the view: Point off, no design chosen
+        await point(false);
+        await (await menuButton(p)).click();
+        await p.locator('.nx-site-menu [data-m="found"]').click();
+        await chosen(p, null);
+      }
+      if (bad.length) throw new Error(bad.join(' || '));
+      noWrite(sent, 0, 'choosing with Point on wrote');
+      clean(problems, 'problems while choosing with Point on');
+    });
+
     await step('an address never chooses a design: the view opens on what this browser chose, whatever draft the address names', async () => {
       const x = await tab();
       // cold, with a design named in the address: none is chosen, none is remembered, the address names none, its board is not read
