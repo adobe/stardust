@@ -2,7 +2,13 @@
 
 When the designer comments on something, they pick how far the change reaches instead of saying it in words. On a site with a library of
 its blocks (component pages, or an Edge Delivery Services site whose Sidekick config names a block library), the comment card shows a small
-switch at the end of its tool row:
+switch at the end of its tool row.
+
+In the new interface (`NEXT.md`) the reach is one icon on the ask's line, at the part and in its card, shown only where a wider reach
+exists. It opens the same choices as a list headed "The change reaches": This page; the blocks with this look; all blocks of the name,
+with the number of pages they are on where the site's map says; on the block's own board, a new look.
+
+The levels:
 
 | Level | Reaches | What Stardust may change |
 |---|---|---|
@@ -29,7 +35,9 @@ shared classes; CSS only, global selectors), which the card no longer offers.
 ## New variant
 
 On a block's canvas the designer can ask for a new look of the block: with the switch's **New variant**, or in so many words ("build a new
-variant…", "another look"), in a comment or in the toolbar's Ask (which on a canvas is about the block in view, not the page).
+variant…", "another look"), in a comment or in the toolbar's Ask (which on a canvas is about the block in view, not the page). In the new
+interface: in a part's ask, or in the ask above the toolbar (which on a board is about the frame selected, else the board's root, not
+the page). A frame's Ask tool and the Ask menu's choices put the request there: the card that is open closes first.
 
 - **The request** goes at the `new` reach, `{ level: 'new', block, classes, looks }`: the classes of the instance it starts from and the looks
   the canvas knows, so the new one is none of them. The block's whole CSS goes with it, as at block level.

@@ -14,6 +14,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { engineHost, engineSettle } from '../src/handlers.mjs';
+import { pageExtension, canvasExtension, newPageExtension, variantsExtension } from '../src/engine.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND, SITE_KEY } from './helpers.mjs';
 
 const thread = () => ({ id: 't_1', kind: 'designer', selector: '#sl-cv-0 .cards', label: 'Cards', createdAt: '2026-12-12T10:00:00.000Z', entries: [{ id: 'e_d1', author: 'designer', text: '3 new variants', at: '2026-12-12T10:00:00.000Z' }] });
@@ -112,6 +113,51 @@ describe('page replies on the engine (phase 2b)', () => {
     const call = engine.calls[0]; assert.equal(call.kind, 'page'); assert.match(call.doc.system, /call change once/); assert.doesNotMatch(call.doc.system, /<patch>…JSON…<\/patch>/);
     assert.match(typeof call.input === 'string' ? call.input : JSON.stringify(call.input), /Designer now says: make the title bigger/);
     assert.deepEqual(events.filter((e) => e.type === 'result').map((e) => e.entry.text), ['Bigger title.'], 'on a page the change says what was done: no closing words repeating it'); });
+  // the reply in parts: what was done in a few words (`did`), a parameter of the page's change and of add_block
+  test('did: the two tools take it, as an optional parameter', () => { const tools = Object.fromEntries(pageExtension({}).tools.map((x) => [x.name, x.parameters]));
+    for (const name of ['change', 'add_block']) { assert.match(tools[name].properties.did.description, /^what you did, 2 to 6 words, a verb first/); assert.ok(!tools[name].required.includes('did'), `${name}: did is optional`); assert.ok(tools[name].required.includes('note')); }
+    for (const name of ['new_block', 'read_site', 'read_design']) assert.equal(tools[name].properties.did, undefined); });
+  test('did: a change says what was done in a few words; the entry carries it, and a note over 20 words is held to whole sentences', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const patch = JSON.stringify({ ops: [{ op: 'style', css: '.hero { color: orange; }' }] });
+    await host.made(PAGE_DOC, 'page', { note: 'A softer warm.', did: 'Warmed the hero.', patch }, 'k1'); let e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.did, 'Warmed the hero'); assert.equal(e.text, 'A softer warm.'); assert.ok(!('over' in e));
+    await host.made(PAGE_DOC, 'page', { note: 'A softer warm.', patch }, 'k2'); e = (await stored(ctx))[0].entries.at(-1); assert.ok(!('did' in e), 'none said: none kept');
+    const long = `A softer warm on the hero. ${Array.from({ length: 25 }, (_, i) => `w${i + 1}`).join(' ')}.`; await host.made(PAGE_DOC, 'page', { note: long, did: 'x'.repeat(80), patch }, 'k3'); e = (await stored(ctx))[0].entries.at(-1);
+    assert.equal(e.text, 'A softer warm on the hero.'); assert.equal(e.over, 31); assert.equal(e.did.length, 60); });
+  test('did: a block placed on the page carries it too; its note keeps its 45 words', async () => {
+    const t = { id: 't_1', kind: 'designer', selector: 'main > div:nth-of-type(2) h2', label: 'Heading', createdAt: 'x', entries: [{ id: 'e_p1', author: 'designer', text: 'add a quote here', at: 'x' }] };
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store); const note = `${Array.from({ length: 26 }, (_, i) => `w${i + 1}`).join(' ')}.`;
+    const r = await host.made({ ...PAGE_DOC, kind: 'page', target: { selector: t.selector }, blocks: ['quote'] }, 'place', { block: 'quote', html: '<div class="quote"><div><div>[The quote]</div></div></div>', note, did: 'Added a quote block' }, 'c1'); assert.match(r.text, /^Change made/);
+    const e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.did, 'Added a quote block'); assert.equal(e.text, note); assert.ok(!('over' in e)); });
+  test('did: the engine is asked for it with the change, and the request\'s stream gives the entry with it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), selector: '.hero h1', entries: [] }] }, llm: { providers: { claude: { via: 'stub' } }, messages: { stream() { throw new Error('the one call was used'); }, async create() { return { content: [{ type: 'text', text: '{"tuners":[],"none":"x"}' }], usage: {}, stop_reason: 'end_turn' }; } } } });
+    const host = engineHost(ctx.store); const engine = fakeEngine(host, [{ kind: 'page', args: { note: 'Bigger title.', did: 'Made the title bigger', patch: '{"ops":[{"op":"style","css":".hero h1 { font-size: 64px; }"}]}' } }]); host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const events = await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'make the title bigger', agent: 'stardust', target: { selector: '.hero h1', html: '<h1>Hi</h1>', css: 'h1 { font-size: 40px; }' } }); const ev = []; for await (const e of r.stream) ev.push(e); await r.job; return ev; });
+    assert.match(engine.calls[0].doc.system, /note \(what you did, one sentence, at most 20 words, plain words\), did \(what you did, 2 to 6 words, a verb first\), patch \(/); assert.doesNotMatch(engine.calls[0].doc.system, /<did>/);
+    assert.deepEqual(events.filter((e) => e.type === 'result').map((e) => [e.entry.text, e.entry.did]), [['Bigger title.', 'Made the title bigger']]); });
+  // the moves (moves.mjs): one more tool of a page's run, whose call becomes an entry the overlay runs
+  test('move: a tool of a page\'s run only; its kind\'s one argument and a note', () => { const tools = Object.fromEntries(pageExtension({}).tools.map((x) => [x.name, x.parameters]));
+    assert.deepEqual(Object.keys(tools.move.properties), ['move', 'selector', 'view', 'width', 'thread', 'path', 'note']); assert.deepEqual(tools.move.required, ['move', 'note']); assert.match(tools.move.properties.note.description, /12 words at most/);
+    for (const ext of [canvasExtension({}), newPageExtension({}), variantsExtension({})]) assert.ok(!ext.tools.some((x) => x.name === 'move'), 'no move on a board, a new page or a variants run'); });
+  test('move: one on the list writes an entry and nothing else; one not on it, or where the overlay runs none, writes nothing; the fourth is refused', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const ON = { ...PAGE_DOC, kind: 'page', moves: true };
+    assert.equal((await host.made(PAGE_DOC, 'move', { move: 'versions', note: 'Opened Versions' }, 'm0')).text, 'Moves are not available here.'); assert.equal((await host.made({ ...PAGE_DOC, moves: 'yes' }, 'move', { move: 'versions', note: 'x' }, 'm0')).text, 'Moves are not available here.');
+    assert.equal((await host.made(ON, 'move', { move: 'save', note: 'Saved it' }, 'm1')).text, 'That is not one of the moves: nothing was shown.'); assert.equal((await host.made(ON, 'move', { move: 'page', path: 'https://elsewhere.example/', note: 'x' }, 'm2')).text, 'That is not one of the moves: nothing was shown.');
+    assert.equal((await stored(ctx))[0].entries.length, 1, 'a refusal writes nothing'); assert.deepEqual(ctx.store.puts, []);
+    assert.equal((await host.made(ON, 'move', { move: 'point', selector: ' .hero h1 ', note: 'Pointed at the hero title.' }, 'm3')).text, 'Shown. Go on.');
+    const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual({ ...e, id: 0, at: 0 }, { id: 0, author: 'stardust', text: 'Pointed at the hero title', at: 0, move: { move: 'point', selector: '.hero h1' }, callId: 'm3' }); assert.equal(await ctx.store.get(SITE_KEY), null, 'a move is no change: nothing in the site\'s list');
+    assert.equal((await host.made(ON, 'move', { move: 'point', selector: '.hero h1', note: 'again' }, 'm3')).text, 'Already shown. Go on.', 'a call replayed is not a second move');
+    await host.made(ON, 'move', { move: 'width', width: 'phone', note: '<b>x</b>' }, 'm4'); await host.made(ON, 'move', { move: 'versions', note: '' }, 'm5');
+    assert.equal((await host.made(ON, 'move', { move: 'undo', note: 'x' }, 'm6')).text, 'Three moves a request at most: go on without it.');
+    assert.deepEqual((await stored(ctx))[0].entries.filter((x) => x.move).map((x) => [x.move.move, x.text]), [['point', 'Pointed at the hero title'], ['width', 'Showed the page at phone width'], ['versions', 'Opened Versions']]);
+    assert.deepEqual(host.progress({ space: '', pageId: PID, threadId: 't_1' }, 0).items.map((i) => i.entry.move.move), ['point', 'width', 'versions'], 'each reaches the request that follows the run'); });
+  test('move: the engine is told of the moves only when the overlay says it runs them; a move reaches the stream as a result, and the answer still closes the run', async () => {
+    const mk = () => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), selector: 'main', entries: [] }] }, llm: { providers: { claude: { via: 'stub' } }, messages: { stream() { throw new Error('the one call was used'); }, async create() { return { content: [{ type: 'text', text: '{"tuners":[],"none":"x"}' }], usage: {}, stop_reason: 'end_turn' }; } } } });
+      const host = engineHost(ctx.store); const engine = fakeEngine(host, [{ kind: 'move', args: { move: 'versions', note: 'Opened Versions' } }]); host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; return { ctx, engine }; };
+    const run = async (ctx, body) => quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'where do I save this?', agent: 'stardust', target: { selector: 'main', html: '<main></main>' }, ...body }); const ev = []; for await (const e of r.stream) ev.push(e); await r.job; return ev; });
+    const on = mk(); const events = await run(on.ctx, { moves: true }); assert.equal(on.engine.calls[0].doc.moves, true); assert.match(on.engine.calls[0].doc.system, /Showing instead of telling: [^\n]*call move, three times in a request at most/);
+    assert.deepEqual(events.filter((e) => e.type === 'result').map((e) => [e.entry.text, e.entry.move || null]), [['Opened Versions', { move: 'versions' }], ['Two looks, one axis each.', null]]);
+    const off = mk(); const plain = await run(off.ctx, {}); assert.ok(!('moves' in off.engine.calls[0].doc)); assert.doesNotMatch(off.engine.calls[0].doc.system, /Showing instead of telling/);
+    assert.deepEqual(plain.filter((e) => e.type === 'result').map((e) => e.entry.text), ['Two looks, one axis each.'], 'a move the model called anyway was refused: only its closing words'); assert.ok(!(await stored(off.ctx))[0].entries.some((e) => e.move)); });
   test('an engine that cannot start a run: a page reply falls back to the one call', async () => {
     const llm = { providers: { claude: { via: 'stub' } }, messages: { stream() { return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: '<note>One call.</note>' } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: {} }) }; }, async create() { return { content: [{ type: 'text', text: '{"tuners":[],"none":"x"}' }], usage: {}, stop_reason: 'end_turn' }; } } };
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), entries: [] }] }, llm }); ctx.engine = { start: async () => { throw new Error('the object is away'); } };

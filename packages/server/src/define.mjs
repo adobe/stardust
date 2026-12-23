@@ -18,8 +18,9 @@
 //                    declined before is not proposed again; one already chosen is marked so.
 //   decideOf         what the creator chose: one intent → a changed page; several → variants, one for each (competing intents); none → nothing.
 // Findings of the page's traffic and flow are context (a baseline, a size), not opportunities; outcomes weigh the ranking.
-import { intentId, STOP } from './findings.mjs';
+import { intentId, STOP, SOURCE_KINDS } from './findings.mjs';
 import { rankByOutcomes, probeLabel } from './measures.mjs';
+import { PAGE_PATH } from './usage.mjs';
 
 const clip = (s, n = 300) => String(s ?? '').slice(0, n);
 const pct = (x) => Math.round(x * 100);
@@ -127,6 +128,15 @@ function actionWords(o, fs) { const w = blockSaid(o.where); const cliff = fs.map
   if (f.kind === 'friction' && f.where?.part) return { does: `Make the ${unquote(f.where.part)} in ${w} do what it seems to promise, or look like what it is.`, because: unquote(f.says), aim: 'click', part: f.where.part };
   return { does: unquote(o.says), because: '', aim: 'other' };
 }
+// What the page's findings rest on, by name: one row for each source they name, { kind, label, at, n, id? }. kind: one of the findings'
+// source kinds; n: how many findings it gave; at: the day of its newest. Usage data is one row whatever read it (the data view, the
+// friction, a reading of the page); the creator's own words one row; a file and a skill a row each, by their own name (id: which one)
+const SOURCE_LABEL = { optel: 'Usage data', words: 'Your notes', audit: 'An audit', outcome: 'Measured outcomes' };
+export function sourcesOf(findings = []) { const rows = new Map();
+  for (const f of findings || []) { const s = f?.source; if (!s || !SOURCE_KINDS.includes(s.kind)) continue; const own = s.kind === 'skill' || s.kind === 'attachment'; const k = own ? `${s.kind}\u0000${s.id || s.label || ''}` : s.kind;
+    const r = rows.get(k) || { kind: s.kind, label: clip(own ? s.label || s.id || (s.kind === 'skill' ? 'A skill' : 'A file') : SOURCE_LABEL[s.kind], 80), at: '', n: 0, ...(own && s.id ? { id: clip(s.id, 160) } : {}) };
+    r.n += 1; const at = clip(s.at, 40); if (at > r.at) r.at = at; rows.set(k, r); }
+  return [...rows.values()].sort((a, b) => SOURCE_KINDS.indexOf(a.kind) - SOURCE_KINDS.indexOf(b.kind) || a.label.localeCompare(b.label)).slice(0, 24); }
 // issues: the page's open issues, each { id, title, fix, text, selector, block } (selector: its section; block: the block that section
 // holds, when the read that found the issue says); route(text) → the output act or ask gives those words
 export function actionsOf(findings = [], { pid = '', page = '/', outcomes = [], intents = [], issues = [], route = null, max = MAX_OPPORTUNITIES } = {}) {
@@ -179,4 +189,100 @@ export function runsOf(ticked = [], split = splitOf(ticked)) { const by = new Ma
       text: ids.length === 1 ? `Make a variant of this page, tested against it. ${one(ids[0])}` : `Make ${ids.length} variants of this page, one for each of these, each tested against the page:\n${ids.map((id, i) => `${i + 1}. ${one(id)}`).join('\n')}` }); }
   for (const id of split.blocks) { const a = by.get(id); runs.push({ output: 'block', ids: [id], block: a.where.block, name: words(id), findings: rests([id]), text: `${words(id)} For the ${a.where.block} block on every page that uses it.` }); }
   return runs; }
+
+// ---------- at the site's reach (the new interface's signals on the site: NEXT.md, step 9) ----------
+// Findings kept for a site as a whole (under siteFindingsId: an audit attached on the site, a file read there) become suggested actions
+// too. What differs from a page's: an action goes where it is about, and nowhere else: the design system (a colour's contrast, a type
+// size: nothing names one block or one page), one block on every page that uses it, or one page. There is no "for an audience" at this
+// reach: a finding's group is not read, and a finding that is only about a group is left out. No side is offered to choose.
+//   siteActionsOf  one action for each finding: what to do in plain words (the reading's own "fix" where it gave one), the finding as the
+//                  why, where it applies ({ block? | page? , part? }), its side and the output that side makes
+//   siteSplitOf    the ticked ones by side: { sides, system, blocks, pages, says }
+//   siteRunsOf     what "Do these" starts: one request on the design system for all of the system's, one block fix for each block, one
+//                  changed page for each page named
+export const siteFindingsId = (site) => `site:${site}`;
+export const SITE_SIDES = ['system', 'block', 'page'];
+export const SITE_OUTPUT = { system: 'design-system', block: 'block', page: 'changed-page' };
+export const MAX_SITE_ACTIONS = 12;
+// what a card draws is plain text: control and direction characters to a space, a tag out whole
+const plain = (x, n) => String(x ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/<[a-z!/?][^<>]{0,300}>/gi, ' ').replace(/<(?=[a-z!/?])/gi, '').replace(/\s+/g, ' ').trim().slice(0, n);
+const stopped = (x) => (!x || /[.!?]$/.test(x) ? x : `${x}.`);
+// (a page named by a finding is a path of the site, usage.mjs PAGE_PATH: a file's "//other.example/x" is not one, and the action is then the design system's)
+const BLOCK_NAME = /^[a-z][a-z0-9-]{0,60}$/;
+export function siteActionsOf(findings = [], { sid = '', intents = [], max = MAX_SITE_ACTIONS } = {}) {
+  const done = new Set((intents || []).filter((i) => i.status === 'chosen' || i.status === 'done').map((i) => i.id)); const declined = new Set((intents || []).filter((i) => i.status === 'declined').map((i) => i.id));
+  const seen = new Set(); const out = [];
+  for (const f of [...(findings || [])].filter((x) => x && x.id && !CONTEXT.has(x.kind) && x.kind !== 'audience').sort((a, b) => (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0))) {
+    if (seen.has(f.id)) continue; seen.add(f.id); const id = intentId('site-action', sid, f.id); if (declined.has(id)) continue;
+    const block = BLOCK_NAME.test(f.where?.block || '') && f.where.block !== 'default-content' ? f.where.block : ''; const page = !block && PAGE_PATH.test(f.where?.page || '') ? f.where.page : ''; const part = plain(f.where?.part, 120);
+    const side = block ? 'block' : page ? 'page' : 'system'; const says = plain(f.says, 240); if (!says) continue; const fix = plain(f.fix, 200);
+    out.push({ id, does: stopped(fix || `Put this right: ${says.replace(/[.!?]+$/, '')}`), because: stopped(says), aim: 'finding', where: { ...(block ? { block } : {}), ...(page ? { page } : {}), ...(part ? { part } : {}) },
+      findings: [{ id: f.id, kind: f.kind, says, strength: f.strength }], strength: f.strength, source: { kind: f.source?.kind || '', label: plain(f.source?.label || f.source?.id, 80) },
+      output: SITE_OUTPUT[side], side, sides: [side], ...(done.has(id) ? { chosen: true } : {}) }); if (out.length >= max) break; }
+  return out;
+}
+export function siteSplitOf(ticked = []) { const list = (ticked || []).filter((a) => a && a.id && SITE_SIDES.includes(a.side)); const sides = Object.fromEntries(list.map((a) => [a.id, { side: a.side, why: a.side === 'system' ? 'the whole site' : a.side === 'block' ? 'every page' : 'one page' }]));
+  const of = (side) => list.filter((a) => a.side === side); const s = of('system'), b = of('block'), p = of('page'); const said = [];
+  if (s.length) said.push(`${s.length === 1 ? 'This goes' : `These ${s.length} go`} to the design system${s.length > 1 ? ', together, as one request' : ''}: the first change starts a draft, and no page changes until it is saved for the developers`);
+  if (b.length) said.push(`${b.length === 1 ? 'this is' : `these ${b.length} are`} for ${[...new Set(b.map((a) => `the ${a.where.block} block`))].join(' and ')} on every page that uses it, made on its own board`);
+  if (p.length) said.push(`${p.length === 1 ? 'this goes' : `these ${p.length} go`} into ${[...new Set(p.map((a) => a.where.page))].join(' and ')}, as a changed page`);
+  const says = said.join('; '); return { sides, system: s.map((a) => a.id), blocks: b.map((a) => a.id), pages: p.map((a) => a.id), says: says ? `${says[0].toUpperCase()}${says.slice(1)}.` : '' }; }
+export function siteRunsOf(ticked = [], split = siteSplitOf(ticked)) { const by = new Map(ticked.map((a) => [a.id, a])); const words = (id) => plain(unquote(by.get(id)?.says || by.get(id)?.does || ''), 600); const rests = (ids) => [...new Set(ids.flatMap((id) => (by.get(id)?.findings || []).map((f) => f.id || f)))].slice(0, 24);
+  const together = (ids, tail) => (ids.length === 1 ? words(ids[0]) : `${ids.map((id) => words(id).replace(/[.!]+$/, '')).join('; ')}.\n\nAll of these together, ${tail}:\n${ids.map((id, i) => `${i + 1}. ${words(id)}`).join('\n')}`);
+  const name = (ids) => (ids.length === 1 ? words(ids[0]) : clip(ids.map((id) => words(id).replace(/\.$/, '')).join('; '), 200)); const runs = [];
+  if (split.system.length) { const ids = split.system.slice(0, 12); runs.push({ output: 'design-system', ids, name: name(ids), findings: rests(ids), text: together(ids, 'in the design system') }); }
+  for (const block of [...new Set(split.blocks.map((id) => by.get(id).where.block))]) { const ids = split.blocks.filter((id) => by.get(id).where.block === block);
+    runs.push({ output: 'block', ids, block, name: name(ids), findings: rests(ids), text: `${together(ids, `for the ${block} block`)}${ids.length === 1 ? ` For the ${block} block on every page that uses it.` : `\n\nFor the ${block} block on every page that uses it.`}` }); }
+  for (const page of [...new Set(split.pages.map((id) => by.get(id).where.page))]) { const ids = split.pages.filter((id) => by.get(id).where.page === page);
+    runs.push({ output: 'changed-page', ids, page, name: name(ids), findings: rests(ids), text: together(ids, 'in one changed page') }); }
+  return runs; }
+
+// ---------- at a block's reach (the new interface's signals on a block's board: NEXT.md, step 7) ----------
+// The findings kept for a block across the site (block-evidence.mjs: its friction on the pages that use it, kept under
+// block:<site>:<block>) become suggested actions too. Each is a fix of that block on every page that uses it: no other side, no
+// audience. A finding kept with the block that is about another part of its pages (nearby) is left out: it is for a run to weigh.
+//   blockActionsOf  one action for each of the block's own findings: what to do in plain words, the finding as the why
+//   blockSplitOf    the ticked ones: all of them the block's, said in a sentence
+//   blockRunsOf     what "Do these" starts: one request on the block's board, for all of them together
+export const MAX_BLOCK_ACTIONS = 12;
+export function blockActionsOf(findings = [], { bid = '', block = '', intents = [], max = MAX_BLOCK_ACTIONS } = {}) {
+  if (!BLOCK_NAME.test(block || '')) return [];
+  const done = new Set((intents || []).filter((i) => i.status === 'chosen' || i.status === 'done').map((i) => i.id));
+  const declined = new Set((intents || []).filter((i) => i.status === 'declined').map((i) => i.id));
+  const own = [...(findings || [])].filter((f) => f && f.id && !CONTEXT.has(f.kind) && f.where?.block === block);
+  own.sort((a, b) => (STRENGTH[b.strength] || 0) - (STRENGTH[a.strength] || 0));
+  const seen = new Set();
+  const out = [];
+  for (const f of own) {
+    if (seen.has(f.id)) continue;
+    seen.add(f.id);
+    const id = intentId('block-action', bid, f.id);
+    if (declined.has(id)) continue;
+    const says = plain(f.says, 240);
+    if (!says) continue;
+    const part = plain(f.where?.part, 120);
+    const text = plain(f.where?.text, 120);
+    const w = actionWords({ where: { block, ...(text ? { text } : {}) }, says }, [f]);
+    out.push({ id, does: stopped(plain(w.does, 300)), because: stopped(plain(w.because, 300) || says), aim: w.aim, where: { block, ...(text ? { text } : {}), ...(part ? { part } : {}) },
+      findings: [{ id: f.id, kind: f.kind, says, strength: f.strength }], strength: f.strength, output: 'block', side: 'block', sides: ['block'], ...(done.has(id) ? { chosen: true } : {}) });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+export function blockSplitOf(ticked = [], block = '') {
+  const list = (ticked || []).filter((a) => a && a.id);
+  const sides = Object.fromEntries(list.map((a) => [a.id, { side: 'block', why: 'every page' }]));
+  const says = !list.length ? '' : list.length === 1 ? `This changes the ${block} block on every page that uses it.` : `These ${list.length} change the ${block} block on every page that uses it, together, as one request.`;
+  return { sides, page: [], variants: [], blocks: list.map((a) => a.id), says };
+}
+export function blockRunsOf(ticked = [], block = '') {
+  const list = (ticked || []).filter((a) => a && a.id).slice(0, 12);
+  if (!list.length) return [];
+  const words = (a) => plain(unquote(a.says || a.does || ''), 600);
+  const ids = list.map((a) => a.id);
+  const all = list.length === 1 ? words(list[0]) : `${list.map((a) => words(a).replace(/[.!]+$/, '')).join('; ')}.\n\nAll of these together, for the ${block} block:\n${list.map((a, i) => `${i + 1}. ${words(a)}`).join('\n')}`;
+  const name = list.length === 1 ? words(list[0]) : clip(list.map((a) => words(a).replace(/\.$/, '')).join('; '), 200);
+  const findings = [...new Set(list.flatMap((a) => (a.findings || []).map((f) => f.id || f)))].slice(0, 24);
+  return [{ output: 'block', block, ids, name, findings, text: `${all}${list.length === 1 ? ' ' : '\n\n'}For the ${block} block on every page that uses it.` }];
+}
 

@@ -25,6 +25,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); const ROOT = path.res
 const OUT = path.join(HERE, 'out/forwarded'); const PREFIX = '/stand-in/overlay';
 const HEADED = process.argv.includes('--headed'); const MATCH = process.env.FORWARDED_STEP || ''; const SESSION = `as_${'5e'.repeat(24)}`;
 let hostBase = ''; let apiBase = '';
+// (E2E_UI=next: the page's script element asks for the interface being built, docs/NEXT.md; the stand-in API keeps nothing off)
+const UI = process.env.E2E_UI === 'next' ? ' data-ui="next"' : '';
 const allSockets = new Set();
 const state = { all: 0, fail: {}, assetFail: {}, me: 'person', identify: 'ok', busy: false, component: false, direct: false, directFlow: false, directRun: null, optelSource: null, replyResult: false, bodyFirst: false, fixList: [], addons: [], entry: null, board: [], hold: null, bodyHold: null, resourceHold: null, scriptHold: null, libraryRows: [], hostReqs: [], apiReqs: [], resources: [], beacons: [], sockets: [], streamCancelled: false, replyCancelled: false };
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -112,7 +114,7 @@ const page = (kind, origin) => {
   return `<!doctype html><html${marked}><head><meta charset="utf-8"><title>Forwarded smoke</title></head><body>
 ${state.direct ? '<div id="sl-veil"></div>' : ''}<main><div class="section" data-section-status="loaded"><div class="hero block" data-block-name="hero" data-block-status="loaded"><div><div><h1>Host page</h1><p>The page is signed in by its host.</p><img alt="A square" width="100" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='80'%3E%3Crect width='100' height='80' fill='%23999'/%3E%3C/svg%3E"></div></div></div></div></main>${add}
 <script>window.__extensionWanted=0;window.__rendererCalls=0;document.addEventListener('stardust:extension-wanted',()=>window.__extensionWanted++);window.__SL_PAGE_URL=${pageUrl};</script>
-${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
+${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${UI}${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
 ${['mount', 'mount-headers'].includes(kind) ? `<script>Stardust.mount({api:'${api}',mode:'viewer',auth:'forwarded',transport:'bridge',pageUrl:window.__SL_PAGE_URL${kind === 'mount-headers' ? ",headers:{'x-sl-session':'mount-supplied'}" : ''}})</script>` : ''}
 ${custom}
 </body></html>`;
@@ -149,7 +151,7 @@ const hostServer = http.createServer(async (req, res) => {
   }
   if (u.pathname.startsWith(`${PREFIX}/api/`) || u.pathname.startsWith('/api/')) {
     const body = await bodyOf(req); const route = u.pathname.slice(u.pathname.startsWith('/api/') ? '/api/'.length : `${PREFIX}/api/`.length);
-    state.hostReqs.push({ route, method: req.method, url: req.url, headers: { ...req.headers }, body });
+    const rec = { route, method: req.method, url: req.url, headers: { ...req.headers }, body }; state.hostReqs.push(rec); // (rec.answered: the API's answer went back)
     const headers = { ...req.headers, authorization: 'Bearer forwarded-smoke-token', host: new URL(apiBase).host };
     delete headers['x-sl-session']; delete headers['content-length'];
     if (state.identify === 'network' && route === 'identify') return res.destroy();
@@ -158,7 +160,7 @@ const hostServer = http.createServer(async (req, res) => {
       res.writeHead(answer.status, Object.fromEntries(answer.headers)); if (answer.body && answer.headers.get('content-type')?.includes('event-stream')) { res.flushHeaders(); for await (const chunk of answer.body) res.write(chunk); return res.end(); }
       return res.end(Buffer.from(await answer.arrayBuffer())); }
     catch { return res.destroy(); }
-    finally { res.off('close', abort); }
+    finally { rec.answered = true; res.off('close', abort); }
   }
   res.writeHead(404); res.end('not found');
 });
@@ -210,7 +212,7 @@ async function open(kind = 'tag', options = {}) {
     return { ctx, page, $, problems, away, requests };
   } catch (e) { await ctx.close(); throw e; }
 }
-const settle = async (x) => { await x.$('.bar').waitFor({ timeout: 8000 }); await waitFor(x.page, () => Promise.resolve(!!request('site/changes')), 'site/changes'); };
+const settle = async (x) => { await x.$(':is(.bar, .nx-bar)').filter({ visible: true }).first().waitFor({ timeout: 8000 }); await waitFor(x.page, () => Promise.resolve(!!request('site/changes')), 'site/changes'); };
 const turn = (x) => x.page.evaluate(() => fetch('/test-sync').then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
 const resumeHash = () => `#sl-reveal=x&sl-direct=${encodeURIComponent(JSON.stringify({ ask: 'x', ms: 0, at: Date.now(), blocks: 1, from: 0 }))}`;
 const designsRun = (n = 1, base = '/api/direct') => ({ name: 'Direction', draftUrl: `${hostBase}/page`, steps: [{ kind: 'designs', done: 'Done', skel: 10, hold: 0, scroll: 0, base,
@@ -227,6 +229,70 @@ const focusFail = async (x, status = 401, failure = { body: { error: 'ended' } }
   await waitFor(x.page, () => Promise.resolve(!!request('board', before)), `board ${status}`);
   if (status === 401 && failure.body?.error !== 'passcode') await waitFor(x.page, () => gateText(x).then((t) => /Your sign-in has ended/i.test(t)), 'the forwarded gate');
 };
+// The Ask, in both interfaces. Today: ⌘K opens the Ask bar, and a click on a part opens the ask card. With E2E_UI=next (docs/NEXT.md, "The
+// one ask") there is one ask: above the toolbar when nothing is chosen, where ⌘K puts the cursor, and at the part that was clicked.
+const NEXT = process.env.E2E_UI === 'next';
+const ASK = NEXT ? '.nx-ask' : '.xaskbar'; const ASK_AT_PART = NEXT ? '.nx-ask[data-at="part"]' : '.xchip';
+const askInput = async (x) => { await x.page.keyboard.press('Meta+K'); return x.$(`${ASK} textarea`); };
+// The toolbar, in both interfaces. Today: .bar, with the person on it (.ims: shown where someone is known or being checked, its title
+// says who) and the menu behind .more. With E2E_UI=next (docs/NEXT.md, "the toolbar"): .nx-bar, the person behind the Stardust mark
+// (window.__slNext.bar().person, and the first rows of the mark's menu), the menu from the mark. A phone keeps today's toolbar whatever
+// the switch says, so each helper asks the page which one it draws. What the steps check is the same in both
+const nxBar = (x) => x.page.evaluate(() => typeof window.__slNext?.bar === 'function').catch(() => false);
+const barOf = async (x) => ((await nxBar(x)) ? '.nx-bar' : '.bar');
+const who = async (x) => { if (await nxBar(x)) { const p = await x.page.evaluate(() => window.__slNext.bar().person); const title = { signed: `Signed in as ${p.name}`, checking: 'Checking who is signed in', unknown: 'Who is signed in could not be checked' }[p.state] || ''; return { shown: !!title, on: p.state === 'signed', title }; }
+  const b = x.$('.bar .ims'); return { shown: (await b.filter({ visible: true }).count()) > 0, on: (await x.$('.bar .ims.on').count()) > 0, title: (await b.getAttribute('title')) || '' }; };
+const whoShown = (x) => who(x).then((p) => p.shown); const whoOn = (x) => who(x).then((p) => p.on);
+// A card that asks the API for a picture: the picture's failure is what makes the overlay check who is signed in. Today's column draws an
+// older redesign run's entry with its thumbnail. With E2E_UI=next the card draws no older redesign run (docs/NEXT.md, "The card and the
+// panel"): the picture an entry has in the new card is the one an add-on's entry hook draws, so the step adds an add-on with that hook,
+// opens the panel and the card (a card asks for its pictures only when it is open), and reads that the picture is drawn there. The
+// address is the same either way (the API's own, /api/card-thumb.png), so the failure and the check that follows are the same
+// With the switch on a step may ask for more (`o`; off, nothing of it is read and the card is the one above):
+//   picture: another address for the entry's picture (one of another origin);
+//   hand: the new card has a second kind of picture, which today's card has not: the two small pictures of a picture replaced by hand
+//     (the one it was, and the one it is, whose address is the API's: the API keeps a dropped picture). `hand` is that address: the card
+//     then holds both kinds, the comment having the entry a drop on the page's picture leaves;
+//   seen: false where the picture's failure brings the gate, which closes the panel: the step then reads the request itself
+const PICTURE = NEXT ? '.nx-card.open .smoke-pic img' : '.card img';
+const handEntry = (eid, address) => ({ id: `${eid}_hand`, author: 'stardust', kind: 'hand', text: 'Edited on the page.',
+  tuners: [{ label: 'Image', selector: 'img', property: 'image', kind: 'image', unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: address, from: '' }] });
+const pictureCard = async (x, tid, eid, o = {}) => {
+  await x.page.evaluate(({ tid, eid, next, src, hand }) => {
+    const s = window.__stardustLive.state; s.comments = true;
+    if (next) window.Stardust.use({ name: 'forwarded-picture', setup: () => ({ entry: (t, e) => (e.smokePicture ? `<div class="smoke-pic"><img data-src="${e.smokePicture}" alt=""></div>` : null) }) });
+    const entry = next ? { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), smokePicture: src } : { id: eid, author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } };
+    const byHand = next && hand ? [{ ...hand, at: new Date().toISOString(), tuners: hand.tuners.map((tn) => ({ ...tn, from: document.querySelector('img').src })) }] : [];
+    s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(), entries: [entry, ...byHand] }); window.__forwardedKit.render();
+  }, { tid, eid, next: NEXT, src: o.picture || `${PREFIX}/api/card-thumb.png`, hand: o.hand ? handEntry(eid, o.hand) : null });
+  if (!NEXT) return;
+  if (!(await x.page.evaluate(() => window.__slNext.panel().open))) await x.$('.nx-bar [data-n="changes"]').click();
+  await x.$('.nx-card.folded').first().click(); if (o.seen !== false) await x.$('.nx-card.open .smoke-pic img').waitFor({ state: 'attached', timeout: 3000 });
+};
+// The same card made behind the gate, with E2E_UI=next. The add-on that draws an entry's picture is added before the gate comes (one
+// added after it is not set up); the comment is put in the state after it, as its step does today, as the open card (the gate closes the
+// panel and nothing opens it after: the card is still built, in the panel that is not shown, when the overlay draws). `o`: picture and
+// hand as above, and redesign: an older redesign run's entry, as today's step gives it (the new card draws none of it)
+const pictureAddon = (x) => x.page.evaluate(() => { window.Stardust.use({ name: 'forwarded-picture', setup: () => ({ entry: (t, e) => (e.smokePicture ? `<div class="smoke-pic"><img data-src="${e.smokePicture}" alt=""></div>` : null) }) }); });
+const lateCard = (x, tid, eid, o) => x.page.evaluate(({ tid, eid, o, hand }) => {
+  const s = window.__stardustLive.state, at = new Date().toISOString(); s.comments = true;
+  const entries = [{ id: eid, author: 'stardust', text: 'Late', at, ...(o.redesign ? { redesign: o.redesign } : {}), ...(o.picture ? { smokePicture: o.picture } : {}) }];
+  if (hand) entries.push({ ...hand, at, tuners: hand.tuners.map((tn) => ({ ...tn, from: document.querySelector('img').src })) });
+  s.threads.push({ id: tid, kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries }); s.exp = new Set([tid]); s.open = tid;
+}, { tid, eid, o, hand: o.hand ? handEntry(eid, o.hand) : null });
+// (the two small pictures of the open card: the address each was given, null where none)
+const handPair = (x) => x.page.evaluate(() => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-card.open .nx-answer .nx-pics img')].map((im) => im.getAttribute('src')));
+// (a press on the person: today the button itself; with E2E_UI=next the mark's menu, and its "Try again" where the check failed)
+const whoPress = async (x) => { if (!(await nxBar(x))) { await x.$('.bar .ims').click(); return; } await x.$('.nx-bar [data-n="mark"]').click(); await x.$('.menu').waitFor({ timeout: 3000 }); const again = x.$('.menu [data-a="who"]'); if (await again.count()) await again.click(); };
+const menuOpen = async (x) => { await x.$((await nxBar(x)) ? '.nx-bar [data-n="mark"]' : '.bar .more').click(); };
+const pointOn = async (x) => { const [on, btn] = (await nxBar(x)) ? ['.nx-bar [data-n="point"].on', '.nx-bar [data-n="point"]'] : ['.bar .sel.on', '.bar .sel']; if (!(await x.$(on).count())) await x.$(btn).click(); };
+// (every tool a person could press: today's buttons, or the new toolbar's places but Close)
+const tools = async (x, today) => ((await nxBar(x)) ? ['mark', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions'].map((n) => `.nx-bar [data-n="${n}"]`) : today);
+// the references: today from the toolbar's Save tool; with E2E_UI=next from the ask's attach, "A reference"
+const openReferences = async (x) => { if (NEXT) { await x.$('.nx-ask .nx-at').click(); await x.$('.nx-ask-menu [data-a="ref"]').click(); } else await x.$('.bar .sv').click(); await x.$('.galwrap .gal').waitFor(); };
+// Edit has no door of its own in either interface: this smoke's add-on puts a button in a card's composer. With E2E_UI=next the composer is
+// not drawn (the ask stands in its place), so that same button is pressed where it is, unseen. What the step checks is the gate, not the door.
+const openEdit = (x) => (NEXT ? x.$('.reply .ed').evaluate((b) => b.click()) : x.$('.reply .ed').click());
 const press = async (x, selector) => { const b = await x.$(selector).boundingBox(); if (!b) return; await x.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
 const dropImage = (x) => x.page.evaluate(() => { const img = document.querySelector('img'); const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([1, 2, 3])], 'image.png', { type: 'image/png' })); const prevented = {};
   for (const type of ['dragenter', 'dragover', 'drop']) { const e = new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt }); img.dispatchEvent(e); prevented[type] = e.defaultPrevented; }
@@ -245,11 +311,13 @@ async function step(label, setup, run) {
   if (MATCH && !label.toLowerCase().includes(MATCH.toLowerCase())) return;
   reset(setup); let x;
   let running;
-  try { x = await open(setup?.kind, setup); running = run(x); await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error('step timed out')), 25000))]);
-    if (x.problems.length) fail(`page errors: ${x.problems.join('; ')}`); if (x.away.length) fail(`unexpected requests: ${x.away.join(', ')}`); results.push({ label, ok: true }); }
+  // (a step whose fact cannot be made in the interface it runs on answers "not made: …", with what it showed in its place: it is listed
+  // with ◌ and its sentence, never as a plain pass)
+  try { x = await open(setup?.kind, setup); running = run(x); const said = await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error('step timed out')), 25000))]);
+    if (x.problems.length) fail(`page errors: ${x.problems.join('; ')}`); if (x.away.length) fail(`unexpected requests: ${x.away.join(', ')}`); results.push({ label, ok: true, ...(typeof said === 'string' && said.startsWith('not made: ') ? { note: said } : {}) }); }
   catch (e) { results.push({ label, ok: false, error: String(e.message || e).split('\n')[0] }); if (/step timed out/.test(String(e.message || e))) await x?.ctx.close().catch(() => {}); }
   finally { for (const h of [state.hold, state.bodyHold, state.resourceHold, state.scriptHold]) { h?.arrived?.(); h?.release?.(); h?.finished?.(); } state.hold = null; state.bodyHold = null; state.resourceHold = null; state.scriptHold = null; await running?.catch?.(() => {}); await x?.page.screenshot({ path: path.join(OUT, `${String(++shot).padStart(2, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.png`) }).catch(() => {}); await x?.ctx.close().catch(() => {});
-    const r = results.at(-1); console.log(`${r.ok ? '✓' : '✗'} ${label}${r.error ? `: ${r.error}` : ''}`); }
+    const r = results.at(-1); console.log(`${r.ok ? (r.note ? '◌' : '✓') : '✗'} ${label}${r.error ? `: ${r.error}` : r.note ? `: ${r.note}` : ''}`); }
 }
 
 try {
@@ -262,8 +330,10 @@ try {
     const sent = state.hostReqs.filter((r) => r.headers['x-sl-session']); if (sent.length) fail(`x-sl-session was sent on ${sent.map((r) => r.route).join(', ')}`);
     const io = await x.page.evaluate(() => window.__authIo); if (io.length) fail(`sl:auth was used: ${io.join(', ')}`);
     if (await x.page.evaluate(() => localStorage.getItem('sl:auth')) !== SESSION) fail('sl:auth changed');
-    const person = x.$('.bar .ims'); await person.waitFor({ state: 'visible' }); if (await person.getAttribute('title') !== 'Signed in as Signed-in person') fail(`the person says ${JSON.stringify(await person.getAttribute('title'))}`);
-    await person.click(); const menu = await x.$('.menu').innerText(); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
+    await waitFor(x.page, () => whoShown(x), 'the person'); const person = await who(x); if (person.title !== 'Signed in as Signed-in person') fail(`the person says ${JSON.stringify(person.title)}`);
+    await whoPress(x); const menu = await x.$('.menu').innerText();
+    // (E2E_UI=next: the person is read on the screen too, in the first row behind the mark, where today's title was read)
+    if ((await nxBar(x)) && !/Signed in as Signed-in person/.test(menu)) fail(`the mark's menu does not say who is signed in: ${menu.slice(0, 120)}`); if (/Sign out/i.test(menu)) fail(`the menu offers Sign out: ${menu}`);
     const signIn = await x.$('button').evaluateAll((buttons) => buttons.map((b) => `${b.textContent} ${b.title}`).filter((t) => /\bSign in\b/i.test(t))); if (signIn.length) fail(`the overlay offers its own sign-in: ${signIn.join(' | ')}`);
     if (x.away.length) fail(`the page requested another origin: ${x.away.join(', ')}`);
   });
@@ -272,7 +342,7 @@ try {
     await settle(x); if (!request('auth/me')) fail('mount did not ask auth/me');
     if (state.hostReqs.some((r) => r.headers['x-sl-session'])) fail('mount sent x-sl-session');
     if ((await x.page.evaluate(() => window.__authIo)).length) fail('mount used sl:auth');
-    if (!(await x.$('.bar .ims.on').count())) fail('mount did not show the person');
+    if (!(await whoOn(x))) fail('mount did not show the person');
   });
 
   await step('forwarded mode strips a session header from mount and call headers', { kind: 'mount-headers' }, async (x) => {
@@ -351,7 +421,7 @@ try {
     const stopped = state.hostReqs.length, refused = await x.page.evaluate(() => window.__localRefusals); await x.page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); });
     await turn(x); if (state.hostReqs.length !== stopped) fail(`${state.hostReqs.length - stopped} request(s) reached the host behind the gate`);
     if (await x.page.evaluate(() => window.__localRefusals) !== refused) fail('a page event asked the gated fetch');
-    if (await x.$('.bar').evaluate((b) => !b.closest('[inert]'))) fail('the toolbar is usable behind the gate');
+    if (await x.$(await barOf(x)).evaluate((b) => !b.closest('[inert]'))) fail('the toolbar is usable behind the gate');
   });
 
   await step('a resumed-reply timer 401 raises the gate and stops polling', { kind: 'tag', busy: true, fast: true, fail: { threads: { status: 401, body: { error: 'ended' } } } }, async (x) => {
@@ -380,7 +450,7 @@ try {
     await waitFor(x.page, () => Promise.resolve(state.hostReqs.length > before), 'the passcode answer'); state.fail.board = undefined; const after = state.hostReqs.length;
     await x.page.evaluate(() => window.dispatchEvent(new Event('focus'))); await waitFor(x.page, () => Promise.resolve(state.hostReqs.length > after), 'the board call after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode answer raised the forwarded gate');
-    if (!(await x.$('.bar .ims.on').count())) fail('the person disappeared after the passcode answer');
+    if (!(await whoOn(x))) fail('the person disappeared after the passcode answer');
     if (state.hostReqs.some((r) => r.headers['x-sl-session'])) fail('the passcode case sent x-sl-session');
     if ((await x.page.evaluate(() => window.__authIo)).length) fail('the passcode case used sl:auth');
     state.fail.board = { status: 401, body: { error: 'passcode' } }; const control = await open('plain'); try {
@@ -395,7 +465,7 @@ try {
     const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 8000 }); const text = await gateText(x);
     if (!/The overlay could not start\./.test(text) || !/API maintenance/.test(text) || text.length > 260 || await x.$('.startwrap .sub b').count()) fail(`the start card says ${JSON.stringify(text)}`);
     state.identify = 'ok'; state.me = 'person'; const before = state.hostReqs.length; await again.click(); await waitFor(x.page, () => Promise.resolve(!!request('site/changes', before)), 'startup after Try again');
-    await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the person after Try again');
+    await waitFor(x.page, () => whoOn(x), 'the person after Try again');
     if (await x.$('.startwrap .start, .toastwrap .toast').filter({ visible: true }).count()) fail('the successful retry still shows the old failure');
   });
 
@@ -421,7 +491,7 @@ try {
 
   await step('Try again after a failed Reset does not repeat the direction card', { kind: 'tag', directFlow: true }, async (x) => {
     await settle(x); await x.$('.startwrap [data-kind="stardust"]').waitFor({ timeout: 5000 }); state.identify = 503;
-    await x.$('.bar .more').click(); await x.$('.menu [data-a="reset"]').click(); const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 5000 });
+    await menuOpen(x); await x.$('.menu [data-a="reset"]').click(); const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 5000 });
     state.identify = 'ok'; const before = state.hostReqs.length; await x.page.evaluate(() => { window.__stardustLive.state.site = null; }); await again.click();
     await waitFor(x.page, () => x.page.evaluate(() => Array.isArray(window.__stardustLive.state.site)), 'the retried Reset start in the page');
     if (await x.$('.startwrap [data-kind="stardust"]').count()) fail('Try again repeated the direction card after Reset');
@@ -432,48 +502,49 @@ try {
   await step('a stale auth me answer after Try again cannot replace the retry answer', { kind: 'tag', identify: 503, me: [404, 'person'], hold: retryStale }, async (x) => {
     await retryStale.here; const again = x.$('.startwrap [data-again]'); await again.waitFor({ timeout: 8000 }); state.identify = 'ok'; const before = state.hostReqs.length; await again.click();
     await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).filter((r) => r.route === 'auth/me').length === 1), 'the retry auth/me');
-    await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the retry 404 to hide the person');
+    await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the retry 404 to hide the person');
     retryStale.release(); await retryStale.done; await waitFor(x.page, () => Promise.resolve(!!request('site/changes', before)), 'the retried start'); await turn(x);
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the stale auth/me answer restored the person');
+    if (await whoShown(x)) fail('the stale auth/me answer restored the person');
   });
 
   await step('auth me 503 alone lets startup run and leaves the person unknown', { kind: 'tag', me: 503 }, async (x) => {
     await settle(x); if (!request('identify')) fail('identify was not asked independently');
     if (await x.$('.startwrap [data-again]').count()) fail('auth/me alone showed the start card');
-    const person = x.$('.bar .ims'); const title = await person.getAttribute('title'); if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
-    if (!/identity unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 4000 }).catch(() => ''))) fail('the auth/me failure toast was not shown');
-    state.me = 'person'; const before = state.hostReqs.length; await person.click(); await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).some((r) => r.route === 'auth/me')), 'the person retry');
-    await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the signed-in person');
+    const title = (await who(x)).title; if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
+    // (E2E_UI=next: the failure is the standing state `who` on the toolbar's line, the server's own sentence its tooltip; it ends when the check answers)
+    if (NEXT) { await waitFor(x.page, () => x.page.evaluate(() => window.__slNext.setup()?.key === 'who'), 'the standing state who'); const s = await x.page.evaluate(() => window.__slNext.setup()); if (s.words !== '⚠ Could not check who is signed in' || !/identity unavailable/i.test(s.tip) || s.button !== 'Try again') fail(`the standing state says ${JSON.stringify(s)}`); }
+    else if (!/identity unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 4000 }).catch(() => ''))) fail('the auth/me failure toast was not shown');
+    state.me = 'person'; const before = state.hostReqs.length; await whoPress(x); await waitFor(x.page, () => Promise.resolve(state.hostReqs.slice(before).some((r) => r.route === 'auth/me')), 'the person retry');
+    await waitFor(x.page, () => whoOn(x), 'the signed-in person');
+    if (NEXT && await x.page.evaluate(() => !!window.__slNext.setup())) fail('the standing state who stayed after the check answered');
   });
 
   await step('auth me network failure lets startup run and leaves the person unknown', { kind: 'tag', me: 'network' }, async (x) => {
     await settle(x); if (!request('identify')) fail('identify was not asked beside the failed auth/me');
     if (await x.$('.startwrap [data-again]').count() || /Your sign-in has ended/i.test(await gateText(x))) fail('auth/me network failure stopped the overlay');
-    const person = x.$('.bar .ims'); const title = await person.getAttribute('title'); if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
+    const title = (await who(x)).title; if (!/could not be checked/i.test(title || '')) fail(`the person says ${JSON.stringify(title)}`);
   });
 
   const knownCheck = holding('auth/me', 2);
   await step('a known person stays shown while a later auth check is pending', { kind: 'addon', me: ['person', 'person'], hold: knownCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_known_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_known_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await knownCheck.here; const person = x.$('.bar .ims'); if (!(await person.count()) || !(await person.evaluate((b) => b.classList.contains('on'))) || !/Signed in as/.test(await person.getAttribute('title') || '')) fail(`the pending check changed the known person to ${JSON.stringify(await person.getAttribute('title'))}`);
+    await settle(x); await pictureCard(x, 't_known_check', 'e_known_check');
+    await knownCheck.here; const person = await who(x); if (!person.on || !/Signed in as/.test(person.title)) fail(`the pending check changed the known person to ${JSON.stringify(person.title)}`);
     knownCheck.release(); await knownCheck.done; await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'the later person answer');
   });
 
   const hiddenCheck = holding('auth/me', 2);
   await step('a person hidden by auth me 404 stays hidden through a later failed check', { kind: 'addon', me: [404, 503], hold: hiddenCheck, assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the first 404 did not hide the person');
-    await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_hidden_check', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_hidden_check', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await hiddenCheck.here; if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the pending check showed the hidden person');
-    hiddenCheck.release(); await hiddenCheck.done; await turn(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the failed check showed the hidden person');
+    await settle(x); if (await whoShown(x)) fail('the first 404 did not hide the person');
+    await pictureCard(x, 't_hidden_check', 'e_hidden_check');
+    await hiddenCheck.here; if (await whoShown(x)) fail('the pending check showed the hidden person');
+    hiddenCheck.release(); await hiddenCheck.done; await turn(x); if (await whoShown(x)) fail('the failed check showed the hidden person');
   });
 
   const identifyHold = holding('identify');
   await step('auth me 404 clears an earlier check failure before identify finishes', { kind: 'tag', me: [503, 404], hold: identifyHold }, async (x) => {
-    await identifyHold.here; await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then(Boolean), 'the failed person check');
-    await x.$('.bar .ims').click(); await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the later 404');
-    identifyHold.release(); await identifyHold.done; await settle(x); if (await x.$('.toastwrap .toast').count()) fail('the earlier auth/me failure was shown after the 404');
+    await identifyHold.here; await waitFor(x.page, () => whoShown(x), 'the failed person check');
+    await whoPress(x); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the later 404');
+    identifyHold.release(); await identifyHold.done; await settle(x); if (NEXT ? await x.page.evaluate(() => !!window.__slNext.setup()) : await x.$('.toastwrap .toast').count()) fail('the earlier auth/me failure was shown after the 404');
   });
 
   await step('without forwarded mode the existing page session is still used', { kind: 'plain' }, async (x) => {
@@ -543,9 +614,10 @@ try {
   });
 
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
-    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill(`Try ${word}`); await input.press('Enter');
-      await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
-      if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
+    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill(`Try ${word}`); await input.press('Enter');
+      await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); // (E2E_UI=next: what a request says back is said in its card, where it stays: the failure is read there)
+      if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
+      if (!(await whoOn(x))) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
   });
 
@@ -555,7 +627,7 @@ try {
 
   const replyHold = holding('reply');
   await step('a reply stream body held across the gate changes neither its thread nor the page', { kind: 'tag', bodyHold: replyHold, replyResult: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
     const before = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
     await focusFail(x); await gate(x); replyHold.release(); await turn(x);
     const after = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
@@ -564,28 +636,31 @@ try {
 
   const lateReplyHeaders = holding('reply'); const lateReplyBody = holding('reply');
   await step('a reply whose headers arrive after the gate closes its open server connection', { kind: 'tag', hold: lateReplyHeaders, bodyHold: lateReplyBody }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
+    await settle(x); const input = await askInput(x); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
     await focusFail(x); await gate(x); lateReplyHeaders.release(); await lateReplyBody.here;
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the reply connection to close after late headers', 1200); lateReplyBody.release();
   });
 
   const partialReplyBody = holding('reply');
   await step('a reply being read when the gate comes closes its open server connection', { kind: 'tag', bodyHold: partialReplyBody, bodyFirst: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
+    await settle(x); const input = await askInput(x); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
     await x.$('.card').filter({ hasText: 'first' }).waitFor({ timeout: 5000 });
     await focusFail(x); await gate(x);
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the partly read reply connection to close', 1200); partialReplyBody.release();
   });
 
   await step('the gate closes Ask, toast and tour, disables shortcuts and hides the person', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$('.xaskbar').waitFor({ timeout: 3000 });
-    await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$('.tour').waitFor({ timeout: 3000 });
+    // (E2E_UI=next: the tour never starts there. The first-time card stands in its place, started as a start would once its wait is over,
+    // before the cursor goes to the ask: it does not come while the cursor is in a field of Stardust's)
+    await settle(x); if (NEXT) { await x.page.evaluate(() => window.__slNext.first.show()); await x.$('.nx-first').waitFor({ timeout: 3000 }); }
+    await x.page.keyboard.press('Meta+K'); await x.$(ASK).waitFor({ timeout: 3000 });
+    await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$(NEXT ? '.nx-first' : '.tour').waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x);
-    if (await x.$('.xaskbar, .xchip, .toastwrap .toast, .tour').filter({ visible: true }).count()) fail('an outside layer stayed visible');
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person stayed visible');
+    if (await x.$(`${ASK}, ${ASK_AT_PART}, .xchip, .toastwrap .toast, .tour, .nx-first`).filter({ visible: true }).count()) fail('an outside layer stayed visible');
+    if (await whoShown(x)) fail('the person stayed visible');
     for (const key of ['Meta+K', 'Control+K']) await x.page.keyboard.press(key);
-    if (await x.$('.xaskbar').count()) fail('a shortcut opened Ask behind the gate');
-    for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
+    if (await x.$(ASK).count()) fail('a shortcut opened Ask behind the gate');
+    for (const tool of await tools(x, ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims'])) await press(x, tool);
     await gate(x);
   });
 
@@ -599,8 +674,8 @@ try {
   });
 
   await step('an open Ask card closes when the gate comes', { kind: 'tag' }, async (x) => {
-    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$('.xchip').waitFor({ timeout: 3000 });
-    await focusFail(x); await gate(x); if (await x.$('.xchip').filter({ visible: true }).count()) fail('the Ask card stayed open');
+    await settle(x); await pointOn(x); await x.page.click('h1'); await x.$(ASK_AT_PART).waitFor({ timeout: 3000 });
+    await focusFail(x); await gate(x); if (await x.$(`${ASK_AT_PART}, .xchip`).filter({ visible: true }).count()) fail('the Ask card stayed open');
   });
 
   await step('file and reference drops behind the gate are not intercepted or highlighted', { kind: 'addon' }, async (x) => {
@@ -678,17 +753,21 @@ try {
   });
 
   await step('a card rendered behind the gate does not assign an API thumbnail', { kind: 'addon' }, async (x) => {
-    await settle(x); await focusFail(x); await gate(x); const before = state.resources.length;
+    // (E2E_UI=next: the card's pictures are the one an add-on's entry draws and the two of a picture replaced by hand, lateCard above:
+    // both of the API's addresses, neither asked for nor given to its picture behind the gate)
+    await settle(x); if (NEXT) await pictureAddon(x); await focusFail(x); await gate(x); const before = state.resources.length;
+    if (NEXT) await lateCard(x, 't_late', 'e_late', { picture: `${PREFIX}/api/card-thumb.png`, hand: `${PREFIX}/api/card-thumb-hand.png` }); else
     await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_late', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_late', author: 'stardust', text: 'Late', at: new Date().toISOString(), redesign: { name: 'Late', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); });
-    await x.$('.card img').waitFor({ state: 'attached', timeout: 3000 }); await turn(x); if (state.resources.slice(before).some((u) => /card-thumb/.test(u))) fail('the late card requested its API thumbnail');
-    const src = await x.$('.card img[data-src], .card img').first().getAttribute('src').catch(() => null); if (src) fail(`the late card assigned ${src}`);
+    await x.$(NEXT ? PICTURE : '.card img').waitFor({ state: 'attached', timeout: 3000 }); await turn(x); if (state.resources.slice(before).some((u) => /card-thumb/.test(u))) fail(`the late card requested its API thumbnail${NEXT ? `: ${state.resources.slice(before).filter((u) => /card-thumb/.test(u)).join(', ')}` : ''}`);
+    const src = await x.$(NEXT ? PICTURE : '.card img[data-src], .card img').first().getAttribute('src').catch(() => null); if (src) fail(`the late card assigned ${src}`);
+    if (NEXT) { const pair = await handPair(x); if (pair.length !== 2) fail(`the late card drew ${pair.length} of the 2 pictures of a picture replaced by hand`); if (pair[1]) fail(`the late card assigned ${pair[1]} to the picture replaced by hand`); }
   });
 
   const staleMe = holding('auth/me');
   await step('an auth me response completing after the gate cannot restore the person', { kind: 'tag', hold: staleMe }, async (x) => {
     await staleMe.here; await settle(x); await focusFail(x); await gate(x); staleMe.release(); await staleMe.done; await turn(x);
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the stale auth/me response restored the person');
+    if (await whoShown(x)) fail('the stale auth/me response restored the person');
     await gate(x);
   });
 
@@ -772,7 +851,7 @@ try {
   });
 
   await step('auth me 404 hides the person without a toast', { kind: 'tag', me: 404 }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible for auth/me 404');
+    await settle(x); if (await whoShown(x)) fail('the person is visible for auth/me 404');
     if (await x.$('.toastwrap .toast').count()) fail('auth/me 404 showed a toast');
   });
 
@@ -782,22 +861,23 @@ try {
   });
 
   await step('while auth me is pending the person says the sign-in is being checked', { kind: 'tag', hold: holding('auth/me') }, async (x) => {
-    const h = state.hold; await h.here; await settle(x); const person = x.$('.bar .ims'); await person.waitFor({ state: 'visible' });
-    const title = await person.getAttribute('title'); if (!/checking/i.test(title || '') || /could not/i.test(title || '')) fail(`the pending person says ${JSON.stringify(title)}`);
-    h.release(); await h.done; await waitFor(x.page, () => x.$('.bar .ims.on').count().then(Boolean), 'the person after auth/me');
+    const h = state.hold; await h.here; await settle(x); await waitFor(x.page, () => whoShown(x), 'the person while auth/me is pending');
+    const title = (await who(x)).title; if (!/checking/i.test(title || '') || /could not/i.test(title || '')) fail(`the pending person says ${JSON.stringify(title)}`);
+    h.release(); await h.done; await waitFor(x.page, () => whoOn(x), 'the person after auth/me');
   });
 
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
-    await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible after auth/me 404');
-    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Try'); await input.press('Enter');
-    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
-    if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the later 503 showed the person hidden by auth/me 404');
+    await settle(x); if (await whoShown(x)) fail('the person is visible after auth/me 404');
+    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; const input = await askInput(x); await input.fill('Try'); await input.press('Enter');
+    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503');
+    // (E2E_UI=next: what a request says back is said in its card, as in "later 503s toast each time …" above)
+    if (!/later unavailable/i.test(await x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
+    if (await whoShown(x)) fail('the later 503 showed the person hidden by auth/me 404');
   });
 
   await step('an API image auth probe 404 hides the person', { kind: 'addon', me: ['person', 404], assetFail: { [`${PREFIX}/api/card-thumb.png`]: 503 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image404', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image404', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the failed image'); await waitFor(x.page, () => x.$('.bar .ims').filter({ visible: true }).count().then((n) => !n), 'the person to hide after auth/me 404');
+    await settle(x); await pictureCard(x, 't_image404', 'e_image404');
+    await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the failed image'); await waitFor(x.page, () => whoShown(x).then((shown) => !shown), 'the person to hide after auth/me 404');
   });
 
   await step('kit bridge answers at once that forwarded mode has no bridge', { kind: 'addon' }, async (x) => {
@@ -820,20 +900,21 @@ try {
   });
 
   await step('a core reply stream non-passcode 401 raises the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'ended' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the refused core reply'); await gate(x);
   });
 
   await step('a passcode reply stream toasts without raising the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'passcode' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
-    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$('.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
-    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$('.xaskbar textarea'); await next.fill('Try again'); await next.press('Enter');
+    await settle(x); const input = await askInput(x); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    // (E2E_UI=next: what a request says back is said in its card, as in "later 503s toast each time …" above: the passcode's words are read there)
+    await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$(NEXT ? '.nx-card.open .nx-fail' : '.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
+    state.fail.reply = undefined; const after = state.hostReqs.length; const next = await askInput(x); await next.fill('Try again'); await next.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', after)), 'the reply after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode reply raised the gate');
   });
 
   await step('a gate raised while hidden is shown and toggle hides and shows it', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .x').click(); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('the overlay did not close');
+    await settle(x); await x.$((await nxBar(x)) ? '.nx-bar [data-n="close"]' : '.bar .x').click(); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('the overlay did not close');
     await focusFail(x); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== true) fail('the gate did not show the hidden overlay'); await gate(x);
     await x.page.evaluate(() => window.__stardustLive.toggle()); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== false) fail('toggle did not hide the gate');
     await x.page.evaluate(() => window.__stardustLive.toggle()); if (await x.page.evaluate(() => window.__stardustLive.state.visible) !== true) fail('toggle did not show the gate'); await gate(x);
@@ -849,13 +930,20 @@ try {
   });
 
   await step('the gate closes tools and menus', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .sel').click(); await x.$('.bar .cmt').click(); await x.$('.bar .more').click(); await x.$('.menu').waitFor();
+    await settle(x); const nx = await nxBar(x);
+    // (today: Select, Comments and the menu; with E2E_UI=next: pointing, the panel behind "Changes", and the mark's menu)
+    if (nx) { await pointOn(x); await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-panel.open').waitFor(); await menuOpen(x); } else { await x.$('.bar .sel').click(); await x.$('.bar .cmt').click(); await x.$('.bar .more').click(); } await x.$('.menu').waitFor();
     await focusFail(x); await gate(x); const stateAfter = await x.page.evaluate(() => ({ select: window.__stardustLive.state.select, comments: window.__stardustLive.state.comments, menu: window.__stardustLive.state.menu }));
     if (stateAfter.select || stateAfter.comments || stateAfter.menu || await x.$('.menu').count()) fail(`tools stayed open: ${JSON.stringify(stateAfter)}`);
+    if (nx && !(await x.$('.nx-bar').evaluate((b) => b.inert))) fail('the new toolbar is not inert behind the gate');
+    // (the panel stands where Comments stood: it is closed, "Changes" is no longer lit, and the toolbar's line says nothing of a
+    // way of clicking that cannot be used)
+    if (nx) { const after = await x.page.evaluate(() => ({ panel: window.__slNext.panel().open, lit: window.__slNext.bar().lit, words: window.__slNext.bar().words }));
+      if (after.panel || after.lit.includes('changes') || after.words) fail(`behind the gate the panel and the toolbar are ${JSON.stringify(after)}`); }
   });
 
   await step('the gate closes the gallery and Save state', { kind: 'tag' }, async (x) => {
-    await settle(x); await x.$('.bar .sv').click(); await x.$('.galwrap .gal').waitFor(); await x.page.evaluate(() => { window.__stardustLive.state.save = true; });
+    await settle(x); await openReferences(x); await x.page.evaluate(() => { window.__stardustLive.state.save = true; });
     await focusFail(x); await gate(x); const stateAfter = await x.page.evaluate(() => ({ save: window.__stardustLive.state.save, gal: !!window.__stardustLive.state.gal }));
     if (stateAfter.save || stateAfter.gal || await x.$('.galwrap .gal').count()) fail(`gallery or Save stayed open: ${JSON.stringify(stateAfter)}`);
   });
@@ -918,9 +1006,14 @@ try {
       const t = { id: 't_edit', kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries: [{ id: 'e_edit', author: 'stardust', text: 'Editable', at, proposal,
         tuners: [{ label: 'Size', selector: 'h1', property: 'font-size', unit: 'px', min: 10, max: 80, step: 1, value: 20, from: 20 }] }] };
       s.threads.push(t); s.comments = true; s.open = t.id; s.exp.add(t.id); window.__forwardedKit?.applyPatch?.(proposal); window.__stardustLive.applyPatch(proposal); window.__forwardedKit?.render?.(); });
+    // (E2E_UI=next: the slider is a row of the part's card, in the panel, which the toolbar's Changes opens; the gesture is a step of
+    // the page's one line of undo, read where the comment's own count is read today)
+    if (NEXT) { await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-panel.open .nx-card.open').waitFor(); }
     const tuner = x.$('.tnf input.ein').first(); await tuner.waitFor(); await tuner.fill('24'); await tuner.press('Enter');
-    if ((await x.page.evaluate(() => window.__slTuners('t_edit').undo)) < 1) fail('the tuner has no undo state before the gate');
-    await x.$('.reply .ed').click(); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
+    if ((await x.page.evaluate((next) => (next ? window.__slNext.line().steps.filter((s) => s.kind === 'hand' && s.tid === 't_edit').length : window.__slTuners('t_edit').undo), NEXT)) < 1) fail('the tuner has no undo state before the gate');
+    // (Edit is today's interface's: with E2E_UI=next it is never opened, and the double click types the words in place on the page)
+    if (!NEXT) await openEdit(x);
+    await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
     await focusFail(x); await gate(x); const before = await x.page.evaluate(() => document.querySelector('main').outerHTML);
     for (const key of ['x', 'Enter', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp']) await x.page.keyboard.press(key);
     const after = await x.page.evaluate(() => ({ html: document.querySelector('main').outerHTML, editable: document.querySelectorAll('[contenteditable]').length, edit: !!window.__stardustLive.state.edit, undo: window.__slTuners('t_edit').undo }));
@@ -959,7 +1052,7 @@ try {
 
   await step('Reset this page stops after its call raises the gate', { kind: 'addon', fail: { reset: { status: 401, body: { error: 'ended' } } } }, async (x) => {
     await settle(x); await x.page.evaluate(() => { window.__addonReset = 0; const patch = { id: 'p_reset', ops: [{ op: 'attr', target: 'h1', set: { 'data-reset-proof': 'kept' } }] }; window.__forwardedKit.applyPatch(patch); window.__resetChoice = `sl:view:forwarded-smoke:${window.__forwardedKit.space}`; localStorage.setItem(window.__resetChoice, 'v_kept'); });
-    await x.$('.bar .more').click(); await x.$('.menu [data-a="reset"]').click(); await gate(x); await turn(x);
+    await menuOpen(x); await x.$('.menu [data-a="reset"]').click(); await gate(x); await turn(x);
     const after = await x.page.evaluate(() => ({ attr: document.querySelector('h1').getAttribute('data-reset-proof'), hook: window.__addonReset, choice: localStorage.getItem(window.__resetChoice) }));
     if (after.attr !== 'kept' || after.hook || after.choice !== 'v_kept') fail(`reset continued behind the gate: ${JSON.stringify(after)}`);
   });
@@ -967,14 +1060,18 @@ try {
   await step('Resolve stops after an add-on keep while the gate comes', { kind: 'addon' }, async (x) => {
     await settle(x); await x.page.evaluate(() => { window.__keepPromise = new Promise((resolve) => { window.__releaseKeep = resolve; }); const s = window.__stardustLive.state, at = new Date().toISOString();
       s.comments = true; s.threads.push({ id: 't_resolve', kind: 'designer', selector: 'h1', label: 'Title', createdAt: at, entries: [{ id: 'e_resolve', author: 'designer', text: 'Resolve me', at }] }); window.__forwardedKit.render(); });
-    await x.$('.card .res').click(); await waitFor(x.page, () => x.page.evaluate(() => window.__keepStarted === 1), 'the add-on keep'); await focusFail(x); await gate(x);
+    // (E2E_UI=next: Resolve is "Done with this", behind the small "more" at the head of the comment's card, in the panel)
+    if (NEXT) { await x.$('.nx-bar [data-n="changes"]').click(); await x.$('.nx-card.folded').first().click(); await x.$('.nx-card.open [data-nx="more"]').click(); await x.$('.nx-card.open .nx-menu [data-nx="done"]').click(); } else await x.$('.card .res').click();
+    await waitFor(x.page, () => x.page.evaluate(() => window.__keepStarted === 1), 'the add-on keep'); await focusFail(x); await gate(x);
     const refused = await x.page.evaluate(() => window.__localRefusals); await x.page.evaluate(() => window.__releaseKeep()); await turn(x);
     if (await x.page.evaluate(() => window.__localRefusals) !== refused) fail('Resolve called the gated API after add-on keep');
   });
 
   await step('after the gate every person action sends no request to any address', { kind: 'addon' }, async (x) => {
     await settle(x); await focusFail(x); await gate(x); const before = x.requests.length;
-    for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .svm', '.bar .op', '.bar .opm', '.bar .rdz', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
+    for (const tool of await tools(x, ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .svm', '.bar .op', '.bar .opm', '.bar .rdz', '.bar .views', '.bar .more', '.bar .ims'])) await press(x, tool);
+    // (the one ask of the new interface is not on screen behind the gate: there is nothing of it to press, and ⌘K below finds no ask)
+    if (await x.$('.nx-ask').count()) fail('the ask is on screen behind the gate');
     for (const key of ['Meta+K', 'Control+K', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp', 'ArrowDown']) await x.page.keyboard.press(key);
     await dropImage(x); await dropRef(x, 'r_aftergate1'); await x.page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')); window.__stardustLive.toggle(); window.__stardustLive.toggle(); });
     await x.page.mouse.click(80, 80);
@@ -991,7 +1088,11 @@ try {
 
   const detectHold = resourceHolding('admin.hlx.page');
   await step('libDetect stops after its held configuration request when the gate comes', { kind: 'library', preview: true, admin: true, resourceHold: detectHold, libraryRows: [{ name: 'Hero', path: '/library' }] }, async (x) => {
-    await detectHold.here; await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
+    // (The start asks for the board just before libDetect asks for the configuration. That call has to be answered before the board is
+    // made to fail: caught on its way to the API it is the one refused, the gate comes from it, the focus below then asks for nothing, and
+    // the wait for a board call after it never ends. Which of the two came first was a matter of a few milliseconds.)
+    await detectHold.here; await waitFor(x.page, () => Promise.resolve(state.hostReqs.some((r) => r.route === 'board' && r.answered)), "the start's own board call");
+    await focusFail(x); await gate(x); const before = state.resources.length; detectHold.release(); await detectHold.done; await turn(x);
     if (state.resources.slice(before).some((u) => /sidekick\/library\.json/.test(u))) fail(`libDetect continued to ${state.resources.slice(before).join(', ')}`);
   });
 
@@ -1034,16 +1135,25 @@ try {
   });
 
   await step('forwarded images keep their own API address and make no blob URL', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    const image = x.$('.card img').first(); await waitFor(x.page, () => image.count().then(Boolean), 'the card image'); await waitFor(x.page, () => image.getAttribute('src').then(Boolean), 'the card image address');
-    const got = await x.page.evaluate(() => ({ src: document.getElementById('stardust-host').shadowRoot.querySelector('.card img')?.src, blobs: window.__objectUrls }));
+    // (E2E_UI=next: the card's picture is the one an add-on's entry draws in the open card, pictureCard above: the same address, read
+    // there. The card also holds a picture replaced by hand, whose second small picture has an address of the API's: it keeps that
+    // address too, and makes no blob URL. The API refuses that one (503), to see that its failure is followed by the check of who is
+    // signed in, as the failure of any picture of the API's is)
+    const handPicture = `${PREFIX}/api/card-thumb-hand.png`; if (NEXT) state.assetFail[handPicture] = 503; const asked = () => state.hostReqs.filter((r) => r.route === 'auth/me').length;
+    await settle(x); const before = asked(); await pictureCard(x, 't_image', 'e_image', NEXT ? { hand: handPicture } : {});
+    const image = x.$(PICTURE).first(); await waitFor(x.page, () => image.count().then(Boolean), 'the card image'); await waitFor(x.page, () => image.getAttribute('src').then(Boolean), 'the card image address');
+    const got = await x.page.evaluate((picture) => ({ src: document.getElementById('stardust-host').shadowRoot.querySelector(picture)?.src, blobs: window.__objectUrls }), PICTURE);
     if (!got.src?.endsWith(`${PREFIX}/api/card-thumb.png`) || got.src.startsWith('blob:') || got.blobs) fail(`forwarded image ${JSON.stringify(got)}`);
+    if (NEXT) { await waitFor(x.page, () => handPair(x).then((pair) => pair.length === 2 && !!pair[1]), 'the address of the picture replaced by hand'); const pair = await handPair(x);
+      if (pair[1] !== handPicture || await x.page.evaluate(() => window.__objectUrls)) fail(`forwarded picture replaced by hand ${JSON.stringify(pair)}`);
+      await waitFor(x.page, () => Promise.resolve(state.resources.some((u) => u.includes('card-thumb-hand'))), 'the request for the picture replaced by hand'); await waitFor(x.page, () => Promise.resolve(asked() === before + 1), 'auth/me after the refused picture replaced by hand');
+      if (/Your sign-in has ended/i.test(await gateText(x))) fail('a 503 on the picture replaced by hand raised the gate'); }
   });
 
   await step('an API image 401 asks auth me once and raises the gate', { kind: 'addon', me: ['person', 401], assetFail: { [`${PREFIX}/api/card-thumb.png`]: 401 } }, async (x) => {
-    await settle(x); await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_image401', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
-      entries: [{ id: 'e_image401', author: 'stardust', text: 'Image', at: new Date().toISOString(), redesign: { name: 'Image', thumbnail: '/api/card-thumb.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
+    // (E2E_UI=next: the refused picture is the one an add-on's entry draws in the open card, pictureCard above. The gate its refusal
+    // brings closes the panel, so the picture is not looked for in the card: the request for it is read, as today)
+    await settle(x); await pictureCard(x, 't_image401', 'e_image401', { seen: false });
     await waitFor(x.page, () => Promise.resolve(state.resources.some((u) => /card-thumb/.test(u))), 'the refused image'); await waitFor(x.page, () => Promise.resolve(state.hostReqs.filter((r) => r.route === 'auth/me').length === 2), 'auth/me after the refused image'); await waitFor(x.page, () => gateText(x).then((t) => /Your sign-in has ended/i.test(t)), 'the image gate'); await gate(x);
     const asks = state.hostReqs.filter((r) => r.route === 'auth/me').length; if (asks !== 2) fail(`the failed image caused ${asks - 1} auth/me checks`);
   });
@@ -1102,9 +1212,10 @@ try {
   });
 
   await step('an image of another origin is assigned directly, not fetched by the overlay', { kind: 'addon', allowAway: ['https://images.example.test/'] }, async (x) => {
-    await settle(x); const before = state.hostReqs.filter((r) => r.route === 'auth/me').length; await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_external', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
+    // (E2E_UI=next: the picture of another origin is the one an add-on's entry draws in the open card, pictureCard above, with that address)
+    await settle(x); const before = state.hostReqs.filter((r) => r.route === 'auth/me').length; if (NEXT) await pictureCard(x, 't_external', 'e_external', { picture: 'https://images.example.test/picture.png' }); else await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_external', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_external', author: 'stardust', text: 'External', at: new Date().toISOString(), redesign: { name: 'External', thumbnail: 'https://images.example.test/picture.png', draftUrl: location.href } }] }); window.__forwardedKit.render(); });
-    const image = x.$('.card img').first(); await waitFor(x.page, () => image.count().then(Boolean), 'the external image'); await waitFor(x.page, () => image.getAttribute('src').then((src) => src?.startsWith('https://images.example.test/')), 'the external image address'); await turn(x);
+    const image = x.$(PICTURE).first(); await waitFor(x.page, () => image.count().then(Boolean), 'the external image'); await waitFor(x.page, () => image.getAttribute('src').then((src) => src?.startsWith('https://images.example.test/')), 'the external image address'); await turn(x);
     const fetched = await x.page.evaluate(() => window.__windowFetches.filter((u) => u.startsWith('https://images.example.test/'))); if (fetched.length) fail(`the overlay fetched the other origin: ${fetched.join(', ')}`);
     if (state.hostReqs.filter((r) => r.route === 'auth/me').length !== before) fail('the other-origin image asked auth/me');
   });
@@ -1116,6 +1227,19 @@ try {
   });
 
   await step('an overlay-built bare-origin image outside api is not requested after the gate', { kind: 'origin' }, async (x) => {
+    // E2E_UI=next: not made. The address this step is about is one the overlay builds for an older redesign run's thumbnail, outside
+    // /api/ of an API at the bare origin; the new card draws no older redesign run (docs/NEXT.md, "The card and the panel"), so the new
+    // interface builds no such address in a card. What is shown in its place, with the same entry in the open card behind the gate: no
+    // picture of the overlay's names that address and nothing asks for it; and the pictures the new card does draw (an add-on's entry's
+    // and a picture replaced by hand, both under /api/ of the bare origin) are neither asked for nor given their address
+    if (NEXT) { await settle(x); await pictureAddon(x); await focusFail(x); await gate(x); const before = state.resources.length;
+      await lateCard(x, 't_late_origin', 'e_late_origin', { redesign: { name: 'Late', thumbnail: '/cases/one/late.png', draftUrl: x.page.url() }, picture: '/api/card-thumb-late.png', hand: '/api/card-thumb-hand.png' });
+      await x.page.evaluate(() => { window.__stardustLive.toggle(); window.__stardustLive.toggle(); }); await x.$(PICTURE).waitFor({ state: 'attached', timeout: 3000 }); await turn(x);
+      const drawn = await x.page.evaluate(() => { const root = document.getElementById('stardust-host').shadowRoot; return { late: [...root.querySelectorAll('img')].filter((im) => /\/cases\/one\/late\.png/.test(`${im.dataset.src || ''} ${im.getAttribute('src') || ''}`)).length, card: root.querySelectorAll('.nx-card.open').length, entry: root.querySelector('.nx-card.open .smoke-pic img')?.getAttribute('src') || null }; });
+      if (drawn.card !== 1) fail(`${drawn.card} open cards behind the gate`); if (drawn.late) fail('the new card drew the older redesign run\'s thumbnail');
+      const asked = state.resources.slice(before).filter((u) => /\/cases\/one\/late\.png|card-thumb/.test(u)); if (asked.length) fail(`pictures were requested after the gate: ${asked.join(', ')}`);
+      const pair = await handPair(x); if (drawn.entry || pair.length !== 2 || pair[1]) fail(`the late card assigned ${JSON.stringify({ entry: drawn.entry, hand: pair })}`);
+      return 'not made: the new card draws no older redesign run, so the overlay builds no thumbnail address outside /api/ in a card. Shown in its place: that address is on no picture and is not requested, and the new card\'s own pictures of the API are neither requested nor assigned after the gate'; }
     await settle(x); await focusFail(x); await gate(x); const before = state.resources.length;
     await x.page.evaluate(() => { const s = window.__stardustLive.state; s.comments = true; s.threads.push({ id: 't_late_origin', kind: 'designer', selector: 'h1', label: 'Title', createdAt: new Date().toISOString(),
       entries: [{ id: 'e_late_origin', author: 'stardust', text: 'Late', at: new Date().toISOString(), redesign: { name: 'Late', thumbnail: '/cases/one/late.png', draftUrl: location.href } }] });
@@ -1237,6 +1361,7 @@ try {
 }
 
 console.log('\nOverlay forwarded mode\n');
-for (const result of results) console.log(`  ${result.ok ? '✓' : '✗'} ${result.label}${result.error ? `\n      ${result.error}` : ''}`);
-const failed = results.filter((r) => !r.ok); console.log(`\n${failed.length ? `${failed.length} of ${results.length} steps failed` : `All ${results.length} steps passed`}. Screenshots: ${path.relative(process.cwd(), OUT)}/`);
+for (const result of results) console.log(`  ${result.ok ? (result.note ? '◌' : '✓') : '✗'} ${result.label}${result.error ? `\n      ${result.error}` : result.note ? `\n      ${result.note}` : ''}`);
+const failed = results.filter((r) => !r.ok); const notMade = results.filter((r) => r.note);
+console.log(`\n${failed.length ? `${failed.length} of ${results.length} steps failed` : `All ${results.length} steps passed`}${notMade.length ? ` (${notMade.length} of ${results.length} not made in this interface: ◌)` : ''}. Screenshots: ${path.relative(process.cwd(), OUT)}/`);
 process.exit(failed.length ? 1 : 0);

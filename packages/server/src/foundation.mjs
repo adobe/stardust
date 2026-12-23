@@ -46,6 +46,10 @@ export function contrastOf(fg, bg) { const a = rgbOf(fg), b = rgbOf(bg); if (!a 
 const count = (xs) => { const m = new Map(); for (const x of xs) m.set(x, (m.get(x) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
 const px = (v) => { const m = /^(-?\d*\.?\d+)(px|rem|em)$/.exec(String(v).trim()); return m ? Number(m[1]) * (m[2] === 'px' ? 1 : 16) : NaN; };
 const short = (p) => String(p || '').split('.').pop().replace(/^--/, '');
+const weightOf = (v) => ({ normal: 400, bold: 700 }[String(v).toLowerCase()] || Number(v) || 0);
+// the widths a media query names ("@media (width >= 900px) | @media (max-width: 600px)" → ['900px', '600px']; a range names both its ends)
+const widthsOf = (media) => { const m = String(media || '').toLowerCase(); const n = '(\\d*\\.?\\d+(?:px|em|rem))';
+  return [...m.matchAll(new RegExp(`(?:min-|max-)?width\\s*(?::|[<>]=?)\\s*${n}`, 'g')), ...m.matchAll(new RegExp(`${n}\\s*[<>]=?\\s*width`, 'g'))].map((x) => x[1]); };
 
 export function foundationOf({ pack = null, texts = {}, site = null, inv = [] } = {}) {
   const tokens = (pack?.tokens || []).filter((t) => t && t.css); const vars = { ...(site?.vars || {}) }; for (const t of tokens) if (t.value !== '' && !(t.css in vars)) vars[t.css] = t.value;
@@ -66,6 +70,20 @@ export function foundationOf({ pack = null, texts = {}, site = null, inv = [] } 
   fill('sizes', lit('type', /^font-size$/), 'dimension', 9, (v) => LENGTH.test(v)); out.sizes.sort((a, b) => (px(b.value) || 0) - (px(a.value) || 0));
   fill('radii', lit('radius'), 'dimension', 6, (v) => LENGTH.test(v) && v !== '0'); fill('spacing', lit('space', /^(padding|margin)(-(top|bottom|block))?$/, /section/i), 'dimension', 6, (v) => v !== '0' && !/auto/.test(v));
   fill('shadows', lit('shadow', /^box-shadow$/), 'shadow', 4, (v) => kindOfValue(v) === 'shadow'); fill('borders', lit('border', /^border(-(top|bottom|left|right))?$/), 'border', 4, (v) => kindOfValue(v) === 'border');
+  // Five more groups, read from what the stylesheets write and from nowhere else (the new interface's foundations: NEXT.md, step 9): the
+  // weights, line heights and letter spacing of type, the gaps, and the widths at which the site's CSS changes. Each [{ name: '', value,
+  // kind, from: 'css', uses }], the 8 most used, every value of a plain shape (a number, a length). uses: how many declarations write
+  // that value; for a breakpoint, how many of the design declarations read here sit under that width. They stand beside the nine groups,
+  // not among them: `counts` is as it was (today's card draws `counts.drawn` items and says `counts.fromCss`).
+  const more = (list, kind, ok) => list.filter(([v]) => ok(v)).slice(0, 8).map(([value, uses]) => ({ name: '', value, kind, from: 'css', uses }));
+  // (a weight by its number: "bold" and 700 are one weight, "normal" and 400 another)
+  const weights = more(count(inv.filter((e) => e.group === 'type' && e.prop === 'font-weight' && !e.token && /^([1-9]00|normal|bold)$/i.test(e.value)).map((e) => String(weightOf(e.value)))), 'fontWeight', () => true).sort((a, b) => Number(a.value) - Number(b.value));
+  const lineHeights = more(lit('type', /^line-height$/), 'number', (v) => /^\d*\.?\d+(px|rem|em|%)?$/i.test(v) && Number.parseFloat(v) > 0);
+  const letterSpacing = more(lit('type', /^letter-spacing$/), 'dimension', (v) => /^-?\d*\.?\d+(px|rem|em)$/i.test(v) && Number.parseFloat(v) !== 0);
+  const gaps = more(lit('space', /^(gap|row-gap|column-gap)$/), 'dimension', (v) => /^\d*\.?\d+(px|rem|em|%)( \d*\.?\d+(px|rem|em|%))?$/i.test(v) && /[1-9]/.test(v));
+  const breakpoints = more(count(inv.flatMap((e) => [...new Set(widthsOf(e.media))])), 'dimension', () => true).sort((a, b) => (px(a.value) || 0) - (px(b.value) || 0));
+  // the site's shared button and its kinds, as its CSS reading has them (site-css.mjs): { selector, kinds } or null
+  const buttons = site?.button?.selector ? { selector: String(site.button.selector).slice(0, 60), kinds: (Array.isArray(site.button.kinds) ? site.button.kinds : []).filter((k) => /^[a-z][\w-]{0,40}$/i.test(k || '')).slice(0, 8) } : null;
   // the roles colours play: what a token says of itself, else what the site's CSS does with them (the body's colour and ground, a link's
   // colour, the button's ground)
   const roles = {}; const named = (css) => out.colours.find((c) => c.css === css) || null; for (const c of out.colours) if (c.role && !roles[c.role]) roles[c.role] = { value: c.value, name: c.name, css: c.css, from: c.from };
@@ -86,4 +104,5 @@ export function foundationOf({ pack = null, texts = {}, site = null, inv = [] } 
   for (const c of contrast) if (!c.ok) broken.push(`The ${c.pair} reads at ${c.ratio}:1, under 4.5:1`);
   const all = Object.values(out).flat(); const cap = (xs, n) => xs.slice(0, n);
   return { colours: cap(out.colours, 48), families: cap(out.families, 12), sizes: cap(out.sizes, 14), radii: cap(out.radii, 10), spacing: cap(out.spacing, 14), measures: cap(out.measures, 12), shadows: cap(out.shadows, 8), borders: cap(out.borders, 8), others: cap(out.others, 12),
+    weights, lineHeights, letterSpacing, gaps, breakpoints, buttons,
     roles, contrast, missing, broken: [...new Set(broken)].slice(0, 20), counts: { tokens: tokens.length, drawn: all.length, fromTokens: all.filter((x) => x.from === 'tokens').length, fromCss: all.filter((x) => x.from === 'css').length, untyped, missing: missing.length, broken: new Set(broken).size } }; }

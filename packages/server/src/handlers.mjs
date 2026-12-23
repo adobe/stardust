@@ -17,42 +17,46 @@
 //            the modules whose features are on, and the overlay loads them
 import { pageFor, profilesOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
-import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, suggestFor } from './llm.mjs';
-import { id as mkId, words, pct, suggestions } from './text.mjs';
+import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, quickTuners, quickDefaults, QUICK_NONE, tunerList, suggestFor } from './llm.mjs';
+import { id as mkId, words, pct, suggestions, sentences } from './text.mjs';
 import { fixRun, fixList, issuesAsFindings, fixIntent, FIX_SOURCE } from './fix.mjs';
 import { table as modelTable, params, modelFor } from './models.mjs';
 import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
-import { route as whoAnswers, optelAgent } from './agents.mjs';
+import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
 import { recordOf, recordWords, briefText, recallText, fold, asRecord } from './records.mjs';
-import { traitsOfLines, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
+import { traitsOfLines, traitsOfChange, traitsOfCss, signalsOf, tendencies, tasteView, tasteLines, answerOf, keyOk as tasteKeyOk } from './taste.mjs';
 import { prefScope } from './prefs.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, designBrief, remediesText, whoOf, requestName } from './designer.mjs';
-import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
-import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf } from './define.mjs';
+import { readInput, decide, WHERE, toolsOf, foundPart, whichPart, POINT_SAYS } from './intake.mjs';
+import { moveOf, moveSays, MAX_MOVES } from './moves.mjs';
+import { opportunitiesOf, decideOf, opportunityId, actionsOf, sourcesOf, splitOf, runsOf, siteFindingsId, siteActionsOf, siteSplitOf, siteRunsOf, blockActionsOf, blockSplitOf, blockRunsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
-import { pageIndexOf } from './place.mjs';
+import { pageIndexOf, partsOf, partOf } from './place.mjs';
+import { locatePart } from './part.mjs';
+import { answerPacks, answerFor, plainWords } from './answer.mjs';
+import { guideSections, guideSection } from './guide.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, windowDays } from './block-evidence.mjs';
 import * as optelClient from './vendor/optel-client.js';
 import { replaySnippet } from './site-write.mjs';
 import { measuresRoute, measureSet } from './outcomes.mjs';
-import { rolesOf, EVIDENCE_SYSTEM, evidenceFindings, picksOf } from './attachments.mjs';
+import { rolesOf, EVIDENCE_SYSTEM, SITE_EVIDENCE, evidenceFindings, picksOf } from './attachments.mjs';
 import { scopeOps } from './scope.mjs';
 import { branchOf as siteBranchOf, versionOf as siteVersionOf, versionOfBefore as siteVersionBefore, variantsFolder, versionPlaceOk, drawnMetaOf } from './site-write.mjs';
-import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf } from './draft.mjs';
-import { pageTypesOf } from './pagetypes.mjs';
+import { DRAFT_ID, newDraft, draftMeta, changeDraft, restoreDraft, draftCss, draftCounts, draftStore, SYSTEM_ASK, askContent, askAnswerOf, designName } from './draft.mjs';
+import { pageTypesOf, MAX_TYPE_PAGES } from './pagetypes.mjs';
 import { coverageOf, cellOf } from './coverage.mjs';
 import { designFiles, designBody, designPrompt, exampleFile } from './push.mjs';
 import { MIGRATE_SYSTEM, migrateContent, migrationOf, migrationChecks, migrationMeta, PAGE_PATH as MIG_PATH } from './migrate.mjs';
-import { parsePack, designOf, designFor, designNote, designEvent, sourceFiles, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
+import { parsePack, designOf, designFor, designNote, designEvent, sourceFiles, sourceTexts, sourceFor, contractText, uploadOf, uploadKey, shapesOf, partRolesOf, roleFindings, blockSystemText, browserKey, keepBrowserRead } from './design.mjs';
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { cleanHtml, cleanCss, cleanOps, browserChecked, timed, codeFindings } from './change-checks.mjs';
@@ -66,14 +70,14 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, directionArgs, sampleOf, BLOCK_NAME } from './block.mjs';
-import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
+import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers, SITE_CSS_V } from './site-css.mjs';
 import { inventoryOf, readSiteSheets } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
 import { siteBlockList, consideredOf, pageDocOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { materialOf, checkLinks, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
-import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage } from './usage.mjs';
+import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, splitIndex, indexKey, indexRows, sitePages, findPages, closeIndex } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
@@ -97,8 +101,9 @@ export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Ui
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
-// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split)
-const UNREADY = ['gallery', 'split'];
+// tools not ready yet: off unless the server turns them on (SL_ON=gallery,split). 'next' is the interface being built behind a switch
+// (docs/NEXT.md): off unless the server turns it on (SL_ON=next), so a server that sets nothing keeps it off
+const UNREADY = ['gallery', 'split', 'next'];
 
 const now = () => new Date().toISOString();
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
@@ -140,6 +145,60 @@ async function keepRecord(ctx, page, url, rec) { const mem = memoryFor(ctx); con
 // this person's records on the page's site (every action, the comments too), newest first
 async function siteRecords(ctx, page, url) { const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const pages = site ? (await mem.sitePages(site).catch(() => [])).map((p) => p.pid) : [];
   return mem.records({ site, pages: [...new Set([...pages, page.id])] }).catch((e) => { console.error('[records]', e?.message || e); return []; }); }
+// What is not saved yet, for a site (the new interface's "In progress"). It stores nothing and reads what exists: the pages of the site this
+// person worked on (the memory's, the last 40; without the memory's database the open page only, said as partial), each page's threads,
+// versions and variant sets in the space they were made in, the site's list of changes with the records' statuses, the design system's
+// drafts with their pushes and migrated pages. "Saved" is Stardust's own save, whatever the destination. A run still going is in neither
+// list: it is the agent's work. Other people's work is not read. { unsaved: [{ kind, on, page, title, at, thread? }], saved: [the 12 most
+// recent, each with where], partial? }; kind: change | variant | page | look | block | system | migrated; on: the board's node id
+async function siteProgress(ctx, page, url) { const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx); const partial = !ctx.db; const own = ctx.space || '';
+  const known = !partial && site ? await mem.sitePages(site).catch(() => []) : []; const seen = new Set();
+  const pages = [{ pid: page.id, url, name: known.find((p) => p.pid === page.id && p.name)?.name || page.name, space: own }, ...known.map((p) => ({ ...p, space: p.space ?? own }))].filter((p) => p.pid && !seen.has(`${p.pid}|${p.space}`) && seen.add(`${p.pid}|${p.space}`)).slice(0, 41);
+  const read = await Promise.all(pages.map(async (p) => { const at = { ...ctx, space: p.space }; const list = (x) => x.then((v) => (Array.isArray(v) ? v : [])).catch(() => []);
+    const [threads, views, sets] = await Promise.all([list(loadThreads(at, p.pid)), list(loadViews(at, p.pid)), list(ctx.store.get(varKey(at, p.pid)))]); return { p, threads, views, sets }; }));
+  // (a run is going while its mark is younger than ten minutes, as the overlay reads busy: a mark left by a run that died hides nothing after)
+  const fresh = (at) => Date.now() - Date.parse(at) < 10 * 60e3; const going = (t) => !!t && ((!!t.busy && fresh(t.busy.at)) || (!!t.engine && !t.engine.done && fresh(t.engine.at)));
+  const unsaved = []; const saved = []; const names = new Map(pages.map((p) => [p.pid, clip(p.name, 120)])); const inVersion = new Map(); // (a change's id: the time of the newest version that holds it, on any page read)
+  for (const { p, threads, views, sets } of read) { const pg = { path: pathOf(p.url) || '/', name: clip(p.name, 120) }; const far = p.space !== own ? { elsewhere: true } : {}; const on = `page:${pg.path.toLowerCase()}`;
+    // a change on a page (Stardust's, a tuning, by hand): not saved while it is on, not replaced, and in no version; a saved version is one row
+    const kept = new Set(views.filter((v) => v.kind === 'version').flatMap((v) => (v.patches || []).map((x) => x.id)));
+    for (const t of threads) { if (t.variants || t.newPage) continue;
+      for (const e of t.entries || []) { const pr = e.proposal; if (!pr || pr.shown === false || pr.replacedBy || kept.has(pr.id) || e.node || pr.block || pr.reach?.look || (pr.reach?.level === 'block' && pr.reach.block)) continue; // (a look, a block, a block's revision: the site's list, below)
+        unsaved.push({ kind: 'change', on, page: pg, title: clip(t.title || t.label || 'A change', 80), ...(t.label ? { part: clip(t.label, 80) } : {}), at: e.updatedAt || e.at, thread: t.id, id: pr.id, ...far }); } }
+    for (const v of views) if (v.kind === 'version') { saved.push({ kind: 'change', on, page: pg, title: clip(v.name || 'A version', 80), at: v.at, where: 'a version', version: v.id, ids: (v.patches || []).map((x) => x.id).slice(0, 60), ...far });
+      for (const x of v.patches || []) if (String(v.at) >= String(inVersion.get(x.id) || '')) inVersion.set(x.id, v.at); }
+    // a variant, a changed page: a draft until it is written (a changed page is saved as a version of the page)
+    for (const set of sets) { if (going(threads.find((t) => t.id === set.threadId))) continue; const changed = set.output === 'changed-page';
+      for (const v of set.variants || []) { const row = { kind: 'variant', on: `variant:${v.path}`, page: pg, title: clip(v.name || v.title || v.slug, 80), ...(changed ? { changed: true } : {}), ...(set.threadId ? { thread: set.threadId } : {}), ...far };
+        if (v.draft) unsaved.push({ ...row, at: set.at }); else if (v.url) saved.push({ ...row, at: v.savedAt || set.at, where: changed && set.version ? 'a version' : 'the site' }); } }
+    // a new page: its page as made last, not written yet
+    for (const t of threads) { if (!t.newPage || going(t)) continue; const np = newPageIn(threads, t.id); if (!np) continue; const n = np.e.newPage; const path = String(n.path || t.newPage.path || '');
+      const row = { kind: 'page', on: np.e.node || `page:${path.toLowerCase()}`, page: pg, title: clip(n.title || path, 80), thread: t.id, ...far };
+      if (n.written) saved.push({ ...row, at: n.written.at, where: n.written.branch ? 'a branch' : 'the site' }); else unsaved.push({ ...row, at: np.e.at }); } }
+  // a look, a block, a block's revision made on a board: an item of the site's list that is on, saved when the records say so since it was made
+  // (views/save and block/written record a board's looks and blocks). A change at a block's reach asked in a comment on a page has no node and
+  // no record of its save: it is saved when a version holds its id, as any change of a page. Each row names its change (id).
+  const spaces = [...new Set(pages.map((p) => p.space))]; const made = new Map();
+  for (const c of (await Promise.all(spaces.map((sp0) => siteChanges({ ...ctx, space: sp0 }, url).then((l) => l.map((c) => ({ ...c, far: sp0 !== own }))).catch(() => [])))).flat()) { if (!c || c.shown === false) continue; const b = typeof c.block === 'string' ? c.block : c.block?.name;
+    const on = nodeId(c.node) || (c.look?.class && b ? `look:${b}:${c.look.class}` : c.level === 'block' && b ? `block:${b}` : null); if (!on || !/^(look|block):/.test(on)) continue;
+    const was = made.get(on); if (!was || String(c.at) >= String(was.at)) made.set(on, c); }
+  if (made.size) { const now = new Map(fold(await siteRecords(ctx, page, url)).filter((c) => c.on).map((c) => [c.on, c]));
+    for (const [on, c] of made) { const st = now.get(on); if (st?.status === 'discarded') continue; const look = on.startsWith('look:');
+      const row = { kind: look ? 'look' : 'block', on, page: { path: pathOf(c.pageUrl) || '/', name: names.get(c.page) || '' }, title: clip(look ? c.look?.class || on.split(':')[2] : c.block?.title || on.slice(6), 80), ...(c.threadId ? { thread: c.threadId } : {}), ...(c.proposalId ? { id: c.proposalId } : {}), ...(c.far ? { elsewhere: true } : {}) };
+      if (st?.status === 'saved' && String(st.at) >= String(c.at)) saved.push({ ...row, at: st.at, where: /^kept in the version/.test(st.reason || '') ? 'a version' : 'a branch' });
+      else if (!look && !c.node && inVersion.has(c.proposalId)) saved.push({ ...row, at: inVersion.get(c.proposalId), where: 'a version' }); else unsaved.push({ ...row, at: c.at }); } }
+  // the design system's drafts this person changed last: not saved while the draft is ahead of its last push, or has none; its migrated
+  // pages: a draft until approved (a review state kept in the draft, which travels with the next push)
+  const e = edsOf(url);
+  if (e) { try { const key = ctx.siteKey ? ctx.siteKey(`${e.org}/${e.site}`) : `${e.org}/${e.site}`; const drafts = draftStore(ctx); const who = ctx.user?.name || ctx.user?.email || ''; const mine = (x) => !who || !x?.by || x.by === who;
+      const own24 = ((await drafts.list(key)) || []).filter(mine).slice(-24); const readOf = await Promise.all(own24.map((d) => Promise.all([drafts.pushes(key, d.id), drafts.pagesMeta(key, d.id)]))); // (all at once; a migrated page never whole)
+      for (const [i, d] of own24.entries()) { const [pushes, migrated] = readOf[i]; const last = (pushes || [])[0] || null; const on = `system:${d.id}`;
+        if (!last || d.version > (Number(last.version) || 0)) unsaved.push({ kind: 'system', on, title: clip(d.name, 80), at: d.at });
+        if (last) saved.push({ kind: 'system', on, title: clip(d.name, 80), at: last.at, where: 'a branch' });
+        for (const m of (migrated || []).filter((x) => x?.path && mine(x))) { const row = { kind: 'migrated', on: `mpage:${String(m.path).toLowerCase()}`, page: { path: m.path, name: '' }, title: clip(m.path, 80), draft: d.id };
+          if (m.status === 'approved') saved.push({ ...row, at: m.at, where: 'the draft' }); else unsaved.push({ ...row, at: m.at }); } } } catch (er) { console.error('[progress]', er?.message || er); } }
+  const newest = (x, y) => String(y.at || '').localeCompare(String(x.at || ''));
+  return { unsaved: unsaved.sort(newest).slice(0, 200), saved: saved.sort(newest).slice(0, 12), ...(partial ? { partial: 'no memory' } : {}) }; }
 // ---------- the site's memory (sitememory.mjs) ----------
 // Whether this person may change the site's memory now: GitHub's answer for the site's repository, as this server last asked it (with the
 // token the extension sent on memory/site/access), within its time. { has, repo, why, at }
@@ -231,6 +290,12 @@ const blockReadNote = (kept) => (kept?.at ? (kept.window?.says || '') : kept?.tr
 const blockAt = (site, block) => ({ pid: `block:${site}:${block}`, pages: `blockpages:${site}:${block}` });
 // the outputs a page's run makes (DESIGNER.md, Outputs): variants of the page, or a changed page
 const OUTPUTS = ['variants', 'changed-page'];
+// several runs started by one press (the new interface: what "Do these" starts is told as one card): the overlay makes the group's id and
+// sends it with each run; kept on the run's thread as sent, { id, n, says }: an id of 40 characters at most, how many runs the group
+// has, and what this run is of it in a sentence. Anything else is no group. Today's interface sends none and reads none.
+export const runGroup = (g) => { if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(g.id)) return null;
+  const n = Number.isInteger(g.n) && g.n >= 1 ? Math.min(g.n, 24) : null; const says = typeof g.says === 'string' ? g.says.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  return { id: g.id, ...(n ? { n } : {}), ...(says ? { says } : {}) }; };
 // (what a draft is called in a record: its name, the request's words for a changed page, its plan's for a variant; a draft made before it
 // had one, its page's title. For a group only when the draft is: the request's to say, designer.mjs whoOf)
 const variantChange = (v) => ({ on: `variant:${v.path}`, what: `${v.name || v.title || v.slug}${v.audience ? `, for ${v.audience}` : ''}`, why: v.intent || '', kind: 'page' });
@@ -302,9 +367,38 @@ const locks = new Map();
 const locked = (key, fn) => { const run = (locks.get(key) || Promise.resolve()).then(fn, fn); locks.set(key, run.catch(() => {})); return run; };
 // runs: where the list of open runs is kept (default the store; a Worker's Durable Object passes its own storage, strongly consistent, since
 // a stale read of KV right after a restart could drop runs from the list and leave them unsettled)
+// The parts of a say (what a design-system request did, kept with its version: draft.mjs), each clipped and, where a card draws it, plain.
+// text: the request as typed (300 characters, one line: the person's own words, not cleaned of markup); on: what the ask was at, an item of
+// the foundations ({ group, name, path?, css? }), a design ({ design: true }) or nothing; said: what was written, in applyChange's words
+export const sayText = (t) => clip(String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(), 300);
+export function sayOn(raw) { if (!raw || typeof raw !== 'object') return null; if (raw.design === true) return { design: true };
+  const group = plainWords(String(raw.group ?? ''), 40); const name = plainWords(String(raw.name ?? ''), 80); if (!group && !name) return null;
+  const path = plainWords(String(raw.path ?? ''), 120); const css = plainWords(String(raw.css ?? ''), 80); return { group, name, ...(path ? { path } : {}), ...(css ? { css } : {}) }; }
+const saidLines = (said) => (Array.isArray(said) ? said : []).slice(0, 20).map((w) => plainWords(String(w ?? ''), 200)).filter(Boolean);
+const sayOf = (n, d) => (Number.isInteger(n) && n > 0 ? n : d);
+const countsOf = (c) => (c && typeof c === 'object' ? Object.fromEntries(['shown', 'cut', 'overridden', 'byToken', 'left', 'files'].filter((k) => Number.isFinite(Number(c[k]))).map((k) => [k, Number(c[k])])) : {});
+// How far a change reached, as the board counted it on its frames (the overlay's: { types: [page types' names], blocks: [names],
+// notDrawn }), checked here: the names clipped, and two things said by the server alone (a number of pages or a whole the board sends
+// is never read). pages: the pages of the page types reached, each once, as the server's own page types have them; a name that is no
+// page type here counts none. whole: only then may a card say pages. True only when the site's map holds every page of the site by
+// the server's own read (usage.mjs sitePages), at least one type was sent and every one sent is a page type here, none of them holds
+// the cap of pages a type lists (its count is then cut), and every page counted is a page the map holds (a type from the draft's
+// context.json lists what the file names).
+async function sayReach(ctx, e, d, raw) { if (!raw || typeof raw !== 'object') return null; const names = (xs, n, len) => [...new Set((Array.isArray(xs) ? xs : []).map((x) => plainWords(String(x ?? ''), len)).filter(Boolean))].slice(0, n);
+  const types = names(raw.types, 12, 60); const blocks = names(raw.blocks, 40, 60).filter((b) => /^[a-z0-9-]{1,60}$/.test(b)); const int = (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? Math.min(Number(v), 100000) : 0);
+  const site = `${e.org}/${e.site}`; const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]);
+  let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const known = pageTypesOf({ context, site: rec }).types.filter((t) => types.includes(plainWords(t.name, 60)));
+  const pages = new Set(known.flatMap((t) => t.pages)); const map = sitePages(rec, idx); const held = new Set(map.rows.filter((r) => r.read).map((r) => r.path));
+  const whole = map.whole && types.length > 0 && known.length === types.length && known.every((t) => t.pages.length < MAX_TYPE_PAGES) && [...pages].every((p) => held.has(p));
+  return { types, blocks, notDrawn: int(raw.notDrawn), pages: pages.size, whole }; }
+// a suggested action of the site (define.mjs siteActionsOf) as the intent kept for it, chosen or declined: the action's own id, its words
+// (says), the reach of its side, where it applies, the findings it rests on (rests: the ones still kept)
+const siteIntentOf = (a, sn, rests, status) => intentOf({ id: a.id, says: a.says, reach: a.side === 'system' ? 'design system' : a.side, where: { site: sn, ...(a.where.block ? { block: a.where.block } : {}), ...(a.where.page ? { page: a.where.page } : {}), ...(a.where.part ? { part: a.where.part } : {}) }, rests, source: rests.length ? 'proposed' : 'stated', status });
+// a site's name for what is kept for it as a whole (its findings: define.mjs siteFindingsId): <org>/<site> on Edge Delivery, else its host
+const siteNameOf = (url) => { const e = edsOf(url || ''); if (e) return `${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 // how a page's site writes its blocks (usage.mjs), read when first asked and kept a day
-async function siteRecord(store, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
-  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get }).catch(() => null)) || null; }
+async function siteRecord(store, url, get = globalThis.fetch, { nav = false } = {}) { const e = edsOf(url || ''); if (!e) return null; let u; try { u = new URL(url); } catch { return null; }
+  return (await siteUsage({ store }, `${e.org}/${e.site}`, u.origin, u.pathname, { fetch: get, nav }).catch(() => null)) || null; }
 async function usageForUrl(store, url, get = globalThis.fetch) { return (await siteRecord(store, url, get))?.usage || null; }
 // a page of the site as authored, its sections numbered (variant.mjs): kept ten minutes, for the run that reads it again and again
 const SECTIONS = new Map();
@@ -331,11 +425,27 @@ export const relayMeter = { asked: 0, answered: 0, refused: 0, timedOut: 0, wait
 // The site's own CSS (site-css.mjs): its custom properties, its button, its fonts. Read from the site once and kept ten minutes where it was
 // read (an Edge Delivery site only: the server reads no other host's files for this); where the server cannot read it (a site behind a
 // login), what the creator's browser saw on the page's root (seen: "--name: value" lines) stands in. null: nothing of it is known.
-const SITE_CSS = new Map();
-export async function siteCssFor(url, get = globalThis.fetch, seen = '') { let origin; try { origin = new URL(url).origin; } catch { return null; }
-  const had = SITE_CSS.get(origin); let site = had && Date.now() - had.at < (had.site ? 600e3 : 60e3) ? had.site : undefined;
-  if (site === undefined) { site = edsOf(url) ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
-    SITE_CSS.set(origin, { at: Date.now(), site }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value); }
+// keep ({ store?, again? }), sent by the views that open on it (design/foundation with keep: true, the new interface: NEXT.md, step 9's
+// spike). store: what was read is also kept a day in that store (sitecss:<org/site>@<ref>, with its end), and a reading up to a day old is
+// given to this caller: from memory, else from the store, so a server instance that has not read the site yet answers from there. Only
+// this caller: a reading in memory keeps the time the site was read, never the time it was loaded, so every caller with no keep (a run, a
+// new block, an answer, today's Design system window) reads what is ten minutes old at most, as it always did, and touches no store.
+// again: read from the site whatever is kept, once a minute for a site at most (a reading under a minute old stands).
+const SITE_CSS = new Map(); const KEPT_DAY = 86400e3; const AGAIN_FLOOR = 60e3;
+const keptSiteKey = (kind, e) => `${kind}:${e.org}/${e.site}@${e.ref}`;
+// whether a reading (read at `at`) stands for a caller: ten minutes, one minute where nothing could be read; a day for a caller that asked
+// for the day; under a minute for one that asked to read again
+const readingStands = (h, some, keep, day) => !!h && Number.isFinite(h.at) && Date.now() - h.at < (keep?.again ? AGAIN_FLOOR : !some ? 60e3 : day ? KEPT_DAY : 600e3);
+const keepReading = (st, key, at, value) => Promise.resolve(st.put(key, { at: new Date(at).toISOString(), ...value }, { ttl: KEPT_DAY / 1000 })).catch(() => {});
+export async function siteCssFor(url, get = globalThis.fetch, seen = '', keep = null) { let origin; try { origin = new URL(url).origin; } catch { return null; }
+  const e = edsOf(url); const st = keep?.store && e ? keep.store : null; const key = st ? keptSiteKey('sitecss', e) : null; const stands = (h) => readingStands(h, !!h?.site, keep, !!st);
+  let had = SITE_CSS.get(origin) || null;
+  if (!stands(had) && st) { const k = await Promise.resolve(st.get(key)).catch(() => null); const h = k?.site?.v === SITE_CSS_V ? { at: Date.parse(k.at), site: k.site, kept: true } : null; if (stands(h)) { had = h; SITE_CSS.set(origin, h); } }
+  let site;
+  if (stands(had)) { site = had.site; if (site && st && !had.kept) { had.kept = true; await keepReading(st, key, had.at, { site }); } }
+  else { site = e ? await readSiteCss(get, url).catch(() => null) : null; if (site) { const { files, ...kept } = site; site = kept; }
+    const at = Date.now(); SITE_CSS.set(origin, { at, site, ...(site && st ? { kept: true } : {}) }); if (SITE_CSS.size > 200) SITE_CSS.delete(SITE_CSS.keys().next().value);
+    if (site && st) await keepReading(st, key, at, { site }); }
   return site || siteFromVars(seen); }
 // what a run on a new block says first when the site's design system was not read (F38): what could not be read and why, what the block is
 // made on instead, and how to give the design system. '' when it was read.
@@ -354,10 +464,26 @@ export function designUnreadBrief(ds, site) { if (!ds || ds.state === 'read') re
 // What the site's stylesheets write for its design (design-inventory.mjs): the shared ones and each block's own, read from the site (an Edge
 // Delivery site only) and kept ten minutes where they were read. [] when none could be read (a site behind a login: the request then
 // changes the draft alone, and says so).
+// keep ({ day?: true, again? }): as siteCssFor's. day: what was read is also kept a day in ctx.store (siteinv:<org/site>@<ref>, with its
+// end) and a reading up to a day old is given to this caller only. A request that changes a draft passes none: it reads what the
+// stylesheets write within the last ten minutes, since its overrides name exact rules of the site. again: once a minute for a site at most.
 const SITE_INV = new Map();
-export async function siteInventory(ctx, url, get = globalThis.fetch) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const had = SITE_INV.get(origin); if (had && Date.now() - had.at < (had.inv.length ? 600e3 : 60e3)) return had.inv;
+export async function siteInventory(ctx, url, get = globalThis.fetch, keep = null) { const e = edsOf(url || ''); if (!e) return []; const origin = new URL(url).origin; const st = keep?.day && ctx.store ? ctx.store : null; const key = st ? keptSiteKey('siteinv', e) : null;
+  const stands = (h) => readingStands(h, !!h?.inv.length, keep, !!st); let had = SITE_INV.get(origin) || null;
+  if (!stands(had) && st) { const k = await Promise.resolve(st.get(key)).catch(() => null); const h = Array.isArray(k?.inv) && k.inv.length ? { at: Date.parse(k.at), inv: k.inv, kept: true } : null; if (stands(h)) { had = h; SITE_INV.set(origin, h); } }
+  if (stands(had)) { if (st && had.inv.length && !had.kept) { had.kept = true; await keepReading(st, key, had.at, { inv: had.inv }); } return had.inv; }
   const rec = await siteRecord(ctx.store, url, get).catch(() => null); const blocks = [...new Set(['header', 'footer', ...Object.keys(rec?.usage || {}), ...Object.keys(rec?.where || {})])]; // (the header and the footer are blocks of every page, though no page's content names them)
-  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); SITE_INV.set(origin, { at: Date.now(), inv }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value); return inv; }
+  const inv = inventoryOf(await readSiteSheets(get, origin, blocks).catch(() => [])); const at = Date.now(); SITE_INV.set(origin, { at, inv, ...(st && inv.length ? { kept: true } : {}) }); if (SITE_INV.size > 50) SITE_INV.delete(SITE_INV.keys().next().value);
+  if (st && inv.length) await keepReading(st, key, at, { inv }); return inv; }
+// A move as an entry of a thread (moves.mjs): { id, author: 'stardust', text, at, move, callId? }, or why there is none ({ error }, said to the
+// model). allowed: the overlay said it runs moves. A card must be one of this page's; three moves at most since the person's last words.
+export function moveEntry(t, threads, raw, { allowed = false, callId = null } = {}) {
+  if (!allowed) return { error: 'Moves are not available here.' };
+  const move = moveOf(raw); if (!move) return { error: 'That is not one of the moves: nothing was shown.' };
+  if (move.move === 'card' && !(threads || []).some((x) => x.id === move.thread)) return { error: 'There is no card with that id on this page: nothing was shown.' };
+  const since = t.entries.findLastIndex((e) => e.author === 'designer'); if (t.entries.slice(since + 1).filter((e) => e.move).length >= MAX_MOVES) return { error: 'Three moves a request at most: go on without it.' };
+  return { entry: { id: mkId('e'), author: 'stardust', text: moveSays(move, raw && typeof raw === 'object' ? raw.note : ''), at: now(), move, ...(callId ? { callId } : {}) } };
+}
 export function engineHost(store, env = {}, { runs = store, fetch: get = globalThis.fetch, relayMs = 20000, db = env?.SL_MEMORY?.prepare ? env.SL_MEMORY : null } = {}) {
   // (what a run writes of a site behind a login is kept for its time, as a request's is: retention.mjs)
   // (and the person's own when the request that started it was in a personal reach: doc.memory.me, site-access.mjs)
@@ -404,7 +530,12 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
   const sections = async (doc, path) => { const secs = await sectionsFor(doc, path); return secs ? `The sections of ${path} (copy one whole with {"page": "${path}", "section": n}):\n${sectionsText(secs, { max: 3000 })}` : `Nothing could be read at ${path}.`; };
   const made = (doc, kind, args, callId) => locked(`${doc.space}|${doc.pageId}|${doc.threadId}`, async () => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId) === callId); if (dup) return { text: `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId ?? (e.move ? e.callId : null)) === callId); if (dup) return { text: dup.move ? 'Already shown. Go on.' : `Already made: ${dup.text}` };
+    // a move (moves.mjs): Stardust works its own interface in view. Only where the overlay said it runs moves (the reply's body, kept on the
+    // run's document), only a move of the closed list, three at most since the person's last words. It is an entry of the thread, which
+    // reaches the overlay as a result and stays as the record of what Stardust did in view; a refusal writes nothing
+    if (kind === 'move') { const said = moveEntry(t, threads, args, { allowed: doc.moves === true, callId }); if (said.error) return { text: said.error };
+      t.entries.push(said.entry); await saveThreads(ctx, doc.pageId, threads); wrote(doc, said.entry, t); return { text: 'Shown. Go on.' }; }
     // the variants it is about to write, all at once (the page canvas sets a frame for each)
     if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id })), n: doc.n || null }); if (pl.error) return { text: pl.error };
       // (who a variant is for is the request's to say, designer.mjs whoOf: for everyone, no group; a group the request names, that group)
@@ -557,8 +688,11 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
-    const e = { id: mkId('e'), author: 'stardust', text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, kind === 'page' ? 30 : 45), at: now(),
-      proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    // (the reply in parts: a page's change keeps its note to 20 words in whole sentences, with the count it ran to; a change on a page and a
+    // block placed on it carry what was done in a few words, when the model said it)
+    const nt = noteOf(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, { kind: kind === 'page' ? 'page' : 'made' }); const did = kind === 'page' || kind === 'place' ? didOf(args.did) : '';
+    const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(),
+      proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}), ...(did ? { did } : {}), ...(nt.over ? { over: nt.over } : {}) };
     // lineage (elements.mjs): each made element names itself (node) and the element it was made from (from): the node selected on the board
     // when it was asked, else the block of a look, else the page a handed-over block was asked from (a new block made on its own board has none);
     // a block keeps the lineage it was first made with through its revisions, and a look of it its own
@@ -630,7 +764,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A canvas request on the engine: the thread's conversation goes on with what this request knows; the run's tool calls stream as lines, each
 // look or change as soon as its tool writes it into the thread, the closing answer when the run settles (which happens with or without
 // anyone listening: engineSettle, kept alive by waitUntil), then the tuners of the last change.
-const TOOL_LABEL = { make_direction: 'Making a direction of the block', recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block' };
+const TOOL_LABEL = { make_direction: 'Making a direction of the block', recall: 'Remembering earlier work', read_block: 'Reading the block', read_contract: "Reading the block's contract", read_design: 'Reading the design system', make_look: 'Making a look', change: 'Making the change', make_block: 'Making the block', read_site: "Reading the site's content", add_block: 'Placing the block', new_block: 'Handing over to a new block\'s canvas', make_page: 'Writing the page', make_variant: 'Writing a variant', plan: 'Planning it', plan_look: 'Planning a look', plan_variants: 'Planning the variants', find_content: 'Finding the site\'s content for it', read_sections: 'Reading another page of the site', read_block_examples: 'Reading how the site writes a block', move: 'Showing it' };
 // page replies on the engine (phase 2b): every Stardust reply off a canvas, except those that infuse references or attachments and the
 // repair round (still the one call); off with SL_ENGINE=off or SL_ENGINE_PAGE=off
 const pageOnEngine = (ctx, { refs, repair, canvas }) => !!ctx.engine && !refs.length && !repair && !canvas && ctx.env?.SL_ENGINE !== 'off' && ctx.env?.SL_ENGINE_PAGE !== 'off';
@@ -770,9 +904,11 @@ async function variantsData(ctx, page, url, body) { const src = await sourceOf(c
   return { stream: (async function* () { const order = (Array.isArray(body.blocks) ? body.blocks : []).filter((b) => typeof b === 'string' && /^[a-z0-9-]{1,60}$/.test(b)).slice(0, 60); const index = pageIndexOf(body.page);
     for await (const ev of optelRead(ctx, { ...src, url, force: !!body.force }).stream) { if (ev.type !== 'pack') { yield ev.type === 'error' && ev.message === 'nokey' ? { type: 'error', message: `There is no usage data key for ${src.domain} yet.`, code: 'nokey', domain: src.domain } : ev; if (ev.type === 'error') return; continue; }
       // (index: the page's own blocks, as its browser lists them: the view and the friction are placed on them and said in their words)
-      const data = { ...dataView(ev.pack, { blocks: order, page: index }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data);
-      // friction, from the same read (with the extension its background reads it and sends it: findings/keep)
-      if (index) try { const list = frictionFindings(frictionOfPack(ev.pack, { page: { domain: src.domain, path: src.path }, index }), { at: now() });
+      // friction, from the same read (with the extension its background reads it and sends it: findings/keep); the view says of each block
+      // which of its clicks go nowhere
+      let fr = null; if (index) try { fr = frictionOfPack(ev.pack, { page: { domain: src.domain, path: src.path }, index }); } catch (e) { console.error('[friction]', e?.message || e); }
+      const data = { ...dataView(ev.pack, { blocks: order, page: index, friction: fr }), source: { domain: src.domain, path: src.path, mapped: src.mapped } }; await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, data); await keepFindings(ctx, url, page.id, data);
+      if (fr) try { const list = frictionFindings(fr, { at: now() });
         await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['optel'], kinds: ['friction'], sourceIds: [FRICTION], list }); } catch (e) { console.error('[friction]', e?.message || e); }
       yield { type: 'data', data }; } })() }; }
 // N variants (3 by default) in a thread of the page: the creator's follow-up and context, the data's facts; the blocks they need, then each variant
@@ -829,7 +965,8 @@ async function variantsMake(ctx, page, body) {
   const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   // (the run's first entry is what the person asked, in their words only: what they gave with it, the usage data's box, their notes, is kept
   // beside it as given, never added to their words: a run's title is its request)
-  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  const group = runGroup(body.group);
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(group ? { group } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   threads.push(t); await saveThreads(ctx, page.id, threads); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
@@ -1066,6 +1203,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const known = profilesOf(profiles);
   const provided = new Set(modules.flatMap((m) => m.features || [])); const promptSetup = modules.map((m) => m.promptSetup).find((x) => typeof x === 'string' && x.trim()) || null;
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
+  // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools.
+  // With the features no module brings, and the tools not ready that SL_ON does not name
+  const offOf = (ctx) => { const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
+    return [...new Set([...String(ctx.env?.SL_OFF || '').split(',').map((x) => x.trim()).filter(Boolean), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])]; };
   // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
   return async function handle(req, ctx) { let r; try { r = await handleNow(req, ctx); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; }
     // a passcode that was tried and refused is one failed attempt of its caller's address; an address with too many is told so (attempts.mjs)
@@ -1085,9 +1226,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the image store (attachments, an image dropped on a picture): POST image { hash, data } → { url }; GET img/<hash>.<ext> → the image
   const im = IMG.exec(route); if (im) { const v = await ctx.store.get(`img:${im[1]}`); return v ? { status: 200, raw: { type: v.type, data: v.data, immutable: true } } : err('no such image', 404); }
   const opened = OPEN.has(route) || auth.open?.(route) || modules.some((m) => m.open?.(route));
-  if (!opened && refusal) return err(refusal.error, refusal.status);
+  // (identify's refusal also says what the server switches off, as its answer does: the overlay reads the list before anyone has signed in,
+  // so that what a server keeps off stays off on the sign-in card too; no other route's refusal carries it)
+  const refuse = (message, status) => { const r = err(message, status); if (route === 'identify') r.body.off = offOf(ctx); return r; };
+  if (!opened && refusal) return refuse(refusal.error, refusal.status);
   let user = refusal ? null : found;
-  if (!user && !opened) return err(auth.message || 'Sign in to use Stardust.', 401);
+  if (!user && !opened) return refuse(auth.message || 'Sign in to use Stardust.', 401);
   // a session holds no token (auth-ims.mjs): the person's own, when this request brings it for what it does as them, is theirs for this request only
   { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
@@ -1113,9 +1257,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // first whether the person's hour and the server's day still have room, and is refused before the model is called when they do not
   { let site = null; if (url) { try { site = siteOf(url, known) || new URL(url).hostname; } catch {} } ctx.usage = usageFor(ctx, { route, body, site }); ctx.llm = ctx.usage.metered(ctx.llm);
     if (method === 'POST' && MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
-  // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
-  const on = new Set(String(ctx.env?.SL_ON || '').split(',').map((x) => x.trim()).filter(Boolean));
-  const off = [...new Set([...String(ctx.env?.SL_OFF || '').split(',').map((x) => x.trim()).filter(Boolean), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])];
+  // what this server switches off for its users (offOf, above)
+  const off = offOf(ctx);
   // the overlay's add-on scripts the modules bring, for the features that are on
   const addons = [...new Set(modules.filter((m) => !(m.features || []).some((f) => off.includes(f))).flatMap((m) => m.overlay || []))];
   // a seeded inspiration board (SL_BOARD_SEED: a board id in the store): a space that has no board yet sees that board, and its references resolve from there
@@ -1153,7 +1296,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // `base`), the tuner set keeps its values, the entry its "tuned" lines; never a new entry. A tuners-only answer gets its proposal here, with the
   // overlay's id (pt…), the first time a tuner moves. A block or site reach updates the site's list as the reply did.
   if (route === 'proposal/tune') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
-    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const tuners = tunerList(body.tuners, 12, [], cleanHtml); // a Stardust entry may take a set made on the page (words, an image)
+    const e = t.entries.find((x) => x.id === body.entryId); if (!e || (!e.tuners && e.author !== 'stardust')) return err('no tuners on this entry', 404); const lost = []; const tuners = tunerList(body.tuners, 24, lost, cleanHtml, { choices: true }); // a Stardust entry may take a set made on the page (words, an image); a keyword (kind choice) is read here only
+    // (a set that held a choice and of which nothing can be kept is refused, the set as it was: a choice off the list never retires a set)
+    if (!tuners.length && Array.isArray(body.tuners) && body.tuners.some((x) => x?.kind === 'choice')) return err(`No tuner for ${lost.join(', ') || 'this'}: not one of the choices a tuner offers.`, 400);
     if (!tuners.length) { delete e.tuners; delete e.tuned; e.updatedAt = now(); await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); } // a set retired (its change was replaced)
     e.tuners = tuners; e.tuned = (Array.isArray(body.tuned) ? body.tuned : []).map((l) => clip(l, 120)).slice(0, 12); e.updatedAt = now();
     if (Array.isArray(body.ops)) { let pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null; let fresh = false; const cl = keptOps(ctx, req, body.ops, [...(pr?.base || []), ...(pr?.ops || [])], !!(pr?.reach || reachOf(body.reach))); if (cl.error) return err(cl.error, 400); const ops = scopeOps(cl.ops, pr?.reach || reachOf(body.reach));
@@ -1161,7 +1306,25 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       else { if (!pr.base) pr.base = pr.ops; pr.ops = ops; } // Stardust's ops are the server's own: the first tuning keeps them as the base
       pr.tuned = e.tuned.length > 0; if (pr.tuned && !/ · tuned$/.test(pr.note || '')) pr.note = `${pr.note || 'Change'} · tuned`; else if (!pr.tuned) pr.note = String(pr.note || '').replace(/ · tuned$/, '');
       if (pr.reach) await siteEdit(ctx, body.url, (l) => (fresh || !l.some((c) => c.proposalId === pr.id) ? [...l.filter((c) => c.proposalId !== pr.id), { proposalId: pr.id, threadId: t.id, page: pid, pageUrl: clip(body.url, 400), ...siteReach(pr.reach), ops, note: pr.note, shown: pr.shown !== false, at: now() }] : l.map((c) => (c.proposalId === pr.id ? { ...c, ops, note: pr.note } : c)))); }
-    await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); }
+    await saveThreads(ctx, pid, threads);
+    // asked for by the new interface (learn: true): a tuning by hand says something of the person's taste, as an edit on the page does
+    // (taste.mjs). Each tuner that left its start value gives its property's before and after, in the part's block; the signals are this
+    // entry's and are replaced at every keep, so a value put back takes its signal back. A set that moved here from an earlier answer
+    // (tunes) brought its values with it: what that answer had kept goes. Without learn nothing of this runs.
+    if (body.learn === true) { const pr = e.proposal || (e.tunes ? t.entries.map((x) => x.proposal).find((p) => p?.id === e.tunes) : null) || null;
+      const traits = tuners.filter((x) => !x.off && x.kind !== 'text' && x.kind !== 'image' && x.value != null && x.from != null && x.value !== x.from && x.property !== 'outline-offset').flatMap((x) => traitsOfChange(x.property, x.from, x.value)); // (how far an outline stands off is no border)
+      if (e.tunes) for (const x of t.entries) if (x !== e && !x.tuners && (x.proposal?.id === e.tunes || x.tunes === e.tunes)) await keepSignals(ctx, `edit:${x.id}:`, []);
+      await keepSignals(ctx, `edit:${e.id}:`, signalsOf({ traits, source: 'edit', ref: e.id, block: t.block || pr?.reach?.block || null, site: siteOf(url, ctx.profiles), page: pid })); }
+    return ok({ thread: t, entry: e }); }
+  // the reply in parts: the values a change set, as the page measured them before and after it was applied ("Weight 300 → 700"), kept on the
+  // answer's entry so that a reload shows the same lines. Never a new entry, no model call, nothing else of the entry touched. Only an answer
+  // of Stardust's takes them, and only for the change they were measured on (a repair gives the entry another change: lines that come late
+  // for the first one are refused). An empty list takes the lines away.
+  if (route === 'proposal/values') { const bad = needPage(); if (bad) return bad; if (gatedNow()) return err('passcode', 401); const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
+    const e = t.entries.find((x) => x.id === body.entryId); if (!e || e.author !== 'stardust') return err('no answer of Stardust\'s with this id', 404);
+    if (!e.proposal || typeof body.proposalId !== 'string' || e.proposal.id !== body.proposalId) return err('that change is not this answer\'s', 409);
+    const v = valueLines(body.lines); if (v.error) return err(v.error, 400);
+    if (v.lines.length) e.values = v.lines; else delete e.values; await saveThreads(ctx, pid, threads); return ok({ entry: e }); }
   // the model the designer picked for Stardust (the extension's Model option): models.mjs takes it where the task allows a pick
   ctx.model = typeof body.model === 'string' ? body.model : typeof query.model === 'string' ? query.model : '';
   ctx.effort = typeof body.effort === 'string' ? body.effort : typeof query.effort === 'string' ? query.effort : '';
@@ -1254,6 +1417,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const comps = ds.pack?.components || {}; const e = edsOf(url); const rec = e ? await ctx.store.get(`blockusage2:${e.org}/${e.site}`) : null; const where = rec?.where || {};
     const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
     return ok({ state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'A block' }) } : {}), site: !!rec?.where, blocks: names.map((name) => ({ name, title: clip(comps[name]?.contract?.title || '', 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })) }); }
+  // The site as found, with no draft (the new interface, NEXT.md step 9): what design/state says of the design system, the site's page types
+  // (pagetypes.mjs: the design system's own, else the pages' templates, else the map grouped by blocks), its blocks as design/blocks lists
+  // them, and what is known of its pages. The map is read from the store only: nothing is crawled here, no model is called, nothing is
+  // stored but the design system as every read of it keeps it. pages.fresh false (or mapped false) tells the overlay to have the map read (site/read) and ask again.
+  if (route === 'design/site') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
+    const site = `${e.org}/${e.site}`; const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message }));
+    const [rec, idx, upShared] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null), ctx.store.get(uploadKey(site)).catch(() => null)]);
+    const up = upShared || (ds.own && ctx.ownStore ? await ctx.ownStore.get(uploadKey(site)).catch(() => null) : null);
+    const comps = ds.pack?.components || {}; const where = rec?.where || {}; const pt = pageTypesOf({ context: ds.pack?.context || null, site: rec }); const pg = sitePages(rec, idx);
+    const names = [...new Set([...Object.keys(comps), ...Object.keys(rec?.usage || {}).filter((n) => !/^(section-)?metadata$/.test(n))])].sort();
+    const at = rec?.at && Number.isFinite(Date.parse(rec.at)) ? rec.at : null;
+    return ok({ site, state: ds.state, ...(designNote(ds) ? { note: designNote(ds, { made: 'What Stardust makes' }) } : {}), from: ds.from || null, ...(ds.own || (ds.from === 'upload' && ctx.reach && !ctx.reach.shared) ? { mine: true } : {}), sha: ds.sha ? ds.sha.slice(0, 7) : null,
+      tokens: ds.pack?.tokens.length || 0, contracts: Object.keys(comps).length, name: plainWords(/^name:\s*"?([^"\n]+)/m.exec(ds.pack?.design?.frontMatter || '')?.[1] || '', 120) || null, upload: up ? { by: plainWords(String(up.by || ''), 80), at: up.at, files: Object.keys(up.files || {}).length, sha: up.sha.slice(0, 7) } : null,
+      // (what a card draws is plain text: a page type's name and a block's title are the design system's own words, cleaned here)
+      mapped: !!rec?.where, pageTypes: pt.types.map((t) => ({ ...t, name: plainWords(t.name, 60) || t.example })), pageTypesFrom: pt.from, blocks: names.map((name) => ({ name, title: plainWords(String(comps[name]?.contract?.title || ''), 120), design: !!comps[name], where: (where[name] || []).slice(0, 30) })),
+      // (typed: the pages the page types above hold between them, each once: with twelve types at most, fewer than the pages read on many sites)
+      pages: { read: pg.read, known: pg.known, from: pg.from, whole: pg.whole, ...(pg.cut ? { cut: true } : {}), typed: new Set(pt.types.flatMap((t) => t.pages)).size, at, fresh: !!at && Date.now() - Date.parse(at) < 86400e3 } }); }
   // the site's design system as Stardust reads it here, and the one uploaded for the site, if any (the menu's Design system)
   if (route === 'design/state') { if (!url) return err('no page'); const e = edsOf(url); const site = e ? `${e.org}/${e.site}` : null;
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); const up = site ? (await ctx.store.get(uploadKey(site))) || (ds.own && ctx.ownStore ? await ctx.ownStore.get(uploadKey(site)) : null) : null;
@@ -1278,12 +1458,22 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // The redesign project's drafts (draft.mjs, docs/REDESIGN.md): the site's draft design systems, kept in Stardust's store for everyone signed
   // in on the site (anyone may change them; pushing needs GitHub access). design/drafts → the list; design/draft { id } → one, with its files,
   // the CSS it drives and its versions; design/draft/new { name, from? } (from: a draft, for an alternative; else the site's design system as
-  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version }; design/draft/rename
+  // Stardust reads it, else an empty one); design/draft/change { id, changes, note }; design/draft/restore { id, version, base? }; design/draft/rename
   // { id, name }; design/draft/remove { id }
   if (route === 'design/drafts' || route.startsWith('design/draft')) { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A redesign is for an Edge Delivery site: this page is not on one.', 400);
     const site = ctx.siteKey(`${e.org}/${e.site}`); const by = clip(ctx.user?.name || ctx.user?.email || body.author || 'someone', 80); const drafts = draftStore(ctx); // (the site's drafts, or the person's own of it: ctx.reach)
+    // What a request or a hand did, kept with the version it made (draft.mjs draft_says; the new interface's card of a change to the
+    // design system is rebuilt from it: NEXT.md, step 10). A failure to keep it never fails the change: it is logged.
+    const keepSay = async (n, data) => { try { return await drafts.saveSay(site, id0(), n, data); } catch (er) { console.error('[say]', er?.message || er); return null; } };
+    const id0 = () => String(body.id || '');
     const shown = (d) => ({ draft: { ...draftMeta(d), counts: draftCounts(d) }, files: d.files, css: d.css, cssText: draftCss(d), versions: (d.versions || []).map(({ n, at, by: who, note }) => ({ n, at, by: who, note })).reverse() });
-    const done = (r) => (r.error ? err(r.error, r.status || 400) : null);
+    // The version the caller saw (base, optional: design/draft/restore and design/draft/push/plan): given and not the draft's version,
+    // nothing is written or planned and the answer is 409 with the draft's version ({ error, version }), for the caller to read the
+    // draft and ask again. Not given (an overlay of before, today's interface), nothing is asked of it. A base is a version's number,
+    // or its digits; null is none given.
+    const baseOf = () => (body.base == null ? null : typeof body.base === 'number' ? body.base : typeof body.base === 'string' && /^\d{1,9}$/.test(body.base) ? Number(body.base) : NaN);
+    const movedOn = (d) => { const b = baseOf(); return b === null || b === d.version ? null : { error: `The draft has changed since you saw it: it is at version ${d.version}.`, status: 409, moved: d.version }; };
+    const done = (r) => (r.error ? (r.moved ? { status: 409, body: { error: r.error, version: r.moved } } : err(r.error, r.status || 400)) : null);
     try {
       if (route === 'design/drafts') return ok({ site: `${e.org}/${e.site}`, drafts: await drafts.list(site) });
       if (route === 'design/draft/new') { let files = null; let base = null; let css = null; const from = typeof body.from === 'string' && DRAFT_ID.test(body.from) ? body.from : null;
@@ -1296,6 +1486,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         await drafts.create(d); return ok({ ...shown(d), drafts: await drafts.list(site) }); }
       const id = String(body.id || ''); if (!DRAFT_ID.test(id)) return err('No such draft.', 404);
       if (route === 'design/draft') { const d = await drafts.get(site, id); return d ? ok(shown(d)) : err('No such draft.', 404); }
+      // the says of a draft, oldest first: what each request (and each value set by hand) did, as kept with its version. No model call,
+      // nothing written; no file of the draft is read
+      if (route === 'design/draft/says') { if (!(await drafts.has(site, id))) return err('No such draft.', 404); return ok({ says: await drafts.says(site, id) }); }
       // what the project's board draws besides the system: the site's page types (decision 17: the draft's context.json, else the pages'
       // template, else the site's map grouped by blocks) and every block of the site (its map's, and the draft's contracts), with their pages
       if (route === 'design/draft/board') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404); let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {}
@@ -1342,14 +1535,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       // Pushed (push.mjs; decisions 15, 18, 23): with GitHub access to the site (the site's memory's check), the draft to a design branch: its
       // design/, the CSS it drives added to the site's stylesheets, the approved examples as design/examples/<page type>.html; written by the
       // extension's background after its card (or a deployment's server), then told here (design/draft/pushed). design/draft/prompt: the
-      // prompt for the whole-site run with the stardust skills, filled with the project's facts
+      // prompt for the whole-site run with the stardust skills, filled with the project's facts. design/draft/push/plan { id, base? }
       if (route === 'design/draft/push/plan' || route === 'design/draft/pushed' || route === 'design/draft/prompt') { const d = await drafts.get(site, id); if (!d) return err('No such draft.', 404);
         const approved = (await drafts.pages(site, id)).filter((m) => m.status === 'approved' && m.type); const branch = siteBranchOf(e, `design ${d.name}`)?.branch;
         if (route === 'design/draft/prompt') { let context = null; try { context = d.files['context.json'] ? JSON.parse(d.files['context.json']) : null; } catch {} const rec = await siteRecord(ctx.store, url).catch(() => null);
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last?.branch || branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
         const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
-        if (route === 'design/draft/push/plan') { const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+        // (base: the plan is of the version the caller saw, or none is made; the push writes the plan's files and reads nothing else, so
+        // what is written is that version. The record of a push, design/draft/pushed, takes no base: what was written is kept)
+        if (route === 'design/draft/push/plan') { const no = movedOn(d); if (no) return done(no); const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
           return ok({ name: d.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (String(body.branch || '') !== branch || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
         const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
@@ -1366,16 +1561,31 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         if (body.checked && typeof body.checked === 'object') { const dr = drawnRead(body.checked); const numbers = { frames: dr.frames, changed: dr.changed, rules: dr.seen.length, missed: dr.missed.length, left: dr.left.length, elsewhere: dr.elsewhere.n };
           if (Number(body.round) === 1 && (dr.missed.length || dr.left.length) && inv.length) { let fx; try { fx = await fixDraft({ llm, d: d0, text, inv, dr, did: dr.targets.map((x) => x.at) }); } catch (er) { fx = { error: String(er?.message || er) }; }
             if (fx && !fx.error && fx.changes.length) { const r = await drafts.commit(site, id, (d) => changeDraft(d, fx.changes, { by, note: clip(`${text} (after drawing)`, 200) }));
-              if (!r.error) return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, ...shown(r.draft) }); } }
-          return ok({ say: drawnSays(dr, { inv }), changed: false, final: true, drawn: numbers, ...shown(d0) }); }
+              // (the round after drawing is a version of its own: its say names the request's first version, so a card folds it into that request)
+              if (!r.error) { await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(text), on: sayOn(body.on), say: plainWords(fx.say, 1200), said: saidLines(r.said), values: r.values, after: sayOf(body.n, d0.version) });
+                return ok({ say: fx.say, changed: true, said: r.said, check: fx.check, drawn: numbers, values: r.values, n: r.draft.version, ...shown(r.draft) }); } } }
+          // the last answer: the numbers measured, their sentence and how far the change reached on the board's frames join the request's say
+          // (n: the request's first version, as its first answer gave it; without it, the newest say of these same words; a round's own
+          // version is read as its request's)
+          const says = drawnSays(dr, { inv }); const kept = await Promise.resolve(drafts.says(site, id)).catch(() => []); const named = kept.find((x) => x.n === sayOf(body.n, null));
+          const of = named ? named.after || named.n : kept.filter((x) => !x.after && !x.hand && x.text === sayText(text)).at(-1)?.n;
+          if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: plainWords(says, 600), ...(reach ? { reach } : {}) }); } // (kept as plain words: the sentence holds the caller's own words for where elements changed, and everyone on the site reads it)
+          return ok({ say: says, changed: false, final: true, drawn: numbers, ...shown(d0) }); }
         let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
         if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
         const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
         if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: r.said.slice(0, 12).map((w) => ({ what: `${d0.name}: ${w}`, kind: 'design', status: 'made' })) });
-        return ok({ say: [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' '), changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, ...shown(r.draft) }); }
-      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said }); }
-      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
-      if (route === 'design/draft/rename') { const name = clip(String(body.name || '').replace(/\s+/g, ' ').trim(), 80); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
+        const say = [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' ');
+        // (kept with the version it made: the request, what it was asked at, the answer, each token's value before and after, the counts)
+        await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(text), on: sayOn(body.on), say: plainWords(say, 1200), said: saidLines(r.said), values: r.values, counts: countsOf(answer.counts) });
+        return ok({ say, changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, values: r.values, n: r.draft.version, ...shown(r.draft) }); }
+      // (a value set by hand: its say is marked so, and has no words of Stardust's)
+      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); if (r.error) return done(r);
+        await keepSay(r.draft.version, { at: r.draft.at, by, text: sayText(body.note), on: sayOn(body.on), say: '', said: saidLines(r.said), values: r.values, hand: true });
+        return ok({ ...shown(r.draft), said: r.said, values: r.values, n: r.draft.version }); }
+      // (base: checked on the very draft the version is made on, so a change that lands between the two is seen: the second of two at once is told)
+      if (route === 'design/draft/restore') { const r = await drafts.commit(site, id, (d) => movedOn(d) || restoreDraft(d, body.version, { by }), { versions: true }); return done(r) || ok(shown(r.draft)); }
+      if (route === 'design/draft/rename') { const name = designName(body.name); if (!name) return err('Name it in a few words.'); const d = await drafts.rename(site, id, name); return d ? ok(shown(d)) : err('No such draft.', 404); }
       if (route === 'design/draft/remove') { if (!(await drafts.get(site, id))) return err('No such draft.', 404); await drafts.remove(site, id); return ok({ removed: id, drafts: await drafts.list(site) }); }
     } catch (er) { return err(clip(er?.message || er, 300), er?.status || 500); }
     return err('No such route.', 404); }
@@ -1384,10 +1594,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'design/foundation') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
     let pack = null, texts = {}, of = null;
     if (typeof body.id === 'string' && DRAFT_ID.test(body.id)) { const d = await draftStore(ctx).get(ctx.siteKey(`${e.org}/${e.site}`), body.id); if (!d) return err('No such draft.', 404); pack = parsePack(new Map(Object.entries(d.files || {})), ''); texts = d.files || {}; of = { draft: d.id, name: d.name, version: d.version }; }
-    else { const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); pack = ds.pack || null; of = { state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}) };
-      // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack)
-      if (pack) { const got = await sourceFiles(ctx, sourceFor(ctx, url, ctx.ghToken)).catch(() => null); texts = got?.files ? Object.fromEntries(got.files) : { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
-    const [site, inv] = await Promise.all([siteCssFor(url).catch(() => null), siteInventory(ctx, url).catch(() => [])]);
+    else { const source = sourceFor(ctx, url, ctx.ghToken); const ds = await designOf(ctx, source).catch((er) => ({ state: 'error', error: er.message })); pack = ds.pack || null; of = { state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}) };
+      // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack.
+      // Kept by the folder's SHA beside the pack, so the folder is read once for a SHA and not at every open: design.mjs sourceTexts)
+      if (pack) { const got = await sourceTexts(ctx, source, ds).catch(() => null); texts = got?.files ? Object.fromEntries(got.files) : { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
+    // (the site's CSS reading and what its stylesheets write: ten minutes old at most, in memory, as they always were. { keep: true }, which
+    // the new interface's views send: up to a day old, kept in the store. { again: true }: read from the site again, once a minute at most)
+    const keep = body.keep === true; const again = body.again === true; const how = keep || again;
+    const [site, inv] = await Promise.all([siteCssFor(url, globalThis.fetch, '', how ? { ...(keep ? { store: ctx.store } : {}), again } : null).catch(() => null), siteInventory(ctx, url, globalThis.fetch, how ? { day: keep, again } : null).catch(() => [])]);
     return ok({ of, foundation: foundationOf({ pack, texts, site, inv }), css: { read: !!site, properties: Object.keys(site?.vars || {}).length, declarations: inv.length } }); }
   if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
@@ -1401,6 +1615,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'elements') { if (!url) return err('no page'); return ok({ board: await elementsLoad(ctx.store, elementsKey(ctx, url)) }); }
   if (route === 'elements/save') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401); const r = await elementsSave(ctx.store, elementsKey(ctx, url), body); return r.error ? err(r.error) : ok(r); }
   if (route === 'site/changes') { if (!url) return err('no page'); return ok({ changes: await siteChanges(ctx, url) }); }
+  // what is not saved yet and what was saved lately, for the site of this page (the new interface's "In progress"): a read, nothing stored
+  if (route === 'site/progress') { const bad = needPage(); if (bad) return bad; return ok(await siteProgress(ctx, page, url)); }
   // Duplicate (the board): a look of a block copied as a look of its own, a class of its own on the same block with the same CSS and behaviour,
   // shown where the look it copies is; the board connects it as that look's sibling
   if (route === 'elements/duplicate') { if (!url) return err('no page'); if (gatedNow()) return err('passcode', 401);
@@ -1417,6 +1633,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const threads = await loadThreads(ctx, pid); const t = { id: mkId('t'), sourceId: null, kind: 'designer', regionId: body.regionId || null, tensionId: null, selector: clip(body.selector, 600), offset: body.offset || null, label: clip(body.label, 80), quiet: false, createdAt: now(), resolved: false, entries: [] };
     if (Array.isArray(body.selectors) && body.selectors.length > 1) t.selectors = body.selectors.slice(0, 12).map((x) => clip(x, 600)); // several parts, one comment
     if (body.text) t.entries.push({ id: mkId('e'), author: 'designer', text: clip(body.text, 2000), at: now() });
+    { const chosen = chosenOf(body.chosen); if (chosen) t.chosen = chosen; } // (its part was chosen by Stardust from the person's words: the card says so, and offers the way out)
     // the redesign conversation (the toolbar's Stardust): one per page, about the whole page, opened with the prepared design on offer
     if (body.kind === 'redesign') { const rd = page.redesign; if (!rd?.draftUrl) return err('no redesign prepared for this page', 404); const offer = 'Redesign this page, every word and image kept: in a design already made for the site, or a new one I craft?';
       const had = threads.find((x) => x.kind === 'redesign'); if (had) { const e0 = had.entries[0]; if (e0?.redesign && e0.text !== offer) { e0.text = offer; await saveThreads(ctx, pid, threads); } return ok({ thread: had }); }
@@ -1425,6 +1642,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     threads.push(t); await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   if (route === 'thread/selectors') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('no such thread', 404);
     const sels = (Array.isArray(body.selectors) ? body.selectors : []).slice(0, 12).map((x) => clip(x, 600)); if (sels.length > 1) t.selectors = sels; else delete t.selectors; if (sels[0]) t.selector = sels[0]; if (body.label) t.label = clip(body.label, 80);
+    // (chosen: null takes it away, when the person chooses the part themselves; left out, it stays as it is)
+    if ('chosen' in body) { const chosen = chosenOf(body.chosen); if (chosen) t.chosen = chosen; else delete t.chosen; }
     await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
   if (route === 'thread/resolve') { const bad = needPage(); if (bad) return bad;
     const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); t.resolved = body.resolved !== false; await saveThreads(ctx, pid, threads); return ok({ thread: t }); }
@@ -1447,7 +1666,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ decisions, ledger: ledger({ threads, decisions, views, current }), site: await siteMemory(ctx, page, url, block), siteChanges: siteChangesText(await siteChanges(ctx, url), pid) }); }
   // Act or ask (intake.mjs): any input read, and either acted on (the output that is clear, what was assumed) or one question asked; an
   // answer (answer: { key, id }) is recorded with its question (records, action question) and not asked again where it holds
-  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [] });
+  // (A request of the new interface is read outside its quoted words: what is quoted is what the person points at, intake.mjs outside.
+  // It is one whose body says outsideQuotes: true (wherever it was asked, whatever is selected: the same mark as the suggested
+  // actions'), or that comes with the page (page: { outline, index }: only the new interface sends it, at full size with nothing
+  // selected). Either one. With neither it is a request of today's interface: read whole as before, and answered as before)
+  if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [], outsideQuotes: body.outsideQuotes === true || (!!body.page && typeof body.page === 'object') });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
     const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
@@ -1455,8 +1678,23 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
-    if (out?.answered && !out.answered.remembered) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
+    // A part found from words (place.mjs partOf): only when the page comes with the request (page: { outline, index }, which the new
+    // interface sends at full size with nothing selected). Read in code, before the rules, which stay plain code: the rule `part` reads
+    // what was found. With no page sent every request is answered as before
+    const pg = body.page && typeof body.page === 'object' && scope.where === 'page' && !sel ? pageIndexOf(body.page.index) : null;
+    const index = pg ? { ...pg, parts: partsOf(body.page.index) } : null; const part = index ? partOf(input, index) : null;
+    let out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, tools: toolsOf(body.tools), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null, ...(part ? { part } : {}) });
+    // Code found no part, the words name a thing, and the request would become a changed page: one small call looks for the part in the
+    // page's list (part.mjs: eight seconds at most, nothing stored, counted as a helper's call). One found: the change is for it. Several
+    // that could be meant: asked which. About the whole page: a changed page, as before. Else the person is asked to point. Without a
+    // model, or behind a passcode not given, no call is made and the answer stays as it was
+    if (out?.rule === 'page' && part?.none && part.names && ctx.llm && !gatedNow()) { const got = await locatePart(ctx, { text: input.text, index, outline: clip(body.page.outline, 12000) }); if (got.done) noteLlm(ctx, got.done, modelFor(ctx, 'stardust.locate').effort);
+      const found = got.one ? foundPart(input, { ...got.one, words: clip(input.text, 120), others: got.others }) : null;
+      if (found) out = found; else if (got.none && got.page) { /* the whole page: as decided */ }
+      else if (got.none && got.others.length >= 2) out = { ...whichPart({ many: got.others.map((o) => ({ ...o, title: o.label, sub: '' })), says: '', words: clip(input.text, 120) }), rule: 'part' };
+      else out = { point: { says: POINT_SAYS }, rule: 'part' }; }
+    // (which part was meant is run by the overlay and never sent back; sent back all the same, it is acted on and not kept as a record)
+    if (out?.answered && !out.answered.remembered && out.answered.key !== 'which-part') await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
     if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];
       if (on.length && !on.includes(here)) { const kept = await ctx.store.get(blockAt(siteOf(url, ctx.profiles), out.act.block).pages).catch(() => null); out.act.at = (kept?.pages || []).find((p) => on.includes(p)) || on[0]; } }
@@ -1474,14 +1712,73 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // into the page itself and what becomes a variant, for the ones ticked (forced: a side the person chose). define/do: the ticked ones
   // kept as chosen intents (in the person's words), and the runs they start: one changed page, the variants, the block fixes
   if (route === 'define/actions' || route === 'define/split' || route === 'define/do') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles);
+    // At the site's reach ({ site: true }: the new interface's signals on the site, NEXT.md step 9): the findings kept for the site as a
+    // whole (site:<org/site>), each a suggested action that goes where it is about: the design system, one block on every page, or one
+    // page. No audience, no side to choose. define/do keeps the ticked ones as chosen intents of the site and answers the runs: one
+    // request on the design system (output design-system), a block fix for each block, a changed page for each page named.
+    if (body.site === true) { const sn = siteNameOf(url); if (!sn) return err('This page is not on a site Stardust knows.'); const sid = siteFindingsId(sn);
+      const [findings, intents] = await Promise.all([mem.findings(sid).catch(() => []), mem.intents(sid).catch(() => [])]); const actions = siteActionsOf(findings, { sid, intents });
+      if (route === 'define/actions') return ok({ site: sn, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(findings) });
+      const byId = new Map(actions.map((a) => [a.id, a])); const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = plainWords(clip(t.says, 600), 600); return { ...a, says: says || a.does }; });
+      const split = siteSplitOf(ticked); if (route === 'define/split') return ok({ split }); if (!ticked.length) return err('Tick what to do first.');
+      const have = new Set(findings.map((f) => f.id)); const kept = [];
+      for (const a of ticked) { const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf(a, sn, r, 'chosen');
+        if (it.error || checkIntent(it, findings).length) continue; await mem.saveIntent(sid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+        await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
+      return ok({ split, chosen: kept, runs: siteRunsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
+    // At a block's reach ({ block: <name> }: the new interface's signals on a block's board, NEXT.md step 7): the findings kept for the
+    // block across the site (block:<site>:<block>, block-evidence.mjs), each of the block's own a suggested action that fixes the block
+    // on every page that uses it: one side, no audience. evidence: what its read covered, in the server's own numbers and words (how
+    // many pages, their views together, how much was read, or why nothing was). define/do keeps the ticked ones as chosen intents of
+    // the block and answers one run: one request on the block's board.
+    if (body.block != null) {
+      // (a name as a string, as long as a block's name can be: an array or true is no name)
+      const block = typeof body.block === 'string' ? body.block : '';
+      if (!site || block.length > 61 || !BLOCK_NAME.test(block)) return err('A block of a site, by its name.');
+      const at = blockAt(site, block);
+      const [findings, intents, read] = await Promise.all([mem.findings(at.pid).catch(() => []), mem.intents(at.pid).catch(() => []), ctx.store.get(at.pages).catch(() => null)]);
+      const actions = blockActionsOf(findings, { bid: at.pid, block, intents });
+      if (route === 'define/actions') {
+        const own = findings.filter((f) => f.where?.block === block);
+        const pages = Array.isArray(read?.pages) ? read.pages : [];
+        const views = pages.reduce((n, p) => n + (Number.isFinite(read?.views?.[p]) ? read.views[p] : 0), 0);
+        const hours = read?.at && Number.isInteger(read.window?.hours) ? read.window.hours : null;
+        // (days: how much was read, as the read's own sentence counts it: whole days from two days up)
+        // (with no read kept, the pages and the views are not known: null, never a zero)
+        const evidence = { pages: read?.at ? pages.length : null, views: read?.at ? views : null, hours, days: hours != null && hours >= 48 ? Math.round(hours / 24) : null, at: read?.at || null, says: clip(blockReadNote(read), 300) };
+        return ok({ block, actions, traffic: '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(own), evidence });
+      }
+      const byId = new Map(actions.map((a) => [a.id, a]));
+      const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => {
+        const a = byId.get(String(t.id));
+        const says = plainWords(clip(t.says, 600), 600);
+        return { ...a, says: says || a.does };
+      });
+      const split = blockSplitOf(ticked, block);
+      if (route === 'define/split') return ok({ split });
+      if (!ticked.length) return err('Tick what to do first.');
+      const have = new Set(findings.map((f) => f.id));
+      const kept = [];
+      for (const a of ticked) {
+        const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12);
+        const it = intentOf({ id: a.id, says: a.says, reach: 'block', where: { site, block }, rests: r, source: r.length ? 'proposed' : 'stated', status: 'chosen' });
+        if (it.error || checkIntent(it, findings).length) continue;
+        await mem.saveIntent(at.pid, it, { site }).catch((e) => console.error('[intents]', e?.message || e));
+        await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] });
+        kept.push(it.id);
+      }
+      return ok({ split, chosen: kept, runs: blockRunsOf(ticked, block).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) });
+    }
     const [findings, intents, threads] = await Promise.all([mem.findings(page.id).catch(() => []), mem.intents(page.id).catch(() => []), loadThreads(ctx, pid).catch(() => [])]);
     const em = edsOf(url); const map = em ? await ctx.store.get(`blockusage2:${em.org}/${em.site}`).catch(() => null) : null; const blocks = Object.keys({ ...(map?.usage || {}), ...(map?.where || {}) });
-    const routeOf = (text) => decide(readInput({ text }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
+    // (outsideQuotes: true in the body: an action's words are routed outside their quoted words, as ask/route reads a request of the
+    // new interface, by the same mark. Nothing else in these three bodies tells the interfaces apart: without it, as before)
+    const routeOf = (text) => decide(readInput({ text, outsideQuotes: body.outsideQuotes === true }), { where: 'page' }, { base: pathOf(url), blocks, answers: {} })?.act?.output || null;
     // (an issue is pinned to its section: the read that found it kept which block that section holds)
     const reads = await Promise.all(['mobile', 'desktop'].map((d) => ctx.store.get(`optelread:${sp(ctx, pid)}:${d}`).catch(() => null))); const blockAtSel = (t) => reads[(t.device || 'mobile') === 'desktop' ? 1 : 0]?.sections?.find((x) => x.sel && x.sel === t.selector)?.block || '';
     const issues = threads.filter((t) => t.kind === 'issue' && t.fix && !t.resolved && ['red', 'yellow'].includes(t.status) && t.fixText).map((t) => ({ id: t.sourceId || t.id, title: t.title, fix: t.fixText, text: t.entries?.[0]?.text || '', selector: t.selector || '', block: blockAtSel(t) }));
     const usable = findings.filter((f) => f.kind !== 'outcome'); const actions = actionsOf(usable, { pid: page.id, page: pathOf(url), outcomes: findings.filter((f) => f.kind === 'outcome'), intents, issues, route: routeOf });
-    if (route === 'define/actions') { const f0 = usable.find((f) => f.kind === 'traffic'); return ok({ actions, traffic: f0 ? clip(f0.says, 300) : '', declined: intents.filter((i) => i.status === 'declined').length }); }
+    if (route === 'define/actions') { const f0 = usable.find((f) => f.kind === 'traffic'); return ok({ actions, traffic: f0 ? clip(f0.says, 300) : '', declined: intents.filter((i) => i.status === 'declined').length, sources: sourcesOf(findings) }); } // (sources: what the findings rest on, by name)
     // the ticked ones: an action of the list, in the person's words (says), on the side they chose (forced), if they did
     const byId = new Map(actions.map((a) => [a.id, a]));
     const ticked = (Array.isArray(body.ticked) ? body.ticked : []).filter((t) => t && byId.has(String(t.id))).slice(0, 12).map((t) => { const a = byId.get(String(t.id)); const says = clip(t.says, 600).trim();
@@ -1496,6 +1793,16 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       await keepRecord(ctx, page, url, { action: 'intent', step: 'chosen', intent: it.id, says: it.says, findings: r, changes: [] }); kept.push(it.id); }
     // (a block fix opens on the block's board: on the most viewed page that uses it when this page does not carry it, as a named block does)
     return ok({ split, chosen: kept, runs: runsOf(ticked, split).map((r) => ({ ...r, intents: r.ids.filter((id) => kept.includes(id)) })) }); }
+  // { site: true } (the new interface's signals on the site): the site's suggested actions the person drops (dropped: [{ id, why? }]) are
+  // kept as declined intents of the site, under its id, and are not proposed there again. Only an action of the site's own list, by its
+  // id: its words, its reach and where it applies are the list's, never the caller's. Choosing is define/do's: chosen is not read here.
+  if (route === 'define/decide' && body.site === true) { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const sn = siteNameOf(url); if (!sn) return err('This page is not on a site Stardust knows.'); const sid = siteFindingsId(sn);
+    const [findings, intents] = await Promise.all([mem.findings(sid).catch(() => []), mem.intents(sid).catch(() => [])]); const byId = new Map(siteActionsOf(findings, { sid, intents, max: 1000 }).map((a) => [a.id, a])); const have = new Set(findings.map((f) => f.id)); const declined = [];
+    for (const c of (Array.isArray(body.dropped) ? body.dropped : []).filter((x) => x && typeof x === 'object').slice(0, 12)) { const a = byId.get(String(c.id)); if (!a || declined.some((d) => d.id === a.id)) continue;
+      const r = a.findings.map((f) => f.id).filter((id) => have.has(id)).slice(0, 12); const it = siteIntentOf({ ...a, says: a.does }, sn, r, 'declined'); if (it.error || checkIntent(it, findings).length) continue;
+      await mem.saveIntent(sid, it, { site: siteOf(url, ctx.profiles) }).catch((e) => console.error('[intents]', e?.message || e));
+      await keepRecord(ctx, page, url, { action: 'intent', step: 'declined', intent: it.id, says: it.says, findings: r, ...(c.why ? { why: words(clip(c.why, 300), 40) } : {}), changes: [] }); declined.push({ id: it.id, says: it.says, rests: r }); }
+    return ok({ site: sn, chosen: [], declined, act: null }); }
   if (route === 'define/decide') { const bad = needPage(); if (bad) return bad; const mem = memoryFor(ctx); const site = siteOf(url, ctx.profiles); const findings = await mem.findings(page.id).catch(() => []); const have = new Set(findings.map((f) => f.id));
     const list = (x) => (Array.isArray(x) ? x : []).filter((c) => c && typeof c === 'object').slice(0, 8);
     const rests = (c) => (Array.isArray(c.findings) ? c.findings : []).map(String).filter((id) => have.has(id)).slice(0, 12);
@@ -1643,6 +1950,25 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     try { const got = await Promise.race([suggestFor(ctx, { part: clip(body.part, 200), html: typeof body.html === 'string' ? body.html : '', page: page.name }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the suggestions took too long')), Number(ctx.env?.SL_SUGGEST_MS) || 8000); })]);
       noteLlm(ctx, got.done, modelFor(ctx, 'stardust.suggest').effort); console.log(`[suggest] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.suggest.join(' · ')}`); return ok({ suggest: got.suggest }); }
     catch (er) { console.error('[suggest]', pid, er?.message || er); return ok({ suggest: [] }); } finally { clearTimeout(timer); } }
+  // The quick edit (TUNERS.md, the new interface): tuners for a part with no request, chosen from what the part is. One short call (the
+  // tuners' task, its own instructions), 8 s at most (SL_QUICK_MS); with no model, a call that fails or runs out of time, or
+  // SL_QUICK=code, the list comes from code, so the quick edit never ends empty-handed. Nothing is stored: the page fills the values, and
+  // the first gesture keeps the set (proposal/tune). { tuners, tunote, from: 'model' | 'code' }
+  if (route === 'tune/offer') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401);
+    const selector = String(body.selector || '').trim(); if (!selector || selector.length > 600 || /[{};]/.test(selector)) return err('The quick edit needs the part: its selector.');
+    const target = { selector, html: typeof body.html === 'string' ? body.html.slice(0, 8000) : '', css: typeof body.css === 'string' ? body.css.slice(0, 4000) : '' };
+    const byCode = () => { const tuners = quickDefaults(target); return ok({ tuners, tunote: tuners.length ? '' : QUICK_NONE, from: 'code' }); };
+    if (!ctx.llm || ctx.env?.SL_QUICK === 'code') return byCode(); const t0 = performance.now(); let timer;
+    try { const got = await Promise.race([quickTuners(ctx, { part: clip(body.part, 200), page: page.name, target, reach: reachOf(body.reach) }), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the quick edit took too long')), Number(ctx.env?.SL_QUICK_MS) || 8000); })]);
+      noteLlm(ctx, got.done, modelFor(ctx, 'stardust.tuners').effort); console.log(`[quick] ${pid} ${got.done.model || ''} ${Math.round(performance.now() - t0)} ms · ${got.tuners.length} tuner${got.tuners.length === 1 ? '' : 's'}: ${got.tuners.map((x) => `${x.property} @ ${x.selector}`).join(', ')}`);
+      return ok({ tuners: got.tuners, tunote: got.tunote, from: 'model' }); }
+    catch (er) { console.error('[quick]', pid, er?.message || er); return byCode(); } finally { clearTimeout(timer); } }
+  // Answers (answer.mjs, docs/AGENT.md "Answers"): a question asked of Stardust, answered in a thread of its own kind with what the answer
+  // rests on. A stream, as a reply is: the thread at once, a line for each thing read, the answer's entry. Nothing on the page changes.
+  if (route === 'answer') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return busy(ctx, pid, null, 'stardust', await answer(ctx, page, { ...body, board }, url)); }
+  // the guide (guide.mjs): its sections' ids and headings, or one section's text for "Show me" on an answer that rests on it. No model.
+  if (route === 'guide') { const id = String(body.id || query.id || '').replace(/^g:/, ''); if (!id) return ok({ sections: guideSections().map((x) => ({ id: `g:${x.id}`, title: x.title })) });
+    const sec = /^[a-z][a-z0-9-]{0,39}$/.test(id) ? guideSection(id) : null; return sec ? ok({ section: { id: `g:${sec.id}`, title: sec.title, text: sec.text } }) : err('The guide has no such section.', 404); }
   if (route === 'reply') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return remembered(ctx, page, url, body.threadId, await busy(ctx, pid, body.threadId, body.refs?.length ? 'stardust' : body.agent, await reply(ctx, page, { ...body, board })), { canvas: canvasOf(body) }); }
   // a new page (use case 1): the creator's intent and attachments, the path it takes; made by the engine in a thread of the page it was started from
   // page variants (use case 5): the data view of this page (C3), then N variants from the creator's intent; the list of what was made and written
@@ -1739,13 +2065,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
     const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
     const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
-    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: 'Read these attachments into findings.' }] }] });
+    // (site: true: the files were attached on the site, at its reach. The same instructions, with a few lines more in the message: a
+    // finding is then the site's, kept under site:<org/site> in place of the last files' there, never under this page)
+    const sn = body.site === true ? siteNameOf(url) : ''; if (body.site === true && !sn) return err('This page is not on a site Stardust knows.');
+    try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: sn ? `Read these attachments into findings.\n\n${SITE_EVIDENCE}` : 'Read these attachments into findings.' }] }] });
       text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''); } catch (e) { return err(`The files could not be read: ${clip(e?.message || e, 160)}`, 502); }
-    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, { at: now(), page: path });
-    await memoryFor(ctx).saveFindings(page.id, { site: siteOf(url, ctx.profiles), replace: ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
+    let path = '/'; try { path = new URL(url).pathname; } catch {} const list = evidenceFindings(text, pk.refs, sn ? { at: now(), site: sn } : { at: now(), page: path });
+    await memoryFor(ctx).saveFindings(sn ? siteFindingsId(sn) : page.id, { site: siteOf(url, ctx.profiles), replace: sn ? ['attachment', 'audit'] : ['attachment'], list }).catch((e) => console.error('[findings]', e?.message || e));
     return ok({ findings: list.map((f) => ({ id: f.id, kind: f.kind, says: f.says, strength: f.strength, quote: f.quote, file: f.source.id })), picked: picksOf(list) }); }
-  // the page's findings as the person's memory keeps them (a run's brief reads them), for the card
-  if (route === 'findings') { const bad = needPage(); if (bad) return bad; return ok({ findings: findingsCard(await memoryFor(ctx).findings(page.id).catch(() => [])) }); }
+  // the page's findings as the person's memory keeps them (a run's brief reads them), for the card; { site: true }: the site's
+  if (route === 'findings') { const bad = needPage(); if (bad) return bad; const sn = body.site === true ? siteNameOf(url) : ''; if (body.site === true && !sn) return err('This page is not on a site Stardust knows.');
+    return ok({ findings: findingsCard(await memoryFor(ctx).findings(sn ? siteFindingsId(sn) : page.id).catch(() => [])) }); }
   // the audiences an audiences skill sized in the creator's browser: kept as the page's data for the variants (their brief and facts)
   if (route === 'variants/audiences') { const bad = needPage(); if (bad) return bad; const d = audiencesOf(body.data); if (!d) return err('No audiences to keep.');
     await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
@@ -1760,13 +2090,30 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // the site's map: read here and kept a day (usage.mjs); for a site behind a login, read by the creator's browser and sent (pages)
   if (route === 'site/read') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const key = `blockusage2:${e.org}/${e.site}`;
     // the map as the creator's browser read it (its crawl, in the extension), compact: checked and kept a day for everyone on the site
-    if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
+    // (the site's index comes with it when the browser's read found one: kept beside the map, under siteindex:, never in it)
+    const keepBoth = async (rec) => { const { map, index } = splitIndex(rec); await ctx.store.put(key, map); await Promise.resolve(ctx.store.put(indexKey(`${e.org}/${e.site}`), index)).catch(() => {}); return map; };
+    if (body.record) { const rec = usageRecordCheck(body.record); if (!rec || !rec.pages) return err('No site map to keep.'); const map = await keepBoth(rec); return ok({ have: true, pages: map.pages }); }
     // (asked first whether it is needed: { fresh: true } says the browser should read it, the day's record being older or missing)
-    if (body.fresh) { const had = await ctx.store.get(key); return ok(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3 ? { have: true, pages: had.pages } : { need: true }); }
-    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
-      if (!pages.length) return err('No pages to read.'); const rec = usageRecordOf(pages); await ctx.store.put(key, rec); return ok({ have: true, pages: rec.pages }); }
-    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) return ok({ have: true, pages: had.pages });
-    const fresh = await siteRecord(ctx.store, url).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
+    // ({ keep: true }, which the new interface's views send: where a query index names the pages, the navigation and the footer are read
+    // too, for their links, so the map is whole only when no page they link to is missing: usage.mjs. Two requests, in the read itself
+    // or once for a map read without them. Without keep the read asks exactly what it always asked)
+    const keep = body.keep === true; const sure = async () => { if (keep) await closeIndex(ctx, `${e.org}/${e.site}`, new URL(url).origin).catch(() => {}); };
+    if (body.fresh) { const had = await ctx.store.get(key); const have = !!(had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3); if (have) await sure(); return ok(have ? { have: true, pages: had.pages } : { need: true }); }
+    if (Array.isArray(body.pages)) { const pages = body.pages.filter((x) => typeof x?.path === 'string' && /^\/(?![/\\])[^\s<>"']*$/.test(x.path) && typeof x.html === 'string').slice(0, 100).map((x) => ({ path: x.path.slice(0, 200), html: x.html.slice(0, 100000) }));
+      // (index: the paths and titles of the site's index, when the overlay read it: [{ path, title }]. They are listed as the site's pages;
+      // they never make the map whole, which only the server's own read can say: usage.mjs sitePages)
+      if (!pages.length) return err('No pages to read.'); const index = indexRows(body.index); const rec = await keepBoth({ ...usageRecordOf(pages), ...(index.length ? { index, indexFrom: 'index' } : {}) }); return ok({ have: true, pages: rec.pages }); }
+    const had = await ctx.store.get(key); if (had?.usage && had.where && Date.now() - Date.parse(had.at) < 86400e3) { await sure(); return ok({ have: true, pages: had.pages }); }
+    const fresh = await siteRecord(ctx.store, url, globalThis.fetch, { nav: keep }).catch(() => null); return ok(fresh?.pages && fresh.where ? { have: true, pages: fresh.pages } : { need: true }); }
+  // The site's pages for the navigator (the new interface, NEXT.md step 9): { q?, from? } → { pages: [{ path, title, read }], total, known }.
+  // From the map and the index as kept: no page is read for it, nothing is stored. Without q: 50 rows of the index from `from`, in its order
+  // (the map's own paths where no index or sitemap named any). With q: the pages read that match, best first, then the index's rows whose
+  // title or path holds the words, 30 at most. read: the page is in the map. total: the rows that match; known: the pages the index names.
+  if (route === 'site/pages') { const e = edsOf(url); if (!e) return err('This page is not on a site Stardust knows.'); const site = `${e.org}/${e.site}`;
+    const [rec, idx] = await Promise.all([ctx.store.get(`blockusage2:${site}`).catch(() => null), ctx.store.get(indexKey(site)).catch(() => null)]); const all = sitePages(rec, idx);
+    const q = clip(String(body.q ?? '').replace(/\s+/g, ' ').trim(), 120); const meta = { known: all.known, read: all.read, from: all.from, whole: all.whole, ...(all.cut ? { cut: true } : {}) };
+    if (q) { const f = findPages(rec, idx, q, { max: 30 }); return ok({ pages: f.pages, total: f.total, ...meta }); }
+    const at = Number.isInteger(Number(body.from)) && Number(body.from) > 0 ? Math.min(Number(body.from), all.rows.length) : 0; return ok({ pages: all.rows.slice(at, at + 50), total: all.rows.length, ...meta }); }
   if (route === 'variants/data') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsData(ctx, page, url, body); }
   // the data view the creator's browser read (the extension's background, the key held there: BROWSER.md, step 3), checked and kept as the
   // server's own read is: the page's data for the variants, and its findings
@@ -1952,7 +2299,7 @@ function withScreen(text, screen) {
 // A designer's reply in a thread → streamed events, then a {type:'result'} with the stored entries.
 // an answer still being written is marked on its thread (the servers write it to the end even if the page goes away), so a page
 // reloaded meanwhile shows it coming and picks it up when it lands
-async function busy(ctx, pid, threadId, agent, r) { if (!r?.stream) return r;
+async function busy(ctx, pid, threadId, agent, r) { if (!r?.stream) return r; threadId = threadId || r.threadId; // (a route that makes its thread says which)
   const mark = async (on) => { const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === threadId); if (!t || (!on && !t.busy)) return;
     if (on) t.busy = { at: now(), agent: ['optel', 'stardust'].includes(agent) ? agent : null }; else delete t.busy; await saveThreads(ctx, pid, threads); };
   await mark(true); return { stream: (async function* () { try { yield* r.stream; } finally { await mark(false).catch(() => {}); } })() }; }
@@ -1976,6 +2323,52 @@ function remembered(ctx, page, url, threadId, r, { canvas = null } = {}) { if (!
       const made = canvasMade(fresh).map((c) => { const pl = planOfC(c); return { ...c, what: said(c.on)?.what || c.what, why: said(c.on)?.intent || '', status: 'made', ...(t.intent?.id ? { intent: t.intent.id } : {}), ...(pl?.kind ? { kind: pl.kind } : {}), ...(pl?.cites ? { cites: pl.cites } : {}), ...(pl?.choice ? { choice: true } : {}) }; });
       if (made.length) await keepRecord(ctx, page, url, { action: 'block', step: 'run', ...(t.intent?.id ? { intent: t.intent.id } : {}), scope: { block: canvas.block || made.find((c) => c.block)?.block }, ref: { thread: threadId }, changes: made }); } };
   return { ...r, job, stream: (async function* () { try { yield* r.stream; } finally { done(write().catch((e) => console.error('[memory]', threadId, e?.message || e))); } })() }; }
+
+// A question, answered (answer.mjs): in a thread of kind answer, kept with the page's threads (so it is in the list after a reload; it
+// has no change, so nothing counts or saves it). A follow-up goes on in the same thread (threadId). The answer's entry carries answer:
+// { about, first, facts, sources, show, shown?, general? }; its text is the whole answer in plain words, so an interface that knows
+// nothing of answers reads it as a comment on the page. A question that needs visitors' numbers goes where it goes in a comment: the
+// router picks the usage data, whose answer keeps its rule (the number first) and names the usage data as its source.
+const ANSWER_READ_MS = 4000;
+async function answer(ctx, page, body, url) { const pid = page.id; const text = clip(body.text, 2000).trim(); if (!text) return err('Ask a question: there are no words.');
+  if (!ctx.llm) return err('Answers are not enabled on this server (no model key).', 503);
+  const threads = await loadThreads(ctx, pid); let t = null;
+  if (body.threadId != null) { t = threads.find((x) => x.id === body.threadId && x.kind === 'answer'); if (!t) return err('no such answer', 404); }
+  const refs = Array.isArray(body.refs) ? body.refs.slice(0, 3).map(String) : []; const pk = refs.length ? await boardPack(ctx, body.board, refs) : null; if (refs.length && !pk.refs.length) return err('Those attachments are no longer there.', 404);
+  const listed = refs.length ? await boardList(ctx, body.board) : [];
+  const shown = (pk?.refs || []).map((r) => { const e = listed.find((x) => x.id === r.id) || r; return r.kind === 'file' ? { id: r.id, label: r.label, host: '', thumb: r.thumb || '', file: r.mime || 'file' } : { id: r.id, label: e.label, host: e.live?.host && !e.live.miss ? e.live.host : e.source.host, thumb: e.thumb }; });
+  if (!t) { t = { id: mkId('t'), sourceId: null, kind: 'answer', regionId: null, tensionId: null, selector: 'main', offset: null, label: 'A question', quiet: false, createdAt: now(), resolved: false, entries: [] }; threads.push(t); }
+  const before = [...t.entries]; t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}) }); await saveThreads(ctx, pid, threads);
+  return { threadId: t.id, stream: (async function* () { const t0 = performance.now();
+    yield { type: 'thread', thread: t };
+    try {
+      // visitors' numbers: the usage data answers, where the page has a key for it and the router says so
+      const src = pk ? null : await sourceOf(ctx, url, body.dataFrom).catch(() => null);
+      if (src && (await hasKey(ctx, url, src)) && (await whoAnswers(ctx, { text, thread: { entries: before } })) === 'optel') { yield { type: 'tool', label: 'Reading the usage data' }; t.about = 'site';
+        const more = (ev) => ({ answer: { about: 'site', first: '', facts: [], sources: [{ id: 'usage', title: ev.figure?.days ? `Usage data · ${ev.figure.days} days` : 'Usage data', kind: 'usage' }], show: null } });
+        let said = ''; for await (const ev of optelReply(ctx, page, { ...body, url }, t, threads, text, src, more)) { if (ev.type === 'result') said = ev.entry.text; yield ev; }
+        if (said) await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: 'answer', says: clip(text, 600), answer: { id: 'site', title: clip(said, 160), output: 'answer' }, ref: { thread: t.id }, changes: [] });
+        return; }
+      // the two packs: the guide, and what is known of the site (each read once, none longer than a few seconds; what cannot be read is left out)
+      yield { type: 'tool', label: 'Reading the guide' }; yield { type: 'tool', label: 'Reading what is known about this site' };
+      const soon = (p, d) => { let timer; return Promise.race([Promise.resolve(p).catch(() => d), new Promise((res) => { timer = setTimeout(() => res(d), ANSWER_READ_MS); })]).finally(() => clearTimeout(timer)); };
+      const em = edsOf(url);
+      const [records, sm, map, ds, css] = await Promise.all([soon(siteRecords(ctx, page, url), []), soon(siteMemoryOf(ctx, url), { items: [], records: [] }), soon(em ? ctx.store.get(`blockusage2:${em.org}/${em.site}`) : null, null),
+        soon(em ? designOf(ctx, sourceFor(ctx, url, ctx.ghToken)) : null, null), soon(em ? siteCssFor(url, ctx.fetch || globalThis.fetch) : null, null)]);
+      const foundation = ds?.pack || css ? foundationOf({ pack: ds?.pack || null, texts: {}, site: css, inv: [] }) : null;
+      const packs = answerPacks({ text, records, shared: sm?.records || [], items: sm?.items || [], content: map?.content || [], pages: Number(map?.pages) || 0, foundation, threads, page: page.name });
+      const got = await answerFor(ctx, { text, thread: { entries: before }, packs, attached: pk?.content || [], cards: threads.map((x) => x.id) }); const { done, text: said, ...ans } = got;
+      noteLlm(ctx, done, modelFor(ctx, 'stardust.answer').effort); console.log(`[answer] ${pid} ${done.model || ''} ${Math.round(performance.now() - t0)} ms · about ${ans.about} · ${ans.sources.map((x) => x.id).join(', ') || 'no source'}${ans.show ? ` · shows ${ans.show.move}` : ''}`);
+      // the thread as it is now (a card opened or closed meanwhile is kept), then the answer's entry
+      const list = await loadThreads(ctx, pid); const ft = list.find((x) => x.id === t.id); if (!ft) { yield { type: 'error', message: 'The question was removed before its answer came.' }; return; }
+      const e = { id: mkId('e'), author: 'stardust', text: said, at: now(), answer: ans }; ft.entries.push(e); ft.about = ans.about; if (!ft.title && ans.first) ft.title = clip(ans.first.replace(/[.!?]+$/, ''), 60);
+      await saveThreads(ctx, pid, list); const { busy: _busy, ...asKept } = ft; // (the mark that an answer is being written is this request's own)
+      yield { type: 'result', entry: e, thread: asKept };
+      // a record of the question, as any question answered is one (records.mjs): the agent's recall reads it; a later answer is not
+      // given it (answer.mjs answerPacks: an answer is no source of the next)
+      await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: 'answer', says: clip(text, 600), answer: { id: ans.about, title: clip(ans.first || said, 160), output: 'answer' }, ref: { thread: t.id }, changes: [] });
+    } catch (er) { console.error('[answer]', t.id, er?.message || er); yield { type: 'error', message: clip(er?.message || er, 300) }; } })() };
+}
 
 async function reply(ctx, page, body) {
   if (body.repair) return repairReply(ctx, page, body);
@@ -2006,19 +2399,53 @@ async function reply(ctx, page, body) {
   })() };
 }
 
-// at most n words, cut at the end of a sentence (a cut mid-sentence reads as broken); one long sentence is cut by words
-const sentences = (t, n) => { const parts = String(t).trim().split(/(?<=[.!?])\s+/); let out = '';
-  for (const p of parts) { const next = out ? `${out} ${p}` : p; if (next.trim().split(/\s+/).length > n) break; out = next; } return out.trim() || words(t, n); };
+// The reply in parts (the card's answer: a few bold words, the measured values, the note). The note of a page's change with no references is
+// held to the prompt's own 20 words, in whole sentences (one long sentence is cut by words); `over` is the count the model wrote, only when
+// the note was cut. Every other note keeps its cap: 45 words with references, 45 for what the engine makes besides (kind 'made': a look, a
+// block, a block placed on the page), 30 for the one call's other notes (kind 'answer': words with no change, a look, a prepared answer).
+export const noteOf = (note, { refs = 0, kind = 'page' } = {}) => { const t = String(note ?? '').trim().split(/\s+/).join(' ');
+  if (refs || kind !== 'page') return { text: words(t, refs || kind === 'made' ? 45 : 30) };
+  const n = t ? t.split(' ').length : 0; if (n <= 20) return { text: t };
+  // (whole sentences that hold fewer than 6 words say too little: an opening "Done." or an abbreviation's full stop; then 20 words, cut)
+  const whole = sentences(t, 20); return { text: whole.split(' ').length < 6 ? words(t, 20) : whole, over: n }; };
+// what was done, in a few words (the model's `did`, the card's bold first words): one line, its closing full stop gone, 60 characters at most;
+// '' when the model wrote none
+// (plain words only: with markup in it there is none; control and direction characters become a space; a cut falls between two words)
+export const didOf = (s) => { if (typeof s !== 'string' || /<[a-z!/?]/i.test(s)) return '';
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.…]+$/, '').trim();
+  const c = [...t]; if (c.length <= 60) return t; const cut = c.slice(0, 60).join(''); if (c[60] === ' ') return cut.trim(); const at = cut.lastIndexOf(' '); return (at > 20 ? cut.slice(0, at) : cut).trim(); };
+// the values a change set, as the page measured them ("Weight\u00a0300 → 700"): plain text, 12 lines of 120 characters; a line with markup in
+// it refuses them all (the card shows these lines)
+export const valueLines = (raw) => { if (!Array.isArray(raw)) return { error: 'the lines of the change are missing' };
+  const lines = raw.filter((l) => typeof l === 'string').map((l) => l.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).filter(Boolean);
+  if (lines.some((l) => /<[a-z!/?]/i.test(l))) return { error: 'the lines of a change are plain text' };
+  return { lines: lines.slice(0, 12).map((l) => clip(l, 120)) }; };
+// a thread's part chosen by Stardust from the person's words (act or ask, the rule part): { by: 'words', words, others: [{ label,
+// selectors }] }, kept on the thread so its card can say so and offer the others ("Not this part?"). The words and the labels are plain
+// text (the card draws them): words with markup in them are left out, an other whose label has markup is left out; null when it is not
+// a choice from words
+export const chosenOf = (raw) => { if (!raw || typeof raw !== 'object' || raw.by !== 'words') return null;
+  const say = (x, n) => (typeof x !== 'string' || /<[a-z!/?]/i.test(x) ? '' : clip(x.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim(), n));
+  const sel = (x) => typeof x === 'string' && !!x.trim() && x.length <= 600 && !/[<{};`\u0000-\u001f]/.test(x);
+  const others = (Array.isArray(raw.others) ? raw.others : []).filter((o) => o && typeof o === 'object').map((o) => ({ label: say(o.label, 80), selectors: (Array.isArray(o.selectors) ? o.selectors : []).filter(sel).slice(0, 12).map((x) => x.trim()) })).filter((o) => o.label && o.selectors.length).slice(0, 3);
+  return { by: 'words', words: say(raw.words, 120), others }; };
 // OpTel answers in the thread: its tools reach this page's read and the whole site's last 30 days.
-async function* optelReply(ctx, page, body, t, threads, text, src) {
+// (more: what the entry carries besides, for an answer asked through the route answer: its sources. A question is asked beside other
+// work, so there the page's threads are read again before the entry is written, as the guide's path does: a change made in another
+// card while the usage agent worked is kept. A reply in a thread writes them as it read them, as before.)
+async function* optelReply(ctx, page, body, t, threads, text, src, more = null) {
   const device = body.device === 'desktop' ? 'desktop' : 'mobile'; const r = await ctx.store.get(`optelread:${sp(ctx, page.id)}:${device}`);
   const here = r ? { device, summary: r.summary, facts: { views: r.facts.estViews, deviceShare: r.facts.deviceShare, sampled: r.facts.bundles, days: r.facts.days, channels: r.facts.channels, bounce: r.facts.bounce, cookieBannerShown: r.facts.consentShown },
     sections: (r.sections || []).map((x) => ({ n: x.n, heading: x.heading, block: x.block, reach: x.reach, clicks: x.clicks, form: x.form })),
-    issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) } : null;
+    issues: threads.filter((x) => x.kind === 'issue' && (x.device || 'mobile') === device).map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })) }
+    // (no read section by section is kept, as on any page the signals read: "this page" is its data view, all its visits read together)
+    : hereOfData(await ctx.store.get(`variantsdata:${sp(ctx, page.id)}`).catch(() => null), threads.filter((x) => x.kind === 'issue').map((x) => ({ status: x.status, title: x.title, text: x.entries[0]?.text })));
   try {
     for await (const ev of optelAgent(ctx, { url: body.url, given: !!src.given, domain: src.domain, path: src.path, hourly: src.hourly, text, thread: { entries: t.entries.slice(0, -1) }, here })) {
       if (ev.type !== 'answer') { yield ev; continue; }
-      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, at: now() };
+      const e = { id: mkId('e'), author: 'optel', text: sentences(ev.note || 'No answer.', 45), unchecked: ev.unchecked?.length ? ev.unchecked : undefined, suggest: ev.suggest?.length ? ev.suggest : undefined, ...(ev.figure ? { figure: ev.figure } : {}), ...(ev.shares ? { shares: ev.shares } : {}), ...(more ? more(ev) : {}), at: now() }; // (figure, shares: the answer's pictures, agents.mjs)
+      if (more) { const list = await loadThreads(ctx, page.id); const ft = list.find((x) => x.id === t.id); if (!ft) { yield { type: 'error', message: 'The question was removed before its answer came.' }; return; }
+        ft.entries.push(e); if (t.about) ft.about = t.about; await saveThreads(ctx, page.id, list); const { busy: _busy, ...asKept } = ft; yield { type: 'result', entry: e, thread: asKept }; continue; }
       t.entries.push(e); await saveThreads(ctx, page.id, threads); yield { type: 'result', entry: e, thread: t };
     }
   } catch (e) { console.error('[optel]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; }
@@ -2066,14 +2493,22 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // the canvas of a new block (use cases 2 and 3): only on the engine
   if (body.reach?.newBlock && typeof body.reach.newBlock === 'object') { if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('A new block needs Stardust\'s engine, which is off on this server.', 409); return blockReply(ctx, page, body, t, text, { dsP }); }
   if (canvas && ctx.engine && !refs.length && !repair && ctx.env?.SL_ENGINE !== 'off') return engineReply(ctx, page, body, t, text, { reach, canvas, own, looks, dsP });
-  const finish = async (note, patch, extra = {}, more = {}) => { const e = { id: mkId('e'), author: 'stardust', text: words(note || 'Done.', refs.length ? 45 : 30), at: now(), ...more };
+  // (the reply in parts: a change on a page, asked with no references, keeps its note to 20 words in whole sentences, with the count it ran to
+  // (`over`), and carries what was done in a few words (`did`, in `more`) when the model said it; `kind` 'answer' for the notes that keep
+  // today's cap: words with no change, a new look, a change on a block's board, a prepared answer)
+  const finish = async (note, patch, extra = {}, { did: didSaid, ...more } = {}, kind = patch?.ops && !extra.prepared && !canvas ? 'page' : 'answer') => { const nt = noteOf(note || 'Done.', { refs: refs.length, kind });
+    const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...more };
     if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra };
+      { const did = didOf(didSaid); if (did) e.did = did; if (nt.over) e.over = nt.over; }
       if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
       const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)
-    if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
+    if (repair) { const was = repair.entry; const from = was.proposal?.id; const carried = was.proposal?.replaces || []; delete was.proposal; delete was.suggest; delete was.did; delete was.values; delete was.over; Object.assign(was, e, { id: was.id, repaired: { findings: repair.findings, from } }); await takeOver(was.proposal || null, from, carried); await saveThreads(ctx, pid, threads); await forSite(was, from); return { type: 'result', entry: was, thread: t }; }
     t.entries.push(e); if (e.proposal) await takeOver(e.proposal); await saveThreads(ctx, pid, threads); await forSite(e, null); return { type: 'result', entry: e, thread: t }; };
   const free = !refs.length && !repair; // a plain request: prepared answers may serve it
+  // the moves (moves.mjs): offered to the model, and taken from it, only when the overlay says it runs them (the new interface sends
+  // moves: true); never on a block's board, nor in the repair of a change
+  const moves = body.moves === true && !canvas && !repair;
 
   // The designer asks about a new design and one is prepared for this page: offer it in the thread, no model call.
   if (free && page.redesign?.prepared && /new design|redesign|new look|design system|new version|restyle/i.test(text)) {
@@ -2117,12 +2552,15 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
     ds = await dsP; yield designEvent(ds);
     const dsBlock = reach?.block || canvas || t.block || null; const dsText = ds.pack ? designFor(ds.pack, { block: ds.pack.components?.[dsBlock] ? dsBlock : null, task: canvas || reach?.level === 'new' ? 'generate' : 'reply' }) : '';
     if (pageOnEngine(ctx, { refs, repair, canvas })) { // the same rules and context, the answer a tool call (engine.mjs pageExtension)
-      const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true });
+      const sys = system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, tools: true, moves });
       const doc = { threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), block: dsBlock, reach: reach && reach.level !== 'new' ? siteReach(reach) : null, ...packOf(ctx, ds),
-        mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body) };
+        mine: mine.map((m) => ({ label: m.label, id: m.id })), system: sys.map((b) => b.text).join('\n\n'), target: { selector: target.selector, html: target.html, css: target.css }, ...pageBlocks(body), ...(moves ? { moves: true } : {}) };
       if ((yield* engineStream(ctx, pid, t, text, { kind: 'page', doc: { ...doc, kind: 'page' }, input: piInput(user), target, fallback: true })) !== 'fallback') return; }
-    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0 }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
-      const { title, note, patch, suggest, replaces, look, looks: made } = parseParts(out); const sug = suggestions(suggest);
+    try { for await (const ev of events(ctx, 'stardust.reply', { system: system({ pageName: page.name, audience: d.reading.audiences?.[audience]?.label, design, designSystem: dsText, memory: !!elsewhere, reach, looks, canvas, infuse: pk?.refs.filter((r) => r.kind !== 'file').length || 0, attach: pk?.refs.filter((r) => r.kind === 'file').length || 0, moves }), user: single() })) { if (ev.type === 'text') out += ev.text; if (ev.type === 'restart') out = ''; if (ev.type === 'done') { stop = ev.stop; noteLlm(ctx, ev, modelFor(ctx, 'stardust.reply').effort); console.log(`[reply] ${page.id} ${ev.model || ''} ${ev.usage?.speed || ''} effort ${modelFor(ctx, 'stardust.reply').effort} ${Math.round(performance.now() - t0)} ms · in ${ev.usage?.input_tokens} (from cache ${ev.usage?.cache_read_input_tokens || 0}, kept ${ev.usage?.cache_creation_input_tokens || 0}) · out ${ev.usage?.output_tokens} · stop ${ev.stop} · map ${map ? 'yes' : 'no'} · mine ${mine.length} · scripts ${map?.scripts?.length || 0}${pk ? ` · refs ${pk.refs.length}` : ''}`); } if (ev.type !== 'done') yield ev; }
+      const { title, did, note, patch, suggest, replaces, look, looks: made, moves: shown } = parseParts(out); const sug = suggestions(suggest);
+      // its moves (moves.mjs), each an entry of its own before the answer's: only where the overlay said it runs them, three at most; one
+      // that is not on the list is dropped and never reaches the overlay
+      if (moves) for (const m of shown) { const said = moveEntry(t, threads, m, { allowed: true }); if (said.error) { console.log(`[reply] ${page.id} a move left out: ${said.error}`); continue; } t.entries.push(said.entry); await saveThreads(ctx, pid, threads); yield { type: 'result', entry: said.entry, thread: t }; }
       // the thread's name in its card's header (as AWT's request title): the latest answer's
       if (title) { const tt = clip(title.replace(/[✦.]+$/g, '').replace(/^✦\s*/, '').trim(), 60); if (tt) t.title = tt; }
       // New looks (at the "new" reach, or asked for on a block's canvas): each <look> with its patch is a change of its own, a variant of its
@@ -2132,14 +2570,14 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
         const base = { level: 'new', block: reach?.level === 'new' ? reach.block : canvas, classes: own }; const taken = [...looks]; const ok = [];
         for (const f of fresh.slice(0, 6)) { const p = f.patch?.error ? f.patch : newLook(base, f.patch || {}, f.class ? { class: f.class, note: f.note } : null, title, taken); if (p.error) { yield { type: 'error', message: p.error }; continue; } taken.push(p.look.class); ok.push({ p, note: f.note }); }
         if (!ok.length) { yield await finish(note || out.slice(0, 200), null); return; }
-        let last = null; for (const [i, x] of ok.entries()) { reach = x.p.look.reach; t.reach = reach; last = await finish(i === 0 ? note || x.note : `${x.p.look.class}: ${x.note || 'a new look'}`, x.p, {}, i === ok.length - 1 && sug.length ? { suggest: sug } : {}); yield last; }
+        let last = null; for (const [i, x] of ok.entries()) { reach = x.p.look.reach; t.reach = reach; last = await finish(i === 0 ? note || x.note : `${x.p.look.class}: ${x.note || 'a new look'}`, x.p, {}, { ...(i === ok.length - 1 && sug.length ? { suggest: sug } : {}), ...(i === 0 ? { did } : {}) }, 'answer'); yield last; }
         console.log(`[reply] ${page.id} new look${ok.length === 1 ? '' : 's'} of ${base.block}: ${ok.map((x) => x.p.look.class).join(', ')}`);
         const tn = await tunerStep(ctx, pid, t, threads, last.entry, { text, target, reach }); if (tn) yield tn; return; }
       if (patch?.error) yield { type: 'error', message: patch.error };
       const took = patch && !patch.error ? [...new Set(String(replaces || '').match(/\bc\d+\b/g) || [])].map((l) => mine.find((m) => m.label === l)?.id).filter(Boolean) : []; if (took.length) console.log(`[reply] ${page.id} takes the place of ${took.join(', ')}`);
       // the answer cut off by its token cap (thinking took the room): the designer learns that, not "Done."
       const cut = stop === 'max_tokens' && !patch; if (cut) yield { type: 'error', message: 'The answer ran out of room before a change.' };
-      const res = await finish(cut ? 'Ran out of room before a change; ask again.' : note || out.slice(0, 200), patch && !patch.error ? patch : null, took.length ? { replaces: took } : {}, sug.length && !cut ? { suggest: sug } : {}); yield res;
+      const res = await finish(cut ? 'Ran out of room before a change; ask again.' : note || out.slice(0, 200), patch && !patch.error ? patch : null, took.length ? { replaces: took } : {}, { ...(sug.length && !cut ? { suggest: sug } : {}), did }); yield res;
       // tuners (TUNERS.md): a late event after the answer, so the designer reads the answer while the tuners are decided
       if (!cut) { const tn = await tunerStep(ctx, pid, t, threads, res.entry, { text, target, reach }); if (tn) yield tn; }
     } catch (e) { console.error('[reply]', t.id, e?.message || e); yield { type: 'error', message: clip(e?.message || e, 300) }; } })() };
@@ -2159,7 +2597,7 @@ async function tunerStep(ctx, pid, t, threads, e, { text, target, reach }) { if 
   // an empty or short set is said in the entry (tunote), never left as the answer's promise alone
   if (got.tunote) fe.tunote = got.tunote; else delete fe.tunote; if (!got.tuners.length) { await saveThreads(ctx, pid, list); return { type: 'tuners', entry: fe, thread: ft }; } const key = (x) => `${x.selector}|${x.property}`;
   const prev = only ? [...ft.entries].reverse().find((x) => x !== fe && x.tuners?.length) : null;
-  if (prev) { fe.tuners = [...prev.tuners, ...got.tuners.filter((x) => !prev.tuners.some((p) => key(p) === key(x)))].slice(0, 12); fe.tunes = prev.tunes || prev.proposal?.id || null; if (prev.tuned?.length) fe.tuned = prev.tuned; delete prev.tuners; delete prev.tuned; }
+  if (prev) { fe.tuners = [...prev.tuners, ...got.tuners.filter((x) => !prev.tuners.some((p) => key(p) === key(x)))].slice(0, 24); fe.tunes = prev.tunes || prev.proposal?.id || null; if (prev.tuned?.length) fe.tuned = prev.tuned; delete prev.tuners; delete prev.tuned; }
   else fe.tuners = got.tuners;
   await saveThreads(ctx, pid, list); return { type: 'tuners', entry: fe, thread: ft }; }
 

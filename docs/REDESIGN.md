@@ -7,10 +7,14 @@ several people change, with its own versions and its alternatives side by side.
 ## The draft
 
 Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.mjs`, the "Redesign" part of the menu's Design system.
+In the new interface (`docs/NEXT.md`, "the site as found"): the site's menu and the root's card in the overlay.
 
 - **A named direction**: a copy of the site's `design/` folder (`DESIGN.md`, `PRODUCT.md`, `context.json`, `tokens/`, `components/`) and the
   CSS it drives. It starts from the site's design system as Stardust reads it (the repository with the person's token, what their browser
-  read, or the one uploaded for the site), or from an empty one when the site has none (asked first).
+  read, or the one uploaded for the site), or from an empty one when the site has none (asked first). In the new interface it starts
+  by itself, at the first change made on the site, named from that request. When the site has no design system it starts from an
+  empty one, and the site's standing line says so. When the site has one that could not be read, nothing starts: the site says why
+  and offers another token, or to start from nothing.
 - **Kept in the memory database** (D1 on a Worker, SQLite on a Node host: the tables `drafts`, `draft_versions`, `draft_blobs`), **shared by
   everyone signed in on the site** who can read it (`docs/security.md`, "Who sees a site's data"; otherwise a person's drafts are their own). A version is a row, never rewritten: a change inserts the next one, and when two changes take the same
   number at once, the second is made again on the first, so none is lost; the draft is its newest version. A version names its files by the
@@ -19,6 +23,15 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
   return the value from before a write for up to a minute, and two changes at once can lose one.
   Anyone signed in may change a draft; pushing it to the site's repository needs GitHub access (`MEMORY.md`, "The site's memory").
 - **Alternatives** are sibling drafts: a copy of one (`from` it), changed on its own.
+- **Designs** (the new interface): designs are drafts with a name, side by side: a copy of one (`from` it), changed on its own.
+  They stand on the site's Redesign view (the site's address with `sl-root=redesign`), each drawn on the home page with its own
+  CSS beside the page as found; a press on one chooses it, and the chosen design is the one a request about the design system
+  goes to from a page (the browser's “project open”, kept in this browser alone: nothing on the server says it). A design is
+  renamed on its card (`design/draft/rename`; a name is plain words, 40 characters, with no `* / { } @ ; < > \`: the server
+  cleans it where it is taken, writes no name into a draft's CSS, and cleans the stored name again where a push writes it
+  into a comment of the site's stylesheets), copied by “Make another from this” (`design/draft/new { from }`,
+  named “name 2”) and removed by Delete, asked twice (`design/draft/remove`). Each of these reads `design/drafts` first and
+  stops when the design is no longer what the screen shows. A design is made one at a time.
 - **Versions**: every change is a version (who, when, what it changed); all are kept in the database (the list shows the last 30), and any of
   those can be brought back (as a new version). Without a database, the last 30.
 - **Decisions become the system**: what is agreed is written into the draft itself, never into a list of preferences. One change, or several
@@ -37,11 +50,18 @@ Code: `packages/server/src/draft.mjs`, the routes `design/draft*` in `handlers.m
   `:root`, then the stylesheets it adds. A page or block drawn with the draft gets that CSS after its own.
 
 Routes: `design/drafts` (the list), `design/draft { id }` (one: its files, CSS, versions), `design/draft/new { name, from?, empty? }`,
-`design/draft/change`, `design/draft/restore { id, version }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`design/draft/change`, `design/draft/restore { id, version, base? }`, `design/draft/rename { id, name }`, `design/draft/remove { id }`.
+`base` is the draft's version as the caller saw it. When it is given and the draft is at another version, nothing is written and the
+answer is 409 with `{ error, version }`, the draft's version, for the caller to read the draft and ask again. Without it the route is
+as it was.
 
 ## The board
 
 `?sl-system=<draft>` (the menu's Design system: Open its board): the board rooted on the draft design system node.
+
+In the new interface: `?sl-system` is the site as found, and `?sl-system=<draft>` the same board drawn with that draft. Both are
+entered in place, from the site's name in a page's board's address; the addresses also work as links. Its descendants are one page
+per page type and the site's blocks (those its map finds on a page; 24 are drawn, and the area's title says how many there are).
 
 - **The system node** (the root): its specimens, drawn from the draft's files: the colours (each token's swatch and name), the type (its
   font tokens, else the families `DESIGN.md`'s front matter names), the type sizes and corners, its blocks' looks and states (their
@@ -92,7 +112,22 @@ the site's system as Stardust reads it), made to hold for a system that is incom
   can be changed there: a token's value at once (`design/draft/change`), then looked at on the board's frames as a request's change
   is; a value read from the CSS, which has no token, as a request (below), which makes its token and points the site's rules to it.
   What the last change did (its words, the answer, the numbers) is the card's first part, kept for the tab; the toast is one line.
+- **With the new interface** (`docs/NEXT.md`) an item of the foundations is selected like a part of a page: its outline, its tag,
+  the ask at it. A request there, or a value alone typed there (a colour as it is written, one to four numbers with their
+  units), is a card of the conversation. Nothing is said in a toast, and the system's card has no "last change".
 - **In the menu's Design system** the same view, read-only, for the site's current system.
+- **In the new interface, on the site** the root's card draws it, read again whenever the draft changes: Colour and Type open, the
+  other groups folded with their count (five more are read from the site's CSS: weights, line heights, letter spacing, gaps,
+  breakpoints; and the site's buttons), what could not be found last. It is the same card with no draft, read from the site. An
+  item is selected like a part of a page and asked at; what a request did is still the card's first part, until a request on the
+  design system is a card of the conversation.
+- **What an open reads.** The design folder is read once for each SHA: its text is kept beside the design files as read
+  (`design.mjs` `sourceTexts`, `designtexts:<source>@<sha>`), so an open with a GitHub token makes one call, for the SHA. The site's
+  CSS and what its stylesheets write are read from the site and stand for ten minutes, in the server's memory. A view that sends
+  `keep: true` (the new interface's) takes a reading up to a day old, kept in the store (`sitecss:`, `siteinv:`), so it opens without
+  a read of the site; `again: true` reads the site again, once a minute for a site at most. A request that changes a draft, a run and
+  this window send neither: they never get a reading older than ten minutes, since a draft's overrides name exact rules of the site.
+  How long each is kept: `RETENTION.md`.
 
 ## A request reaches the site's CSS
 
@@ -128,6 +163,20 @@ and reaches too far. So a request works from what the site's CSS writes (`packag
   width the frames do not have is not measured.
 - A site whose stylesheets the server cannot read (behind a login) gets the request as before, on the draft alone, and the answer
   says so.
+- **Kept.** What a request did is kept with the version it made (`draft_says`, the store's `designsay:` keys without a database;
+  the route `design/draft/says`): the request and what it was asked at, Stardust's words, each token's value before and after
+  (read in code where the token is set, never written by the model), the counts above, the numbers measured after drawing, and
+  how far the change reached on the board's frames. A value set by hand keeps the same, marked as by hand. The last 30 are
+  kept, as versions are. With the new interface the overlay sends the request's version (`n`) with every measure, so the
+  numbers join their own request; today's interface sends none, and the server takes the newest say of the same words.
+- **Said on a card** (the new interface). The card of a request is built from that record: the values ("Red #e1163c → #c8102e"),
+  then how far it reaches and what needs a look, then Stardust's words. "Reaches" counts the page types whose example drew a
+  change (the board's measure answers the count for each frame, `by`), and says their pages only when the server says it holds
+  every page of the site; it never says a page was updated, since a draft changes no page. "Need a look" counts what the
+  coverage finds after the change that it did not find before, in the places measured before it. The counts of declarations
+  and of elements stay, word for word, under the card's folded work. Undo brings back the version before the request, as a
+  new version: the changes made after that request go off the draft with it, so the card names them before the press, and
+  nothing is brought back on a draft that changed since the board drew it.
 
 ## Coverage
 
@@ -148,6 +197,10 @@ a model's reading (`packages/server/src/coverage.mjs`, `design/draft/coverage`, 
   needs review; being measured: draft), its words in the icon's tooltip (one line: how many, the first); the system node's state sums it up
   (measured, to look at, in the system itself, on no page type); the top bar counts what there is to look at. The words in full are in the
   menu's Design system: each draft's Coverage lists the counts, the system's own checks, the blocks on no page type and each thing to look at.
+  With the new interface the words in full are on the design's card: one line (how many blocks are measured, how many things there are to
+  look at), and behind a fold the blocks on no page type, the system's own checks and each thing to look at. A page type's row of that card
+  says its own while its frame is selected. The address's state counts what there is to look at. A coverage that could not be read is said
+  as that, with "Try again": never as nothing to look at.
 
 ## A page migrated
 
@@ -168,12 +221,46 @@ any draft; the site's documents are never written.
   migrated document drawn in it by the site's code and the draft's CSS after it; its state an icon (approved, needs review, draft), its
   words in the tooltip; its tools: Open (in a tab of its own, `?sl-mig=<draft>:<path>`, the page drawn as migrated), Approve, Delete. A page
   type's tools add "Migrate its page". On a page, with a project open, the menu has "Migrate this page": migrated, then drawn there.
+- **Rolled out** (the new interface): the design's card, the first of the panel's list on a design's board, carries "Roll out to the page
+  types". It migrates each page type's example that is not drawn for the design's version, two at a time, and lists them: the type, its
+  page, its state (not started, waiting, being redrawn, a draft, a draft with what its checks found, approved, drawn for another version,
+  not redrawn with the server's reason and "Try again"). One more row, "Also this page", stands for the page Stardust was opened on when it
+  is no type's example, with a button of its own; a page type's tool reads "Redraw its page in this design" and is the same call. Each row
+  is one call of `design/draft/migrate`, and one of the person's requests to the model for the hour. Nothing loads another page: a migrated
+  page is drawn on the board, and opened at full size from there.
+- **Only on a person's press**: before the press the card says exactly how many calls a press makes now, for which page types, what it
+  leaves, that each is a draft and that each uses a request of the hour. The press must be the person's own: the browser's own click,
+  still being handed around, on the control itself. A click made by code starts nothing, whatever it lands beside. "Stop" starts nothing
+  more; a page being redrawn ends by itself. A refusal for the hour's or the day's requests stops the roll-out. What it could not do
+  stands right under the card's first words, open and folded: each page that could not be redrawn with the server's words, and the page
+  types a stop left not started.
+- **Only what the server does not hold**: before any call the design's version and the pages the server holds are read. When the design
+  moved on since the board showed it, nothing starts and the card says so, with "Show version N". When pages were redrawn, approved or
+  deleted elsewhere since, nothing starts either: the card names them and says the new count, and the next press does that. A page that
+  is approved is never redrawn by a roll-out (its row has "Redraw it as a draft"). A page asked for before a reload reads "Being
+  redrawn" and is not asked for again until it comes or four minutes pass; one being redrawn for someone else is not known (no route
+  says it). Nothing of a roll-out is kept that could start it again, and a row is "Not redrawn yet" only when the server said which
+  pages are redrawn (a read that failed says so, with "Try again").
 
 ## Pushed
 
 When the draft is right, someone with GitHub access to the site pushes it (`packages/server/src/push.mjs`, `site-write.mjs` `writeDesign`,
 the routes `design/draft/push/plan`, `design/draft/pushed` and `design/draft/prompt`): from the Design system dialog ("Push to a design
-branch") or the project's board (the system node's tool).
+branch") or the project's board (the system node's tool). The plan takes an optional `base`, the draft's version as the caller saw it
+(`design/draft/push/plan { id, base? }`): when the draft is at another version nothing is planned, so nothing is written, and the
+answer is 409 with `{ error, version }`. Without it the plan is of the draft as it is. `design/draft/pushed`, the record of a push
+already written, takes none.
+
+With the new interface the act is named for what it does, "Save for the developers", on the design's card and on the system's selection
+toolbar. What is written, where and how do not change: it is the same plan, the same save card, the same write and the same record. The
+card says before the press which version it takes, with how many changes and approved examples, and reads the server first (a design
+that moved on is not saved from an older board). From that read to its answer no request on the design is taken in this tab. What the
+card says was saved is what the push itself wrote: when a change made elsewhere landed between the read and the plan, the card says
+first that a newer version was saved than the board shows, and offers to show it (the plan takes no base version, so the server cannot refuse it). After it the card
+reads "Saved for the developers", with the branch and the pull request behind "Details" in the push's own words, and the design's state
+reads "Saved · for the developers to review"; a design or an approved example changed since says so. A record that could not be kept
+and a pull request that was not opened are said in the card's first lines. A save that was not confirmed, and one that failed or was
+refused (the server's words, under the button), each end the card's work and say which.
 
 - **Who**: the server's own access check (the site's memory: push access to the site's repository, checked with GitHub with the token the
   extension sends); without it the plan is refused in plain words. Everyone on the site sees the prompt.
@@ -189,4 +276,6 @@ branch") or the project's board (the system node's tool).
 - **The prompt for the whole site**: the rest of the site is migrated with the stardust skills, a long task Stardust Live does not run itself.
   The prompt is filled with the project's facts (the site, the design branch, the page types with the page that stands for each, the
   approved one first) and shown in the dialog for copying into Claude Code or another agent. Its setup lines are the default's, or a
-  deployment's own (a module's `promptSetup`).
+  deployment's own (a module's `promptSetup`). With the new interface the prompt is on the site's own card, under "For the
+  developers", in a read-only box with Copy and the line that says where the design was pushed; the design's card and the system's
+  toolbar open it there. It is there before a save (it names the branch the design will have) and after.

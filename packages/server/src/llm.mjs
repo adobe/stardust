@@ -14,6 +14,7 @@
 import { params } from './models.mjs';
 import { stable, stableEnd, stableSystem } from './cache.mjs';
 import { MEMORY_RULES } from './memory.mjs';
+import { movesPrompt } from './moves.mjs';
 
 const PATCH_RULES = `A patch is JSON: {"ops":[...]} with these ops only:
 - {"op":"insert","parent":"<css selector>","position":"beforeend|afterbegin|beforebegin|afterend","html":"..."}
@@ -32,7 +33,7 @@ The page is live, with its own scripts. The page map's "wiring" lines say how it
 Rules: never remove or rewrite the designer's content; add, restyle, move or wrap existing elements, reorder with CSS, or hide with CSS. Never copy content to fake a move: move it. Keep every word and link. Reuse the page's own assets, fonts and tokens; invent no URLs. Work at 1440 and 390 px. Honour prefers-reduced-motion. Selectors must exist in the HTML or the page map you were given.`;
 
 // On the engine (engine.mjs) the answer is a tool call, not tagged text: the same patch, through the change tool and its checks
-const ANSWER_TOOLS = `To change the page, call change once with the whole change: note (what you did, one sentence, at most 20 words, plain words), patch (the JSON described above, as a string), replaces (the ids of your earlier changes it takes the place of, as above, e.g. "c1 c2"; empty otherwise) and title (a name for this request, 2–4 words, sentence case, no full stop). What change answers is the server's check of your patch: take it into account, and call change again only to put right what it found. A question, or a request out of reach, needs no tool. Then answer in one or two plain sentences: what you did, or your answer (the card shows plain text: no lists, no headings, no bold).`;
+const ANSWER_TOOLS = `To change the page, call change once with the whole change: note (what you did, one sentence, at most 20 words, plain words), did (what you did, 2 to 6 words, a verb first), patch (the JSON described above, as a string), replaces (the ids of your earlier changes it takes the place of, as above, e.g. "c1 c2"; empty otherwise) and title (a name for this request, 2–4 words, sentence case, no full stop). What change answers is the server's check of your patch: take it into account, and call change again only to put right what it found. A question, or a request out of reach, needs no tool. Then answer in one or two plain sentences: what you did, or your answer (the card shows plain text: no lists, no headings, no bold).`;
 
 // Several looks in one answer: each its own <look> and <patch>, in that order; six at most (the answer has room for that)
 const LOOKS_MANY = `- Asked for several, make them in this one answer, up to 6: for each, its <look> and right after it its <patch>, one after the other; each look different from the others along what the designer asked (an axis each, a mood each). Asked for more than 6, make 6 and say in the note that they can ask for the rest. The <note> covers them all.`;
@@ -73,7 +74,7 @@ ${LOOKS_MANY}
 // page's own (its name, who it is read for, the memory's rules, the site's design system, the design it was built in), marked where it
 // ends; then what this request chose (how far it reaches, the canvas, references, files), marked too. A request on the same page reads the
 // first two from cache whatever it chose; the next one in the same thread usually all three.
-export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false }) => { const text = (t) => ({ type: 'text', text: t });
+export const system = ({ pageName, audience, design, designSystem = '', reach = null, looks = [], canvas = null, infuse = 0, attach = 0, memory = false, tools = false, moves = false }) => { const text = (t) => ({ type: 'text', text: t });
   const always = stable(`You are Stardust, the design agent: the hands of a senior designer, working on a page of their site (named below). The page is theirs. Real Usage Data, the site's memory (real visitor data), has left comments on it and answers questions about visitors in the same threads. Speak the designer's language: never name products, vendors or platforms (no AEM, EDS, Edge Delivery, DA, Experience Workspace, Operational Telemetry, RUM, OpTel); say what a thing is in plain words. The designer writes in the thread, in their own words, about the element the thread is pinned to.
 
 Their request is the point. Designers ask for what a generator would not do by itself: a mood, a rhythm, a deliberate break, a reference to how something should feel. Read the intent behind the words and realise it with craft, in the page's own design language. Do not add what they did not ask for, do not fall back to safe defaults, and do not explain the obvious.
@@ -106,6 +107,7 @@ ${PATCH_RULES}
 
 ${tools ? ANSWER_TOOLS : `Answer with these parts, in this order, and nothing else:
 <title>a name for this request, 2–4 words, sentence case, no full stop (e.g. Hero banner spacing)</title>
+<did>what you did, 2 to 6 words, a verb first, no full stop (e.g. Made the heading bolder); omit when you changed nothing</did>
 <note>what you did or your answer, one sentence, at most 20 words, plain words</note>
 <patch>…JSON…</patch>   (omit when the reply needs no change to the page)
 <replaces>c1 c2</replaces>   (only with a patch that takes the place of earlier changes of yours in this thread, by their ids; omit otherwise)
@@ -120,7 +122,10 @@ Suggest only when the next step is unmistakable: you described a change without 
   const chosen = [...(reach?.level === 'block' && reach.block ? [text(REACH.block(reach.block))] : reach?.level === 'variant' && reach.block ? [text(REACH.variant(reach.block, reach.classes || []))] : reach?.level === 'new' && reach.block ? [text(REACH.new(reach.block, reach.classes || [], looks))] : reach?.level === 'style' ? [text(REACH.style)] : []),
     ...(canvas && reach?.level !== 'new' ? [text(REACH.canvas(canvas, looks))] : []),
     ...(infuse ? [text(INFUSE(infuse, !!design))] : []),
-    ...(attach ? [text(ATTACH(attach))] : [])];
+    ...(attach ? [text(ATTACH(attach))] : []),
+    // the moves (moves.mjs): only for an overlay that runs them, and here, after what never changes, so that every other reply's
+    // instructions are the same bytes as before
+    ...(moves ? [text(movesPrompt(tools))] : [])];
   return [always, ...stableEnd(page), ...stableEnd(chosen)]; };
 
 // Files the designer attached to the message (the card's +): material for the request, used the way their words say.
@@ -207,7 +212,11 @@ export function parseParts(text) {
   const lk = text.match(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>/); const look = lk ? { class: lk[1].trim(), note: lk[2].trim() } : null;
   // several looks: each <look> with the <patch> right after it
   const looks = [...text.matchAll(/<look\s+class\s*=\s*["']([^"']*)["']\s*>([\s\S]*?)<\/look>\s*<patch>([\s\S]*?)(?:<\/patch>|$)/g)].map((m) => ({ class: m[1].trim(), note: m[2].trim(), patch: parseJson(m[3].trim().replace(/^```json\s*|```$/g, '')) || { error: 'patch was not valid JSON' } }));
-  return { title: g('title'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks };
+  // the moves it asks for (moves.mjs): each <move>…JSON…</move>, or a move's bare name; what is not JSON nor a word is left out here, and
+  // every one is checked against the list where it is written (handlers.mjs). move: the first, or null
+  const moves = [...text.matchAll(/<move>([\s\S]*?)<\/move>/g)].map((m) => { const raw = m[1].trim().replace(/^```json\s*|```$/g, '').trim(); if (/^[a-z]+$/i.test(raw)) return { move: raw }; try { const j = JSON.parse(raw); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } }).filter(Boolean).slice(0, 6);
+  // (did: what was done, in a few words: the card's bold first words; null when the model wrote none)
+  return { title: g('title'), did: g('did'), note, patch, suggest: g('suggest'), replaces: g('replaces'), look, looks, move: moves[0] || null, moves };
 }
 
 // JSON a model wrote slightly wrong: raw line breaks or tabs inside strings (escaped here), or stray closing brackets at its
@@ -256,18 +265,85 @@ const TN_PROP = /^(scale|translate-x|translate-y|object-position-x|object-positi
 const TN_RANGE = { scale: [0.5, 4, 0.01], 'translate-x': [-800, 800, 1], 'translate-y': [-800, 800, 1], 'object-position-x': [-100, 200, 1], 'object-position-y': [-100, 200, 1], 'font-size': [10, 160, 1], 'line-height': [0.8, 2.4, 0.05], 'letter-spacing': [-4, 12, 0.1], opacity: [0, 1, 0.05], 'font-weight': [100, 900, 100], 'border-radius': [0, 160, 1], width: [40, 1600, 1], 'max-width': [40, 1600, 1], height: [10, 1600, 1] };
 const tnColorOk = (v) => typeof v === 'string' && v.length <= 60 && /^[#\w(),.%\s/-]+$/.test(v); // a colour as the engine writes it: no brace, semicolon or quote that would end its declaration
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+// where the hand last moved a tuner (the new interface: a handle, words or a drop are the page; the card's rows are the card): kept only as one of the two words
+const tnBy = (x) => (x.by === 'page' || x.by === 'card' ? { by: x.by } : {});
+// A keyword as a tuner (kind 'choice': TUNERS.md, "More to tune", the new interface): the properties the retired Edit panel set by a
+// keyword, each with the values it offered and the other names CSS has for them; a preset shadow is one of four; a font is a list of
+// family names. A choice is a tuner's shape with unit '' and no range. Nothing else is a choice: a raw value (grid columns, a custom
+// shadow, a picture) is asked in words.
+export const TN_SHADOWS = ['none', 'rgba(0, 0, 0, 0.08) 0px 1px 2px 0px', 'rgba(0, 0, 0, 0.12) 0px 8px 24px 0px', 'rgba(0, 0, 0, 0.18) 0px 24px 64px 0px'];
+export const TN_CHOICES = { display: ['block', 'flex', 'grid', 'inline-flex', 'inline-block', 'inline', 'none'], 'flex-direction': ['row', 'column', 'row-reverse', 'column-reverse'], 'flex-wrap': ['nowrap', 'wrap'],
+  'align-items': ['flex-start', 'center', 'flex-end', 'stretch', 'start', 'end', 'normal'], 'justify-content': ['flex-start', 'center', 'flex-end', 'space-between', 'start', 'end', 'normal'],
+  'text-align': ['left', 'center', 'right', 'justify', 'start', 'end'], 'text-transform': ['none', 'uppercase', 'lowercase', 'capitalize'], 'text-decoration-line': ['none', 'underline', 'line-through'],
+  'border-style': ['none', 'solid', 'dashed', 'dotted', 'double'], 'box-shadow': TN_SHADOWS, 'font-family': null };
+// a list of family names: each quoted, or plain words; nothing that could end the declaration
+const tnFamilies = (v) => typeof v === 'string' && v.length <= 200 && v.split(',').every((f) => /^\s*("[\w .-]{1,60}"|'[\w .-]{1,60}'|[A-Za-z][\w -]{0,60})\s*$/.test(f));
+const tnChoiceOk = (property, v) => (property === 'font-family' ? tnFamilies(v) : typeof v === 'string' && TN_CHOICES[property].includes(v));
+// (where it started is the page's own value, which may be a keyword the list does not offer: kept when it is one plain keyword, a
+// shadow or a family list as a browser writes it; else left out)
+const tnChoiceFrom = (property, v) => (typeof v !== 'string' ? null : tnChoiceOk(property, v) ? v : property === 'box-shadow' ? (v.length <= 200 && /^[\w(),.%\s/-]+$/.test(v) ? v : null) : /^[a-z][a-z-]{0,30}$/.test(v) ? v : null);
 // a tuner list as kept (the model's, or the overlay's with values): shape, property, unit, range checked; at most n
-export function tunerList(raw, n = 6, dropped = [], okHtml = null) { if (!Array.isArray(raw)) return []; const out = []; const seen = new Set();
+// choices: true only for the set a page keeps (proposal/tune). A model's answer is read without it (tunersFor, quickTuners), so a choice
+// can never come from a model: today's interface draws a choice as a number's row, and it never meets one
+export function tunerList(raw, n = 6, dropped = [], okHtml = null, { choices = false } = {}) { if (!Array.isArray(raw)) return []; const out = []; const seen = new Set();
   for (const x of raw) { if (!x || typeof x !== 'object') continue; const property = String(x.property || '').trim().toLowerCase(); const selector = String(x.selector || '').trim(); if (selector.length > 600) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; } // a selector cut short would match nothing: dropped whole
-    if ((x.kind === 'text' || x.kind === 'image') && selector && !/[{};]/.test(selector)) { const key = `${selector}|${x.kind}`; if (seen.has(key)) continue; if (okHtml && [x.value, x.from].some((v) => typeof v === 'string' && !(x.kind === 'text' ? okHtml(v) : !/[<>"`\\\u0000-\u001f]/.test(v)))) { dropped.push(String(x.label || x.kind).slice(0, 40)); continue; } seen.add(key); out.push({ label: String(x.label || (x.kind === 'text' ? 'Words' : 'Image')).slice(0, 40), selector, property: x.kind === 'text' ? 'words' : 'image', kind: x.kind, unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: typeof x.value === 'string' ? x.value.slice(0, x.kind === 'text' ? 6000 : 400) : null, from: typeof x.from === 'string' ? x.from.slice(0, x.kind === 'text' ? 6000 : 400) : null }); if (out.length >= n) break; continue; } if (!(TN_PROP.test(property) || TN_COLOR.test(property) || TN_TIME.test(property)) || !selector || /[{};]/.test(selector)) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
+    // (a choice: read only where the caller asks for choices; its property one of the list's own (never a name every object has:
+    // "constructor"), its value one of that property's, else dropped and named; a choice not set yet has no value)
+    if (x.kind === 'choice') { if (choices !== true || !Object.hasOwn(TN_CHOICES, property) || !selector || /[{};]/.test(selector) || (x.value != null && !tnChoiceOk(property, x.value))) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
+      const key = `${selector}|${property}`; if (seen.has(key)) continue; seen.add(key);
+      out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'choice', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : x.value, from: tnChoiceFrom(property, x.from), ...(x.off ? { off: true } : {}), ...tnBy(x) }); if (out.length >= n) break; continue; }
+    if ((x.kind === 'text' || x.kind === 'image') && selector && !/[{};]/.test(selector)) { const key = `${selector}|${x.kind}`; if (seen.has(key)) continue; if (okHtml && [x.value, x.from].some((v) => typeof v === 'string' && !(x.kind === 'text' ? okHtml(v) : !/[<>"`\\\u0000-\u001f]/.test(v)))) { dropped.push(String(x.label || x.kind).slice(0, 40)); continue; } seen.add(key); out.push({ label: String(x.label || (x.kind === 'text' ? 'Words' : 'Image')).slice(0, 40), selector, property: x.kind === 'text' ? 'words' : 'image', kind: x.kind, unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: typeof x.value === 'string' ? x.value.slice(0, x.kind === 'text' ? 6000 : 400) : null, from: typeof x.from === 'string' ? x.from.slice(0, x.kind === 'text' ? 6000 : 400) : null, ...tnBy(x) }); if (out.length >= n) break; continue; } if (!(TN_PROP.test(property) || TN_COLOR.test(property) || TN_TIME.test(property)) || !selector || /[{};]/.test(selector)) { dropped.push(String(x.label || property || '?').slice(0, 40)); continue; }
     const key = `${selector}|${property}`; if (seen.has(key)) continue; seen.add(key);
     const unitless = /^(scale|line-height|opacity|font-weight|flex-grow|z-index|column-count|order)$/.test(property); const time = TN_TIME.test(property); const unit = unitless ? '' : time ? (x.unit === 'ms' ? 'ms' : 's') : /^object-position-/.test(property) ? '%' : /^translate-/.test(property) ? 'px' : ['px', '%', 'rem', 'em'].includes(x.unit) ? x.unit : 'px';
     const [dmin, dmax, dstep] = time ? (unit === 'ms' ? [0, 5000, 50] : [0, 5, 0.05]) : TN_RANGE[property] || (unitless ? [0, 10, 0.1] : /^(margin-|letter-spacing|text-indent|outline-offset|(top|left|right|bottom)$)/.test(property) ? [-240, 240, 1] : [0, 240, 1]);
     let min = num(x.min, dmin), max = num(x.max, dmax); const step = Math.abs(num(x.step, dstep)) || dstep; if (max <= min) { min = dmin; max = dmax; }
-    if (TN_COLOR.test(property)) { out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: tnColorOk(x.value) ? x.value : null, from: tnColorOk(x.from) ? x.from : null, ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}) }); if (out.length >= n) break; continue; }
-    out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, unit, min, max, step, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : num(x.value, null), from: x.from == null ? null : num(x.from, null), ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}) });
+    if (TN_COLOR.test(property)) { out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, kind: 'color', unit: '', min: 0, max: 0, step: 0, why: String(x.why || '').slice(0, 160), value: tnColorOk(x.value) ? x.value : null, from: tnColorOk(x.from) ? x.from : null, ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}), ...tnBy(x) }); if (out.length >= n) break; continue; }
+    out.push({ label: String(x.label || property.replace(/-/g, ' ')).slice(0, 40), selector, property, unit, min, max, step, why: String(x.why || '').slice(0, 160), value: x.value == null ? null : num(x.value, null), from: x.from == null ? null : num(x.from, null), ...(typeof x.token === 'string' && /^--[\w-]{1,60}$/.test(x.token) ? { token: x.token } : {}), ...(x.off ? { off: true } : {}), ...tnBy(x) });
     if (out.length >= n) break; }
   return out; }
+// The quick edit (TUNERS.md, "The quick edit": the new interface): tuners for a part the designer has just selected, with no request. The
+// opposite case of TUNERS_SYSTEM, which chooses from the request, so it has instructions of its own, QUICK_SYSTEM: its own first paragraph
+// and its own last word on a part with nothing to tune, around the rule paragraphs of TUNERS_SYSTEM as they are (selectors; colour,
+// framing, units and ranges; the JSON answer). TUNERS_SYSTEM itself is not touched: it is read here, in its paragraphs. Those paragraphs
+// speak of a request and a change ("when the request is about colour", "the selectors of the change's own rules", "the change sets it"):
+// the first paragraph's last lines say how each is read with neither. Not tried on a real model yet.
+const TN_PARTS = TUNERS_SYSTEM.split('\n\n');
+export const QUICK_SYSTEM = [`You pick the hand controls (tuners) a designer gets on one part of a web page they have just selected. They have asked for nothing yet: they want to adjust the part by hand. A tuner is one CSS property on one selector, dragged or typed live. Choose from what the part is and what it holds, the properties a designer most often adjusts by hand on a part like this:
+- words (a heading, a paragraph, a link, a label): font-size, font-weight, line-height, then color;
+- a button: its padding (top and left are enough), border-radius, font-size, background-color;
+- a box that holds other things (a card, a band, a row): padding, gap when it is a grid or a flex row, border-radius, background-color;
+- a picture: scale (label Zoom) and its position, as the rules below say, then border-radius;
+- a list or a grid of items: gap, then the items' padding.
+At most 6, the most likely first; three good ones are better than six. Only properties the part's own CSS shows it has or could take (no gap on a part that is not a grid or a flex row). Never a property that would change nothing visible on this part.
+The rules below were written for a change made at a request. Here there is no request and no change. Where the rules below say "when the request is about" colour, a photo's framing or motion, read "when the part is" one: a colour tuner on words, a button or a box; the framing tuners on a picture; a duration or a delay only where the part's own CSS declares a transition or an animation. Where they say to use the selectors of the change's own rules, use the selectors of the CSS given, else one that matches in the HTML given. Where they say the change sets the frame's clipping, nothing sets it here: offer the framing tuners all the same, the page sees to the frame. A why says what the part is ("a heading is tuned by its size first"), never what a request was about.`,
+  TN_PARTS[1], TN_PARTS[2], 'When nothing on this part can be tuned by hand, answer {"tuners":[],"none":"one short sentence saying why, for the designer"}.', TN_PARTS[5]].join('\n\n');
+const reachWords = (reach) => (reach?.level === 'block' && reach.block ? `Reach: every ${reach.block} block on the site. Selectors start at .${reach.block} (no section, position or id).` : reach?.level === 'variant' && reach.block ? `Reach: the ${reach.block} blocks with ${(reach.classes || []).map((c) => `.${c}`).join('')} only. Selectors start at .${reach.block}${(reach.classes || []).map((c) => `.${c}`).join('')}.` : reach?.level === 'style' ? 'Reach: the site\'s shared styles on every page. Global selectors only (root variables, default content, shared classes).' : '');
+// the call: the page's name, the part's name as the designer sees it, the reach, the part's HTML and the CSS that applies to it. No
+// request, no note, no ops. The answer goes through tunerList, as the tuner step's does
+export async function quickTuners(ctx, { part, page, target, reach }) {
+  const user = [`The page: ${String(page || '').slice(0, 200)}`, `The part the designer selected: ${String(part || '').slice(0, 200) || '(no name)'}`, reachWords(reach),
+    `The part (${target?.selector || ''}):\n\`\`\`html\n${String(target?.html || '').slice(0, 8000)}\n\`\`\``, target?.css ? `CSS that applies to it now:\n\`\`\`css\n${String(target.css).slice(0, 4000)}\n\`\`\`` : ''].filter(Boolean).join('\n\n');
+  const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.tuners'), system: stableSystem(QUICK_SYSTEM), messages: [{ role: 'user', content: user }] });
+  const out = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim(); const i = out.indexOf('{'), k = out.lastIndexOf('}'); let j = null; try { j = JSON.parse(out.slice(i, k + 1)); } catch { j = parseJson(i >= 0 ? out.slice(i).replace(/```$/, '') : out); }
+  if (!j || typeof j !== 'object' || (!Array.isArray(j.tuners) && typeof j.none !== 'string')) throw new Error('the quick edit\'s answer could not be read');
+  const tuners = tunerList(j.tuners, 6); const none = typeof j.none === 'string' ? plainLine(j.none, 160) : '';
+  return { tuners, tunote: tuners.length ? '' : none || QUICK_NONE, done: { model: r.model, usage: r.usage, stop: r.stop_reason } }; }
+export const QUICK_NONE = 'Nothing here can be tuned by hand: ask for a change in words.';
+const plainLine = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/<[a-z!/?][^<>]{0,300}>/gi, ' ').replace(/<(?=[a-z!/?])/gi, '').replace(/\s+/g, ' ').trim().slice(0, n);
+// The answer from code, when there is no model, it fails or it takes too long: read from the part's first tag and its CSS. Words: size,
+// weight, line height, colour. A picture: zoom and its two positions (on the img itself). Anything else: its padding (the four sides
+// when it is no grid or flex row; top and left, then the gap, when it is one), its corners, its ground. Through tunerList, which gives
+// the ranges; six at most. target: { selector, html, css }
+const WORDS_TAG = /^(h[1-6]|p|a|span|li|label|strong|em|b|i|small|blockquote|button|figcaption|dt|dd|td|th|caption|summary|cite|q|time)$/;
+export function quickDefaults(target) { const selector = String(target?.selector || '').trim(); if (!selector || selector.length > 600 || /[{};]/.test(selector)) return [];
+  const html = String(target?.html || ''); const css = String(target?.css || ''); const tag = (/^\s*<([a-z][a-z0-9-]*)/i.exec(html) || [])[1]?.toLowerCase() || '';
+  const t = (label, property, sel = selector) => ({ label, selector: sel, property, why: '' });
+  if (/^(img|picture|video|svg|canvas)$/.test(tag)) { const img = tag === 'picture' ? `${selector} img` : selector; const cover = /object-fit\s*:\s*cover/i.test(css);
+    return tunerList([t('Zoom', 'scale', img), ...(cover ? [t('Position across', 'object-position-x', img), t('Position down', 'object-position-y', img)] : [t('Move across', 'translate-x', img), t('Move down', 'translate-y', img)])], 6); }
+  if (WORDS_TAG.test(tag)) return tunerList([t('Size', 'font-size'), t('Weight', 'font-weight'), t('Line height', 'line-height'), t('Colour', 'color')], 6);
+  const padded = /(^|[;{\s])padding(-[a-z]+)?\s*:/i.test(css); const row = /display\s*:\s*(inline-)?(grid|flex)/i.test(css);
+  const pads = !padded ? [] : row ? [t('Padding top', 'padding-top'), t('Padding left', 'padding-left')] : [t('Padding top', 'padding-top'), t('Padding right', 'padding-right'), t('Padding bottom', 'padding-bottom'), t('Padding left', 'padding-left')];
+  return tunerList([...pads, ...(row ? [t('Gap', 'gap')] : []), t('Corners', 'border-radius'), t('Background', 'background-color')], 6); }
 export async function tunersFor(ctx, { text, note, ops, target, reach, only }) {
   const user = [`Designer's request: ${text}`, `Stardust's note: ${note || ''}`,
     only ? 'No change was made: the designer asked for tuners only (or the answer needed no change). Offer the properties their words name.' : `The change, as patch ops:\n${JSON.stringify(ops || []).slice(0, 6000)}`,

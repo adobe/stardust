@@ -40,6 +40,25 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   block's and is left out; one that cannot be placed is not guessed; a page whose blocks are not known is read by its selector's names,
   its other parts as "nearby".
 
+## What an answer may name as its source
+
+An answer in the conversation rests on things Stardust was given, and names them. Each has an id the server checks
+(`packages/server/src/answer.mjs`).
+
+| Source | Its id | What the card says |
+|---|---|---|
+| A section of the guide | `g:<section>` | the section's heading |
+| A record of the person's work on the site | `r_…` | what was done, and when |
+| Something agreed for the site | `sm_…` | its words |
+| A page of the site, from its map | `p:<path>` | the page's title |
+| The site's styles as read | `css` | "The site's styles" |
+| The site's map | `map` | how many pages were read |
+| The changes on this page | `mine` | "Your changes here" |
+| The page's usage data | `usage` | "Usage data", with the days it covers when the answer gives them |
+
+A finding keeps its own source as before. No finding is given to an answer, so an answer names none: what a finding rests on is said
+where the finding is shown. A question asked of Stardust before is kept as a record and is never a source of a later answer.
+
 ## Where things run
 
 - **Skills** run in a sandbox the extension opens (an offscreen document framing `sandbox.html`, one Worker per job), with no network of
@@ -65,7 +84,10 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   keeps the read a few hours. From it the board's Usage data panel gets the data view (`signals.mjs` `dataView`, operation `data`), which
   the server checks and keeps as its own read (`variants/data/keep`: the view trimmed to its shape, its source and follow-up the
   server's, its findings by the same converter, `findings.mjs`); Fix the page gets the read itself (operation `pack`), places it on the
-  page and asks the server for the issues (`optel/issues`, the model). Without the extension, or with one that has not these operations,
+  page and asks the server for the issues (`optel/issues`, the model). With the new interface the signals get the same data view, at
+  full size and on a page's board (read as the board opens, as today's board reads it), and its parts add to their whole: what visitors do, where they come from, and each column of the flow. "Look closer at
+  each section" gets the read itself, places it on the page as the device most visits use shows it, and asks the server for the
+  issues; they show as suggested actions. Without the extension, or with one that has not these operations,
   the server reads it as before (`variants/data`, `optel/read`, the same module with the copy shared for the site).
 - **Reading the site** is the browser's first: the site's map is crawled in the extension and kept a day for everyone on the site; during
   a run the page's own site is read through the browser first, the server's read the fallback; the design system is read by the
@@ -79,11 +101,13 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   larger), and kept by the image store as SVG (`svgOnly`: scripts, handlers, script addresses, foreign content and frames taken out) so
   that a new page saved with it keeps the drawing.
 - **Attachments** are evidence or content: a toggle on each file, evidence by default for variants, content for a new page. Evidence is
-  read into findings the creator ticks before the run.
+  read into findings the creator ticks before the run. In the new interface (`NEXT.md`) the toggle is on the file's label in the new
+  page's form of the ask.
 
 ## Installing a skill
 
-Evidence skills (and audiences skills) are installed on a screen of their own, in the board's Usage data panel ("Evidence skills"): anyone
+Evidence skills (and audiences skills) are installed on a screen of their own, in the board's Usage data panel ("Evidence skills"; with
+the new interface, in the signals: a press on a skill among the sources, or "Add a source"): anyone
 signed in on the site adds one (what it brings, evidence or audiences; its GitHub repository and the commit it is pinned to; its files;
 a name: an address of its file at a commit pasted in fills in the rest), sees the ones there, with who added them, and removes one. The
 server checks it (`skills.mjs` `skillOf`, its id made from its name when not given) and keeps only what runs (`installSkill`): one

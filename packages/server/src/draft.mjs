@@ -17,7 +17,7 @@
 //   draft   { id, site, name, from, base: { sha, from }, files: { 'DESIGN.md', 'tokens/tokens.json', 'components/<block>.json', … }, css: { path:
 //           text }, version, at, by, versions: [{ n, at, by, note, files, css }] }; kept in the memory database, else the store (draftStore below)
 // Plain JavaScript: kept by the server (handlers.mjs design/draft*), drawn by the overlay with draftCss.
-import { uploadOf, parsePack } from './design-pack.mjs';
+import { uploadOf, parsePack, cssValueOf } from './design-pack.mjs';
 import { rulesMd, rulesOf } from './site-write.mjs';
 import { cleanCss } from './change-checks.mjs';
 import { pageTypesForContext } from './pagetypes.mjs';
@@ -27,19 +27,30 @@ import { groupOf, mergeOverrides } from './design-inventory.mjs';
 export const draftsKey = (site) => `designdrafts:${site}`;
 export const draftKey = (site, id) => `designdraft:${site}:${id}`;
 export const DRAFT_ID = /^ds_[a-z0-9]{6,40}$/;
-const VERSIONS = 30; const NAME = 80;
+const VERSIONS = 30; const NAME = 40;
+// A design's name is plain words: what could end a comment, start a rule or a tag, or load something is left out (* / { } @ ; < > \),
+// with control and direction characters, and it is cut at 40. Used where a name is taken (a new draft, a rename, a model's direction) and
+// again wherever a name is written into CSS: a name stored before this is not trusted. '' when nothing is left
+export const designName = (s, n = NAME) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069]/g, ' ').replace(/[*/{}@;<>\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 const line = (s, n) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 export const draftId = () => `ds_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 // the stylesheets a draft may add: the site's own (styles/), a block's (blocks/<name>/<name>.css), nothing that runs
 const CSS_PATH = /^(styles\/[a-z0-9-]{1,40}\.css|blocks\/([a-z0-9-]{1,60})\/\2\.css)$/;
 const clone = (x) => JSON.parse(JSON.stringify(x));
+// a token's value as one plain line (what a card draws): no control or direction character, no angle bracket, 120 characters
+// (a value that is an object, the newer form of design tokens, is said as the tokens' reader gives it: a colour's hex, a size's number
+// and unit, a list's items. One of no form the reader knows (a shadow, a type style, a colour with no hex) is said by its parts in
+// their order, each read the same way: never its record as JSON, which no person reads)
+const partsLine = (v, deep) => (deep > 3 ? '…' : Object.values(v).map((x) => readable(x, deep + 1)).filter(Boolean).join(' '));
+const readable = (v, deep = 0) => { const r = v && typeof v === 'object' ? cssValueOf(v, (y) => partsLine(y, deep)) : v; return r && typeof r === 'object' ? partsLine(r, deep) : String(r ?? ''); };
+const valueLine = (v) => (v && typeof v === 'object' ? readable(v) : String(v ?? '')).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2066-\u2069<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 // an empty system to start from when the site has none yet
 export const EMPTY = Object.freeze({ 'DESIGN.md': '---\nname: A new direction\n---\n\n# Design System\n\n## Overview\n\n## Colors\n\n## Typography\n\n## Do\'s and Don\'ts\n', 'tokens/tokens.json': '{}\n' });
 
 // a new draft from a design/ folder's files (the site's, as Stardust reads it; another draft's, for an alternative; or the empty one)
 export async function newDraft({ site, name, files, from = null, base = null, by = '', at = new Date().toISOString() }) {
   const got = await uploadOf(files && Object.keys(files).length ? files : EMPTY); if (got.error) return got;
-  const d = { id: draftId(), site, name: line(name, NAME) || 'A new direction', ...(from ? { from } : {}), base: base || { sha: got.sha.slice(0, 12), from: 'files' }, files: got.files, css: {}, version: 1, at, by: line(by, 80) };
+  const d = { id: draftId(), site, name: designName(name) || 'A new direction', ...(from ? { from } : {}), base: base || { sha: got.sha.slice(0, 12), from: 'files' }, files: got.files, css: {}, version: 1, at, by: line(by, 80) };
   d.versions = [{ n: 1, at, by: d.by, note: from ? 'an alternative, copied' : `started from ${base?.from === 'site' ? 'the site\'s design system' : base?.from === 'empty' ? 'nothing' : 'its files'}`, files: clone(d.files), css: {} }];
   return d;
 }
@@ -48,12 +59,13 @@ export const draftMeta = (d) => ({ id: d.id, name: d.name, ...(d.from ? { from: 
 
 // ---------- changes: what is agreed, written into the system ----------
 // tokens/tokens.json as DTCG: a token at a dotted path; its $value set (it exists), or made with its $type (it does not)
-function setToken(json, path, value, type) {
+function setToken(json, path, value, type, before = null) {
   const parts = String(path || '').split('.').filter(Boolean); if (!parts.length || parts.some((p) => !/^[A-Za-z0-9_-]{1,60}$/.test(p))) return 'a token is named by its path, e.g. color.brand.primary';
   if (!['string', 'number'].includes(typeof value) || String(value).length > 300 || /[;{}<>]|url\s*\(|expression\s*\(/i.test(String(value))) return 'a token\'s value is one plain value';
   let node = json; for (const p of parts.slice(0, -1)) { if (node[p] == null) { if (!type) return `there is no token ${path}`; node[p] = {}; } node = node[p]; if (typeof node !== 'object' || '$value' in node) return `${path} is not a token's place`; }
-  const last = parts.at(-1); if (node[last] && typeof node[last] === 'object' && '$value' in node[last]) { node[last].$value = value; return null; }
-  if (!type) return `there is no token ${path}`; node[last] = { $type: line(type, 30), $value: value }; return null;
+  // (before: the value the token had, read here where it is set, null for a token made now: what a card says a request changed, never the model's word)
+  const last = parts.at(-1); if (node[last] && typeof node[last] === 'object' && '$value' in node[last]) { if (before) before.from = node[last].$value; node[last].$value = value; return null; }
+  if (!type) return `there is no token ${path}`; if (before) before.from = null; node[last] = { $type: line(type, 30), $value: value }; return null;
 }
 // DESIGN.md's `## <name>` section given new words (made at the end when it has none)
 function setSection(md, name, text) {
@@ -65,11 +77,14 @@ function setSection(md, name, text) {
 }
 const CONTRACT_KEYS = new Set(['title', 'description', 'looks', 'states', 'content', 'parts', 'rules', 'variants']);
 // One change: { token, value, type? } | { rule } | { section, text } | { contract, set: { … } } | { css: path, text } (text '' takes it out).
-// Returns the words it is said in, or { error }; files and css are changed in place.
+// Returns the words it is said in ({ said }; a token's change also { value: { token, name, from, to } }, from null for a new one), or
+// { error }; files and css are changed in place.
 export function applyChange(files, css, c) {
   if (!c || typeof c !== 'object') return { error: 'not a change' };
   if (c.token != null) { let json; try { json = JSON.parse(files['tokens/tokens.json'] || '{}'); } catch { return { error: 'tokens/tokens.json is not JSON' }; }
-    const e = setToken(json, c.token, c.value, c.type); if (e) return { error: e }; files['tokens/tokens.json'] = `${JSON.stringify(json, null, 2)}\n`; return { said: `the token ${c.token} is ${c.value}` }; }
+    const before = {}; const e = setToken(json, c.token, c.value, c.type, before); if (e) return { error: e }; files['tokens/tokens.json'] = `${JSON.stringify(json, null, 2)}\n`;
+    // (value: the token, its name as the foundations show it, what it was and what it is now, each one plain line)
+    return { said: `the token ${c.token} is ${c.value}`, value: { token: String(c.token), name: String(c.token).split('.').pop(), from: before.from == null ? null : valueLine(before.from), to: valueLine(c.value) } }; }
   if (c.rule != null) { const r = rulesOf([c.rule]); if (!r.length) return { error: 'a rule is said in a few words' }; const next = rulesMd(files['DESIGN.md'] || EMPTY['DESIGN.md'], r, new Date().toISOString().slice(0, 10));
     if (next) files['DESIGN.md'] = next.text; return { said: next ? `a rule: ${r[0]}` : `the rule was there already: ${r[0]}` }; }
   if (c.section != null) { const r = setSection(files['DESIGN.md'] || EMPTY['DESIGN.md'], c.section, c.text); if (r.error) return r; files['DESIGN.md'] = r.md; return { said: `DESIGN.md's ${line(c.section, 60)}` }; }
@@ -94,14 +109,16 @@ export function applyChange(files, css, c) {
     return { said: `the page types: ${list.map((t) => t.name).join(', ')}` }; }
   return { error: 'a change sets a token, a rule, a section of DESIGN.md, a block\'s contract, a stylesheet, overrides of the site\'s rules or the page types' };
 }
-// The changes, together, as one new version (all or none); { draft } or { error }
+// The changes, together, as one new version (all or none); { draft, said, values } or { error }
+// (values: each token set, once, with the value it had before the request and the one it has after: [{ token, name, from, to }], 12 at most)
 export async function changeDraft(d, changes, { by = '', note = '', at = new Date().toISOString() } = {}) {
   const list = (Array.isArray(changes) ? changes : []).slice(0, 40); if (!list.length) return { error: 'No change.' };
-  const files = clone(d.files); const css = clone(d.css || {}); const said = [];
-  for (const c of list) { const r = applyChange(files, css, c); if (r.error) return { error: r.error }; said.push(r.said); }
+  const files = clone(d.files); const css = clone(d.css || {}); const said = []; const values = new Map();
+  for (const c of list) { const r = applyChange(files, css, c); if (r.error) return { error: r.error }; said.push(r.said);
+    if (r.value) { const had = values.get(r.value.token); values.set(r.value.token, had ? { ...had, to: r.value.to } : r.value); } }
   const got = await uploadOf(files); if (got.error) return got;
   const n = d.version + 1; const v = { n, at, by: line(by, 80), note: line(note, 300) || said.join('; ').slice(0, 300), files: got.files, css };
-  return { draft: { ...d, files: got.files, css, version: n, at, by: v.by, versions: [...(d.versions || []), v].slice(-VERSIONS) }, said };
+  return { draft: { ...d, files: got.files, css, version: n, at, by: v.by, versions: [...(d.versions || []), v].slice(-VERSIONS) }, said, values: [...values.values()].slice(0, 12) };
 }
 // a version brought back, as a new version
 export function restoreDraft(d, n, { by = '', at = new Date().toISOString() } = {}) {
@@ -113,7 +130,8 @@ export function restoreDraft(d, n, { by = '', at = new Date().toISOString() } = 
 // its tokens as the custom properties the site's CSS reads (their own names, from the pack), on :root; then the stylesheets it adds
 export function draftCss(d) {
   const pack = parsePack(new Map(Object.entries(d.files || {})), ''); const vars = pack.tokens.filter((t) => t.css && t.value !== '' && !/[;{}<>]/.test(t.value)).map((t) => `  ${t.css}: ${t.value};`);
-  return [`/* ${d.name}, version ${d.version} (Stardust Live, a draft design system) */`, vars.length ? `:root {\n${vars.join('\n')}\n}` : '',
+  // (the head names no design: a name is a person's or a model's words, and has no place in CSS that every frame and page is given)
+  return [`/* version ${Number(d.version) || 1} (Stardust Live, a draft design system) */`, vars.length ? `:root {\n${vars.join('\n')}\n}` : '',
     ...Object.entries(d.css || {}).sort(([a], [b]) => a.localeCompare(b)).map(([p, t]) => `/* ${p} */\n${t.trim()}`)].filter(Boolean).join('\n\n');
 }
 // what a draft holds, in numbers (the list, the node's label)
@@ -136,7 +154,13 @@ export const DRAFT_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS draft_pages (site TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, version INTEGER, status TEXT, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id, path))',
   // the draft's pushes to a design branch (push.mjs): one row each, newest the one that counts
   'CREATE TABLE IF NOT EXISTS draft_pushes (site TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (site, id, at))',
+  // what a request or a hand did, kept with the version it made (a "say": the request, what it was asked at, Stardust's words, each
+  // token's value before and after, the counts, what was measured after drawing): one row a version, the last 30, read by nothing but
+  // the route design/draft/says. A draft made before this has none.
+  'CREATE TABLE IF NOT EXISTS draft_says (site TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, at TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id, n))',
 ];
+export const SAYS = 30;
+export const sayKey = (site, id) => `designsay:${site}:${id}`;
 export const FILE_MAX = 1_500_000;
 const hashOf = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const schemaDone = new WeakMap();
@@ -147,7 +171,7 @@ const parseJ = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
 // then the files no draft names any more. For a site behind a login, whose content is kept a limited time (retention.mjs). The rows deleted.
 export async function sweepDrafts(db, site, before) { await ensure(db); const q = (sql, ...a) => db.prepare(sql).bind(...a); const last = (t) => `COALESCE((SELECT MAX(at) FROM ${t} x WHERE x.site = d.site AND x.id = d.id), '')`;
   const ds = ((await q(`SELECT d.id id, MAX(COALESCE(d.at, ''), ${last('draft_versions')}, ${last('draft_pages')}, ${last('draft_coverage')}, ${last('draft_pushes')}) last FROM drafts d WHERE d.site = ?`, site).all())?.results || []).filter((d) => String(d.last) < before);
-  if (!ds.length) return 0; const TABLES = ['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'drafts'];
+  if (!ds.length) return 0; const TABLES = ['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'draft_says', 'drafts'];
   const out = await db.batch([...ds.flatMap((d) => TABLES.map((t) => q(`DELETE FROM ${t} WHERE site = ? AND id = ?`, site, d.id))),
     q('DELETE FROM draft_blobs WHERE sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.files) j) AND sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.css) j)')]);
   return out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0); }
@@ -156,10 +180,11 @@ export async function sweepDrafts(db, site, before) { await ensure(db); const q 
 export async function draftSitesLike(db, like) { await ensure(db); return ((await db.prepare('SELECT DISTINCT site FROM drafts WHERE site LIKE ?').bind(like).all())?.results || []).map((r) => r.site); }
 // every draft of the sites like a pattern, deleted whole (a person's own drafts, when everything of theirs is deleted). The rows deleted.
 export async function dropDraftsLike(db, like) { await ensure(db); const q = (sql, ...a) => db.prepare(sql).bind(...a);
-  const out = await db.batch([...['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'drafts'].map((t) => q(`DELETE FROM ${t} WHERE site LIKE ?`, like)),
+  const out = await db.batch([...['draft_versions', 'draft_pages', 'draft_coverage', 'draft_pushes', 'draft_says', 'drafts'].map((t) => q(`DELETE FROM ${t} WHERE site LIKE ?`, like)),
     q('DELETE FROM draft_blobs WHERE sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.files) j) AND sha NOT IN (SELECT j.value FROM draft_versions v, json_each(v.css) j)')]);
   return out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0); }
-// draftStore(ctx) → { db, list(site), get(site, id), create(draft), commit(site, id, make), rename(site, id, name), remove(site, id) }; commit's
+// draftStore(ctx) → { db, list(site), get(site, id), has(site, id), create(draft), commit(site, id, make), rename(site, id, name), remove(site, id),
+// saveSay(site, id, n, data), says(site, id), … }; commit's
 // make(draft) answers { draft } (the draft with its new version last, as changeDraft and restoreDraft make it) or { error }
 // (commit's { versions: true } reads every kept version's files first: restoreDraft needs them, changeDraft does not)
 export function draftStore(ctx) { return ctx.db ? sqlDrafts(ctx.db) : kvDrafts(ctx.store); }
@@ -195,10 +220,21 @@ function sqlDrafts(db) {
         const v = r.draft.versions[r.draft.versions.length - 1]; const { put, row } = await versionRow(site, id, v); const out = await db.batch([...put, row]);
         if (Number(out.at(-1)?.meta?.changes || 0) === 1) return r; } return { error: 'The draft is being changed by others right now: try again.', status: 409 }; },
     async rename(site, id, name) { await ensure(db); await q('UPDATE drafts SET name = ? WHERE site = ? AND id = ?', name, site, id).run(); return get(site, id); },
-    async remove(site, id) { await ensure(db); await q('UPDATE drafts SET removed = 1 WHERE site = ? AND id = ?', site, id).run(); },
+    // (a draft removed keeps its versions, as before, and loses its says: nothing reads them once the draft is gone)
+    async remove(site, id) { await ensure(db); await db.batch([q('UPDATE drafts SET removed = 1 WHERE site = ? AND id = ?', site, id), q('DELETE FROM draft_says WHERE site = ? AND id = ?', site, id)]); },
+    // is there such a draft (its row alone: no file is read)
+    async has(site, id) { await ensure(db); return !!(await q('SELECT id FROM drafts WHERE site = ? AND id = ? AND removed = 0', site, id).first()); },
+    // a version's say, kept; a later call for the same version merges into it (the measure after drawing comes later than the answer)
+    async saveSay(site, id, n, data) { await ensure(db); const had = await q('SELECT data FROM draft_says WHERE site = ? AND id = ? AND n = ?', site, id, n).first(); const say = { ...(had ? parseJ(had.data, {}) : {}), ...data, n };
+      await db.batch([q('INSERT INTO draft_says (site, id, n, at, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(site, id, n) DO UPDATE SET at = excluded.at, data = excluded.data', site, id, n, say.at || '', JSON.stringify(say)),
+        q('DELETE FROM draft_says WHERE site = ? AND id = ? AND n NOT IN (SELECT n FROM draft_says WHERE site = ? AND id = ? ORDER BY n DESC LIMIT ?)', site, id, site, id, SAYS)]); return say; },
+    // the says of a draft, oldest first
+    async says(site, id) { await ensure(db); return (await rows(q('SELECT data FROM draft_says WHERE site = ? AND id = ? ORDER BY n', site, id))).map((r) => parseJ(r.data, null)).filter(Boolean); },
     // the coverage measured last (a newer version's measure takes the place of an older one's; an older one never of a newer)
     async coverage(site, id) { await ensure(db); const r = await q('SELECT version, at, data FROM draft_coverage WHERE site = ? AND id = ?', site, id).first(); return r ? { version: r.version, at: r.at, cells: parseJ(r.data, []) } : null; },
     async pages(site, id) { await ensure(db); return (await rows(q('SELECT data FROM draft_pages WHERE site = ? AND id = ? ORDER BY at', site, id))).map((r) => parseJ(r.data, null)).filter(Boolean); },
+    // (what a list of the migrated pages needs, without their HTML: site/progress reads up to 24 drafts at a call)
+    async pagesMeta(site, id) { await ensure(db); return (await rows(q("SELECT path, status, at, json_extract(data, '$.by') AS by FROM draft_pages WHERE site = ? AND id = ? ORDER BY at", site, id))).map((r) => ({ path: r.path, status: r.status, at: r.at, by: r.by ?? undefined })); },
     async page(site, id, path) { await ensure(db); const r = await q('SELECT data FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).first(); return r ? parseJ(r.data, null) : null; },
     async savePage(site, id, m) { await ensure(db); await q('INSERT INTO draft_pages (site, id, path, version, status, at, data) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site, id, path) DO UPDATE SET version = excluded.version, status = excluded.status, at = excluded.at, data = excluded.data', site, id, m.path, m.version, m.status, m.at, JSON.stringify(m)).run(); },
     async dropPage(site, id, path) { await ensure(db); await q('DELETE FROM draft_pages WHERE site = ? AND id = ? AND path = ?', site, id, path).run(); },
@@ -215,9 +251,14 @@ function kvDrafts(store) {
   return { db: false, list, get, async create(d) { await keep(d); return d; },
     async commit(site, id, make) { const d = await get(site, id); if (!d) return { error: 'No such draft.', status: 404 }; const r = await make(d); if (r.error) return r; await keep(r.draft); return r; },
     async rename(site, id, name) { const d = await get(site, id); if (!d) return null; const n = { ...d, name }; await keep(n); return n; },
-    async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); },
+    async remove(site, id) { await store.put(draftKey(site, id), null); await store.put(draftsKey(site), (await list(site)).filter((x) => x.id !== id)); if (await store.get(sayKey(site, id))) await store.put(sayKey(site, id), null); },
+    has: async (site, id) => (await list(site)).some((x) => x.id === id) || !!(await get(site, id)),
+    async saveSay(site, id, n, data) { const all = (await store.get(sayKey(site, id))) || []; const had = all.find((x) => x.n === n); const say = { ...(had || {}), ...data, n };
+      await store.put(sayKey(site, id), [...all.filter((x) => x.n !== n), say].sort((a, b) => a.n - b.n).slice(-SAYS)); return say; },
+    says: async (site, id) => (await store.get(sayKey(site, id))) || [],
     coverage: (site, id) => store.get(`designcov:${site}:${id}`),
     pages: async (site, id) => Object.values((await store.get(`designmig:${site}:${id}`)) || {}),
+    pagesMeta: async (site, id) => Object.values((await store.get(`designmig:${site}:${id}`)) || {}).map((m) => ({ path: m.path, status: m.status, at: m.at, by: m.by })),
     page: async (site, id, path) => ((await store.get(`designmig:${site}:${id}`)) || {})[path] || null,
     async savePage(site, id, m) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; all[m.path] = m; await store.put(k, all); },
     async dropPage(site, id, path) { const k = `designmig:${site}:${id}`; const all = (await store.get(k)) || {}; delete all[path]; await store.put(k, all); },
