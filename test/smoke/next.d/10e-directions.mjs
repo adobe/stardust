@@ -201,6 +201,19 @@ export default async function directions({ browser, step, before, watch, up, API
         return window.__slNext.directions().running;
       });
       if (byCode || sent.slice(from).length) throw new Error(`a press made by code: ${j(sent.slice(from).map((x) => x.route))}`);
+      // (the one press test of the new interface: a press starts on the control and ends on it, by the browser's own events.
+      // A pointer down, a pointer up and a click a script makes on the button, at its middle, are none)
+      const byScript = await p.evaluate(() => {
+        const b = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-dir.open [data-nx-dir="go"]');
+        const r = b.getBoundingClientRect();
+        const o = { bubbles: true, composed: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+        b.dispatchEvent(new PointerEvent('pointerdown', o));
+        b.dispatchEvent(new PointerEvent('pointerup', o));
+        b.dispatchEvent(new MouseEvent('click', o));
+        return window.__slNext.directions().running;
+      });
+      await p.waitForTimeout(300);
+      if (byScript || (await dir(p)).running || sent.slice(from).length) throw new Error(`a pointer down, a pointer up and a click made by a script: ${j(sent.slice(from).map((x) => x.route))}`);
       await view(p, 1, A);
       await openCard(p);
       await until(p, () => window.__slNext.directions().cards.at(-1).checked, null, 'the kept card was not checked against the designs');
