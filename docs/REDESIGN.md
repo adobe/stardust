@@ -197,6 +197,10 @@ a model's reading (`packages/server/src/coverage.mjs`, `design/draft/coverage`, 
   needs review; being measured: draft), its words in the icon's tooltip (one line: how many, the first); the system node's state sums it up
   (measured, to look at, in the system itself, on no page type); the top bar counts what there is to look at. The words in full are in the
   menu's Design system: each draft's Coverage lists the counts, the system's own checks, the blocks on no page type and each thing to look at.
+  With the new interface the words in full are on the design's card: one line (how many blocks are measured, how many things there are to
+  look at), and behind a fold the blocks on no page type, the system's own checks and each thing to look at. A page type's row of that card
+  says its own while its frame is selected. The address's state counts what there is to look at. A coverage that could not be read is said
+  as that, with "Try again": never as nothing to look at.
 
 ## A page migrated
 
@@ -217,6 +221,26 @@ any draft; the site's documents are never written.
   migrated document drawn in it by the site's code and the draft's CSS after it; its state an icon (approved, needs review, draft), its
   words in the tooltip; its tools: Open (in a tab of its own, `?sl-mig=<draft>:<path>`, the page drawn as migrated), Approve, Delete. A page
   type's tools add "Migrate its page". On a page, with a project open, the menu has "Migrate this page": migrated, then drawn there.
+- **Rolled out** (the new interface): the design's card, the first of the panel's list on a design's board, carries "Roll out to the page
+  types". It migrates each page type's example that is not drawn for the design's version, two at a time, and lists them: the type, its
+  page, its state (not started, waiting, being redrawn, a draft, a draft with what its checks found, approved, drawn for another version,
+  not redrawn with the server's reason and "Try again"). One more row, "Also this page", stands for the page Stardust was opened on when it
+  is no type's example, with a button of its own; a page type's tool reads "Redraw its page in this design" and is the same call. Each row
+  is one call of `design/draft/migrate`, and one of the person's requests to the model for the hour. Nothing loads another page: a migrated
+  page is drawn on the board, and opened at full size from there.
+- **Only on a person's press**: before the press the card says exactly how many calls a press makes now, for which page types, what it
+  leaves, that each is a draft and that each uses a request of the hour. The press must be the person's own: the browser's own click,
+  still being handed around, on the control itself. A click made by code starts nothing, whatever it lands beside. "Stop" starts nothing
+  more; a page being redrawn ends by itself. A refusal for the hour's or the day's requests stops the roll-out. What it could not do
+  stands right under the card's first words, open and folded: each page that could not be redrawn with the server's words, and the page
+  types a stop left not started.
+- **Only what the server does not hold**: before any call the design's version and the pages the server holds are read. When the design
+  moved on since the board showed it, nothing starts and the card says so, with "Show version N". When pages were redrawn, approved or
+  deleted elsewhere since, nothing starts either: the card names them and says the new count, and the next press does that. A page that
+  is approved is never redrawn by a roll-out (its row has "Redraw it as a draft"). A page asked for before a reload reads "Being
+  redrawn" and is not asked for again until it comes or four minutes pass; one being redrawn for someone else is not known (no route
+  says it). Nothing of a roll-out is kept that could start it again, and a row is "Not redrawn yet" only when the server said which
+  pages are redrawn (a read that failed says so, with "Try again").
 
 ## Pushed
 
@@ -226,6 +250,17 @@ branch") or the project's board (the system node's tool). The plan takes an opti
 (`design/draft/push/plan { id, base? }`): when the draft is at another version nothing is planned, so nothing is written, and the
 answer is 409 with `{ error, version }`. Without it the plan is of the draft as it is. `design/draft/pushed`, the record of a push
 already written, takes none.
+
+With the new interface the act is named for what it does, "Save for the developers", on the design's card and on the system's selection
+toolbar. What is written, where and how do not change: it is the same plan, the same save card, the same write and the same record. The
+card says before the press which version it takes, with how many changes and approved examples, and reads the server first (a design
+that moved on is not saved from an older board). From that read to its answer no request on the design is taken in this tab. What the
+card says was saved is what the push itself wrote: when a change made elsewhere landed between the read and the plan, the card says
+first that a newer version was saved than the board shows, and offers to show it (the plan takes no base version, so the server cannot refuse it). After it the card
+reads "Saved for the developers", with the branch and the pull request behind "Details" in the push's own words, and the design's state
+reads "Saved · for the developers to review"; a design or an approved example changed since says so. A record that could not be kept
+and a pull request that was not opened are said in the card's first lines. A save that was not confirmed, and one that failed or was
+refused (the server's words, under the button), each end the card's work and say which.
 
 - **Who**: the server's own access check (the site's memory: push access to the site's repository, checked with GitHub with the token the
   extension sends); without it the plan is refused in plain words. Everyone on the site sees the prompt.
@@ -241,4 +276,6 @@ already written, takes none.
 - **The prompt for the whole site**: the rest of the site is migrated with the stardust skills, a long task Stardust Live does not run itself.
   The prompt is filled with the project's facts (the site, the design branch, the page types with the page that stands for each, the
   approved one first) and shown in the dialog for copying into Claude Code or another agent. Its setup lines are the default's, or a
-  deployment's own (a module's `promptSetup`).
+  deployment's own (a module's `promptSetup`). With the new interface the prompt is on the site's own card, under "For the
+  developers", in a read-only box with Copy and the line that says where the design was pushed; the design's card and the system's
+  toolbar open it there. It is there before a save (it names the branch the design will have) and after.

@@ -47,8 +47,9 @@ const HANDED = ["toast(String(words || 'To save, sign in again.')"];
 // How many toasts are left that are neither: those of the pieces not built on this branch (a board's saves, the design system,
 // the block's board, by hand), of what the plan leaves as it is (the older redesign runs, today's tools the new interface does
 // not show), and the fall-backs inside the new interface's own functions. Each piece that lands lowers it and writes the new count here; the step
-// fails on any other number, more or fewer
-const REST = 82;
+// fails on any other number, more or fewer. (80 since the roll-out and the save: the toast of a migrated page that is gone
+// and the toast after Approve have a seam)
+const REST = 80;
 
 export default async function saving({ browser, step, problems, before, watch, open, sweep, API, API_OFF, OUT, T, NAVY, WHITE, PAGES_SPACE }) {
   const made = [];
