@@ -3599,7 +3599,7 @@
       // CSS is the change's, in plan.code under their name)
       const made = new Map(); for (const x of withReach.patches) { const b = proposals().find((p) => p.id === x.id)?.block || S.site.find((c) => c.proposalId === x.id)?.block;
         if (b?.name && !made.has(b.name)) made.set(b.name, { name: b.name, title: b.title || '', note: b.note || '', js: b.js || '', contract: b.contract || null, md: b.md || '' }); }
-      if (made.size) plan.newBlocks = [...made.values()]; return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
+      if (made.size) plan.newBlocks = [...made.values()]; if (NEXT) nxPlanMade(plan, withReach.patches); return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
   function planOf(v) { const plan = { code: {}, images: [], left: [] }; let reorder = false; const add = (name, part) => { const k = name || '_global'; plan.code[k] = plan.code[k] || { css: [], ops: [] }; return plan.code[k]; }; const pics = new Set();
     // one selector of a CSS rule: where its elements live decides the layer and the rebased selector; the rebased selector must pick on the
     // page what the rule picked (a rule for one hero must not reach every section with a background), else the block's or section's own
@@ -3658,7 +3658,7 @@
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT) plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT && el?.localName !== 'source') plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
@@ -15435,9 +15435,23 @@ ${FD_CSS}
     return x.kept.get(id);
   }
   function nxPlanSize(plan) {
-    let n = plan.images.length + (plan.placed || []).length;
+    let n = plan.images.filter((im) => !im.css).length + (plan.placed || []).length;
     for (const part of Object.values(plan.code)) n += part.css.length + part.ops.length + (part.raw || []).length;
     return n;
+  }
+  // sitePlan's seam, once the plan holds the blocks made in Stardust that its changes bring (`newBlocks`): the files of a made
+  // block (its module, its contract, its document) are one thing written of the block's own change, the first of the plan's
+  // changes that carries that block, as sitePlan takes it. So that change never reads as wholly left out while the save adds
+  // the block's files
+  function nxPlanMade(plan, patches) {
+    const names = new Set((plan.newBlocks || []).map((b) => b.name));
+    if (!names.size || !plan.byChange) return;
+    for (const c of patches) {
+      const b = proposals().find((y) => y.id === c.id)?.block || S.site.find((y) => y.proposalId === c.id)?.block;
+      if (!b?.name || !names.delete(b.name)) continue;
+      const k = plan.byChange.find((y) => y.id === c.id);
+      if (k) k.written += 1;
+    }
   }
   // planOf's seam where an op moves whole sections: the change it is of. Whether that move is written is known at the end
   function nxPlanMoved(x, p) {
