@@ -17,12 +17,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-async function figmaHooks({ touch = false, bridged = true, next = false, asked = null, said = null, toasted = null, patches = {} } = {}) {
+async function figmaHooks({ touch = false, bridged = true, next = false, asked = null, said = null, toasted = null, patches = {}, heard = null, lined = null, noted = null, threads = [], button = null } = {}) {
   const src = await readFile(new URL('../addon/figma-ui.js', import.meta.url), 'utf8'); const win = { __slAddons: [] };
-  const ctx = vm.createContext({ window: win, addEventListener() {}, removeEventListener() {}, location: { hostname: 'example.com' }, document: {}, performance: { getEntriesByType: () => [] }, console });
+  const ctx = vm.createContext({ window: win, addEventListener(name, fn) { if (heard) heard[name] = fn; }, removeEventListener() {}, location: { hostname: 'example.com' }, document: {}, performance: { getEntriesByType: () => [] }, console });
   vm.runInContext(src, ctx); const a = win.__slAddons.find((x) => x.name === 'figma'); assert.ok(a, 'the add-on registers itself');
-  return a.setup({ api: async () => ({}), apiBase: 'https://example.com', bridged, next, state: { threads: [] }, patches, $: (q) => { asked?.push(q); return null; }, esc: String, touch: () => touch, load: () => Promise.resolve(), reach: null, bridge: async () => ({}),
-    selsOf: () => [], toast: (words, ms) => { toasted?.push([words, ms]); }, ...(said ? { say: (id, o, ms) => { said.push([id, o, ms]); } } : {}),
+  return a.setup({ api: async () => ({}), apiBase: 'https://example.com', bridged, next, state: { threads }, patches, $: (q) => { asked?.push(q); return button; }, esc: String, touch: () => touch, load: () => Promise.resolve(), reach: null, bridge: async () => ({}),
+    selsOf: () => [], toast: (words, ms) => { toasted?.push([words, ms]); }, ...(said ? { say: (id, o, ms) => { said.push([id, o, ms]); } } : {}), ...(lined ? { line: (html, ms) => { lined.push([html, ms]); } } : {}), ...(noted ? { note: (at, words) => { noted.push([at, words]); } } : {}),
     avatar: () => '<span class="av"></span>', nameOf: () => 'You', ago: () => 'now', showTgl: (attrs, on, label = 'Show') => `<button class="sh" ${attrs}>${label}</button>` });
 }
 
@@ -76,4 +76,22 @@ test('what the hand-off says about a comment goes to its card in the new interfa
   const toasted = []; await (await figmaHooks({ toasted })).handoff().open(comment, { from: 'comment' }); assert.deepEqual(toasted, [['This part is not on the page now.', 3000]]);
   // a kit that says it is the new interface and has no say (an older overlay): the toast
   const older = []; await (await figmaHooks({ next: true, toasted: older })).handoff().open(comment, { from: 'comment' }); assert.deepEqual(older, [['This part is not on the page now.', 3000]]);
+});
+
+test('in the new interface the add-on raises no toast: a part that is gone is a note beside the button, what Figma reports is in the comment\'s card or on the toolbar\'s line', async () => {
+  const comment = { id: 't_1', selector: 'h1', entries: [{ id: 'e_1', author: 'designer', figma: { cap: 'cap_1', live: false } }] }; const button = { classList: { add() {}, remove() {} } };
+  // the part is not on the page: beside the Figma button, when the kit has a note and there is a button; no toast, nothing in the card
+  { const said = []; const noted = []; const toasted = []; await (await figmaHooks({ next: true, said, noted, toasted, button })).handoff().open(comment, { from: 'comment' });
+    assert.deepEqual(noted, [[button, 'This part is not on the page now.']]); assert.deepEqual(said, []); assert.deepEqual(toasted, []); }
+  // closed in Figma, and the layers linked: in the card of the comment whose session holds that capture
+  { const said = []; const lined = []; const toasted = []; const heard = {}; await figmaHooks({ next: true, said, lined, toasted, heard, threads: [comment] });
+    heard['sl-figma-closed']({ detail: { cap: 'cap_1', label: 'A heading · example.com' } }); heard['sl-figma-linked']({ detail: { cap: 'cap_1', linked: 3, total: 4, unlinked: 1 } });
+    assert.deepEqual(said.map((x) => [x[0], Object.keys(x[1]).join()]), [['t_1', 'note'], ['t_1', 'note']]); assert.equal(said[0][1].note, 'Closed in Figma: A heading. The page is unchanged.'); assert.match(said[1][1].note, /^In Figma: 3 of 4 layers linked to the page\. 1 is not: /);
+    assert.deepEqual(lined, []); assert.deepEqual(toasted, []);
+    // a capture no comment of this page holds: the toolbar's line, its words as text
+    heard['sl-figma-closed']({ detail: { cap: 'cap_other', label: 'A <b>part</b>' } }); assert.deepEqual(lined, [['Closed in Figma: A <b>part</b>. The page is unchanged.', 5000]]); assert.deepEqual(toasted, []); }
+  // with the new interface off: the two toasts, word for word, whatever the kit has
+  { const said = []; const lined = []; const toasted = []; const heard = {}; await figmaHooks({ said, lined, toasted, heard, threads: [comment] });
+    heard['sl-figma-closed']({ detail: { cap: 'cap_1', label: 'A heading · example.com' } }); heard['sl-figma-linked']({ detail: { cap: 'cap_1', linked: 4, total: 4 } });
+    assert.deepEqual(toasted, [['Closed in Figma: A heading. The page is unchanged.', 5000], ['In Figma: 4 of 4 layers linked to the page.', 5000]]); assert.deepEqual(said, []); assert.deepEqual(lined, []); }
 });

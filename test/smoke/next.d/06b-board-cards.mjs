@@ -175,6 +175,9 @@ export default async function boardCards({ browser, step: step0, before, watch, 
         today[id] = await off.p.evaluate(() => [...document.querySelectorAll('.sl-cv-props.sl-pg-panel .sl-pv-log li')].map((l) => l.textContent.replace(/\s+/g, ' ').trim()));
       }
       if (!today[qf].length || !/3 variants made: drafts, nothing written to DA yet/.test(today[qf].at(-1))) throw new Error(`today's run panel: ${j(today)}`);
+      // (a board's saves, next.d/11b-board-saves.mjs: where today's sentence names where a save goes, the card says it in the
+      // new interface's words; every other word is today's)
+      for (const id of [qf, bold]) today[id] = today[id].map((l) => l.replace('nothing written to DA yet', 'nothing saved yet'));
       clean(off.problems, 'problems with the switch off');
       const { p, problems } = await tab({ space: PAGES });
       await board(p, '/blocks?sl-variants', 5);
@@ -187,7 +190,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       let f = b.frames.find((x) => x.id === qf);
       const a0 = await nx(p, 'ask');
       if ((await nx(p, 'panel')).open || f.tag !== '1Quote first' || f.what !== 'variant' || j(a0.label) !== j(['Quote first']) || a0.words !== 'Ask for a change to the draft…') throw new Error(`a frame selected with the panel closed: ${j({ f, ask: a0 })}`);
-      if (j(await tools(p)) !== j(['Ask', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Review', 'Save to DA', 'Delete', 'More'])) throw new Error(`a variant's tools: ${j(await tools(p))}`);
+      if (j(await tools(p)) !== j(['Ask', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Review', 'Save to the site', 'Delete', 'More'])) throw new Error(`a variant's tools: ${j(await tools(p))}`);
       // the panel opened with the frame selected: its card is the open one
       await panelOn(p);
       let pn = await nx(p, 'panel');
@@ -196,7 +199,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       // the run, from its thread: today's sentences, word for word
       if (j(r.lines) !== j(today[qf]) || r.from !== 'thread') throw new Error(`the run's sentences: ${j(r.lines)} against today's ${j(today[qf])}`);
       if (r.first !== '3 variants beside the page' || r.tag !== '1Quote first · draft' || !r.tag.startsWith(f.tag) || r.live) throw new Error(`the run's card: ${j(r)}`);
-      if (r.action.words !== 'Save to DA' || j(r.action.quiet) !== j(['Discard']) || r.action.review !== 'To review' || r.drawn.filled !== 1 || !r.drawn.buttons.includes('Save to DA')) throw new Error(`its one action: ${j(r.action)} ${j(r.drawn)}`);
+      if (r.action.words !== 'Save to the site' || j(r.action.quiet) !== j(['Discard']) || r.action.review !== 'To review' || r.drawn.filled !== 1 || !r.drawn.buttons.includes('Save to the site')) throw new Error(`its one action: ${j(r.action)} ${j(r.drawn)}`);
       const card = await host(p)('.nx-card.nx-run.open').evaluate((el) => ({ requests: [...el.querySelectorAll('.nx-req')].map((x) => x.textContent), undo: !!el.querySelector('.nx-undo, .nx-cmp, .nx-show'), lit: [...el.querySelectorAll('.nx-run-frames li.on b')].map((x) => x.textContent), frames: el.querySelectorAll('.nx-run-frames li').length }));
       if (j(card.requests) !== j(['Make 3 variants']) || card.undo || j(card.lit) !== j(['Quote first']) || card.frames !== 3) throw new Error(`the open card: ${j(card)}`);
       // every frame the run made wears its number
@@ -357,7 +360,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.waitForFunction(() => !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-run.open .nx-run-told .nx-spin'), null, { timeout: T(5) }).catch(() => {});
       let r = await nx(p, 'run', 't_b');
       let drawn = await told();
-      if (r.told.kind !== 'declined' || r.told.words !== 'The save was not confirmed: nothing was written.' || drawn.length !== 1 || drawn[0].spin || drawn[0].text !== r.told.words || r.action.words !== 'Save to DA' || await host(p)('.toast').count()) throw new Error(`after a save that was not confirmed: ${j({ told: r.told, drawn, action: r.action })}`);
+      if (r.told.kind !== 'declined' || r.told.words !== 'The save was not confirmed: nothing was written.' || drawn.length !== 1 || drawn[0].spin || drawn[0].text !== r.told.words || r.action.words !== 'Save to the site' || await host(p)('.toast').count()) throw new Error(`after a save that was not confirmed: ${j({ told: r.told, drawn, action: r.action })}`);
       // the write fails: the card says so, with the alert icon
       answer = { error: 'the site said no' };
       await host(p)('.nx-card.nx-run.open .nx-btn.fill').click();
@@ -367,7 +370,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       await p.waitForFunction(() => !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-run.open .nx-run-told .nx-spin'), null, { timeout: T(5) }).catch(() => {});
       r = await nx(p, 'run', 't_b');
       drawn = await told();
-      if (r.told.words !== 'Not saved: the site said no' || drawn.some((x) => x.spin) || !drawn.some((x) => x.cls === 'failed' && x.text === 'Not saved: the site said no') || await host(p)('.toast').count()) throw new Error(`after a save that failed: ${j({ told: r.told, drawn })}`);
+      if (r.told.words !== 'Not saved to the site. the site said no' || drawn.some((x) => x.spin) || !drawn.some((x) => x.cls === 'failed' && x.text === 'Not saved to the site. the site said no') || await host(p)('.toast').count()) throw new Error(`after a save that failed: ${j({ told: r.told, drawn })}`);
       clean(problems, 'problems');
     });
 
@@ -497,7 +500,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       const lists = await host(p)('.nx-card.nx-run.open .nx-run-lists .np-ck').evaluateAll((els) => els.map((d) => `${d.querySelector('.np-ck-t').textContent}: ${[...d.querySelectorAll('li')].map((x) => x.textContent).join('; ')}`));
       if (j(lists) !== j(r.lists)) throw new Error(`the lists as drawn: ${j(lists)}`);
       const t = await tools(p);
-      if (j(t) !== j(['Save it first: variants of a new page are asked for on its own board, once it is a page', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Save to DA', 'Delete', 'More'])) throw new Error(`its tools: ${j(t)}`);
+      if (j(t) !== j(['Save it first: variants of a new page are asked for on its own board, once it is a page', 'Desktop view', 'Compare with what it came from', 'Open at full size', 'Save to the site', 'Delete', 'More'])) throw new Error(`its tools: ${j(t)}`);
       await shot(p, 'a-new-page');
       // "Open at full size" pressed: the draft is stepped into, in this tab (no new one); its run's card is still in the list,
       // speaks for it, and offers nothing to open there
@@ -512,7 +515,7 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       clean(problems, 'problems');
     });
 
-    await step("a block's board: asked from a frame, the look's frame has the request's card, with its number and Save code; no marks on a node; Fit clear of both panels", async () => {
+    await step("a block's board: asked from a frame, the look's frame has the request's card, with its number and Save for the developers; no marks on a node; Fit clear of both panels", async () => {
       const { p, problems } = await tab({ space: ASKS });
       await open(p, '/blocks?sl-component=teaser');
       await p.waitForSelector('.sl-bd-node [data-block-name="teaser"]', { timeout: T(15) });
@@ -545,12 +548,12 @@ export default async function boardCards({ browser, step: step0, before, watch, 
       const c = pn.cards.find((x) => x.id === tid);
       b = await nx(p, 'board');
       const f = b.frames.find((x) => x.id === look.id);
-      if (!c?.open || c.n !== f.n || f.tag !== `1${look.name}` || c.tag !== f.tag || f.action?.words !== 'Save code') throw new Error(`the look selected: ${j({ c, f })}`);
+      if (!c?.open || c.n !== f.n || f.tag !== `1${look.name}` || c.tag !== f.tag || f.action?.words !== 'Save for the developers') throw new Error(`the look selected: ${j({ c, f })}`);
       const way = await host(p)('.nx-card.open .nx-way-box').evaluate((el) => ({ word: el.querySelector('.nx-way-word').textContent, buttons: [...el.querySelectorAll('.nx-btn')].map((x) => `${x.textContent}${x.classList.contains('fill') ? '*' : ''}`) }));
       const filled = await host(p)('.nx-card.open .nx-btn.fill').count();
-      if (j(way) !== j({ word: 'To review', buttons: ['Discard', 'Save code*'] }) || filled !== 1) throw new Error(`the way forward on the look's card: ${j(way)}, ${filled} filled`);
+      if (j(way) !== j({ word: 'To review', buttons: ['Discard', 'Save for the developers*'] }) || filled !== 1) throw new Error(`the way forward on the look's card: ${j(way)}, ${filled} filled`);
       const t = await tools(p);
-      if (!t.includes('Compare with what it came from') || !t.includes('Review') || !t.includes('Save code') || !t.includes('Delete')) throw new Error(`the look's tools: ${t}`);
+      if (!t.includes('Compare with what it came from') || !t.includes('Review') || !t.includes('Save for the developers') || !t.includes('Delete')) throw new Error(`the look's tools: ${t}`);
       // no marks on a node with the panel open
       const marks = await p.evaluate(() => {
         const r = document.getElementById('stardust-host').shadowRoot;

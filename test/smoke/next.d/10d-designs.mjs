@@ -255,6 +255,58 @@ export default async function designs({ browser, step, before, watch, up, API, O
       clean(problems, 'problems while choosing with Point on');
     });
 
+    // (a board's saves, after its review: the board's own listener took a pointer down a script made as a person's, selected
+    // the frame and started a drag of it that no pointer up ended, so the frame came under the person's mouse at their next
+    // move and took their press)
+    await step('a pointer down a script makes on a design’s frame selects nothing and starts no drag: the person’s press on another design then chooses the design that was pressed, and no frame moved', async () => {
+      const places = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.sl-bd-node[data-node^="design:"]')].map((n) => {
+        const b = n.getBoundingClientRect();
+        return [n.dataset.node, [Math.round(b.left), Math.round(b.top)]];
+      })));
+      const settle = async () => {
+        await p.waitForTimeout(400);
+        await until(p, () => { const d = window.__slNext.designs(); return !d.choosing && !d.busy; }, null, 'a press did not settle');
+        await p.waitForTimeout(300);
+      };
+      const bad = [];
+      try {
+        await p.mouse.move(720, 40);
+        const before = { at: await places(), sel: (await ds(p)).sel, chosen: (await ds(p)).chosen };
+        // a script's pointer down, pointer up and click on the first design's name (the row a frame is dragged by), as the
+        // page's own code could make them, with the mouse's own pointer id. (The row is drawn again when its frame is
+        // selected, so the pointer up, made on the part the script held, never reached the board: the drag stayed on)
+        await p.evaluate((a) => {
+          const el = document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`);
+          const b = el.getBoundingClientRect();
+          const o = { bubbles: true, composed: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+          el.dispatchEvent(new PointerEvent('pointerdown', o));
+          el.dispatchEvent(new PointerEvent('pointerup', o));
+          el.dispatchEvent(new MouseEvent('click', o));
+        }, A);
+        await settle();
+        const made = await ds(p);
+        if (made.sel !== before.sel || made.chosen !== before.chosen) bad.push(`a script's press selected or chose: ${j({ before: [before.sel, before.chosen], now: [made.sel, made.chosen] })}`);
+        // the person's own press, by the mouse, on the other design's picture
+        const box = await node(p, B).boundingBox();
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+        const under = await places();
+        await p.mouse.down();
+        await p.mouse.up();
+        await settle();
+        const d = await ds(p);
+        if (d.chosen !== B || d.sel !== `design:${B}`) bad.push(`the person pressed ${NAME_B} and the view chose: ${j({ sel: d.sel, chosen: d.chosen })}`);
+        if (j(under) !== j(before.at) || j(await places()) !== j(before.at)) bad.push(`a frame moved: ${j({ before: before.at, under, after: await places() })}`);
+      } finally {
+        // as the step before left the view: no design chosen
+        await p.mouse.move(720, 40);
+        await (await menuButton(p)).click();
+        await p.locator('.nx-site-menu [data-m="found"]').click();
+        await chosen(p, null);
+      }
+      if (bad.length) throw new Error(bad.join(' || '));
+      clean(problems, 'problems after a press made by a script');
+    });
+
     await step('an address never chooses a design: the view opens on what this browser chose, whatever draft the address names', async () => {
       const x = await tab();
       // cold, with a design named in the address: none is chosen, none is remembered, the address names none, its board is not read

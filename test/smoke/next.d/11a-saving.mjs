@@ -42,14 +42,23 @@ const MINE = [
   'toast(said, 3500)', "nxNoteAt('versions:save', r.error) : toast(r.error, 4000)", 'toast(r.error, 4000); else g.ids', 'toast(x.error, 4000); versionsMenu()', 'Drag anything from here into the page beside.', 'Stardust is not reading this site',
   'GitHub does not accept the GitHub token', 'The GitHub token the extension has cannot read', 'toast(ev.note, 10000', 'toast(String(r.error).slice(0, 90), 4000)',
 ];
+// The toasts this step's second part takes (a board's saves, next.d/11b-board-saves.mjs): each has a seam, and its words are
+// still in the file for the switch off. (Two more of that part are not listed: the address shown when the browser refuses a
+// copy stands on the statement of "Its address is copied.", which stays.)
+const BOARDS = [
+  'These variants have no new looks or blocks to save.', 'Saving a direction to the site needs the Stardust extension.', 'Saving a direction to the site needs the Stardust extension, signed in.',
+  'Saving a block to the site needs the Stardust extension.', 'Saving a block to the site needs the Stardust extension, signed in.', 'toast(`Not saved: ${ex.error}`, 7000)', 'toast(`Not saved: ${w.error}`, 7000)',
+  'direction is saved on ${w.branch}', 'is saved as a new block on ${w.branch}', "block's code to save yet.", 'Save in Versions.',
+];
 // reached only in today's interface: its function hands over at its first statement when the switch is on
 const HANDED = ["toast(String(words || 'To save, sign in again.')"];
 // How many toasts are left that are neither: those of the pieces not built on this branch (a board's saves, the design system,
 // the block's board, by hand), of what the plan leaves as it is (the older redesign runs, today's tools the new interface does
 // not show), and the fall-backs inside the new interface's own functions. Each piece that lands lowers it and writes the new count here; the step
 // fails on any other number, more or fewer. (80 since the roll-out and the save: the toast of a migrated page that is gone
-// and the toast after Approve have a seam)
-const REST = 80;
+// and the toast after Approve have a seam; 65 since a board's saves: thirteen of its toasts have a seam, and the two of a new
+// page saved from its thread's card are said in that card)
+const REST = 65;
 
 export default async function saving({ browser, step, problems, before, watch, open, sweep, API, API_OFF, OUT, T, NAVY, WHITE, PAGES_SPACE }) {
   const made = [];
@@ -743,10 +752,10 @@ export default async function saving({ browser, step, problems, before, watch, o
       const missing = STAY.filter((w) => !plain.some((f) => has(f, w)));
       if (missing.length) throw new Error(`a toast that stays is gone, or has a seam: ${j(missing)}`);
       // each toast of this step's first part has a seam, and none of them is left without one
-      const bare = MINE.filter((w) => plain.some((f) => has(f, w)));
-      if (bare.length) throw new Error(`a toast of this step's first part has no seam: ${j(bare)}`);
-      const lost = MINE.filter((w) => !found.some((f) => f.seam && has(f, w)));
-      if (lost.length) throw new Error(`a toast of this step's first part is not in the file any more (the switch off needs it): ${j(lost)}`);
+      const bare = [...MINE, ...BOARDS].filter((w) => plain.some((f) => has(f, w)));
+      if (bare.length) throw new Error(`a toast of this step has no seam: ${j(bare)}`);
+      const lost = [...MINE, ...BOARDS].filter((w) => !found.some((f) => f.seam && has(f, w)));
+      if (lost.length) throw new Error(`a toast of this step is not in the file any more (the switch off needs it): ${j(lost)}`);
       const handed = HANDED.filter((w) => !plain.some((f) => has(f, w)));
       if (handed.length) throw new Error(`not found: ${j(handed)}`);
       // what is left is counted: a toast added without a seam is seen
