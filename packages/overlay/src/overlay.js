@@ -8647,6 +8647,19 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-rd-in:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
     :host([data-ui="next"]) .nx-rd-acts{flex-wrap:wrap;row-gap:6px}
 
+    /* next: several designs from one request */
+    :host([data-ui="next"]) .nx-dir-rows{list-style:none;margin:6px 0 4px;padding:0;display:flex;flex-direction:column;gap:6px}
+    :host([data-ui="next"]) .nx-dir-row{display:flex;align-items:flex-start;gap:8px}
+    :host([data-ui="next"]) .nx-dir-ic{flex:none;display:grid;place-items:center;width:16px;height:18px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-dir-ic svg{width:14px;height:14px}
+    :host([data-ui="next"]) .nx-dir-row.made .nx-dir-ic{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-dir-what{min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-dir-what span{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-dir-what em{font-style:normal;color:var(--nx-ink-2);font-size:12px}
+    :host([data-ui="next"]) .nx-dir-what .nx-dir-brief{margin:3px 0 1px;padding:4px 7px;border-radius:7px;background:var(--nx-box);color:var(--nx-ink-2);font-size:12px;line-height:16px}
+    :host([data-ui="next"]) .nx-dir .nx-dir-told{margin:0 0 6px}
+    :host([data-ui="next"]) .nx-dir .nx-live-row>.nx-sp{flex:1}
+
     /* next: saving */
     /* the versions card: 460 px above the toolbar (dock is asked for that width), on the ground; the open version's row outlined */
     :host([data-ui="next"]) .menu:has(.nx-vers){padding:8px;font-size:13px}
@@ -32144,6 +32157,653 @@ ${FD_CSS}
         return s;
       };
     }
+  }
+
+  /* ---------- next: several designs from one request ---------- */
+  // Step 10, its last piece, in a pull request of its own (docs/NEXT.md, "several designs from one request"): without this
+  // section nothing offers or makes several designs. A request made on the site with nothing selected that asks for several
+  // designs in its own words ("Three designs for the whole site: …") is sent with open: true (the seam 'sys:body'), and no
+  // other request is. The server may then answer two to four directions, each a name, a line and a brief, and writes
+  // nothing. That answer is a card of the panel (the seam 'sys:answer'): the directions, and before anything is made how
+  // many designs a press makes and what that uses. Nothing is made until the person presses "Make the n designs" (the click
+  // itself, trusted). Then each direction is a design of its own, made with the calls that exist: design/draft/new { name,
+  // from } (no model), then design/draft/ask with the brief (never with open) and the two rounds of its measure on the
+  // design's own frame of the Redesign view, two designs at a time, with Stop. A refusal of the server (the hour's requests,
+  // the day's budget) stops the rest and is said; what could not be made is said in the card's first lines, with its reason.
+  // A copy whose brief did not go is taken away again, so no design stands under a direction's name without its change.
+  // The card is kept for the tab; after a reload nothing is started again: a direction that was being made says so.
+  // NX.dir: cards the cards of this tab, oldest first; run the run under way ({ card, stop, going }); entered the request that
+  // last came in with no draft on the board (its draft was started for it: the first direction is made in that draft)
+  NX.dir = { cards: null, run: null, going: false, leaving: 0, entered: null, note: {} };
+  // (a count of designs or directions that the request begins with, or that is said to be for the site: "use different
+  // button designs on mobile" and "the arrows point in two directions" ask for no design)
+  const NX_DIR_ASKS = /^\s*(?:two|three|four|2|3|4|several|a few)\s+(?:[\w-]+\s+){0,2}?(?:designs|directions)\b|\b(?:two|three|four|2|3|4|several|a few)\s+(?:[\w-]+\s+){0,2}?(?:designs|directions)\s+(?:for|of)\s+(?:the|this|our)\s+(?:whole\s+|entire\s+)?(?:site|website|design system|brand)\b/i;
+  const NX_DIR_START = 'Three designs for the whole site: ';
+  const nxDirKey = () => `sl:nx-dirs:${sysSite()}`;
+  // whether a request asks for several designs, in its own words
+  const nxDirAsks = (words) => NX_DIR_ASKS.test(String(words || ''));
+  const nxDirOne = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
+  // the cards of this tab (kept for the tab). A direction that was waiting or being made when the page was loaded again is
+  // not made again: it says so
+  function nxDirCards() {
+    const D = NX.dir;
+    if (D.cards) return D.cards;
+    D.cards = [];
+    let kept = null;
+    try {
+      kept = JSON.parse(sessionStorage.getItem(nxDirKey()) || 'null');
+    } catch {}
+    for (const c of Array.isArray(kept) ? kept.slice(-6) : []) {
+      if (!c || typeof c !== 'object' || !Array.isArray(c.rows) || !NX_DRAFT_ID.test(String(c.base || ''))) continue;
+      const k = Number(c.k) || 0;
+      /* (kept while it ran: the page was loaded again under it) */
+      const cut = c.state === 'run';
+      const rows = c.rows.slice(0, 4).map((r) => ({
+        name: nxRdName(r?.name),
+        line: nxDirOne(r?.line, 80),
+        brief: nxDirOne(r?.brief, 600),
+        state: r?.state === 'made' || r?.state === 'failed' || r?.state === 'idle' || r?.state === 'unknown' ? r.state : r?.state === 'now' ? 'unknown' : 'idle',
+        id: NX_DRAFT_ID.test(String(r?.id || '')) ? r.id : null,
+        as: nxDirOne(r?.as, 40),
+        why: r?.state === 'now' || (cut && r?.state === 'unknown') ? NX_DIR_GONE : nxDirOne(r?.why, 300),
+        step: '',
+      })).filter((r) => r.name && r.brief);
+      if (rows.length < 2) continue;
+      /* (kept: read back from the tab's store, which the page can write. Nothing of it is offered before it was checked
+         against the designs on the server, nxDirCheck) */
+      D.cards.push({ kept: true, checked: false, id: `dirs:${k}`, dirs: true, k, createdAt: nxDirOne(c.createdAt, 40) || new Date().toISOString(), text: nxDirOne(c.text, 300), say: nxDirOne(c.say, 600), base: c.base, fresh: !!c.fresh, baseV: Number(c.baseV) || 1, rows, state: c.state === 'offer' || c.state === 'away' ? c.state : 'done', stop: cut ? 'reload' : c.stop === 'person' || c.stop === 'refused' || c.stop === 'left' || c.stop === 'reload' ? c.stop : null, why: nxDirOne(c.why, 300), secs: Number(c.secs) || 0 });
+    }
+    return D.cards;
+  }
+  function nxDirKeep() {
+    try {
+      sessionStorage.setItem(nxDirKey(), JSON.stringify(nxDirCards().slice(-6).map((c) => ({ k: c.k, createdAt: c.createdAt, text: c.text, say: c.say, base: c.base, fresh: c.fresh, baseV: c.baseV, state: c.state, stop: c.stop, why: c.why, secs: c.secs, rows: c.rows.map((r) => ({ name: r.name, line: r.line, brief: r.brief, state: r.state, id: r.id, as: r.as, why: r.why })) }))));
+    } catch {}
+  }
+  const nxDirCardOf = (cid) => nxDirCards().find((c) => c.id === cid) || null;
+  // A card read back after a reload, checked against the designs the server holds before it offers anything. The design the
+  // request was sent to must be there; the first direction is made in that design itself only while it is still as it was
+  // started (version 1), else every direction is a copy; a direction kept as made must be a design that is there, a copy of
+  // that one (or that one). A kept value that does not match is not used: the card says the run cannot be continued
+  async function nxDirCheck(c) {
+    const K = nxSt();
+    if (!c.kept || c.checked || c.checking || !CV.on || !CV.system || !K.eds) return;
+    c.checking = true;
+    c.unread = '';
+    const gen = K.gen;
+    const l = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) }));
+    c.checking = false;
+    if (forwardedOut || gen !== K.gen) return;
+    if (!Array.isArray(l?.drafts)) {
+      c.unread = nxDirOne(l?.error || 'no answer', 200);
+      nxDirDraw();
+      return;
+    }
+    const by = new Map(l.drafts.filter((x) => x && NX_DRAFT_ID.test(String(x.id || ''))).map((x) => [x.id, x]));
+    const base = by.get(c.base);
+    const made = c.rows.filter((r) => r.state === 'made');
+    const fits = (r) => !!r.id && by.has(r.id) && (r.id === c.base || by.get(r.id).from === c.base);
+    c.checked = true;
+    if (!base || made.some((r) => !fits(r))) {
+      c.state = 'gone';
+      c.stop = null;
+      c.why = !base ? 'The design it was asked of is not there any more.' : 'What was kept of it does not match the designs there are.';
+    } else {
+      if (Number(base.version) !== 1) c.fresh = false;
+      for (const r of c.rows) {
+        if (r.state !== 'made' && r.id && !by.has(r.id)) r.id = null;
+      }
+    }
+    nxDirDraw();
+  }
+  function nxDirDraw() {
+    if (forwardedOut) return;
+    nxDirKeep();
+    nxRdDraw();
+  }
+  // a card made the open one (the others fold); it never opens the panel
+  function nxDirShow(cid) {
+    if (S.open) {
+      S.exp.clear();
+      S.open = null;
+      dropDrafts();
+    }
+    NX.ownOpen = null;
+    NX.bd.open = cid;
+    render();
+    const c = nxDirCardOf(cid);
+    if (c) nxReveal(c);
+  }
+  // The directions of an answer, checked here too (the server checks them): two to four, named apart, a name of 40
+  // characters, a line of 80, a brief of 600
+  function nxDirRows(raw) {
+    const out = [];
+    const seen = new Set();
+    for (const x of Array.isArray(raw) ? raw : []) {
+      if (!x || typeof x !== 'object') continue;
+      /* (a name is plain words, as the server keeps one: what is shown is the name the design will have) */
+      const name = nxRdName(x.name);
+      const brief = nxDirOne(x.brief, 600);
+      if (!name || !brief || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      out.push({ name, line: nxDirOne(x.line, 80), brief, state: 'idle', id: null, as: '', why: '', step: '' });
+      if (out.length >= 4) break;
+    }
+    return out.length >= 2 ? out : [];
+  }
+  // what a press would make now: the directions not made yet (one that was being made at a reload is left to the person)
+  const nxDirLeft = (c) => c.rows.filter((r) => r.state === 'idle' || r.state === 'failed');
+  // what making k designs uses, said before the press: each design is one request to Stardust and up to two more for its
+  // measure (every call of design/draft/ask counts as one of the person's hour), and one to four calls to the model
+  const nxDirCost = (k) => `up to ${k * 3} of your requests to Stardust this hour (one for each design, and up to two more each to look at what it drew), and ${k} to ${k * 4} calls to the model`;
+  const nxDirCount = (k) => (NX_COUNT[k] || String(k)).toLowerCase();
+  function nxDirRowHtml(r) {
+    const ic = r.state === 'made' ? bdSvg('check') : r.state === 'now' ? '<i class="nx-spin" aria-hidden="true"></i>' : r.state === 'failed' || r.state === 'unknown' ? bdSvg('alert') : '';
+    const said = r.state === 'now' ? r.step || 'Being made…' : r.state === 'failed' ? `Not made: ${r.why || 'no answer'}` : r.state === 'unknown' ? `${r.why || 'It is not known whether it was made.'} See whether it is among the designs.` : r.state === 'wait' ? 'Waiting' : r.state === 'made' && r.as && r.as !== r.name ? `Its design is named “${r.as}”.` : '';
+    /* (what Stardust will be asked for it, whole, while it is not made: the words a press sends) */
+    const brief = r.state === 'idle' || r.state === 'failed' ? `<span class="nx-dir-brief">${esc(r.brief)}</span>` : '';
+    return `<li class="nx-dir-row ${r.state}"><span class="nx-dir-ic">${ic}</span><span class="nx-dir-what"><b>${esc(r.name)}</b>${r.line ? `<span>${esc(r.line)}</span>` : ''}${brief}${said ? `<em>${esc(said)}</em>` : ''}</span></li>`;
+  }
+  // The first lines of a card that is done: what was made, and what was not, by name, with why the run ended
+  function nxDirTold(c) {
+    const made = c.rows.filter((r) => r.state === 'made').length;
+    const names = (list) => list.map((r) => `“${r.name}”`).join(', ');
+    const not = c.rows.filter((r) => r.state !== 'made' && r.state !== 'unknown');
+    const unk = c.rows.filter((r) => r.state === 'unknown');
+    if (!not.length && !unk.length) return '';
+    const how = c.stop === 'refused' ? `Stopped: ${c.why || 'Stardust refused the request.'}` : c.stop === 'person' ? 'Stopped.' : c.stop === 'left' ? 'The site was left while the designs were being made: nothing more was started.' : c.stop === 'reload' ? 'The page was loaded again while the designs were being made: nothing was started again.' : '';
+    return `${how ? `${how} ` : ''}${made} of ${c.rows.length} designs ${made === 1 ? 'was' : 'were'} made.${not.length ? ` Not made: ${names(not)}.` : ''}${unk.length ? ` Not known: ${names(unk)}.` : ''}`;
+  }
+  function nxDirOpenHtml(c) {
+    const D = NX.dir;
+    const n = c.rows.length;
+    const run = D.run && D.run.card === c ? D.run : null;
+    const tag = `<span class="nx-tag nx-twin"><span class="nx-tag-ic">${bdSvg('look')}</span><b>${esc(nxSiteName())}</b></span>`;
+    const drop = !run ? `<button type="button" class="nx-ic nx-card-x" data-nx-dir="drop" aria-label="Close this card" data-tip="Close">${bdSvg('close')}</button>` : '';
+    const head = `<div class="nx-card-head"><span class="nx-twins">${tag}</span><span class="nx-card-acts">${drop}</span></div>`;
+    const rows = [];
+    if (run) {
+      const going = c.rows.filter((r) => r.state === 'now').map((r) => r.name);
+      const k = c.rows.filter((r) => r.state === 'made' || r.state === 'failed').length;
+      const live = run.stop ? `Stopping: ${going.length ? `${going.map((x) => `“${x}”`).join(' and ')} ${going.length === 1 ? 'is' : 'are'} still being made` : 'nothing more is started'}…` : `Making the designs: ${Math.min(n, k + 1)} of ${n}…`;
+      rows.push(`<div class="nx-live-row"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(live)}</span><span class="nx-sp"></span>${run.stop ? '' : '<button type="button" class="nx-btn sm" data-nx-dir="stop">Stop</button>'}</div>`);
+    }
+    const ans = [];
+    const told = c.state === 'done' && !(c.kept && !c.checked) ? nxDirTold(c) : '';
+    if (told) ans.push(`<p class="nx-sys-told nx-dir-told">${bdSvg('alert')}<span>${esc(told)}</span></p>`);
+    ans.push(`<p class="nx-val"><b>${esc(`${NX_COUNT[n] || n} directions for the whole site`)}</b></p>`);
+    if (c.say) ans.push(`<p class="nx-plain">${esc(c.say)}</p>`);
+    ans.push(`<ul class="nx-dir-rows">${c.rows.map(nxDirRowHtml).join('')}</ul>`);
+    const left = nxDirLeft(c);
+    const k = left.length;
+    /* (read back after a reload: nothing is offered until it was checked against the designs; what does not match is not used) */
+    const wait = !!c.kept && !c.checked;
+    if (wait) ans.push(c.unread ? `<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(`What was kept of this could not be checked: ${c.unread}`)}</span></p>` : '<p class="nx-grey">Checking what was kept of this against the designs…</p>');
+    else if (c.state === 'gone') ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(`This cannot be continued. ${c.why}`)}</span></p>`);
+    else if (c.state === 'offer') ans.push(`<p class="nx-grey">${esc(`Nothing is made yet. “Make the ${nxDirCount(k)} designs” makes a design of its own for each, two at a time, drawn on the home page: ${nxDirCost(k)}.`)}</p>`);
+    else if (c.state === 'away') {
+      const own = c.fresh ? nxDesignOf(c.base) : null;
+      ans.push(`<p class="nx-grey">${esc(`Put away: nothing was made.${own && own.version === 1 ? ` The draft “${nxRdShown(own.name)}” was started for this request and holds no change.` : ''}`)}</p>`);
+    }
+    else if (c.state === 'done' && !told) ans.push('<p class="nx-grey">Each is drawn on the home page first. Pick one to see it on every page type.</p>');
+    else if (c.state === 'done' && k) ans.push(`<p class="nx-grey">${esc(`“Make the ${nxDirCount(k)} not made” uses ${nxDirCost(k)}.`)}</p>`);
+    const note = D.note[c.id];
+    if (note) ans.push(`<p class="nx-sys-told">${bdSvg('alert')}<span>${esc(note)}</span></p>`);
+    rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
+    if (wait && c.unread) rows.push('<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn" data-nx-dir="check">Try again</button></div>');
+    else if (wait || c.state === 'gone') rows.push('');
+    else if (!run && c.state === 'offer') rows.push(`<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn" data-nx-dir="away">Not now</button><button type="button" class="nx-btn fill" data-nx-dir="go">${esc(`Make the ${nxDirCount(k)} designs`)}</button></div>`);
+    else if (!run && c.state === 'done' && k) rows.push(`<div class="nx-need-acts nx-sys-acts"><button type="button" class="nx-btn fill" data-nx-dir="go">${esc(`Make the ${nxDirCount(k)} not made`)}</button></div>`);
+    const work = c.secs ? `<p class="nx-work">${esc(`Worked for ${nxSecs(c.secs)}`)}</p>` : '';
+    const foot = `<div class="nx-reqs"><div class="nx-req">${esc(c.text)}</div>${work}</div>`;
+    return `${head}${rows.join('')}${foot}`;
+  }
+  function nxDirFoldHtml(c) {
+    const D = NX.dir;
+    const n = c.rows.length;
+    const made = c.rows.filter((r) => r.state === 'made').length;
+    const run = D.run && D.run.card === c;
+    const line = run ? `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(`Making the designs: ${made} of ${n} made…`)}</span>` : esc(c.state === 'gone' ? 'It cannot be continued' : c.state === 'offer' ? `${NX_COUNT[n] || n} directions proposed: nothing is made yet` : c.state === 'away' ? 'Put away: nothing was made' : nxDirTold(c) || `${NX_COUNT[n] || n} designs made`);
+    return `<div class="nx-fold-row"><span class="nx-tag-ic">${bdSvg('look')}</span><span class="nx-fold-name">${esc(nxSiteName())}</span><span class="nx-fold-count">${esc(`${n} directions`)}</span></div><p class="nx-fold-line">${line}</p>`;
+  }
+  // The answer with directions (the seam 'sys:answer'): the card, open. Nothing is made
+  function nxDirections(r, words) {
+    const D = NX.dir;
+    const rows = nxDirRows(r?.directions);
+    const base = nxSysId();
+    if (rows.length < 2 || !base) return undefined;
+    const k = Date.now();
+    const e = D.entered;
+    const fresh = !!e && e.found && e.words === String(words || '').trim() && Number(RP.d?.version) === 1;
+    D.entered = null;
+    const c = { id: `dirs:${k}`, dirs: true, k, createdAt: new Date().toISOString(), text: nxDirOne(words, 300), say: nxDirOne(r.say, 600), base, fresh, baseV: Number(RP.d?.version) || 1, rows, state: 'offer', stop: null, why: '', secs: 0 };
+    nxDirCards().push(c);
+    track('nx-directions', { offered: rows.length });
+    nxDirKeep();
+    nxDirShow(c.id);
+    return { say: c.say, changed: false, directions: rows.length };
+  }
+  // a frame of the Redesign view as sysCompare reads one: what its elements draw now
+  function nxDirSnap(id) {
+    const el = RP.els.get(nxRdNode(id));
+    const out = [];
+    for (const fr of el?.querySelectorAll('iframe') || []) {
+      let doc = null;
+      try {
+        doc = fr.contentDocument;
+      } catch {}
+      if (!doc?.body || !doc.getElementById('sl-draft-css')) continue;
+      const els = [...doc.body.querySelectorAll('*')].filter((x) => x.localName !== 'script' && x.localName !== 'style').slice(0, 4000);
+      out.push({ fr, doc, els, vals: els.map(sysVals) });
+    }
+    return out;
+  }
+  // a design's frame, once it is drawn with the design's CSS: waited for, ten seconds at most
+  async function nxDirFrame(id, run) {
+    for (let i = 0; i < 40; i += 1) {
+      if (forwardedOut || !nxRdOn() || run.dead) return false;
+      const el = RP.els.get(nxRdNode(id));
+      const c = NX.rd.css.get(id);
+      if (el && typeof c?.css === 'string' && (el._live?.dataset.ready || el._still)) return true;
+      await pause(250);
+    }
+    return false;
+  }
+  // the page is going (a reload, another address): the browser ends its calls, and nothing more is started. Told from the
+  // moment the browser says it is about to leave, for ten seconds (the person may stay)
+  const NX_DIR_GONE = 'It was being made when the page was loaded again.';
+  const nxDirLeaving = () => Date.now() - (NX.dir.leaving || 0) < 10000;
+  // A call of a run: answered, or after five minutes taken as one that got no answer (the direction is then "not known":
+  // nothing is removed, nothing is made twice, and the run goes on to its end)
+  function nxDirCall(route, body) {
+    const none = { error: 'no answer', lost: true };
+    return Promise.race([
+      api(route, body).catch((e) => ({ ...none, error: String(e?.message || e) })),
+      new Promise((ok) => setTimeout(() => ok(none), 300000)),
+    ]);
+  }
+  // a refusal that stops the rest: the hour's requests, the day's budget
+  const nxDirRefused = (r) => r?.code === 'rate' || r?.code === 'day-cap';
+  // One direction made: its draft (a copy of the request's draft; the draft itself when it was started for the request),
+  // the brief sent as its request, the two rounds of its measure on its own frame. Every call is one that exists; the brief
+  // is never sent with open
+  async function nxDirMake(run, row) {
+    const c = run.card;
+    const K = nxSt();
+    const fail = (why, r) => {
+      row.state = 'failed';
+      row.why = nxDirOne(why, 300);
+      row.step = '';
+      if (nxDirRefused(r)) {
+        run.stop = run.stop || 'refused';
+        c.why = nxDirOne(r.error, 300);
+      }
+    };
+    const lost = () => {
+      row.state = 'unknown';
+      row.why = nxDirLeaving() ? NX_DIR_GONE : 'No answer came back for it.';
+      row.step = '';
+    };
+    row.state = 'now';
+    row.why = '';
+    row.step = 'Starting its design…';
+    nxDirDraw();
+    const own = c.fresh && row === c.rows[0];
+    let id = own ? c.base : null;
+    if (!id) {
+      const name = nxDesignsList().some((x) => x.name.replace(/\s+/g, ' ').trim().toLowerCase() === row.name.toLowerCase()) ? nxRdNext(row.name) : row.name;
+      const d = await nxDirCall('design/draft/new', { name, from: c.base });
+      if (forwardedOut || run.dead) return;
+      if (d?.lost) {
+        lost();
+        return;
+      }
+      if (!d?.draft?.id) {
+        fail(d?.error || 'no answer', d);
+        return;
+      }
+      id = d.draft.id;
+      row.as = nxDirOne(d.draft.name, 40);
+      if (Array.isArray(d.drafts)) K.drafts = d.drafts;
+      nxRdCssNeed();
+      if (CV.on && CV.system) bdRender();
+    }
+    row.id = id;
+    row.step = 'Changing its design system…';
+    nxDirDraw();
+    const on = { design: true };
+    let r = await nxDirCall('design/draft/ask', { id, text: row.brief, on });
+    if (forwardedOut || run.dead) return;
+    /* (no answer came: the server may still be making it. Nothing is taken away, and a press does not make it again) */
+    if (r?.lost) {
+      lost();
+      return;
+    }
+    if (!r || r.error || !r.changed) {
+      fail(r?.error || (r?.say ? `Stardust changed nothing: ${r.say}` : 'Stardust changed nothing.'), r);
+      /* (the copy holds nothing of the direction: it is taken away again, so no design stands under its name) */
+      if (!own) {
+        const gone = await api('design/draft/remove', { id }).catch(() => null);
+        if (Array.isArray(gone?.drafts)) {
+          K.drafts = gone.drafts;
+          /* (a press on its frame chose it meanwhile: the board holds a design that is gone, so none is chosen) */
+          if (sysDraft() === id) {
+            if (BD.sel === nxRdNode(id)) bdSelect(null);
+            if (nxRdOn()) await nxChoose(null);
+            else await nxSiteSwap(null);
+          }
+        } else row.why = nxDirOne(`${row.why} Its empty copy is left among the designs.`, 300);
+        NX.rd.css.delete(id);
+        row.id = null;
+        row.as = '';
+      }
+      return;
+    }
+    const n = Number(r.n) || Number(r.draft?.version);
+    const take = (x) => {
+      if (typeof x?.cssText !== 'string' || !x.draft) return;
+      /* (the draft the board holds: taken as any answer that gives it) */
+      if (sysDraft() === id) {
+        sysApply(x);
+        return;
+      }
+      NX.rd.css.set(id, { v: Number(x.draft.version) || 1, css: x.cssText, reading: false, err: '' });
+      const k = (K.drafts || []).find((y) => y.id === id);
+      if (k) k.version = x.draft.version;
+      nxRdCssApply(id);
+    };
+    // the measure, as a request's: what the design's frame drew before, what it draws with the change, sent back twice at most
+    row.step = 'Looking at what changed on the page…';
+    nxDirDraw();
+    const drawn = await nxDirFrame(id, run);
+    if (forwardedOut || run.dead) return;
+    /* (the frame must still draw the design as it was before the change: else there is nothing to compare) */
+    const cur = NX.rd.css.get(id);
+    const snap = drawn && cur && cur.v < n ? nxDirSnap(id) : [];
+    take(r);
+    let targets = [];
+    const left = r.check?.left || [];
+    for (let round = 1; snap.length && round <= 2 && r?.changed && !nxDirRefused(r); round += 1) {
+      const was = r;
+      targets = [...targets.filter((t) => !(was.check?.targets || []).some((x) => x.at === t.at)), ...(was.check?.targets || [])];
+      await pause(900);
+      if (forwardedOut || run.dead) return;
+      const m = sysCompare(snap, { targets, left: left.filter((l) => !targets.some((t) => t.at === l.at)) });
+      const reach = { types: [], blocks: [], notDrawn: 0, pages: 0 };
+      const ch = await nxDirCall('design/draft/ask', { id, text: row.brief, checked: { ...m, reach }, round, n, on });
+      if (forwardedOut || run.dead) return;
+      if (!ch || ch.error) {
+        /* (the design is made; a refusal of its measure still stops the rest) */
+        if (nxDirRefused(ch)) {
+          run.stop = run.stop || 'refused';
+          c.why = nxDirOne(ch.error, 300);
+        }
+        break;
+      }
+      if (!ch.changed) break;
+      take(ch);
+      r = ch;
+    }
+    if (own) {
+      /* (the draft takes the direction's name, unless someone named it since the press: then it keeps that name) */
+      const now = String(r.draft?.name || '');
+      if (run.baseName && now && now !== run.baseName) row.as = nxDirOne(now, 40);
+      else {
+        const named = await api('design/draft/rename', { id, name: row.name }).catch(() => null);
+        const k = (K.drafts || []).find((y) => y.id === id);
+        if (named?.draft && k) k.name = named.draft.name;
+        if (named?.draft && sysDraft() === id && RP.d) RP.d = { ...RP.d, name: named.draft.name };
+        if (!named?.draft) row.as = nxDirOne(now, 40);
+      }
+    }
+    row.state = 'made';
+    row.step = '';
+  }
+  // The run: the directions not made yet, two at a time (the one made in the request's own draft last, alone: the copies
+  // are made of that draft as it was). Stop, a refusal and a board that was left start no other; what is under way ends
+  async function nxDirRun(c, rows, baseName = '') {
+    const D = NX.dir;
+    const Y = NX.sys;
+    const run = { card: c, stop: null, dead: false, gen: nxSt().gen, baseName };
+    D.run = run;
+    Y.busy = true;
+    c.state = 'run';
+    c.stop = null;
+    c.why = '';
+    for (const r of rows) r.state = 'wait';
+    const t0 = Date.now();
+    track('nx-directions', { make: rows.length });
+    nxDirDraw();
+    try {
+      const own = c.fresh ? rows.filter((r) => r === c.rows[0]) : [];
+      const copies = rows.filter((r) => !own.includes(r));
+      const next = () => {
+        if (run.stop || run.dead || forwardedOut || run.gen !== nxSt().gen || nxDirLeaving()) return null;
+        return copies.find((r) => r.state === 'wait') || null;
+      };
+      const lane = async () => {
+        for (let r = next(); r; r = next()) {
+          await nxDirMake(run, r);
+          if (!forwardedOut) nxDirDraw();
+        }
+      };
+      await Promise.all([lane(), lane()]);
+      if (own.length && !run.stop && !run.dead && !forwardedOut && run.gen === nxSt().gen && !nxDirLeaving()) await nxDirMake(run, own[0]);
+    } finally {
+      run.dead = true;
+      const going = nxDirLeaving();
+      if (going && !run.stop) run.stop = 'reload';
+      if (run.gen !== nxSt().gen && !run.stop) run.stop = 'left';
+      for (const r of rows) {
+        if (r.state === 'wait') r.state = 'idle';
+        else if (r.state === 'now' && going) {
+          r.state = 'unknown';
+          r.why = NX_DIR_GONE;
+        } else if (r.state === 'now') {
+          r.state = 'failed';
+          r.why = r.why || (run.gen !== nxSt().gen ? 'The site was left while it was being made.' : 'It did not end.');
+        }
+      }
+      c.state = 'done';
+      c.stop = run.stop;
+      c.secs += Math.max(1, Math.round((Date.now() - t0) / 1000));
+      D.run = null;
+      Y.busy = false;
+      if (!forwardedOut) {
+        if (nxRdOn()) nxDesignsRead();
+        nxDirDraw();
+      }
+    }
+  }
+  // "Make the n designs": the person's own press. The designs are read first: the draft the request was sent to must be
+  // there, and as it was when Stardust answered; else nothing starts and the card says why. Then the Redesign view, where
+  // each design is drawn as it is made
+  async function nxDirGo(c, e, b) {
+    const D = NX.dir;
+    const Y = NX.sys;
+    const say = (words) => {
+      D.note[c.id] = String(words);
+      nxDirDraw();
+    };
+    if (!nxRdPress(e, b)) return false;
+    /* (a key held presses again and again: a press counts half a second after the one before it) */
+    const at = Date.now();
+    const quick = at - (D.pressedAt || 0) < 500;
+    D.pressedAt = at;
+    if (quick || D.run || D.going) return false;
+    if (c.kept && !c.checked) return false;
+    if (c.state === 'gone') return false;
+    if (Y.busy || NX.rd.busy) {
+      say('A change is being made. Press again when it is done.');
+      return false;
+    }
+    const rows = nxDirLeft(c);
+    if (!rows.length || !CV.on || !CV.system || !nxSt().eds) return false;
+    delete D.note[c.id];
+    D.going = true;
+    let baseName = '';
+    try {
+      const K = nxSt();
+      const gen = K.gen;
+      const l = await api('design/drafts', {}).catch((er) => ({ error: String(er?.message || er) }));
+      if (forwardedOut || gen !== K.gen) return false;
+      if (!Array.isArray(l?.drafts)) {
+        say(`The designs could not be read: ${nxDirOne(l?.error || 'no answer', 200)}. Nothing was started.`);
+        return false;
+      }
+      K.drafts = l.drafts;
+      NX.rd.read = 'ok';
+      const base = nxDesignOf(c.base);
+      if (!base) {
+        say('The design this was asked of is not there any more. Nothing was started.');
+        return false;
+      }
+      /* (the first direction is made in the request's own draft only while that draft is as it was started) */
+      if (c.fresh && base.version !== 1) c.fresh = false;
+      if (base.version !== c.baseV && !c.rows.some((r) => r.state === 'made')) {
+        c.baseV = base.version;
+        c.fresh = false;
+        say(`“${nxRdShown(base.name)}” changed since Stardust answered: it is at version ${base.version}. The designs would be made from it as it is now. Look, then press again.`);
+        return false;
+      }
+      baseName = base.name;
+      nxDesignsView(true);
+    } finally {
+      D.going = false;
+    }
+    nxDirRun(c, rows, baseName).catch((er) => console.warn('[stardust live] the directions', er));
+    return true;
+  }
+  function nxDirPress(c, b, e) {
+    const D = NX.dir;
+    const what = b.dataset.nxDir;
+    if (what === 'go') nxDirGo(c, e, b);
+    else if (what === 'check') {
+      nxDirCheck(c);
+    } else if (what === 'stop') {
+      if (!nxRdPress(e, b) || !D.run || D.run.card !== c) return;
+      D.run.stop = D.run.stop || 'person';
+      nxDirDraw();
+    } else if (what === 'away') {
+      c.state = 'away';
+      nxDirDraw();
+    } else if (what === 'drop') {
+      D.cards = nxDirCards().filter((x) => x !== c);
+      delete D.note[c.id];
+      nxDirDraw();
+    }
+  }
+  function nxDirCard(c) {
+    const open = NX.bd.open === c.id;
+    const html = open ? nxDirOpenHtml(c) : nxDirFoldHtml(c);
+    const cur = cardNodes.get(c.id);
+    let el = cur?.el?.isConnected && cur.el.classList.contains('nx-dir') ? cur.el : null;
+    const key = `${open ? 'o' : 'f'}${html}`;
+    if (el && cur.key === key) return el;
+    if (!el) {
+      el = document.createElement('div');
+      el._tid = c.id;
+      el.dataset.kind = 'directions';
+      el.addEventListener('click', (e) => {
+        const now = nxDirCardOf(el._tid);
+        if (!now) return;
+        const b = e.target.closest('[data-nx-dir]');
+        if (b && el.contains(b)) {
+          e.stopPropagation();
+          if (!b.disabled) nxDirPress(now, b, e);
+          return;
+        }
+        if (el.classList.contains('folded') && !e.target.closest('button, a')) nxDirShow(now.id);
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.target !== el || !el.classList.contains('folded') || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (nxDirCardOf(el._tid)) nxDirShow(el._tid);
+      });
+      NX.panel.list.appendChild(el);
+    }
+    const had = root.activeElement && el.contains(root.activeElement) ? root.activeElement : null;
+    el.className = `nx-card nx-dir ${open ? 'open' : 'folded'}`;
+    el.setAttribute('aria-label', `${c.rows.length} directions for the whole site`);
+    if (open) {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+    } else {
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+    }
+    el.innerHTML = html;
+    if (had?.dataset.nxDir) el.querySelector(`[data-nx-dir="${had.dataset.nxDir}"]`)?.focus({ preventScroll: true });
+    cardNodes.set(c.id, { key, el });
+    return el;
+  }
+  if (NEXT) {
+    // the request's first call: open, only for a request that asks for several designs, made with nothing selected (no item
+    // of the foundations, no design, no frame but the site's own)
+    nxOn('sys:body', (words, at) => {
+      const n = BD.sel ? bdNode(BD.sel) : null;
+      const none = !at && (!n || n.kind === 'asis' || (n.kind === 'system' && !n.sibling));
+      return none && nxDirAsks(words) ? { open: true } : undefined;
+    });
+    nxOn('sys:answer', (r, words) => nxDirections(r, words));
+    // a request that comes in with no draft on the board: the draft the site's piece starts for it is the request's own
+    (NXS.sysAsk || (NXS.sysAsk = [])).unshift((text) => {
+      if (CV.on && CV.system && !nxSt().asking && text) NX.dir.entered = { words: String(text).trim(), found: !sysDraft() };
+      return undefined;
+    });
+    // the panel's list on the site: the cards of the directions, among the others by time (the designs' own stay first)
+    nxOn('list', (list) => {
+      const B = NX.bd;
+      const mine = CV.on && CV.system ? nxDirCards() : [];
+      for (const c of mine) {
+        if (c.kept && !c.checked && !c.checking && !c.unread) nxDirCheck(c);
+      }
+      if (B.open && B.open.startsWith('dirs:') && !mine.some((c) => c.id === B.open)) B.open = null;
+      if (!mine.length) return;
+      const named = list.filter((t) => t.named);
+      const last = list.filter((t) => t.own);
+      const timed = [...list.filter((t) => !t.own && !t.named), ...mine].sort(nxByTime);
+      list.length = 0;
+      list.push(...named, ...timed, ...last);
+    });
+    nxOn('card', (t) => (t.dirs ? nxDirCard(t) : undefined));
+    // the Ask's choices on the site as it is, on the Redesign view: a change, or several designs (the words are put in the
+    // ask, unsent: they are what asks for several)
+    (NXS.bdAct || (NXS.bdAct = [])).unshift((k, b, n) => {
+      if (k !== 'ask:menu' || !nxRdOn() || n?.kind !== 'asis') return undefined;
+      bdMenu(b, `<button type="button" data-m="change">${bdSvg('ask')}Change the site’s design</button><button type="button" data-m="designs">${bdSvg('look')}Several designs from one request<small>two to four, each a design of its own</small></button>`, (m) => {
+        bdMenuClose();
+        nxAskFocus({ start: 'ask', name: n.name });
+        if (m !== 'designs') return;
+        const ta = NX.ask.el?._nx?.ta;
+        if (!ta || ta.readOnly || ta.disabled) return;
+        ta.value = NX_DIR_START;
+        ta.dispatchEvent(new Event('input'));
+        try {
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        } catch {}
+      });
+      return null;
+    });
+    // the page is going (a reload, another address): what is under way is the server's now, and this page does nothing more
+    window.addEventListener('beforeunload', () => {
+      NX.dir.leaving = Date.now();
+    });
+    window.addEventListener('pagehide', () => {
+      NX.dir.leaving = Date.now();
+      if (NX.dir.run) NX.dir.run.dead = true;
+    });
+    // for tests
+    window.__slNext.directions = () => ({
+      running: !!NX.dir.run,
+      ready: Date.now() - (NX.dir.pressedAt || 0) >= 500,
+      stop: NX.dir.run?.stop || null,
+      cards: nxDirCards().map((c) => {
+        const el = cardNodes.get(c.id)?.el || null;
+        return { id: c.id, state: c.state, stop: c.stop, base: c.base, fresh: c.fresh, kept: !!c.kept, checked: !c.kept || !!c.checked, open: NX.bd.open === c.id, rows: c.rows.map((r) => ({ name: r.name, line: r.line, state: r.state, id: r.id, as: r.as, why: r.why })), text: el ? nxText(el) : '', buttons: [...(el?.querySelectorAll('.nx-btn') || [])].map((x) => ({ words: nxText(x), filled: x.classList.contains('fill') })) };
+      }),
+    });
   }
 
   /* ---------- next: saving ---------- */

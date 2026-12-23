@@ -3138,6 +3138,83 @@ on its name with Point on and off, and a click made by code; an address never ch
 on; a name never becomes CSS; a label is no press; Open, B, Back and Forward; a request at a design; nothing offers several
 designs; the switch off and a phone).
 
+### several designs from one request (`next-10e-directions`)
+
+The last piece of step 10, in a pull request of its own that can be left out: without it nothing offers or makes several
+designs, and “designs” above stands whole. It holds the server's half (`open: true` in `design/draft/ask`, the answer's
+`directions`, the paragraph `ASK_DIRECTIONS`) and the overlay's.
+
+**What sends `open: true`.** Only a request made on the site with nothing selected (no item of the foundations, no design, no
+frame but the site's own) that asks for several designs in its own words (`NX_DIR_ASKS`): the request begins with a count (two, three, four, 2, 3, 4,
+“several”, “a few”) and, within two words, “designs” or “directions” (“Three designs for the whole site: warmer, more
+editorial”), or it says such a count of designs or directions “for” or “of” the site, the design system or the brand (“give
+me four directions for the site”). “Use different button designs on mobile”, “the arrows point in two directions” and “make
+it 3 designs” send none. The words only allow the model to answer directions: the model still decides. It rides on the
+request's first call alone (the seam `sys:body`); the measure's rounds and every other request never carry it. On the
+Redesign view the Ask's choices on the site as it is offer “Several designs from one request”, which puts “Three designs for
+the whole site: ” in the ask, unsent: the words are what asks.
+
+**The answer is a card, and nothing is made** (the seam `sys:answer`; `nxDirections`). The server writes nothing for
+directions. The card (`dirs:<n>`, about the site, kept for the tab in `sessionStorage['sl:nx-dirs:<site>']`) says “Three
+directions for the whole site”, Stardust's sentence, each direction's name and line, and what a press makes and uses:
+“Nothing is made yet. “Make the three designs” makes a design of its own for each, two at a time, drawn on the home page: up
+to 9 of your requests to Stardust this hour (one for each design, and up to two more each to look at what it drew), and 3 to
+12 calls to the model.” Then “Not now” and the filled “Make the three designs”. Every call of `design/draft/ask` counts as one
+of the person's requests of the hour, the measure's rounds too: a design is up to three.
+
+**Made only on the person's own press** on that button, and Stop the same. The piece has no press test of its own: it asks
+`nxRdPress`, as a design's own acts do, which is the one press test of the new interface (`nxPressed`, “What the press test
+holds, and what it does not” above): the browser's own click that started on the button and ended on it, inside its box,
+never a label's. A press counts half a second after the one before it. An address,
+a reload, a move, a late answer, a click made by code or a pointer down, pointer up and click a script makes start nothing. The press reads `design/drafts` first: the design the
+request was sent to must be there, at the version it had when Stardust answered; else nothing starts and the card says why
+(“… changed since Stardust answered: it is at version 4. The designs would be made from it as it is now. Look, then press
+again.”). Then the Redesign view comes up (in place) and each direction is made with the calls that exist, two at a time:
+`design/draft/new { name, from }` (no model; a name another design has becomes “name 2”, and the row says “Its design is named “name 2”.”), then
+`design/draft/ask { id, text: brief, on: { design: true } }`, never with `open`, then the measure as a request's (what the
+design's own frame drew before and after, sent back twice at most with the request's version). When the request started its
+own draft (the site as found), the first direction is made in that draft, last and alone, after the copies were made of it as
+it was, and the draft takes the direction's name. While it runs `NX.sys.busy` holds other requests off.
+
+**Stop, a refusal, what was not made.** “Stop” starts no other design; the ones under way end (“Stopping: “Warm paper” and
+“Quiet ink” are still being made…”). An answer with the code `rate` or `day-cap` stops the rest the same way. A direction
+whose brief did not go (refused, failed, or answered with no change) is not left as a design: its copy is removed again. The
+card's first lines then say it, with the names: “Stopped: That is 60 requests to the model in an hour… 2 of 3 designs were
+made. Not made: “Bright signal”.”; the row keeps the reason. “Make the one not made” makes what is left, on another press,
+with its cost said first. After a reload nothing is started again: the card says “The page was loaded again while the designs
+were being made: nothing was started again.”, and a direction that was being made says “It was being made when the page was
+loaded again. See whether it is among the designs.” and is not made again by a press. The same holds for a call that got no
+answer, or none in five minutes (“No answer came back for it.”): the server may still be making it, so nothing is removed and
+nothing is made twice. A page that comes back from the browser's cache finds its run ended: nothing more is started. A copy
+that is removed while the board holds it (a press on its frame chose it) leaves none chosen.
+
+**Every word of a direction is drawn as text**, and checked here as on the server: two to four, named apart, a name of 40
+characters, a line of 80, a brief of 600. A direction's name is a design's name: plain words, with nothing that could be CSS
+(the server's `designName` in `directionsOf`, the same in the card: the card shows the name the design will have). **What a
+press will send is on the card, whole**: under each direction not made yet, its brief.
+
+**What is kept for the tab is the page's to write** (`sessionStorage`), so a card read back after a reload offers nothing
+until it was checked against the designs the server holds (`nxDirCheck`; “Checking what was kept of this against the
+designs…”; a check that fails says so, with “Try again”). The design the request was sent to must be there. The first
+direction is made in that design itself only while it is still as it was started (version 1): else every direction is a
+copy, at the reload and at every press. A direction kept as made must be a design that is there and a copy of that one. A
+kept value that does not match is not used: “This cannot be continued. …”, and the card offers nothing.
+
+No line of an old function is touched. Parts: `sys:body`, `sys:answer`, `list`, `card` (with `nxOn`); `sysAsk` and `bdAct`
+put first (`unshift`; the first only notes that a request came in with no draft on the board, the second takes the Ask's
+choices of the site as it is on the Redesign view). Section “next: several designs from one request”, after “next: designs”:
+`nxDirections`, `nxDirAsks`, `nxDirRows`, `nxDirGo`, `nxDirRun`, `nxDirMake`, `nxDirSnap`, `nxDirFrame`, `nxDirCard`,
+`nxDirCards`; its rules under the same comment in `NX_CSS`. For tests: `window.__slNext.directions()`, a reader (it takes
+nothing and writes nothing).
+
+With the switch off, and on a phone, nothing changes: the same words are today's request, with no `open`.
+
+Tests: `test/smoke/next.d/10e-directions.mjs`, nine steps (what sends `open`, and the card; nothing without a press; the run;
+what is kept for the tab; a label for the button; Stop, a refusal, what was not made; as found, and a model's words as text;
+a reload; the switch off and a phone). Every press in it is the mouse's on the control, and no hook is asked to act:
+`window.__slNext.directions()` reads and takes nothing. The fake
+model answers directions and each brief (`test/smoke/server.mjs`). Server: `packages/server/test/draft.test.mjs`.
+
 ### saving (`next-11a-saving`)
 
 Step 11, its first part. Versions is a card above the toolbar. A thing that needs setting up stands on the toolbar's line until it is

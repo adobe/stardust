@@ -1571,8 +1571,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           const of = named ? named.after || named.n : kept.filter((x) => !x.after && !x.hand && x.text === sayText(text)).at(-1)?.n;
           if (of != null) { const reach = await sayReach(ctx, e, d0, body.checked.reach).catch(() => null); await keepSay(of, { drawn: numbers, drawnSays: plainWords(says, 600), ...(reach ? { reach } : {}) }); } // (kept as plain words: the sentence holds the caller's own words for where elements changed, and everyone on the site reads it)
           return ok({ say: says, changed: false, final: true, drawn: numbers, ...shown(d0) }); }
-        let answer; try { answer = await askDraft({ llm, d: d0, text, inv }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
-        if (answer.error) return err(answer.error, 502); if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
+        // (open: true, the request made with nothing selected: the answer may be two to four directions, each a name, a line and a brief:
+        // nothing is written, the overlay makes a design for each with design/draft/new and the brief as its request)
+        let answer; try { answer = await askDraft({ llm, d: d0, text, inv, open: body.open === true }); } catch (er) { return err(`Stardust could not answer: ${clip(er?.message || er, 200)}`, 502); }
+        if (answer.error) return err(answer.error, 502); if (answer.directions?.length) return ok({ say: answer.say, changed: false, directions: answer.directions, ...shown(d0) });
+        if (!answer.changes.length) return ok({ say: answer.say, changed: false, ...shown(d0) });
         const r = await drafts.commit(site, id, (d) => changeDraft(d, answer.changes, { by, note: clip(text, 200) })); if (r.error) return ok({ say: `${answer.say} (It could not be written: ${r.error})`, changed: false, ...shown(d0) });
         if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: r.said.slice(0, 12).map((w) => ({ what: `${d0.name}: ${w}`, kind: 'design', status: 'made' })) });
         const say = [answer.say, reachSays(answer.counts), inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."].filter(Boolean).join(' ');
