@@ -31034,7 +31034,7 @@ ${FD_CSS}
   // not; css what each design draws with, by its id ({ v, css, reading, err }); home the page the frames draw; want and
   // choosing the design being chosen (the last press wins, one read at a time); sure a Delete asked once; edit the name being
   // typed; busy the act under way; press the click the browser is handing around; note one line a card was told
-  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, note: {}, selWas: null, ph: '', pushed: false };
+  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, down: null, note: {}, selWas: null, ph: '', pushed: false };
   const NX_RD = 'redesign';
   const nxRdOn = () => NEXT && CV.on && !!CV.system && BD.rootCls === NX_RD && nxSt().eds !== false;
   const nxRdNode = (id) => `design:${id}`;
@@ -31379,6 +31379,26 @@ ${FD_CSS}
   // it is being dispatched, with the control on its path. Nothing is kept of it once it has been handed around
   function nxRdPressed(control) {
     return nxRdPress(NX.rd.press, control);
+  }
+  // Point is on (or a mode that works as it does on a board): the board selects a frame by the row above it only
+  function nxRdPoint() {
+    return !!(S.select || S.comments || S.save || S.edit);
+  }
+  // The pointer coming down on the view, before the board has it: where it is the person's own press on a design's frame
+  // (its picture or its row; not a control inside the picture, which the board passes over too), the frame is kept for the
+  // listener that chooses, with the event itself. Nothing is kept of a press once it has been handed around
+  function nxRdDown(e) {
+    const R = NX.rd;
+    R.down = null;
+    if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
+    const el = e.target?.closest?.('.sl-bd-node');
+    const nid = el?.dataset.id || '';
+    if (!nxRdIdOf(nid) || BD.els.get(nid) !== el) return;
+    if (e.target.closest('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
+    /* (the row above a frame can stand out of the frame's own box, where the board is drawn small: the row is then the control) */
+    const row = e.target.closest('.sl-bd-lbl');
+    if (!nxRdPress(e, el) && !(row && el.contains(row) && nxRdPress(e, row))) return;
+    R.down = { e, el, nid };
   }
   // A press is the person's own on a control when the event is the browser's, is being dispatched, was aimed at the control
   // itself (the control or what is in it, never a label for it: a control that has a label takes no press) and, for a
@@ -31885,17 +31905,28 @@ ${FD_CSS}
     window.addEventListener('click', (e) => {
       NX.rd.press = e;
     }, true);
-    // a press on a design's frame chooses it: the person's own press, on the frame the board has just selected
+    // A press on a design's frame chooses it: the person's own press, on its picture or on the row above it, whether Point
+    // is on or off. The press is read as it comes down, before the board has it (nxRdDown): the board draws the row of a
+    // frame it selects again, and the press would then be aimed at a part that is gone. When the board has had it, the
+    // frame is chosen. With Point on the board selects a frame by its row only (a press in a frame is the page's there), so
+    // the frame is selected here
+    document.addEventListener('pointerdown', nxRdDown, true);
     document.addEventListener('pointerdown', (e) => {
       const R = NX.rd;
+      const down = R.down;
+      R.down = null;
       /* (a Delete asked once is asked again once another frame, or none, is selected) */
       if (R.sure && !R.sure.menu && BD.sel !== nxRdNode(R.sure.id)) R.sure = null;
       /* (the ask's grey words follow the selection) */
       if (R.on || R.ph) nxRdPh();
-      if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
-      const id = nxRdIdOf(BD.sel);
-      const el = id ? BD.els.get(BD.sel) : null;
-      if (!el || !nxRdPress(e, el)) return;
+      if (!down || down.e !== e || !nxRdOn() || BD.els.get(down.nid) !== down.el) return;
+      if (BD.sel !== down.nid) {
+        /* (with Point off the board selects the frame of every press it takes: one it passed over stays passed over) */
+        if (!nxRdPoint()) return;
+        bdSelect(down.nid);
+        nxRdPh();
+      }
+      const id = nxRdIdOf(down.nid);
       nxChoose(id);
       if (NX.panel.open) nxDesignShow(id);
     });

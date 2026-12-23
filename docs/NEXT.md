@@ -3054,9 +3054,14 @@ reads it.
 
 **Chosen** is what the site's piece keeps already: the draft the site's board holds, remembered for the site in this browser
 (`localStorage['sl:project:<org/site>']`). So the site's menu and the view are one list with one tick, and nothing new is kept
-on the server. A press on a design's frame (the person's own: a trusted `pointerdown` on the frame the board has just
-selected) selects it and chooses it, through the site's own swap (`nxChoose(id)` is `nxSiteSwap(id)`, one read at a time, the
-last press wins). “As found” in the menu chooses none. A request sent on the view goes to the chosen design and is its card
+on the server. A press on a design's frame (the person's own: a trusted `pointerdown` on its picture or on the row above
+it) selects it and chooses it, through the site's own swap (`nxChoose(id)` is `nxSiteSwap(id)`, one read at a time, the
+last press wins). It does so whether Point is on or off. The press is read as it comes down, before the board has it
+(`nxRdDown`, a listener in the capture phase): the board draws the row of a frame it selects again, so a press on the name
+of a frame that was not selected was aimed at a part that was gone by the time it was tested, and chose nothing. With Point
+on the board selects a frame by its row only, so a press on a design's picture selected and chose nothing: there the frame
+is selected by the view. A control inside a picture, which the board passes over, chooses nothing. A click made by code
+chooses nothing. “As found” in the menu chooses none. A request sent on the view goes to the chosen design and is its card
 (“a system request is a card”); with a design selected the card is about the design (`on: { design: true }`). A request sent
 while a design is being chosen waits for it; one sent with a design selected that the board does not hold is not sent.
 
@@ -3117,7 +3122,8 @@ site's part takes a tool that needs a draft while none is chosen), `sysAsk`, `po
 card's part, which stands first there. `BD_TOOLS.design` and
 `BD_TOOLS.asis` are set from the section. New seam names: `design:way` (design) and `design:prompt` (id), for the next piece.
 Listeners at the top level, each inside `if (NEXT)`: `click` on the window (capture: the event kept for `nxRdPressed`),
-`pointerdown` and `click` on the document.
+`pointerdown` on the document twice (capture: `nxRdDown`, the press on a design's frame as it comes down; then the one that
+chooses) and `click` on the document.
 
 Section “next: designs”: `nxDesignsList`, `nxDesignsHome`, `nxDesignsModel`, `nxDesignCss`, `nxDesignsRead`, `nxDesignsView`,
 `nxChoose`, `nxDesignOpen`, `nxDesignGate`, `nxDesignAnother`, `nxDesignRename`, `nxDesignRemove`, `nxDesignDelete`,
@@ -3127,8 +3133,10 @@ Section “next: designs”: `nxDesignsList`, `nxDesignsHome`, `nxDesignsModel`,
 With the switch off, and on a phone, nothing changes: the address with `sl-root=redesign` is today's board of the draft, every
 frame gets the draft's CSS and is measured as today.
 
-Tests: `test/smoke/next.d/10d-designs.mjs`, eight steps (the view by its address; choosing; a design's card; a design that
-moved on; Open, B, Back and Forward; a request at a design; nothing offers several designs; the switch off and a phone).
+Tests: `test/smoke/next.d/10d-designs.mjs`, 12 steps (the view by its address; choosing; a press on a design's picture and
+on its name with Point on and off, and a click made by code; an address never chooses; a design's card; a design that moved
+on; a name never becomes CSS; a label is no press; Open, B, Back and Forward; a request at a design; nothing offers several
+designs; the switch off and a phone).
 
 ### saving (`next-11a-saving`)
 
