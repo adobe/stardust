@@ -3283,28 +3283,43 @@ writes, where and as whom is today's. With the switch off, and on a phone, every
 
 **The section** `next: a board's saves` holds:
 
-- The state `NX.bs`: `frame` (the frame whose save was pressed last), `told` (what a save said of a frame of a block's board, by
-  the frame's id), `refused` (how many presses on a save were not the person's own).
+- The state `NX.bs`: `frame` (the frame whose save was pressed last), `win` (the frame whose save opened the window before a
+  block is saved), `press` (the card's button a press started on, with what it named then), `told` (what a save said of a frame
+  of a block's board, by the frame's id), `refused` (how many presses on a save were not the person's own), `notes` (the places
+  of this piece's notes).
 - The words: `NX_BS_VERB`; `nxBsDest(n)` (where a frame's save goes: `site`, `page`, `developers`); `nxBsVerb(n)` (the card's one
   filled button: `nxActOf` of the boards' conversation reads it); `nxBsTip(k, n)` (the tooltips of the tools `da` and `code`);
   `nxBsState(state, words)` (“Saved to the site”, “Kept as the page”: `nxLabelDraw` reads them, `BD_STATE` keeps today's);
   `nxBsDrafts(changed)` (the line that closes a run that made drafts).
-- What a save says: `nxBsSays(kind, o)` (`{ says }` for a plan and for the call a deployment's server holds, from `nxSaveSays`,
-  which gains the kinds `code` and `design`); `nxBsNot(dest, why, block)` (a failure: “Not saved to the site. …”, “Not kept as
-  the page. …”, “Not saved for the developers. …”); `nxBsDone(kind, o)` (a result: its sentence, `nxDetails` with the branch, the
-  pull request and the address, `nxSaved` once on the toolbar's line); `nxBsFail(why)` and `nxBsTold(kind, html)` (a direction's
-  and a spun-off block's save have no window and no run's card: what came of them is kept by the frame); `nxBsSync()` (after
-  every draw, what a save said of the selected frame of a block's board stands in its comment's card, over the way forward).
-- Where a refusal goes: `nxBsNote(words, o)` (a note over the toolbar of the frame, clear of its tools, until the toolbar is used
-  again or the frame is let go; `o.select`: an address to copy); `nxBsSignin()` (the standing state `signin`); `nxBsVersions()`
-  (the versions card opens with one grey line at its head).
-- The press: `nxBsPress(b, e)` (the one press test, `nxPressed`, counted when refused); `nxBsNpSave(t, b, e)` (a new page saved
-  from its thread's card, where that card is drawn).
+- What a save says: `nxBsSays(kind, o, also)` (`{ says }` for a plan and for the call a deployment's server holds, from
+  `nxSaveSays`, which gains the kinds `code` and `design`; `also`: the looks and blocks the same save gives to the developers,
+  said as one line more, “For the developers · 1 new look and 2 new blocks”, of counts only, from the plan's own lists);
+  `nxBsNot(dest, why, at)` (a failure: “Not saved to the site. …”, “Not kept as the page. …”, “Not saved for the developers.
+  …”); `nxBsDone(kind, o)` (a result: its sentence, `nxDetails` with the branch, the pull request and the address, `nxSaved`
+  once on the toolbar's line; variants of which none reached the preview are a failure, “Not saved to the site. It did not
+  reach the site's preview.”, never “0 of 1”); `nxBsFail(why, made)` and `nxBsTold(kind, html, id)` (a direction's and a
+  spun-off block's save have no window and no run's card: what came of them is kept by the frame); `nxBsSync()` (after every
+  draw, what a save said of the selected frame of a block's board stands in its comment's card, over the way forward).
+- Which frame a save is of: `nxBsAt(at)`. It is carried with the save, never read when the answer comes: a variant, a set, a
+  node, the name of a block made here, or `{ win }` (the frame whose save opened the window, which the window's save takes
+  with it when its button is pressed). A result or a failure on a block's board is kept by that frame, whatever was pressed
+  since. `nxBsShown(id)`: whether that frame's card is the open one in the open conversation.
+- Where a refusal goes: `nxBsNote(words, o)` (a note over the toolbar of the frame, clear of its tools; `o.at`: the frame;
+  `o.select`: an address to copy); `nxBsSignin()` (the standing state `signin`); `nxBsVersions()` (the versions card opens with
+  one grey line at its head). The note goes when the toolbar is used again, when another frame is selected or the frame is let
+  go (`nxFrameSel` of the boards' conversation calls `nxNoteSync()`), and at Escape (`nxBsNotesOff`).
+- The press: `nxBsPress(b, e, carry)` (the one press test, `nxPressed`, counted when refused); `nxBsNpSave(t, b, e)` (a new page
+  saved from its thread's card, where that card is drawn).
+- `nxBsMenuPlace()`: a frame's menu beside the open conversation. Where today's place would put it under the panel, it opens
+  whole to the left of it, so that its rows can be pressed (a part on `bdMenu` asks it once the menu is drawn; nothing of
+  today's placing is changed, and with the conversation closed the menu is where it was).
 
 **A save is the person's own press.** A part on `bdAct` takes the tools `da` and `code` on a page's and a block's board (a
 design's board is the roll-out's): the call passes only for a press that started and ended on the tool of the frame's toolbar,
 for the tool it was and the frame that was selected when the press started (the start the roll-out keeps in
-`NX.sys.roll.tool`), or on the button of the frame's card that names that tool and that frame. One press is one save. The More
+`NX.sys.roll.tool`), or on the button of the frame's card, for the tool and the frame it named when the press started
+(`NX.bs.press`, kept by two capture listeners as the roll-out keeps a tool's) and still names at the click. A button renamed
+inside the press saves nothing. One press is one save. The More
 menu's row and the button of the window before a block is saved ask the same test in their own lines. A click made by code, a
 label, and a key held elsewhere save nothing. Today's hooks for tests (`__slPvSave`, `__slPvSaveCode`, `__slPvSaveVersion`,
 `__slNpSave`, `__slCvSaveCode`, `__slSaveDirection`) are as they were, with the switch off and on; each still goes through the
@@ -3314,19 +3329,23 @@ save card of the extension or the hold of a deployment's server, and they are th
 `nxSayFor`): the live line while it works, then the result or the failure. On a block's board a look's or the block's own save
 keeps its window, whose list says the result; the window closes by itself, so the result is also kept by the frame and drawn in
 its card. The toolbar's line says a result once (“✓ Saved to the site: …”, “✓ Kept as the page: …”, “✓ Saved for the
-developers: …”). No save raises a toast.
+developers: …”). **A save that fails is said in sight**: when the frame's card is not the open one in the open conversation
+(the conversation closed, another card open), the failure is also a note at the frame. No save of this piece raises a toast.
+One fall-back is left, the boards' conversation's: a set that has no thread has no card, and its save's words are a toast;
+the words then hold nothing of “Details” (`nxMarkupWords` takes the fold's markup out whole, for a toast, a folded line and
+what `run().told.words` answers).
 
 **The seams** (each a ternary or a spread that names `NEXT`; nothing in a `see-frame` part):
 
 | Old function | What the seam changes |
 |---|---|
-| `pvSave` | “Saving … to the site…”; `says` in the plan and in `pages/write`; three failures (`nxBsNot('site', …)`); the result (`nxBsDone('drafts', …)`) |
-| `pvSaveVersion` | “Keeping “…” as the page…”; `says` in the plan and in `pages/write`; four failures (`nxBsNot('page', …)`); the result (`nxBsDone('version', …)`) |
+| `pvSave` | “Saving … to the site…”; `says` in the plan and in `pages/write`, of the drafts whose documents are written; three failures (`nxBsNot('site', …, drafts[0])`); the result (`nxBsDone('drafts', …)`) |
+| `pvSaveVersion` | “Keeping “…” as the page…”; `says` in the plan and in `pages/write`, with the line for its new looks and blocks; four failures (`nxBsNot('page', …, v)`); the result (`nxBsDone('version', …)`, which says “Its new looks and blocks are saved for the developers.” when it wrote any) |
 | `pvSaveCode` | the toast for a set with no code (`nxBsNote`); “Saving for the developers…” |
 | `pvCode` | `says` in the plan and in `pages/code`; the failures (`nxBsNot('developers' \| 'again' \| 'held', …)`); the result (`nxBsDone('code', …)`) |
 | `pvRun` | the line that closes a run (`nxBsDrafts`); “nothing saved yet” |
 | `npRun`, `npHtml` | “nothing saved yet”; the button's word in the thread's card |
-| `npSave` | `says` in the plan and in `pages/write` |
+| `npSave` | `says` in the plan and in `pages/write`, with the line for its new blocks |
 | `npSaveNode` | “Saving to the site…”; the failure; the result (`nxBsDone('newpage', …)`) |
 | `dsPush` | `says` in the plan handed to the extension (the calls to the server are as they were) |
 | `cvSaveDirection`, `cvSaveMade` | `says` in the plan; five toasts each: no extension (`nxBsNote`), two failures (`nxBsFail`), not signed in (`nxBsSignin`), the result (`nxBsDone('direction' \| 'spun', …)`) |
@@ -3337,10 +3356,12 @@ developers: …”). No save raises a toast.
 | `bdAct` | a look of a block made here: `nxBsVersions()` in place of the toast; a copy the browser refuses: `nxBsNote(address, { select: true })` |
 | `pgAct` | the More menu's row “Save its new looks and blocks for the developers”, pressed (`nxBsPress`); a copy the browser refuses |
 
-Parts added with `nxOn`: `bdAct` (the press), `drawn` (`nxBsSync`). Changed in the new interface's own code, in place: `nxActOf` and
-`nxLabelDraw` (the words), `nxRunLines` and `NX_FAULT` (the sentences from a thread, and the failures' first words), the line a
-run's card draws for what a save told (a block, not a paragraph, so that “Details” holds its lines), the card's button of a new
-page (`nxBsNpSave`), `nxSaveSays` (below).
+Parts added with `nxOn`: `bdAct` (the press), `bdMenu` (`nxBsMenuPlace`), `drawn` (`nxBsSync`). Listeners, with the switch on
+only: `pointerdown` and `keydown` on the window (the card's button a press started on), `keydown` (Escape). Changed in the new
+interface's own code, in place: `nxActOf` and `nxLabelDraw` (the words), `nxRunLines` and `NX_FAULT` (the sentences from a
+thread, and the failures' first words), the line a run's card draws for what a save told (a block, not a paragraph, so that
+“Details” holds its lines), `nxMarkupWords` (above), `nxFrameSel` (one call of `nxNoteSync()`), the card's button of a new page
+(`nxBsNpSave`), `nxSaveSays` (below).
 
 **The toasts of the step's second part** (the audit's numbers): 5 and 124 are notes at the frame; 114 and 119 a note (“Saving for
 the developers needs the Stardust extension.”); 116 and 121 the standing state `signin`; 115, 117, 120, 122 the failure in the
@@ -3362,10 +3383,13 @@ label and the row are the same words.
 
 **For tests**: `window.__slNext.saves()` answers `{ verbs, frame, refused, told: [{ frame, kind, words }] }`; it reads.
 
-**The smoke** `next.d/11b-board-saves.mjs`, seven steps: the twins of today's two board steps (the words on a frame's tools, its
+**The smoke** `next.d/11b-board-saves.mjs`, fifteen steps: the twins of today's two board steps (the words on a frame's tools, its
 card, its state, its menu, both ways); a save as the person's own press, with what the plan says, “Details”, the frame and the
 line; a failure, a changed page kept and a new page saved; a look saved through its window, a copy refused, a block made here;
-what is in a version; a source that is something remembered.
+what is in a version; a source that is something remembered; and eight after the review: a failure with the conversation
+closed; nothing reached the preview; the note goes with its frame and at Escape; a toast holds nothing of “Details”; a card's
+button renamed inside the press; the More menu's row pressed with the conversation open; what else “Keep as the page” writes;
+the result kept by the frame that was saved.
 
 **Not built.** The frames' marks “not saved yet” and “saved lately” on a design's board; “Save again” as a button of its own on
 a failure (the card's one filled button is the verb itself); the server's refusal sentences are shown as given.

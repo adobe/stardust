@@ -29,6 +29,15 @@ const KEPT = 'sp_smokekept';
 const LOOKS = 'sp_smokesavelook';
 const SAYS = 'sp_smokesays';
 const MEM = 'sp_smokeremembers';
+// (the steps after the review: each on pages nothing saved before)
+const CLOSED = 'sp_smokesaveclosed';
+const TOAST = 'sp_smokesavetoast';
+const PRESS = 'sp_smokesavepress';
+const MENU = 'sp_smokesavemenu';
+const ALSO = 'sp_smokesavealso';
+const TWO = 'sp_smoketwosaves';
+// a look a run made, which its save gives to the developers
+const MADE = { looks: [{ block: 'quote', class: 'bold-quote', css: '.quote.bold-quote{letter-spacing:3px}', note: 'A bolder quote' }], blocks: [] };
 const VERBS = ['Save to the site', 'Save for the developers', 'Keep as the page'];
 // what the new interface never says on a tool, a state, a menu's row or a card's button
 const OLD = /\bDA\b|\bcode\b|\bPush\b|\bbranch\b|as a version/;
@@ -67,6 +76,19 @@ export default async function boardSaves({ browser, step: step0, before, watch, 
     kept[1].variants[0].url = `${MINE}${kept[1].variants[0].path}`;
     kept[1].variants[0].savedAt = AT;
     await writeFile(file('variants', KEPT), JSON.stringify(kept));
+    // the pages of the steps after the review: as seeded; one where the second run made a look; one where it also made a
+    // changed page
+    for (const sp of [CLOSED, TOAST, PRESS, MENU, ALSO, TWO]) await seedPages(state, { port, space: sp });
+    for (const sp of [MENU, ALSO]) {
+      const sets = JSON.parse(await readFile(file('variants', sp), 'utf8'));
+      sets[1].made = MADE;
+      if (sp === ALSO) {
+        sets[1].output = 'changed-page';
+        // (the draft uses that look: the server gives a draft the looks it names)
+        sets[1].variants[0].looks = [{ block: 'quote', class: 'bold-quote' }];
+      }
+      await writeFile(file('variants', sp), JSON.stringify(sets));
+    }
     // what is in a version: two parts of one name (the two teasers' headings) with the same change, and a second comment
     // at the first of them with another
     const change = (id, sel, pid, css, did) => ({ id, kind: 'designer', selector: sel, offset: { x: 0.5, y: 0.5 }, label: 'Heading', createdAt: AT, entries: [{ id: `e_${id}a`, author: 'designer', text: did, at: AT }, { id: `e_${id}b`, author: 'stardust', text: `${did}.`, did, at: AT, proposal: { id: pid, note: did, shown: true, ops: [{ op: 'style', css }] } }] });
@@ -373,6 +395,8 @@ export default async function boardSaves({ browser, step: step0, before, watch, 
       const drawn = await told(p);
       const done = drawn.find((x) => x.cls === 'done');
       if (!done || !done.text.startsWith('Saved to the site, in its preview: 1 of 1.') || drawn.some((x) => x.spin || x.cls === 'failed') || (await toasts(p)).length) throw new Error(`what the card says: ${j({ drawn, toasts: await toasts(p) })}`);
+      // (what the card was told, as words: the sentence, and nothing of what "Details" folds)
+      if (r.told.words !== 'Saved to the site, in its preview: 1 of 1.') throw new Error(`the words of what the card was told: ${j(r.told.words)}`);
       // "Details": folded, and no address stands outside it; pressed, the address
       const det = host(p)('.nx-card.nx-run.open .nx-run-told.done .nx-details');
       const fold = async () => ({ more: await det.locator('.nx-details-more').innerText(), hidden: await det.locator('.nx-details-in').evaluate((el) => el.hidden), inside: await det.locator('.nx-details-in').evaluate((el) => el.textContent), out: await host(p)('.nx-card.nx-run.open .nx-run-told.done > span').evaluate((el) => [...el.childNodes].filter((x) => !(x.classList && x.classList.contains('nx-details'))).map((x) => x.textContent).join('')) });
@@ -607,6 +631,211 @@ export default async function boardSaves({ browser, step: step0, before, watch, 
       const foot = await host(p)('.xmem .ft .note').innerText();
       if (foot !== '“the quote” is a record of what was done. This view lists what was stated or agreed, and that record states nothing.' || await host(p)('.xmem .nx-mem-at').count()) throw new Error(`the view's foot: ${j(foot)}`);
       await press(host(p)('.xmem [data-m="close"]'), "the view's Close");
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: a save that fails with the conversation closed is said at the frame, in sight; with its card open the card says it and no note is added', async () => {
+      const { p, problems } = await tab({ space: CLOSED });
+      await board(p, '/blocks?sl-variants', 5);
+      await routed(p, 'pages/write', { error: 'The site said no.' });
+      await select(p, qf);
+      await press(tool(p, 'da'), "the frame's Save to the site");
+      await p.waitForFunction(() => window.__slNext.run('t_a')?.told?.kind === 'failed', null, { timeout: T(12) });
+      await p.waitForTimeout(300);
+      let seen = { panel: (await nx(p, 'panel')).open, notes: (await nx(p, 'notes')).map((x) => `${x.at}: ${x.words}`), toasts: await toasts(p), where: await overTools(p) };
+      if (seen.panel || j(seen.notes) !== j(['div.sl-bd-tools: Not saved to the site. The site said no.']) || seen.toasts.length || !seen.where.clear) throw new Error(`a save that failed with the conversation closed: ${j(seen)}`);
+      // with the card open the card says it, and no note is added
+      await panelOn(p);
+      await select(p, bold);
+      await select(p, qf);
+      await press(host(p)('.nx-card.nx-run.open .nx-btn.fill'), "the card's Save to the site");
+      await p.waitForTimeout(1200);
+      seen = { told: (await nx(p, 'run', 't_a')).told, notes: (await nx(p, 'notes')).map((x) => x.words) };
+      if (seen.told.kind !== 'failed' || seen.notes.length) throw new Error(`a save that failed with its card open: ${j(seen)}`);
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: a save of which nothing reached the preview is a failure line, never a result, and the toolbar\'s line says no save', async () => {
+      const { p, problems } = await tab({ space: CLOSED });
+      await board(p, '/blocks?sl-variants', 5);
+      // the write went, no address came back
+      await routed(p, 'pages/write', { urls: {}, left: ['The preview said no.'], via: 'server' });
+      await panelOn(p);
+      await select(p, qf);
+      await press(host(p)('.nx-card.nx-run.open .nx-btn.fill'), "the card's Save to the site");
+      await p.waitForFunction(() => /^(Saved|Not saved) to the site/.test(window.__slNext.run('t_a')?.told?.words || ''), null, { timeout: T(12) }).catch(async () => {
+        throw new Error(`the save did not end: ${j((await nx(p, 'run', 't_a')).told)}`);
+      });
+      const r = await nx(p, 'run', 't_a');
+      const drawn = await told(p);
+      if (r.told.kind !== 'failed' || r.told.words !== "Not saved to the site. It did not reach the site's preview." || drawn.some((x) => x.cls === 'done') || r.action.words !== 'Save to the site' || (await nx(p, 'bar')).words.startsWith('✓') || (await toasts(p)).length) throw new Error(`nothing reached the preview: ${j({ told: r.told, drawn, action: r.action, line: (await nx(p, 'bar')).words })}`);
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: the note at a frame goes when another frame is selected, when the frame is let go, and at Escape', async () => {
+      const { p, problems } = await tab({ space: PAGES });
+      await open(p, '/eds?sl-component=cards');
+      await p.waitForFunction(() => (window.__slBoard?.nodes() || []).some((x) => x.kind === 'direction') && document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial')?.dataset.direction === '1', null, { timeout: T(25) });
+      await p.waitForTimeout(1200);
+      const WORDS = 'Saving for the developers needs the Stardust extension.';
+      const noted = async () => (await nx(p, 'notes')).filter((x) => x.words === WORDS).length;
+      const raise = async (id) => {
+        await select(p, id);
+        await press(tool(p, 'code'), `the Save for the developers of ${id}`);
+        await p.waitForFunction((w) => window.__slNext.notes().some((x) => x.words === w), WORDS, { timeout: T(5) });
+      };
+      const gone = (what) => p.waitForFunction((w) => !window.__slNext.notes().some((x) => x.words === w) && !document.getElementById('stardust-host').shadowRoot.querySelector('.nx-note-at'), WORDS, { timeout: T(2) }).catch(async () => {
+        throw new Error(`the note is still there after ${what}: ${j(await nx(p, 'notes'))}`);
+      });
+      await raise('block:offer-cards');
+      await select(p, 'block:cards-editorial');
+      await gone('another frame was selected');
+      await raise('block:cards-editorial');
+      await select(p, null);
+      await gone('the frame was let go');
+      await raise('block:offer-cards');
+      await p.keyboard.press('Escape');
+      await gone('Escape');
+      if (await noted() || (await toasts(p)).length) throw new Error(`after the three: ${j({ notes: await nx(p, 'notes'), toasts: await toasts(p) })}`);
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: where a save has no card to say it and its words are a toast, nothing of "Details" is in the toast', async () => {
+      const { p, problems } = await tab({ space: TOAST });
+      await board(p, '/blocks?sl-variants', 5);
+      await routed(p, 'pages/write', (body) => ({ urls: Object.fromEntries((body?.pages || []).map((d) => [d.path, `${MINE}${d.path}`])), left: [], via: 'server' }));
+      // (forced: a set with no thread has no run's card. No seeded set is so, and none is known to be made so)
+      await p.evaluate(() => {
+        window.__slBoard.pages.state.sets.find((x) => x.id === 'vs_aaaaa1').threadId = '';
+      });
+      await select(p, qf);
+      await press(tool(p, 'da'), "the frame's Save to the site");
+      await p.waitForFunction(() => window.__slNext.toasts().some((x) => /^Saved to the site/.test(x)), null, { timeout: T(12) }).catch(async () => {
+        throw new Error(`the save said nothing: ${j({ toasts: await nx(p, 'toasts'), notes: await nx(p, 'notes') })}`);
+      });
+      const said = (await nx(p, 'toasts')).filter((x) => /^Saved to the site/.test(x));
+      if (j(said) !== j(['Saved to the site, in its preview: 1 of 1.'])) throw new Error(`the toast of a save with no card: ${j(said)}`);
+      clean(problems, 'problems');
+    });
+
+    await step("after the review: the card's button is held to what it named when the press started: renamed to the save inside the press, it saves nothing; the person's press on the save still saves once", async () => {
+      const { p, problems } = await tab({ space: PRESS });
+      await board(p, '/blocks?sl-variants', 5);
+      const writes = await routed(p, 'pages/write', (body) => ({ urls: Object.fromEntries((body?.pages || []).map((d) => [d.path, `${MINE}${d.path}`])), left: [], via: 'server' }));
+      await panelOn(p);
+      await select(p, bold);
+      const quiet = host(p)('.nx-card.nx-run.open .nx-btn:not(.fill)[data-nx-act]');
+      const was = await quiet.first().evaluate((b) => `${b.textContent.trim()} [${b.dataset.nxAct}]`);
+      if (was !== 'Discard [del]') throw new Error(`the card's quiet button: ${was}`);
+      // a listener of the page's renames the button to the save between the person's pointer down and their click
+      await p.evaluate(() => {
+        window.addEventListener('pointerup', function once() {
+          const b = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-card.nx-run.open .nx-btn:not(.fill)[data-nx-act]');
+          if (b) b.dataset.nxAct = 'da';
+          window.removeEventListener('pointerup', once, true);
+        }, true);
+      });
+      const before = (await nx(p, 'saves')).refused;
+      await press(quiet.first(), "the card's Discard");
+      await p.waitForTimeout(800);
+      const after = await nx(p, 'saves');
+      if (writes.length || after.refused !== before + 1 || after.frame || (await p.evaluate(() => window.__slBoard.nodes().length)) !== 5) throw new Error(`a button renamed inside the press: ${j({ writes: writes.length, refused: [before, after.refused], frame: after.frame })}`);
+      // the person's own press on the save
+      await select(p, qf);
+      await select(p, bold);
+      await press(host(p)('.nx-card.nx-run.open .nx-btn.fill'), "the card's Save to the site");
+      await settled(p, 't_b');
+      if (writes.length !== 1 || (await nx(p, 'saves')).frame !== bold) throw new Error(`the person's press after it: ${j({ writes: writes.length, saves: await nx(p, 'saves') })}`);
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: with the conversation open a frame\'s More menu opens whole beside it, and its row "Save its new looks and blocks for the developers" is pressed by the mouse: one save, said in the card', async () => {
+      const { p, problems } = await tab({ space: MENU });
+      await board(p, '/blocks?sl-variants', 5);
+      const codes = await routed(p, 'pages/code', { branch: 'sl-set-bbbbb2', pr: 'https://example.com/pull/9', left: [], via: 'server' });
+      await panelOn(p);
+      await select(p, bold);
+      await press(tool(p, 'more'), "the frame's More");
+      await p.waitForTimeout(450);
+      const at = await p.evaluate(() => {
+        const b = document.querySelector('.sl-bd-menu [data-m="code"]');
+        const m = document.querySelector('.sl-bd-menu')?.getBoundingClientRect();
+        const pn = document.getElementById('stardust-host').shadowRoot.querySelector('.nx-panel.open')?.getBoundingClientRect();
+        if (!b || !m || !pn) return { row: !!b, menu: !!m, panel: !!pn };
+        const r = b.getBoundingClientRect();
+        return { words: b.textContent.replace(/\s+/g, ' ').trim(), x: r.left + r.width / 2, y: r.top + r.height / 2, under: m.right > pn.left && m.left < pn.right && m.bottom > pn.top && m.top < pn.bottom, inside: m.left >= 0 && m.right <= innerWidth };
+      });
+      if (!at.words?.startsWith('Save its new looks and blocks for the developers') || at.under || !at.inside) throw new Error(`the More menu beside the conversation: ${j(at)}`);
+      await p.mouse.click(at.x, at.y);
+      await settled(p, 't_b');
+      const r = await nx(p, 'run', 't_b');
+      if (codes.length !== 1 || j(codes[0].says) !== j([{ name: 'bold-quote', what: 'a new look of quote' }]) || r.told.kind !== 'done' || r.told.words !== 'Saved for the developers: bold-quote.' || (await toasts(p)).length) throw new Error(`the row pressed: ${j({ calls: codes.length, says: codes[0]?.says, told: r.told, saves: await nx(p, 'saves'), toasts: await toasts(p) })}`);
+      const inside = await host(p)('.nx-card.nx-run.open .nx-run-told.done .nx-details-in').evaluate((el) => el.textContent);
+      if (!inside.includes('On the branch sl-set-bbbbb2.') || !inside.includes('https://example.com/pull/9')) throw new Error(`behind "Details": ${j(inside)}`);
+      clean(problems, 'problems');
+    });
+
+    await step('after the review: what is in "Keep as the page" names what else the save writes, its new looks and blocks for the developers, as a line of its own, and the card says so', async () => {
+      const { p, problems } = await tab({ space: ALSO });
+      await board(p, '/blocks?sl-variants', 5);
+      const writes = await routed(p, 'pages/write', { version: { slug: 'quote-first-bold', branch: 'sl-quote-first-bold', path: '/drafts/stardust/blocks/versions/quote-first-bold', url: `${MINE}/drafts/stardust/blocks/versions/quote-first-bold` }, branch: 'sl-quote-first-bold', left: [] });
+      await panelOn(p);
+      await select(p, bold);
+      await press(host(p)('.nx-card.nx-run.open .nx-btn.fill'), "the card's Keep as the page");
+      await settled(p, 't_b');
+      const body = writes.at(-1);
+      const r = await nx(p, 'run', 't_b');
+      if (body?.looks?.length !== 1 || body.says?.length !== 2 || body.says[0].name !== 'Quote first, bolder' || j(body.says[1]) !== j({ name: 'For the developers', what: '1 new look' })) throw new Error(`what is in the save: ${j({ looks: body?.looks?.length, says: body?.says })}`);
+      if (r.told.words !== 'Kept as the page. The page people see is untouched: open it. Its new looks and blocks are saved for the developers.') throw new Error(`what the card says: ${j(r.told)}`);
+      clean(problems, 'problems');
+    });
+
+    await step("after the review: a result on a block's board is kept by the frame that was saved, not by the frame whose save was pressed last", async () => {
+      const { p, problems } = await tab({ space: TWO });
+      await open(p, '/eds?sl-component=cards');
+      await p.waitForFunction(() => (window.__slBoard?.nodes() || []).some((x) => x.kind === 'direction') && document.querySelector('.sl-bd-node[data-id="block:cards-editorial"] .cards-editorial')?.dataset.direction === '1', null, { timeout: T(25) });
+      await p.waitForTimeout(1200);
+      await select(p, 'block:cards');
+      await press(tool(p, 'ask'), "the frame's Ask");
+      await host(p)('.nx-ask textarea').fill('Make a new variant with a bolder title');
+      await host(p)('.nx-ask textarea').press('Enter');
+      await p.waitForFunction(() => window.__slBoard.nodes().some((n) => n.kind === 'look') && !Object.keys(window.__stardustLive.state.working).length, null, { timeout: T(25) }).catch(async () => {
+        throw new Error(`the request made no look: ${j(await p.evaluate(() => window.__slBoard.nodes().map((n) => `${n.id} ${n.kind}`)))}`);
+      });
+      await p.waitForTimeout(900);
+      const look = (await nx(p, 'board')).frames.find((x) => x.id.startsWith('look:') && x.action?.words === 'Save for the developers');
+      if (!look) throw new Error(`no look to save: ${j((await nx(p, 'board')).frames.map((f) => `${f.id} ${f.action?.words}`))}`);
+      // the write is held until the step lets it go
+      let go = null;
+      const held = new Promise((ok) => { go = ok; });
+      let asked = 0;
+      await p.route('**/api/blocks/code', async (r) => {
+        asked += 1;
+        await held;
+        await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ branch: 'sl-cards-look', pr: '', left: [], via: 'server' }) });
+      });
+      await routed(p, 'block/written', { ok: true });
+      await select(p, 'block:cards');
+      await select(p, look.id);
+      await press(host(p)('.nx-card.open .nx-way-box .nx-btn.fill'), "the look's Save for the developers");
+      const dlg = host(p)('.npdlg.cvsave');
+      await dlg.waitFor({ timeout: T(10) });
+      await p.waitForFunction(() => document.getElementById('stardust-host').shadowRoot.querySelector('.npdlg.cvsave [data-cs="save"]')?.disabled === false, null, { timeout: T(40) });
+      await press(dlg.locator('[data-cs="save"]'), "the window's Save for the developers");
+      await p.waitForFunction(() => true, null, { timeout: T(1) });
+      for (let i = 0; i < 40 && !asked; i += 1) await p.waitForTimeout(100);
+      if (!asked) throw new Error('the write was not asked');
+      // while it is on its way: the window is closed, and the save of another frame is pressed
+      await press(dlg.locator('[data-cs="cancel"]'), "the window's Cancel");
+      await select(p, 'block:offer-cards');
+      await press(tool(p, 'code'), "the spun-off block's Save for the developers");
+      await p.waitForFunction(() => window.__slNext.saves().frame === 'block:offer-cards', null, { timeout: T(5) });
+      go();
+      await p.waitForFunction(() => window.__slNext.saves().told.some((x) => x.kind === 'done'), null, { timeout: T(12) }).catch(async () => {
+        throw new Error(`the save's result came nowhere: ${j(await nx(p, 'saves'))}`);
+      });
+      const s = await nx(p, 'saves');
+      if (j(s.told.map((x) => `${x.frame}: ${x.words}`)) !== j([`${look.id}: Saved for the developers: Cards.`])) throw new Error(`whose card has the result: ${j(s)}`);
       clean(problems, 'problems');
     });
   } finally {
