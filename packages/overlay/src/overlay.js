@@ -25379,7 +25379,8 @@ ${FD_CSS}
       const found = f ? G.items.filter((x) => hit(x.name, x.value)).slice(0, 8).map((x) => row('group', x.key, x.name, x.value === x.name ? '' : x.value, {})) : [];
       if (rows.length || found.length) out.push(group('colours', 'Colours and type', '', rows.join('') + found.join('')));
       else if (fdErr && !f) out.push(group('colours', 'Colours and type', '', failed('The colours and type', fdErr)));
-      else if (!f && (N.loading || (N.site && !N.site.mapped))) out.push(group('colours', 'Colours and type', '', reading));
+      /* (on the site the group is read with the site's foundation, after the lists: its place is held meanwhile) */
+      else if (!f && (N.loading || (N.site && !N.site.mapped) || (CV.system && !RP.fd && nxSt().eds && !nxSt().failed))) out.push(group('colours', 'Colours and type', '', reading));
       // Blocks, with a new block at the title
       const plus = `<a class="nx-nav-ib" data-nav="new" href="${esc(nxBlockHref('', { fresh: true }))}" aria-label="New block" title="New block: describe it, Stardust makes it">${bdSvg('plus')}</a>`;
       const bl = blocks.filter((b) => hit(b.name, b.label));
@@ -25461,8 +25462,21 @@ ${FD_CSS}
     if (el.classList.contains('shut') && N.listHtml) return;
     const list = nxNavListHtml();
     if (list !== N.listHtml) {
-      el.querySelector('.nx-nav-ls').innerHTML = list;
+      /* (the rows are built again, and a group that comes late pushes the ones under it down: the row under the pointer stays
+         under it where the list scrolls, and the row that held the keyboard's focus holds it) */
+      const ls = el.querySelector('.nx-nav-ls');
+      const keyOf = (r) => (r ? `${r.dataset.nav || ''}:${r.dataset.v || ''}` : '');
+      const rowOf = (k) => (k ? [...ls.querySelectorAll('.nx-nav-it')].find((r) => keyOf(r) === k) || null : null);
+      const under = ls.querySelector('.nx-nav-it:hover');
+      const underKey = keyOf(under);
+      const underTop = under ? under.getBoundingClientRect().top : 0;
+      const focusKey = ls.contains(document.activeElement) ? keyOf(document.activeElement.closest('.nx-nav-it')) : '';
+      ls.innerHTML = list;
       N.listHtml = list;
+      const again = rowOf(underKey);
+      if (again) ls.scrollTop += again.getBoundingClientRect().top - underTop;
+      const focused = rowOf(focusKey);
+      if (focused) focused.focus({ preventScroll: true });
     }
   }
   if (NEXT) nxOn('drawn', () => {

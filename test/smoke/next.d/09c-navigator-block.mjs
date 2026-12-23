@@ -233,10 +233,11 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       clean(A.problems, 'the navigator on the site');
     });
 
-    await step('the navigator open on the site before the colours and type are read lists them when they come, with nothing else drawn again', async () => {
+    await step('the navigator open on the site before the colours and type are read says "Reading…" in their place and lists them when they come; the row under the pointer stays under it, and the focus on its row', async () => {
       // (a real site's foundation takes seconds to read: the navigator, kept open, has read its lists before it comes. Here the
       // foundation's answer is held until the navigator says its lists are read)
-      const F = await tab({ nav: '1' });
+      // (a window low enough for the navigator's list to scroll, as a real site's does)
+      const F = await tab({ nav: '1', height: 440 });
       let release = () => {};
       const gate = new Promise((ok) => {
         release = ok;
@@ -250,12 +251,26 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
         await listed(F.p);
         const early = await nav(F.p);
         must(early.board === 'site' && early.groups.some((x) => x.key === 'blocks') && !early.rows.some((r) => r.group === 'colours') && !early.groups.some((x) => x.again), `the navigator before the foundation came: ${j({ groups: early.groups, colours: early.rows.filter((r) => r.group === 'colours') })}`);
+        // the group's place is held from the start: its title, first, and "Reading…"
+        must(early.groups[0]?.key === 'colours' && j(early.groups[0].said) === j(['Reading…']), `while the colours and type are read their group does not say so, first: ${j(early.groups.slice(0, 2))}`);
         // (and the site's frames are drawn, so that nothing else is on its way that would draw the overlay again)
         await until(F.p, () => {
           const x = window.__slNext.site?.();
           return !!x && x.up && !x.reading && x.frames.length > 1 && !/-|loading/.test(x.frames.replace(/^-/, ''));
         }, null, 'the site’s frames were not drawn while the foundation was on its way');
         await F.p.waitForTimeout(1500);
+        // the pointer over a row of Blocks, the keyboard's focus on a row of Page types
+        const over = F.p.locator('.nx-nav .nx-nav-gr[data-g="blocks"] .nx-nav-it').first();
+        await over.hover();
+        const held = () => F.p.evaluate(() => {
+          const ls = document.querySelector('.nx-nav .nx-nav-ls');
+          const row = ls.querySelector('.nx-nav-it:hover');
+          const a = document.activeElement?.closest?.('.nx-nav-it') || null;
+          return { over: row ? `${row.dataset.nav}:${row.dataset.v}` : '', top: row ? Math.round(row.getBoundingClientRect().top) : null, focus: a ? `${a.dataset.nav}:${a.dataset.v}` : '', scrolls: ls.scrollHeight > ls.clientHeight, y: Math.round(ls.scrollTop) };
+        });
+        await F.p.evaluate(() => document.querySelector('.nx-nav .nx-nav-gr[data-g="types"] .nx-nav-it').focus({ preventScroll: true }));
+        const was = await held();
+        must(!!was.over && !!was.focus && was.scrolls, `before the colours and type come: ${j(was)}`);
         release();
         await siteUp(F.p);
         await F.p.waitForFunction(() => {
@@ -265,6 +280,9 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
           const n = await nav(F.p);
           throw new Error(`the root’s card has its ${(await F.p.evaluate(() => window.__slNext.site().groups.length))} groups and the navigator lists no "Colours and type": its groups are ${n.groups.map((x) => x.key).join(', ')}`);
         });
+        const now = await held();
+        must(now.over === was.over && Math.abs(now.top - was.top) <= 2, `the row under the pointer moved when the colours and type came: ${j({ was, now })}`);
+        must(now.focus === was.focus, `the row that held the focus lost it when the colours and type came: ${j({ was, now })}`);
         clean(F.problems, 'the navigator before the foundation');
       } finally {
         release();
