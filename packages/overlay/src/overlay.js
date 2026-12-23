@@ -3175,7 +3175,7 @@
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not deleted' }, 4000); S.views = r.views || S.views; }
     for (const e of patchLastFirst(t.entries, (x) => x.proposal?.id)) if (e.proposal) removePatch(e.proposal.id); S.threads = S.threads.filter((x) => x !== t); S.site = S.site.filter((c) => c.threadId !== t.id); S.exp.delete(t.id); if (S.open === t.id) S.open = null; if (S.hoverT === t.id) S.hoverT = null; render(); }
-  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
+  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([(NEXT ? nxHandAsk : api)('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) {
@@ -15119,39 +15119,95 @@ ${FD_CSS}
   // part while a slider's keep on another part was on its way were lost (their comment went with the keep's write), and a keep was
   // lost to a comment being made. With the switch on what the hand writes takes turns, for the whole page: a slider's keep
   // (tnKeep's seam), the comment that words typed in place or a dropped picture make (tnThreadFor's seam), and an entry by hand
-  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be answered
-  // or to fail, never for a clock: a write let go beside one still under way is the loss again. After 8 seconds of waiting the
-  // toolbar's line says that a change is waiting, until its turn comes. The promise is of what fn gives, or of null where fn fails
+  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be over, never
+  // for a clock: a write let go beside one still under way is the loss again. A turn is over when what it does is done and
+  // every comment it asked the server to make is answered or has failed (nxHandAsk): the request that makes a comment gives up
+  // after 20 seconds (saveDraft) while its write can still be under way, and the next write must not leave beside it. Once a turn
+  // has waited a second the toolbar's line says that a change is waiting, for as long as any turn waits. No turn starts once the
+  // page is going (pagehide): its request would be cut, or would make a comment that the page never fills. The promise is of
+  // what fn gives, or of null where fn fails or the page is going
   NX.handTurn = Promise.resolve();
+  NX.handWaits = 0;
+  NX.handIn = false;
+  NX.handAsks = new Set();
+  NX.handLeft = false;
   function nxHandTurn(fn) {
     const before = NX.handTurn;
     const mine = (async () => {
-      const slow = setTimeout(() => nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' }), 8000);
+      NX.handWaits += 1;
+      const slow = setTimeout(nxHandSlow, 1000);
       try {
         await before;
       } finally {
         clearTimeout(slow);
-        nxBarStandOff('hand-waits');
+        NX.handWaits -= 1;
+        if (!NX.handWaits) nxBarStandOff('hand-waits');
       }
-      return fn();
+      if (NX.handLeft) return null;
+      NX.handIn = true;
+      try {
+        return await fn();
+      } finally {
+        NX.handIn = false;
+      }
     })().catch((e) => {
       console.warn('[stardust live] by hand, a turn failed', e?.message || e);
       return null;
     });
-    NX.handTurn = mine;
+    NX.handTurn = mine.then(nxHandAsked);
     return mine;
+  }
+  function nxHandSlow() {
+    nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' });
+  }
+  // saveDraft's seam: the request that makes a comment, asked for in a turn by hand, is remembered until it is answered or
+  // fails, whatever the 20 seconds said meanwhile
+  function nxHandAsk(route, body) {
+    const asked = api(route, body);
+    if (!NX.handIn) return asked;
+    const over = asked.then(() => {}, () => {});
+    NX.handAsks.add(over);
+    over.then(() => NX.handAsks.delete(over));
+    return asked;
+  }
+  // every comment a turn asked for is answered or has failed
+  async function nxHandAsked() {
+    while (NX.handAsks.size) await Promise.all([...NX.handAsks]);
+  }
+  if (NEXT) {
+    addEventListener('pagehide', () => {
+      NX.handLeft = true;
+    });
+    /* (a page that comes back from the browser's own keep of it takes turns again) */
+    addEventListener('pageshow', () => {
+      NX.handLeft = false;
+    });
   }
   // tnTextCommit's seam: the words typed in place stay in sight while their comment is made and waits for its turn (today they
   // go back to the old words for that time). The old words are put back the moment the change is applied (tnWordsTuner's seam:
-  // the change keeps what the element held before it), or when nothing could take the words
+  // the change keeps what the element held before it), or when nothing could take the words. handShown: for each part whose
+  // typed words are in sight and no change yet, what the part holds under them. Words typed again on a part that still waits
+  // do not take that away (the part's own words stay the first change's start, and are the start of the second); handTyped:
+  // the words typed on a part that still wait, in the order typed. When one of them has had its turn the latest that still
+  // waits is in sight again, over what the part holds by then
   NX.handShown = new Map();
+  NX.handTyped = new Map();
   async function nxHandWords(el, before, after, from) {
-    NX.handShown.set(el, before);
+    const waits = NX.handShown.has(el);
+    const held = waits ? NX.handShown.get(el) : before;
+    if (!waits) NX.handShown.set(el, before);
+    const typed = NX.handTyped.get(el) || [];
+    const mine = { after };
+    typed.push(mine);
+    NX.handTyped.set(el, typed);
     el.innerHTML = after;
     try {
-      await tnWordsTuner(el, 'text', after, from, 'Words');
+      await tnWordsTuner(el, 'text', after, from === before ? held : from, 'Words');
     } finally {
       nxHandPut(el);
+      typed.splice(typed.indexOf(mine), 1);
+      if (typed.length) nxHandShow(el, typed[typed.length - 1].after);
+      else NX.handTyped.delete(el);
     }
   }
   function nxHandPut(el) {
@@ -15159,6 +15215,10 @@ ${FD_CSS}
     const before = NX.handShown.get(el);
     NX.handShown.delete(el);
     el.innerHTML = before;
+  }
+  function nxHandShow(el, words) {
+    NX.handShown.set(el, el.innerHTML);
+    el.innerHTML = words;
   }
 
   /* ---------- next: a save's plan ---------- */
@@ -15525,12 +15585,28 @@ ${FD_CSS}
       });
     }
   }
+  // Words typed by hand that still wait for their turn (NX.handShown) are on screen and are no change yet: no plan can hold
+  // them. A save's plan asked for meanwhile says so, a line for each part with its item (of no change: id null). The plan does
+  // not wait for the turn instead: the kit's plan is answered at once, and a request that never answers would hold it for good
+  const NX_PLAN_HAND = 'They are on the page and not kept yet: an earlier change by hand is still being written, and they wait for it. Save when the line no longer says that a change by hand is waiting.';
+  function nxPlanHand(plan) {
+    if (!plan?.left || !NX.handShown.size) return;
+    const by = plan.leftBy || [];
+    for (const el of NX.handShown.keys()) {
+      const words = String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const line = `words typed by hand (“${words}”): they wait to be kept, and are not in this save`;
+      plan.left.push(line);
+      by.push({ id: null, thread: null, card: '', says: '', what: 'words typed by hand', why: NX_PLAN_HAND, line });
+    }
+    plan.leftBy = by;
+  }
   // the kit's seam (the plan a save asks for, before its card): that the plan leaves something out stands on the toolbar's line,
   // in few words that fit it (which things: the card's to show, from `leftBy`; here they are the line's tooltip). It stands
   // until the card says it is closed (the kit's planDone), a plan is asked for that leaves nothing out, or a change comes on or
   // goes off (the plan is then no longer the page's: seen at the next draw)
   NX.planSaid = null;
   function nxPlanSaid(plan) {
+    nxPlanHand(plan);
     const n = (plan?.left || []).length;
     if (!n) {
       nxPlanUnsaid();
