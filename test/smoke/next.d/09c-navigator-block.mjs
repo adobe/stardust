@@ -233,6 +233,63 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       clean(A.problems, 'the navigator on the site');
     });
 
+    await step('the navigator open on the site before the colours and type are read says "Reading…" in their place and lists them when they come; the row under the pointer stays under it, and the focus on its row', async () => {
+      // (a real site's foundation takes seconds to read: the navigator, kept open, has read its lists before it comes. Here the
+      // foundation's answer is held until the navigator says its lists are read)
+      // (a window low enough for the navigator's list to scroll, as a real site's does)
+      const F = await tab({ nav: '1', height: 440 });
+      let release = () => {};
+      const gate = new Promise((ok) => {
+        release = ok;
+      });
+      await F.p.route('**/api/design/foundation', async (route) => {
+        await gate;
+        await route.continue().catch(() => {});
+      });
+      try {
+        await open(F.p, '/acme/products/teapot?sl-system');
+        await listed(F.p);
+        const early = await nav(F.p);
+        must(early.board === 'site' && early.groups.some((x) => x.key === 'blocks') && !early.rows.some((r) => r.group === 'colours') && !early.groups.some((x) => x.again), `the navigator before the foundation came: ${j({ groups: early.groups, colours: early.rows.filter((r) => r.group === 'colours') })}`);
+        // the group's place is held from the start: its title, first, and "Reading…"
+        must(early.groups[0]?.key === 'colours' && j(early.groups[0].said) === j(['Reading…']), `while the colours and type are read their group does not say so, first: ${j(early.groups.slice(0, 2))}`);
+        // (and the site's frames are drawn, so that nothing else is on its way that would draw the overlay again)
+        await until(F.p, () => {
+          const x = window.__slNext.site?.();
+          return !!x && x.up && !x.reading && x.frames.length > 1 && !/-|loading/.test(x.frames.replace(/^-/, ''));
+        }, null, 'the site’s frames were not drawn while the foundation was on its way');
+        await F.p.waitForTimeout(1500);
+        // the pointer over a row of Blocks, the keyboard's focus on a row of Page types
+        const over = F.p.locator('.nx-nav .nx-nav-gr[data-g="blocks"] .nx-nav-it').first();
+        await over.hover();
+        const held = () => F.p.evaluate(() => {
+          const ls = document.querySelector('.nx-nav .nx-nav-ls');
+          const row = ls.querySelector('.nx-nav-it:hover');
+          const a = document.activeElement?.closest?.('.nx-nav-it') || null;
+          return { over: row ? `${row.dataset.nav}:${row.dataset.v}` : '', top: row ? Math.round(row.getBoundingClientRect().top) : null, focus: a ? `${a.dataset.nav}:${a.dataset.v}` : '', scrolls: ls.scrollHeight > ls.clientHeight, y: Math.round(ls.scrollTop) };
+        });
+        await F.p.evaluate(() => document.querySelector('.nx-nav .nx-nav-gr[data-g="types"] .nx-nav-it').focus({ preventScroll: true }));
+        const was = await held();
+        must(!!was.over && !!was.focus && was.scrolls, `before the colours and type come: ${j(was)}`);
+        release();
+        await siteUp(F.p);
+        await F.p.waitForFunction(() => {
+          const n = window.__slNext.nav();
+          return n.groups.some((x) => x.key === 'colours') && n.rows.some((r) => r.group === 'colours' && r.label === 'Colour' && r.count);
+        }, null, { timeout: T(8) }).catch(async () => {
+          const n = await nav(F.p);
+          throw new Error(`the root’s card has its ${(await F.p.evaluate(() => window.__slNext.site().groups.length))} groups and the navigator lists no "Colours and type": its groups are ${n.groups.map((x) => x.key).join(', ')}`);
+        });
+        const now = await held();
+        must(now.over === was.over && Math.abs(now.top - was.top) <= 2, `the row under the pointer moved when the colours and type came: ${j({ was, now })}`);
+        must(now.focus === was.focus, `the row that held the focus lost it when the colours and type came: ${j({ was, now })}`);
+        clean(F.problems, 'the navigator before the foundation');
+      } finally {
+        release();
+        await F.ctx?.close().catch(() => {});
+      }
+    });
+
     await step('the field narrows every list and finds a page on the server; nothing is drawn as markup; a read that fails says so, with Try again', async () => {
       const q = A.p.locator('.nx-nav .nx-nav-q');
       const before0 = A.asked.filter((r) => r === 'site/pages').length;
@@ -478,9 +535,10 @@ export default async function navigator({ browser, step, before, watch, up, OUT,
       must(n.board === 'page' && n.open && !n.head.menu && /sl-system/.test(n.head.way) && n.head.state === '4 pages', `the head on a page's board: ${j(n.head)}`);
       must(n.rows.filter((r) => r.group === 'here').map((r) => r.v).join() === 'cards,hero' && n.lit.join() === 'Acme', `On this page ${j(n.rows.filter((r) => r.group === 'here'))}, lit ${n.lit.join()}`);
       must(n.groups.map((x) => x.key).join() === 'here,colours,blocks,types,pages,progress', `the groups on a page's board: ${n.groups.map((x) => x.key).join()}`);
-      // today's Usage data panel is still the board's own left panel
-      const two = await B.p.evaluate(() => ({ mine: document.querySelectorAll('.nx-nav').length, old: document.querySelectorAll('.sl-cv-nav').length, first: document.querySelector('.sl-cv-nav')?.classList.contains('sl-pg-panel') }));
-      must(two.mine === 1 && two.old === 1 && two.first, `the panels on a page's board: ${j(two)}`);
+      // the navigator is the board's one left panel: today's Usage data panel is not built since the signals on boards
+      // (next.d/07c-signals-boards.mjs), and the top bar's left button is the navigator's
+      const two = await B.p.evaluate(() => ({ mine: document.querySelectorAll('.nx-nav').length, old: document.querySelectorAll('.sl-cv-nav, .sl-pg-panel').length, button: document.querySelector('.sl-cv-bar .sl-cv-navtg:not(.sl-cv-proptg)')?.dataset.tip || '' }));
+      must(two.mine === 1 && two.old === 0 && two.button === 'The navigator', `the panels on a page's board: ${j(two)}`);
       await shot(B.p, 'navigator-page-board-dark');
       // a page type: the site, in place, with that type's frame selected
       await press(rowOf(B.p, 'types', 'Product'), 'the Product row');

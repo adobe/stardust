@@ -117,7 +117,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  function applyPatch(patch, force) { if (NEXT && nxDraftHolds(patch, force)) return; if (NEXT) nxHandUnder(); if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level }; if (NEXT) rec.n = (patchN += 1);
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
@@ -153,7 +153,7 @@
         const sc = document.createElement('div'); sc.setAttribute('data-sl-patch', patch.id); sc.append(blk); const wrap = document.createElement('div'); wrap.style.display = 'contents'; wrap.append(sc);
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); placeLoad(wrap, sc, blk.classList[0]); }
       else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
-    } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } finally { if (NEXT && patchDid(rec) === did) (rec.missed = rec.missed || []).push(o); } }
+    } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } finally { if (NEXT) nxPlanSlice(rec); if (NEXT && patchDid(rec) === did) (rec.missed = rec.missed || []).push(o); } }
     P[patch.id] = rec; if ((patch.ops || []).some((o) => o.op !== 'script')) remeasure(); patchLost(); }
   // Changes taken off in any order, behind the switch (NEXT): the one line of undo and a card's Undo take changes back in any order. A
   // record holds what was there when its change came on, so a later change on the same elements comes off first and goes back on
@@ -298,7 +298,7 @@
   // several changes taken off in one go: last first, so that none comes off and on for another's sake. With the switch off, in the
   // order they are given, as before. idOf: the id of an item's change ('' for an item that is not going off)
   const patchLastFirst = (list, idOf) => (NEXT ? [...list].sort((a, b) => (P[idOf(b)]?.n || 0) - (P[idOf(a)]?.n || 0)) : list);
-  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
+  function removePatch(id, quiet) { if (NEXT) nxDraftLets(id); if (NEXT) nxHandUnder(); if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (!rec) return; patchedAt = Date.now();
     // with the switch on, the later changes that meet this one come off first, last first, and go back on after it, in their order
     // (none, in the usual case: the change taken off is the last that came on, or the others are elsewhere). With the switch off
     // there is never one: the change is taken off as before
@@ -1580,39 +1580,39 @@
   // Saving drafts to DA, on request: each draft's document written and previewed, never published (pages/write, the documents only); then a
   // written variant like any. Their code (new looks and blocks) is saved on its own (Save code, pages/code).
   async function pvSave(st, vs) { if (NEXT) { const r = nxSeam('pvSave', st, vs); if (r !== undefined) return r; } if (!st || !vs?.length) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 5000)); const drafts = vs.filter((v) => !v.url); if (!drafts.length) return;
-    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
+    const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(`Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to ${NEXT ? 'the site' : 'DA'}…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say('Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
-    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths }); let w;
+    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, ...(NEXT ? nxBsSays('drafts', { variants: drafts.filter((v) => paths.includes(v.path)) }) : {}) }); let w;
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
-      w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(`Not saved: ${esc(e)}`); if (!done.length) return; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`); }
+      w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(NEXT ? nxBsNot('site', e, drafts[0]) : `Not saved: ${esc(e)}`); if (!done.length) return; }
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('site', ex.error, drafts[0]) : `Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { path: base, set: folder, pages: docs, blocks: [], looks: [], ...(NEXT ? nxBsSays('drafts', { variants: drafts.filter((v) => paths.includes(v.path)) }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(NEXT ? nxBsNot('site', w.error, drafts[0]) : `Not saved: ${esc(w.error)}`); }
     for (const l of w.left || []) say(esc(l));
     const saved = Object.fromEntries(Object.entries(w.urls || {}).filter(([p]) => !(w.unpreviewed || []).includes(p))); const r = await api('variants/written', { setId: st.id, urls: saved, via: w.via || 'server' }).catch(() => null); PV.sets = r?.sets ? pvMine(r.sets) : PV.sets; pvFrames();
-    say(`Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
+    say(NEXT ? nxBsDone('drafts', { st, drafts, saved, of: docs.length }) : `Saved to DA and previewed, never published: ${Object.keys(saved).length} of ${docs.length}.`); track('variants', { saved: Object.keys(saved).length }); }
   // A changed page saved as a version of the page (DESIGNER.md decision 5; docs/VERSIONS.md "Versions in EDS"): its document among the page's
   // versions in the site's drafts (/drafts/stardust/<page path>/versions/<slug>) and the branch sl-<slug> with its new looks and blocks (else the page's code as it is), the page itself untouched until promoted.
   // With the extension its background writes it once the person says yes in its card; else the server (pages/write with version). Then the
   // server is told (variants/written with version): the set keeps where, and the page's Versions list it
   async function pvSaveVersion(st, v, name = null) { if (NEXT) { const r = nxSeam('pvSaveVersion', st, v, name); if (r !== undefined) return r; } if (!st || !v || v.url) return; const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); name = String(name || v.title || v.slug || 'A changed page').slice(0, 80);
-    const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(`Saving “${esc(name)}” as a version of the page…`);
+    const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say('Its document could not be read: nothing was saved.'); say(NEXT ? `Keeping “${esc(name)}” as the page…` : `Saving “${esc(name)}” as a version of the page…`);
     const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
     const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
-    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}) }); let w;
-    if (ex.grant) { const ver = ex.version || {}; const doc = await ex.op('writeDocument', { path: ver.path, html: d.html }); if (doc.error) return say(`Not saved: ${esc(doc.error)}`);
-      const c = await ex.op('writeCode', { path: page, blocks, looks }); if (c.error) return say(`Not saved: ${esc(c.error)}`);
+    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? nxBsSays('drafts', { variants: [v] }, { looks, blocks }) : {}) }); let w;
+    if (ex.grant) { const ver = ex.version || {}; const doc = await ex.op('writeDocument', { path: ver.path, html: d.html }); if (doc.error) return say(NEXT ? nxBsNot('page', doc.error, v) : `Not saved: ${esc(doc.error)}`);
+      const c = await ex.op('writeCode', { path: page, blocks, looks }); if (c.error) return say(NEXT ? nxBsNot('page', c.error, v) : `Not saved: ${esc(c.error)}`);
       const pv = await ex.op('preview', { paths: [ver.path], ...(c.branch ? { branch: c.branch } : {}) });
       w = { version: { slug: ver.slug, branch: c.branch || '', path: ver.path, url: pv.urls?.[ver.path] || ver.url, name }, left: [...(c.left || []), ...(pv.left || [])], code: !!c.branch && !!(looks.length || blocks.length), via: 'browser' }; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(`Not saved: ${esc(w.error)}`);
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('page', ex.error, v) : `Not saved: ${esc(ex.error)}`); return; }
+    else { w = await api('pages/write', { version: name, page, html: d.html, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? nxBsSays('drafts', { variants: [v] }, { looks, blocks }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? undefined : say(NEXT ? nxBsNot('page', w.error, v) : `Not saved: ${esc(w.error)}`);
       w = { version: { ...w.version, name }, left: w.left || [], code: !!w.branch && !!(looks.length || blocks.length), via: 'server' }; }
     for (const l of w.left || []) say(esc(l));
     const r = await api('variants/written', { setId: st.id, urls: {}, version: w.version, ...(w.version.branch ? { branch: w.version.branch } : {}), ...(w.code ? { code: true } : {}), via: w.via }).catch(() => null);
     PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || (r?.sets ? pvMine(r.sets) : PV.sets); if (r?.views) { S.views = r.views; } pvFrames();
-    say(`Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
-  async function pvSaveCode(st) { if (NEXT) { const r = nxSeam('pvSaveCode', st); if (r !== undefined) return r; } if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
-    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say('Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
+    say(NEXT ? nxBsDone('version', { name, version: w.version, code: w.code, v }) : `Saved as a version of the page${w.version.branch ? ` on ${esc(w.version.branch)}` : ''}, the page itself untouched: <a href="${esc(w.version.url)}" target="_blank" rel="noopener">open it</a>.`); track('changed-page', { saved: true, via: w.via, code: w.code }); return w.version; }
+  async function pvSaveCode(st) { if (NEXT) { const r = nxSeam('pvSaveCode', st); if (r !== undefined) return r; } if (!st?.made || (!st.made.looks?.length && !st.made.blocks?.length)) return NEXT ? nxBsNote('These variants have no new looks or blocks to save.') : toast('These variants have no new looks or blocks to save.', 3500); const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000));
+    const p0 = st.variants[0].path; const base = pvPageOf(p0); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(p0)?.[1] || null; say(NEXT ? 'Saving for the developers…' : 'Saving their code…'); await pvCode(st.id, base, folder, st.made, say, true); }
   function pvSwap(el, src, title) { const box = el.querySelector('.box'); const old = [...box.querySelectorAll('iframe')]; const nx = document.createElement('iframe'); nx.title = title || ''; // (its address when its turn comes, at the end: pvTurn)
     nx.style.cssText = `width:${pvW(pvDevOf(el))}px;height:${old[0]?.style.height || `${pvVh(pvDevOf(el))}px`};opacity:0;transform:${old[0]?.style.transform || 'none'}`; box.append(nx); pvLayout();
     let first = true; nx.addEventListener('load', () => { if (!nx.getAttribute('src')) return; pvKeepRequests(nx.contentWindow); if (!first) { if (pvDoc(el) !== nx.contentDocument) return; if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } return; } first = false; pvMeasure(el, nx); if (el._it?.np) npDrawFrame(el).catch((e) => console.warn('[stardust live] new page', e)); else if (el._it?.draft) pvDrawDraft(el).catch((e) => console.warn('[stardust live] draft', e)); else { pvDressSoon(el); setTimeout(() => pvStyled(el).catch(() => {}), 1500); } setTimeout(() => { old.forEach((f) => f.remove()); nx.style.opacity = '1'; delete el._b; el.classList.remove('building'); el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1500); }, 1400); }); pvTurn(el, nx, src); }
@@ -1671,7 +1671,7 @@
     d.innerHTML = `<button aria-label="Close">×</button><h3>${esc(v.name || v.title || v.slug)}</h3>${v.answers ? `<h4>Its intent</h4><p>${esc(v.answers)}</p>` : ''}<p>${esc(v.intent || '')}</p>${v.audience ? `<h4>For</h4><p>${esc(v.audience)}</p>` : ''}${lines.length ? `<h4>What it rests on</h4><ul>${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${changes.length ? `<h4>Its changes</h4><ul>${changes.join('')}</ul>` : ''}${probes.length ? `<h4>How it is measured</h4>${probes.map((c) => `<p class="sl-pv-probe">${esc(c.label.charAt(0).toUpperCase() + c.label.slice(1))}: <b>${c.now == null ? 'no number yet' : `${pctOf1(c.now)} today`}</b>${c.outcome?.after != null ? `; ${pvOutcomeWords(c.outcome)}` : ''}</p>`).join('')}` : ''}${v.bends ? `<h4>Rules it bends</h4><p>${esc(v.bends)}</p>` : ''}${v.looks?.length ? `<h4>New looks for it</h4><p>${esc([...new Set(v.looks.map((x) => `${x.class} (${x.block})`))].join(', '))}</p>` : ''}${v.blocks?.length ? `<h4>Blocks made for it</h4><p>${esc(v.blocks.join(', '))}</p>` : ''}${v.page ? `<h4>A variant of</h4><p><a href="${esc(v.page)}">${esc(new URL(v.page).pathname)}</a></p>` : ''}`;
     d.querySelector('button').onclick = () => d.remove(); document.body.append(d); track('variants', { why: true }); }
   // the data view, then the request: the default follow-up, the creator's context, how many
-  async function pvData() { const el = PV.dataEl; if (!el) return; let data = null, failed = null;
+  async function pvData() { if (NEXT) return nxSgbData(); const el = PV.dataEl; if (!el) return; let data = null, failed = null;
     // the site's skills run by the extension (its sandbox, apart from this page; the usage data key stays in the extension): the audiences an
     // audiences skill sizes, an evidence skill's findings, kept as the page's; without the extension, or when it cannot, the server's data view
     const ev = BR ? await extOp('evidence', {}, (p) => { if (p?.text && PV.on) el.innerHTML = `<p class="muted">${esc(p.text)}</p>`; }) : null; if (forwardedOut || !PV.on) return;
@@ -1864,11 +1864,11 @@
       const last = new Map(); for (const e of entries) if (e.variant && !e.variant.replacedBy) last.set(e.variant.slug, e.variant);
       window.__slVariants = { path: pbase, set: folder, pages: [...last.values()].map((v) => ({ path: v.path, html: v.html })), setId: set.id }; // for tests
       PV.sets = (await api('variants', {}, 'GET').catch(() => null))?.sets || [...PV.sets.filter((x) => x.id !== set.id), set]; PV.measured = PV.sets.find((x) => x.id === set.id) || set; PV.card?.(); PV.planned = []; PV.checking = true; pvFrames(); xrAskBarScope();
-      say(set.output === 'changed-page' ? 'A changed page, a draft: drawn on the page, nothing written. <b>Save as a version</b> when you are happy with it: the page itself stays as it is.' : 'Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page', output });
+      say(NEXT ? nxBsDrafts(set.output === 'changed-page') : set.output === 'changed-page' ? 'A changed page, a draft: drawn on the page, nothing written. <b>Save as a version</b> when you are happy with it: the page itself stays as it is.' : 'Drafts: drawn on the page, nothing written to DA. <b>Save to DA</b> each when you are happy with it.'); track('variants', { made: set.variants.length, drafts: true, board: true, from: base ? 'variant' : 'page', output });
       // then Stardust looks at them as written, once, and fixes what is off (with the extension, which takes the pictures); then the gate
       let looked = await pvReview(set.id, pbase, folder, null, say).catch((e) => { console.warn('[stardust live] review', e); say(`The look at the variants stopped: ${esc(String(e?.message || e).slice(0, 160))}`); return ''; }) || '';
       const gated = await pvGate(set.id, say).catch((e) => { console.warn('[stardust live] gate', e); return ''; }); if (gated) looked = looked ? `${looked}; ${gated}` : gated;
-      const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
+      const k = set.variants.length; say(`${set.output === 'changed-page' ? '<b>A changed page made</b>: a draft, nothing written yet' : `<b>${k} variant${k === 1 ? '' : 's'} made</b>: draft${k === 1 ? '' : 's'}, nothing ${NEXT ? 'saved' : 'written to DA'} yet`}, in ${Math.round((Date.now() - t0) / 1000)} s${looked ? `; ${esc(looked)}` : ''}.`, 'done'); }
     finally { PV.running = false; PV.checking = false; PV.runFrom = null; PV.planned = []; PV.slots = null; PV.shownRun = set?.id || null; /* (the panel holds this run as it was told: selecting its drafts keeps it) */ pvFrames(); xrAskBarScope(); if (NEXT) nxRunEnded(); } }
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
@@ -2195,15 +2195,15 @@
   // is asked once more, and a no leaves the branch as it was)
   async function pvCode(setId, base, folder, made, say, saving = false) { const st = PV.sets.find((x) => x.id === setId);
     const pages = (st?.variants || []).map((v) => v.path); const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || [];
-    const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages }) : { server: true }; let w;
+    const ex = saving ? await extWrites({ kind: 'code', path: base, set: folder, blocks, looks, pages, ...(NEXT ? nxBsSays('code', { blocks, looks }) : {}) }) : { server: true }; let w;
     if (ex.grant) { w = await ex.op('writeCode', { path: base, set: folder, blocks, looks }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { path: base, set: folder, branch: w.branch, blocks, looks }); if (p.error) w.left = [...(w.left || []), p.error]; else { w.pr = p.pr; w.left = [...(w.left || []), ...(p.left || [])]; } } w.via = 'browser'; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return; }
-    else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) return heldNo(w) ? (saving ? undefined : say('Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('developers', ex.error, st) : `Not saved: ${esc(ex.error)}`); return; }
+    else w = await api('pages/code', { path: base, set: folder, pages, blocks, looks, ...(NEXT ? nxBsSays('code', { blocks, looks }) : {}) }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) return heldNo(w) ? (saving ? undefined : say(NEXT ? nxBsNot('held') : 'Fixed here. Their code on its branch is as it was: Save code writes it again.')) : say(NEXT ? nxBsNot(saving ? 'developers' : 'again', w.error, st) : saving ? `Not saved: ${esc(w.error)}` : `Fixed, but its code not written again: ${esc(w.error)}`); for (const l of w.left || []) say(esc(l));
     // the server told where the code is (its branch, its pull request, who wrote it; code: true, the memory's record of its code saved), so
     // the set's record stays whole
     if (w?.branch) { const r = await api('variants/written', { setId, urls: {}, code: true, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), via: w.via || 'server' }).catch(() => null); if (r?.sets) PV.sets = pvMine(r.sets); }
-    if (w?.branch) say(`${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
+    if (w?.branch) say(NEXT ? nxBsDone('code', { saving, blocks, looks, branch: w.branch, pr: w.pr }) : `${saving ? 'Their code saved' : 'Their code written again'} on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a>${saving ? '' : ' updated'}` : ''}.`); }
   // the review itself: the set's conversation looks (pictures and measures, or measures only) and fixes; the fixed pages are written again
   async function pvReviewRun(setId, base, folder, branch, say, { images, findings }) {
     let revised = null; await stream('variants/review', { setId, review: { images, findings: findings.slice(0, 20) } }, (ev) => { if (ev.type === 'tool') say(esc(ev.label)); else if (ev.type === 'result' && ev.entry.variant) say(`Fixed <b>${esc(ev.entry.variant.slug)}</b>: ${esc(ev.entry.variant.intent)}`); else if (ev.type === 'result' && !ev.entry.review && ev.entry.author === 'stardust' && !ev.entry.plans) say(esc(ev.entry.text)); else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') say(`The look stopped: ${esc(ev.message)}`); });
@@ -2361,20 +2361,20 @@
   // Pushed (core push.mjs, docs/REDESIGN.md): with GitHub access to the site, the draft to its design branch, with the approved examples and a
   // pull request: the extension's background writes it once the person says yes in its card (else the server's deployment, with the token the
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
-  async function dsPush(id) { const plan = await api('design/draft/push/plan', { id }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error };
+  async function dsPush(id, base) { const plan = await api('design/draft/push/plan', { id, ...(NEXT && Number.isInteger(base) ? { base } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error, ...(NEXT && Number.isInteger(plan.version) ? { version: plan.version } : {}) };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
-    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
+    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, ...(NEXT ? nxBsSays('design', { name: plan.name, version: plan.version, examples: plan.examples }) : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples }).catch((e) => ({ error: String(e?.message || e) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via }).catch((e) => ({ error: String(e?.message || e) }));
-    return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null }; }
+    return { branch: r.branch, pr: r.pr || null, left: r.left || [], examples: plan.examples.length, kept: k?.error || null, ...(NEXT ? { version: plan.version, paths: plan.examples.map((x) => x.path) } : {}) }; }
   const pushSaid = (x, r) => (r.error ? `Not pushed: ${r.error}` : `${x}: pushed to ${r.branch}${r.examples ? ` with ${r.examples === 1 ? 'its approved example' : `its ${r.examples} approved examples`}` : ''}${r.pr ? ', with a pull request for the site\'s code owner' : `. ${(r.left || [])[0] || 'No pull request was opened.'}`}.${r.kept ? ` (Not kept here: ${r.kept})` : ''} The prompt for the whole site is below.`);
   // pushed from the dialog or the board: the dialog steps aside for the extension's card (which must be in plain view to be confirmed), then
   // comes back with what was pushed and the draft's prompt open (after a no in the card: back as it was, when it was open)
   async function dsPushFrom(id, name, back = false) { if (NEXT) return nxSitePush(id, name); if (!id) return; if (XR.ds) { XR.ds.remove(); XR.ds = null; } toast('Getting the design system ready to push…', 60000);
     const r = await dsPush(id); if (forwardedOut) return; clearTimeout(toast.t); $('.toastwrap').innerHTML = ''; if (r.cancelled && !back) return;
     if (!r.cancelled) { DSD.say = pushSaid(name || 'The draft', r); if (!r.error) DSD.prompt = id; } dsOpen(); }
-  const sysPush = () => dsPushFrom(CV.system, RP.d?.name);
+  const sysPush = () => (NEXT ? nxSysSave(sysDraft()) : dsPushFrom(CV.system, RP.d?.name));
   function sysPrompt() { if (NEXT) { const r = nxSeam('sysPrompt'); if (r !== undefined) return r; } if (!CV.system) return; DSD.prompt = CV.system; if (XR.ds) { XR.ds.remove(); XR.ds = null; } dsOpen(); }
   async function dsDrafts(el, note = '') { if (!el) return; if (!note && DSD.say) { note = DSD.say; DSD.say = ''; } const r = await api('design/drafts', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut || !el.isConnected) return; const list = r.drafts || [];
     const when = (x) => { try { return new Date(x).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } }; const named = (id) => list.find((x) => x.id === id)?.name;
@@ -2434,16 +2434,16 @@
     return { url: p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser' }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     if (x.missing?.length) return { error: `This page uses ${x.missing.join(', ')}, made in another draft that is not there any more, and the site's code does not have ${x.missing.length === 1 ? 'it' : 'them'}: it cannot be saved as it is. Ask for the page again, or for ${x.missing.length === 1 ? 'that block' : 'those blocks'} again first. Nothing was written.` };
-    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [] }); let w;
+    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [], ...(NEXT ? nxBsSays('page', { path: x.path, title: x.title }, { blocks: x.blocks || [] }) : {}) }); let w;
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : ex;
-    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [] }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
+    else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [], ...(NEXT ? nxBsSays('page', { path: x.path, title: x.title }, { blocks: x.blocks || [] }) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const r = await api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server' }).catch(() => null);
     const t = S.threads.find((y) => y.id === threadId); const e = t && [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy); if (e && r?.written) { e.newPage.written = r.written; render(); }
     track('newpage', { saved: true, blocks: (x.blocks || []).length, images: (x.images || []).length, branch: !!w.branch, via: w.via || 'server' }); return w; }
   // in the new page's thread: its draft, opened or saved from there; once written, where
   const npHtml = (t, e) => { const np = e.newPage; if (!np?.html || np.replacedBy || CV.on) return '';
     return `${npChecksHtml(np.checks)}${np.written ? `<p class="npl">Written: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a></p>`
-      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">Save to DA</button></p>`}`; };
+      : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">${NEXT ? 'Save to the site' : 'Save to DA'}</button></p>`}`; };
   // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
   // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
   const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
@@ -2519,13 +2519,13 @@
       // a draft: nothing is written until the creator saves it from its node (its thread keeps it)
       window.__slNewPage = { path: np.path, threadId: th?.id || null, checks: np.checks || null }; // for tests
       if (np.checks?.lines?.length) say(npChecksHtml(np.checks, true), 'np-lists');
-      say(`<b>A new page made</b>: a draft of ${esc(np.path)}, nothing written to DA yet. Select its node to open it in a tab or save it.`, 'sum'); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true, board: true }); }
+      say(`<b>A new page made</b>: a draft of ${esc(np.path)}, nothing ${NEXT ? 'saved' : 'written to DA'} yet. Select its node to open it in a tab or save it.`, 'sum'); track('newpage', { blocks: np.blocks.length, images: np.images.length, draft: true, board: true }); }
     catch (e) { say(`It stopped: ${esc(String(e?.message || e).slice(0, 200))}`); }
     finally { pvTodoDrop(PV.np?.key); PV.npDone = th?.id || null; PV.np = null; PV.running = false; PV.checking = false; PV.planned = []; PV.shownRun = th ? `newpage:${th.id}` : null; pvFrames(); xrAskBarScope(); if (NEXT) nxRunEnded(); } }
   // its node's tools: saved through the extension's card (npSave), told in the run panel
-  async function npSaveNode(n) { if (NEXT) { const r = nxSeam('npSaveNode', n); if (r !== undefined) return r; } const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say('Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
-    if (w?.error) { say(`Not written: ${esc(w.error)}`); if (!NEXT) toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
-    say(`<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
+  async function npSaveNode(n) { if (NEXT) { const r = nxSeam('npSaveNode', n); if (r !== undefined) return r; } const say = PV.say || ((h) => toast(h.replace(/<[^>]+>/g, ''), 6000)); say(NEXT ? 'Saving to the site…' : 'Writing it…'); const w = await npSave(n.np.threadId); if (forwardedOut || w?.cancelled) return w;
+    if (w?.error) { say(NEXT ? nxBsNot('site', w.error, n) : `Not written: ${esc(w.error)}`); if (!NEXT) toast(`Not written: ${w.error}`, 8000); return w; } for (const l of w.left || []) say(esc(l)); npDrafts.delete(n.np.threadId);
+    say(NEXT ? nxBsDone('newpage', { path: n.np.path, url: w.url, branch: w.branch }) : `<b>Written and previewed</b>${w.branch ? `, its new blocks on ${esc(w.branch)}` : ''}: <a href="${esc(w.url)}" target="_blank" rel="noopener">open ${esc(n.np.path)}</a>`, 'sum'); bdRender(); bdTools(); return w; }
   // the run panel for a new page's node: what was asked, what was done, what was left out, where it stands
   function npRunOf(n) { if (NEXT) return; const run = CV.props; if (!CV.page || !run || PV.running || PV.checking || PV.shownRun === n.id) return; const log = run.querySelector('.sl-pv-log'), card = run.querySelector('.sl-pv-card'); run.querySelector('.sl-pg-empty')?.remove(); PV.shownRun = n.id; PV.card = null;
     const say = (h, cls = '') => { log.insertAdjacentHTML('beforeend', `<li${cls ? ` class="${cls}"` : ''}>${h}</li>`); run.scrollTop = run.scrollHeight; }; PV.say = say; log.innerHTML = '';
@@ -2618,7 +2618,7 @@
     // asked with no part pointed at (the Ask bar): where the tool is
     if (!o.thread) { nxTell(nxPage(a.text), { note: `${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.` }, 9000); return true; }
     try { await h.open(o.thread, { from: o.from || 'comment' }); } catch (e) { nxTell(o.thread, { failed: `${h.name}: ${String(e?.message || e).slice(0, 160)}`, again: () => toolAct(a, o) }, 6000); } return true; }
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}), ...(NEXT && where === 'page' && !selected ? nxPageSent() : {}) }).catch(() => null);
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}), ...(NEXT && where === 'page' && !selected ? nxPageSent() : {}), ...(NEXT ? { outsideQuotes: true } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { if (NEXT) return nxQuestion(q, pick, anchor); xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -2667,11 +2667,11 @@
   // the actions, read once the page's data and friction are in (the board reads them as it opens); what was ticked, reworded or moved stays
   async function pvActs() { if (NEXT) { const r = nxSeam('pvActs'); if (r !== undefined) return r; } const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host || forwardedOut) return;
     if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(30000)]); else if (PV.friction) await Promise.race([PV.friction, pause(8000)]); if (forwardedOut || !CV.page) return;
-    const r = await api('define/actions', {}).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; const was = new Map(AC.list.map((a) => [a.id, a]));
+    const r = await api('define/actions', { ...(NEXT ? { outsideQuotes: true } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return; const was = new Map(AC.list.map((a) => [a.id, a]));
     AC.error = r?.error || null; AC.read = true; AC.list = (r?.actions || []).map((a) => { const w = was.get(a.id); return { ...a, tick: !!w?.tick, text: w?.text ?? a.does, forced: w?.forced || null, edit: false }; });
     if (AC.sel && !AC.list.some((a) => a.id === AC.sel)) AC.sel = null; track('define', { open: true, n: AC.list.length }); if (AC.list.some((a) => a.tick)) await pvActsSplit(); else { AC.split = null; pvActsDraw(); } }
   async function pvActsSplit() { const ticked = AC.list.filter((a) => a.tick); if (!ticked.length) { AC.split = null; pvActsDraw(); return; }
-    const r = await api('define/split', { ticked: ticked.map((a) => ({ id: a.id, ...(a.forced ? { forced: a.forced } : {}) })) }).catch(() => null); if (forwardedOut) return; AC.split = r?.split || null; pvActsDraw(); }
+    const r = await api('define/split', { ticked: ticked.map((a) => ({ id: a.id, ...(a.forced ? { forced: a.forced } : {}) })), ...(NEXT ? { outsideQuotes: true } : {}) }).catch(() => null); if (forwardedOut) return; AC.split = r?.split || null; pvActsDraw(); }
   function pvActsDraw() { if (NEXT) { const r = nxSeam('pvActsDraw'); if (r !== undefined) return r; } const host = CV.nav?.querySelector('.sl-pg-acts'); if (!host) return; const list = host.querySelector('.list'); const ticked = AC.list.filter((a) => a.tick); const name = (id) => AC.list.find((x) => x.id === id)?.text || '';
     const row = (a) => { const side = acSide(a); const sp = a.tick ? AC.split?.sides?.[a.id] : null; const why = [a.because, ...a.findings.map((f) => f.says)].filter(Boolean);
       return `<div class="act${AC.sel === a.id ? ' sel' : ''}${a.chosen && !a.tick ? ' done' : ''}" data-id="${esc(a.id)}"><input type="checkbox" aria-label="Do this"${a.tick ? ' checked' : ''}>
@@ -2705,9 +2705,9 @@
   // the page itself, the variants in one run, a block fix on its own board. Their nodes are set on the board at once, each named by the
   // action's own words, and fill as the runs make them, one run after the other
   async function pvDoThese() { if (NEXT) { const r = nxSeam('pvDoThese'); if (r !== undefined) return r; } const ticked = AC.list.filter((a) => a.tick); if (!ticked.length || AC.busy || forwardedOut) return; if (PV.running) { if (NEXT) return nxRunWait('these'); toast('Something is being made: wait for it, or stop it.', 3500); return; }
-    AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
-    if (r?.error || !r?.runs?.length) { AC.busy = false; toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
-    track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') });
+    AC.busy = true; pvActsDraw(); const r = await api('define/do', { ticked: ticked.map((a) => ({ id: a.id, says: a.text.trim(), ...(a.forced ? { forced: a.forced } : {}) })), ...(NEXT ? { outsideQuotes: true } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (forwardedOut) return;
+    if (r?.error || !r?.runs?.length) { AC.busy = false; if (NEXT) nxSgbSaid(`Nothing was started: ${r?.error || 'no run came back'}`); else toast(`Nothing was started: ${r?.error || 'no run came back'}`, 5000); pvActsDraw(); return; }
+    track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') }); if (NEXT) nxEach('pvDoThese:started', r.runs);
     const href = (run) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask', 'sl-out', 'sl-n']) u.searchParams.delete(k); u.searchParams.set('sl-component', run.block); u.searchParams.set('sl-ask', run.text); return `${u.pathname}${u.search}`; };
     const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, tested against the page' }))
       : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
@@ -2770,7 +2770,7 @@
   // first line and its Show switches, or expanded (any number at once). Cards are persistent nodes, so typing, scrolling and transitions
   // survive re-renders. The marks layer (pinNodes) holds the highlight of the elements commented on.
   const pinNodes = new Map(); const cardNodes = new Map(); const nowMs = () => performance.now();
-  function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn()) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
+  function render() { if (NEXT) nxAskTick(); if (XR && (XR.card || XR.ghost) && !xrOn() && !(NEXT && nxFdAsked())) xrClear(); if (S.page) siteNudge(); if (CV.on) cvLooks(); const show = S.visible; { const n = S.threads.filter((t) => !t.draft && !isDock(t) && t.kind !== 'issue').length; $('.cmt').dataset.c = n && !S.comments ? String(n) : ''; } bar.classList.toggle('hidden', !show || !!S.barOff); { const sp = $('.spl'); sp.classList.toggle('on', !!S.split); sp.title = S.split ? 'Exit split view' : 'Split view: open a page beside this one'; } $('.views').classList.toggle('dirty', !!S.page && edited()); $('.sel').classList.toggle('on', S.select); $('.cmt').classList.toggle('on', S.comments); { const sv = $('.sv'), gm = S.svMode === 'gallery'; sv.classList.toggle('on', gm ? !!S.gal : !!S.save); const sig = S.svMode; if (sv.dataset.n !== sig) { sv.dataset.n = sig; sv.innerHTML = gm ? I.board : I.save; sv.title = gm ? 'Gallery: your references' : 'Save: pick parts of this page to keep, or drag them onto the page being redesigned'; } }
     paintDock(); const dk = dockId(); if (NEXT) { const r = nxSeam('render', dk); if (r !== undefined) return r; }
     if (!show || !(S.comments || S.select)) { if (S.edit) edClose(); pinsL.innerHTML = ''; pinNodes.clear(); cardsL.innerHTML = ''; for (const id of [...cardNodes.keys()]) if (id !== dk) cardNodes.delete(id); ui.classList.remove('focus'); return; }
     const seen = new Set(); const shown = new Set(); let due = 0; const order = [];
@@ -3175,7 +3175,7 @@
   /* ---------- actions ---------- */
   async function deleteThread(t) { if (!t.draft) { const r = await api('thread/delete', { threadId: t.id }); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not deleted' }, 4000); S.views = r.views || S.views; }
     for (const e of patchLastFirst(t.entries, (x) => x.proposal?.id)) if (e.proposal) removePatch(e.proposal.id); S.threads = S.threads.filter((x) => x !== t); S.site = S.site.filter((c) => c.threadId !== t.id); S.exp.delete(t.id); if (S.open === t.id) S.open = null; if (S.hoverT === t.id) S.hoverT = null; render(); }
-  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([api('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
+  async function saveDraft(t) { if (!t.draft) return true; const r = await Promise.race([(NEXT ? nxHandAsk : api)('threads', { selector: t.selector, selectors: t.selectors, offset: t.offset, label: t.label, ...(t.chosen ? { chosen: t.chosen } : {}) }).catch((e) => ({ error: String(e?.message || e) })), new Promise((ok) => setTimeout(() => ok({ error: 'Stardust did not answer in 20 seconds' }), 20000))]); if (forwardedOut) return false; if (!r.thread) { nxTell(t, { failed: r.error || 'Could not save the comment' }); return false; } const idx = S.threads.indexOf(t); const old = t.id; Object.assign(t, r.thread, { draft: false }); if (S.exp.delete(old)) S.exp.add(t.id); if (S.round.delete(old)) S.round.add(t.id); if (S.reach[old]) { S.reach[t.id] = S.reach[old]; delete S.reach[old]; } const n = cardNodes.get(old); if (n) { cardNodes.delete(old); cardNodes.set(t.id, n); } S.open = t.id; S.threads[idx] = t; return true; }
   // opts.replaces: changes of this thread that the answer's change takes over from (the reach switched): they go off the moment the new one
   // goes on, in the same frame, so the part never loses the change in between; with no change in the answer they stay
   async function reply(t, text, refs = [], opts = {}) {
@@ -3558,7 +3558,7 @@
   // rebased selector can keep the rule's own compounds, states included, under the block's or section's own class
   const suffixes = (sel) => { const out = []; let d = 0; for (let i = 0; i < sel.length; i++) { const ch = sel[i]; if (ch === '(' || ch === '[') d++; else if (ch === ')' || ch === ']') d--; else if (!d && /[\s>+~]/.test(ch) && !/[\s>+~]/.test(sel[i - 1] || '')) out.push(sel.slice(i).trim()); } return out; };
   const token = (name) => new RegExp(`\\.${name.replace(/[-]/g, '\\-')}(?![\\w-])`);
-  const edQ = (sel) => { try { return [...document.querySelectorAll(sel)].filter((e) => !ours(e)); } catch { return []; } };
+  const edQ = (sel) => { try { return [...(NEXT ? nxPlanDoc() : document).querySelectorAll(sel)].filter((e) => !ours(e)); } catch { return []; } };
   const imgRef = (v) => { const m = /\/img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp)\b/.exec(String(v || '')); return m ? { url: String(v), hash: m[1], ext: m[2] } : null; };
   // a section's own words (not those of sections nested in it): the API checks the document's sections against them before reordering
   const ownText = (sec) => { let out = ''; const w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n && out.length < 800; n = w.nextNode()) if (n.parentElement?.closest('.section') === sec) out += ` ${n.nodeValue}`; return out.replace(/\s+/g, ' ').trim().slice(0, 600); };
@@ -3585,13 +3585,13 @@
     // no marks: the shortest path to it from the section (classes, then places)
     return one(`${sectionSel(sec)} .${name}`) || one(`${sectionSel(sec)} ${relSel(sec, [b])}`); };
   // the blocks of a name in document order (EDS, a site's own library, or the designer's elements mapped to the copy's blocks): an image's block by its place
-  const blocksNamed = (name) => [...new Set([...(document.querySelector('main') || document.body).querySelectorAll('*')].filter((e) => !ours(e)).map(blockOf).filter(Boolean))].filter((b) => blockName(b) === name);
+  const blocksNamed = (name) => [...new Set([...((NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body).querySelectorAll('*')].filter((e) => !ours(e)).map(blockOf).filter(Boolean))].filter((b) => blockName(b) === name);
   function sitePlan(v) { MARKS.on = v.runId || !document.querySelector('main .section[data-sl-n]') ? null : new Map();
     // each patch with its reach (a block or style change goes to its layer as written): the version's own, else the proposal's or the site's
     const withReach = { ...v, patches: (v.patches || []).map((x) => (x.reach ? x : ((r) => (r ? { ...x, reach: r } : x))(reachById(x.id)))) };
     // a block made in Stardust and placed by this version comes with it: its CSS (its change) and its files (newBlocks, below)
     for (const x of [...withReach.patches]) for (const o of x.ops || []) { const m = o.op === 'block' ? cvMadeOf(o.block) : null; if (m && !withReach.patches.some((y) => y.id === m.id)) withReach.patches.push({ id: m.id, ops: m.ops, reach: { level: 'block', block: o.block } }); }
-    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = marks;
+    try { const plan = planOf(withReach); const used = JSON.stringify(plan.code); const marks = [...(MARKS.on?.values() || [])].filter((mk) => new RegExp(`\\.${mk.cls}(?![\\w-])`).test(used)); if (marks.length) plan.marks = NEXT ? marks.filter((mk, i) => marks.findIndex((y) => y.cls === mk.cls) === i) : marks;
       // the new looks the version's changes make (a block's variant of one class, made in Stardust): the save declares them with the block's code
       const looks = new Map(); for (const x of withReach.patches) { const r = x.reach; if (r?.level === 'variant' && r.look?.class && plan.code[r.block] && !looks.has(`${r.block}.${r.look.class}`)) looks.set(`${r.block}.${r.look.class}`, { block: r.block, class: r.look.class, note: r.look.note || '', from: r.look.from || [] }); }
       if (looks.size) plan.looks = [...looks.values()];
@@ -3599,7 +3599,7 @@
       // CSS is the change's, in plan.code under their name)
       const made = new Map(); for (const x of withReach.patches) { const b = proposals().find((p) => p.id === x.id)?.block || S.site.find((c) => c.proposalId === x.id)?.block;
         if (b?.name && !made.has(b.name)) made.set(b.name, { name: b.name, title: b.title || '', note: b.note || '', js: b.js || '', contract: b.contract || null, md: b.md || '' }); }
-      if (made.size) plan.newBlocks = [...made.values()]; return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
+      if (made.size) plan.newBlocks = [...made.values()]; if (NEXT) nxPlanMade(plan, withReach.patches); return plan; } finally { for (const [el, mk] of MARKS.on || []) el.classList.remove(mk.cls); MARKS.on = null; } }
   function planOf(v) { const plan = { code: {}, images: [], left: [] }; let reorder = false; const add = (name, part) => { const k = name || '_global'; plan.code[k] = plan.code[k] || { css: [], ops: [] }; return plan.code[k]; }; const pics = new Set();
     // one selector of a CSS rule: where its elements live decides the layer and the rebased selector; the rebased selector must pick on the
     // page what the rule picked (a rule for one hero must not reach every section with a background), else the block's or section's own
@@ -3641,8 +3641,11 @@
     // bento columns were saved as CSS only). The change is taken off, its ops go back on one at a time as each is planned, then the whole
     // change is put back; all inside one task, so nothing paints in between.
     const DOM_OP = /^(insert|move|wrap|attr|content|click)$/;
-    for (const p of v.patches || []) { const pReach = p.reach && /^(block|variant|style)$/.test(p.reach.level) ? p.reach : null; reach = pReach;
-      const steps = !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps) { patchBusy = true; removePatch(p.id, true); }
+    /* with the switch on (NEXT) the plan is read from a copy of the page, as each change found it, in the order they came on (next: a save's plan) */
+    const nxp = NEXT ? nxPlanStart(v.patches || [], DOM_OP, plan) : null;
+    try { /* NEXT: made or not, the plan lets its copy of the page go (nxPlanEnd, below) */
+    for (const p of (NEXT ? nxp.list : v.patches || [])) { const pReach = p.reach && /^(block|variant|style)$/.test(p.reach.level) ? p.reach : null; reach = pReach;
+      const steps = NEXT ? false : !!P[p.id] && (p.ops || []).some((o) => /^(move|wrap|insert)$/.test(o.op)) && (p.ops || []).filter((o) => DOM_OP.test(o.op)).length > 1; const temps = []; if (steps) { patchBusy = true; removePatch(p.id, true); }
       for (const o of p.ops || []) { reach = MARKED.test(`${o.target || ''} ${o.parent || ''}`) ? null : pReach; try {
       if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); walk(sh.cssRules, null); keep(); } catch { plan.left.push('a style Stardust wrote: unreadable'); } continue; }
       // a behaviour goes with the block it names (the earliest in its text; the reach's block at block level), else with the page
@@ -3650,37 +3653,40 @@
         const named = blockNames().map((n) => [n, js.search(new RegExp(`\\.${n.replace(/-/g, '\\-')}(?!\\w)`))]).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1]);
         add(reach?.level === 'block' || reach?.level === 'variant' ? reach.block : named[0]?.[0] || null).ops.push({ op: 'script', js }); continue; }
       // a block placed on the page: the document gets it, in a section of its own by the section it was placed by (numbered as before the changes)
-      if (o.op === 'block') { const at = edQ(o.target)[0]; const sec = at && [...document.querySelectorAll('main .section[data-sl-n]')].find((x) => x.contains(at)); if (!sec) { plan.left.push(`the ${o.block || 'new'} block placed on the page: the section it was placed by is not one of the document's`); continue; }
+      if (o.op === 'block') { const at = edQ(o.target)[0]; const sec = at && [...(NEXT ? nxPlanDoc() : document).querySelectorAll('main .section[data-sl-n]')].find((x) => x.contains(at)); if (!sec) { plan.left.push(`the ${o.block || 'new'} block placed on the page: the section it was placed by is not one of the document's`); continue; }
         (plan.placed ||= []).push({ section: +sec.dataset.slN, position: o.position === 'beforebegin' ? 'before' : 'after', block: o.block, html: o.html }); continue; }
       if (reach?.level === 'style') { plan.left.push(`a ${o.op}: a style for every page is CSS only`); continue; }
       if ((reach?.level === 'block' || reach?.level === 'variant') && o.op === 'content') { plan.left.push('a text change: words belong to each page, not the block'); continue; }
       if (o.op === 'attr') { const set = o.set || {}; const keys = Object.keys(set).filter((k) => k !== 'data-slp'); const ref = imgRef(set.src) || imgRef(set.srcset);
-        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) continue; const pic = img.closest('picture') || img; if (pics.has(pic)) continue; pics.add(pic); const b = blockOf(pic), root = b || document.querySelector('main') || document.body;
+        if (ref) { const el = edQ(o.target)[0]; const img = el?.localName === 'img' ? el : null; if (!img) { if (NEXT && el?.localName !== 'source') plan.left.push('a picture set on a part that is no picture on the page'); continue; } const pic = img.closest('picture') || img; if (pics.has(pic)) { if (NEXT) nxPlanPic(nxp, pic, ref); continue; } pics.add(pic); if (NEXT) nxp.pics.set(pic, plan.images.length); const b = blockOf(pic), root = b || (NEXT ? nxPlanDoc() : document).querySelector('main') || (NEXT ? nxPlanDoc() : document).body;
           // the picture it was: EDS names it media_<hash> in the delivered page (the API finds its place in the document there); a section
           // background a site's own library draws is the section-metadata's background, by its path
           const was = P[p.id]?.attrs?.find((a) => a.el === img)?.snap?.src || img.getAttribute('src'); const media = /media_[0-9a-f]{20,}\.[a-z0-9]+/i.exec(was || '')?.[0] || null;
           const bg = img.closest('.section-background') ? (() => { try { return new URL(was, location.href).pathname; } catch { return null; } })() : null;
           const all = [...root.querySelectorAll('picture, img')].filter((x) => (x.localName === 'picture' || !x.closest('picture')) && (b || !blockOf(x))); plan.images.push({ block: b ? blockName(b) : null, blockIndex: b ? blocksNamed(blockName(b)).indexOf(b) : 0, index: all.indexOf(pic), media, ...(bg ? { bg } : {}), alt: img.alt || '', ...ref }); continue; }
-        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) continue; }
-      const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null;
+        if (!keys.length && !(o.remove || []).length) continue; if (keys.every((k) => k === 'style') && !(o.remove || []).length) { if (NEXT) plan.left.push('a attr that sets only an inline style: a save writes rules'); continue; } }
+      const sels = [o.target, o.op === 'insert' || o.op === 'move' ? o.parent : null].filter(Boolean); let sets = sels.map(edQ); let was = null; if (NEXT) sets = nxPlanSets(nxp, o, sets);
       // whole sections moved among main's sections: the document's sections in the new order (sections nested in them go along)
-      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; continue; }
-      if (o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
+      if (o.op === 'move' && sets[0].length && sets[0].every(isSection) && sets[1].length && (['beforebegin', 'afterend'].includes(o.position) ? isSection(sets[1][0]) : sets[1][0].localName === 'main')) { reorder = true; if (NEXT) nxPlanMoved(nxp, p); continue; }
+      if (!NEXT && o.op === 'attr' && !sets[0].length) { was = recorded(p.id, o); sets[0] = was.map((a) => a.el); } if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing on the page matches`); continue; }
       let roots = [...new Set(sets.flat().map(blockOf))];
       // a change for every block of the name: every element must be in a block of that name; the op is written against the first block and replays on each
       if (reach?.level === 'block' || reach?.level === 'variant') { if (!roots.length || roots.some((x) => !x || blockName(x) !== reach.block)) { plan.left.push(`a ${o.op} reached outside the ${reach.block} block`); continue; } const b0 = roots[0]; sets = sets.map((els) => els.filter((x) => blockOf(x) === b0)); roots = [b0]; if (sets.some((x) => !x.length)) { plan.left.push(`a ${o.op}: nothing in one ${reach.block} block matches`); continue; } }
       if (roots.length !== 1 || !roots[0]) { plan.left.push(`a ${o.op} outside a block`); continue; } const b = roots[0], rel = (els) => splitSel(relSel(b, els)).map((x) => `:scope ${x}`).join(', '); /* every selector of a list starts at the block */
+      if (NEXT && sets.some((els) => els.includes(b))) { plan.left.push(`a ${o.op} on the ${blockName(b)} block itself, not on a part inside it: the block's code cannot reach it`); continue; }
       const op = { ...o }; delete op.target; delete op.parent; if (o.op === 'attr') { op.set = Object.fromEntries(Object.entries(o.set || {}).filter(([k]) => k !== 'data-slp')); if (!Object.keys(op.set).length) delete op.set; }
       if (was) { const nowv = was.map((a) => Object.fromEntries(Object.keys(a.snap).map((k) => [k, a.el.getAttribute(k)]))); was.forEach((a) => Object.entries(a.snap).forEach(([k, val]) => (val == null ? a.el.removeAttribute(k) : a.el.setAttribute(k, val)))); op.target = rel(sets[0]); was.forEach((a, i) => Object.entries(nowv[i]).forEach(([k, val]) => (val == null ? a.el.removeAttribute(k) : a.el.setAttribute(k, val)))); }
       else op.target = rel(sets[0]); if (sels[1]) op.parent = rel(sets[1]);
       // a change made on one of several blocks of the name replays on that one only: its variant classes or its mark (its place in the
       // document without marks)
-      const name = blockName(b); if (b.matches(`.${name}`) && !reach) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
-      } finally { if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
+      const name = blockName(b); if (b.matches(`.${name}`) && !reach && !(NEXT && nxPlanLater(nxp, op, b, name))) { const all = edQ(`main .${name}`); if (all.length > 1 && all.includes(b)) { const only = soleSel(b, `.${name}`) || ((mk) => mk && `.${name}.${mk}`)(markOf(b)); if (only) op.only = only; else op.nth = all.indexOf(b); } } add(name).ops.push(op);
+      } finally { if (NEXT) nxPlanDid(nxp, o); if (steps && DOM_OP.test(o.op)) { const tid = `plan_${p.id}_${temps.length}`; applyPatch({ id: tid, ops: [o] }, true); temps.push(tid); } } }
       if (steps) { for (const tid of temps.reverse()) removePatch(tid); applyPatch({ id: p.id, ops: p.ops }, true); patchBusy = false; patchLost(); } }
+    } finally { if (NEXT) nxPlanEnd(nxp); }
     // on a redesign the run's units are the document's order already
     if (reorder && !v.runId) { const secs = [...document.querySelectorAll('main .section')]; if (secs.every((x) => x.hasAttribute('data-sl-n'))) plan.sections = secs.map((x) => ({ n: +x.dataset.slN, text: ownText(x) }));
       else plan.left.push('the new order of sections: a section on the page was not there before the changes'); }
+    if (NEXT) nxPlanTail(nxp); /* NEXT: a line added after the changes has its item, the placed blocks are in the screen's order (next: a save's plan) */
     return plan; }
   // the plan for some ops on their own, for tests: applied for a moment, planned, taken off
   window.__slSitePlan = (v) => sitePlan(v); window.__slShown = () => proposals().filter((p) => shownOf(p) && P[p.id]).map((p) => ({ id: p.id, ops: p.ops, reach: p.reach })); // for tests
@@ -4303,7 +4309,7 @@
   function tnKeep(t, eid, leaving) { const T = tnOf(t); const run = async () => { if (leaving ? t.draft : !(await saveDraft(t))) return; if (forwardedOut) return; const e = t.entries.find((x) => x.id === eid); if (!e?.tuners?.length) return; const pr = tnProposal(t, e); const lines = tnLines(e); e.tuned = lines; const rev = T.dirty.get(eid);
     const r = await api('proposal/tune', { threadId: t.id, entryId: e.id, proposalId: pr?.id, ops: pr?.ops, tuners: e.tuners, tuned: lines, reach: pr?.reach || null, ...(NEXT ? { learn: true } : {}) }, 'POST', {}, leaving ? { keepalive: true } : {}); if (forwardedOut) return; if (r.error) return nxTell(t, { note: r.error, lead: 'Not kept', under: 'sliders' }, 4000); if (T.dirty.get(eid) === rev) T.dirty.delete(eid);
     if (r.entry) { e.updatedAt = r.entry.updatedAt; if (pr && r.entry.proposal?.id === pr.id) pr.note = r.entry.proposal.note; } };
-    if (leaving) return run(); T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
+    if (leaving) return run(); if (NEXT) return nxHandTurn(run); /* (NEXT: one at a time for the whole page) */ T.chain = T.chain.then(run, run).catch(() => {}); return T.chain; } /* one save at a time per thread, in the order the gestures ended */
   // tuners arrived with an answer (or a later request for more): their values filled from the page (a tuner whose selector matches nothing is dropped),
   // the start values kept with them
   function tnOffered(t, ev) { tnAdopt(t, ev.thread); const e = t.entries.find((x) => x.id === ev.entry.id); if (!e) return; if (!e.tuners?.length) { render(); return; }
@@ -4369,12 +4375,12 @@
      picture to replace it. Both become tuners of the open comment's latest set ("Words", "Image": a content op, attr ops), applied live, one
      undo step, kept with the set; with no comment open, a comment is made on the part first. */
   // the open comment takes the edit when the part is inside its part; else the edit is a new selection, a new comment
-  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); return (async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; })(); }
+  function tnThreadFor(el) { const t = S.threads.find((x) => x.id === S.open); const tgt = t ? targetOf(t) : null; const inside = !!tgt && (tgt === el || tgt.contains(el)); if (inside && !t.draft) return Promise.resolve(t); const make = async () => { let nt = inside ? t : null; if (!nt) { await newThread(el, { x: 0.5, y: 0.5 }); nt = S.threads[S.threads.length - 1]; } /* the comment the click just made (a draft on this part) takes the edit */ if (!(await saveDraft(nt))) return null; const r = await api('thread/add', { threadId: nt.id, entries: [{ author: 'stardust', text: 'Edited on the page.', ...(NEXT ? { kind: 'hand' } : {}) }] }); if (r.thread) Object.assign(nt, r.thread); S.open = nt.id; S.exp.add(nt.id); render(); return nt; }; return NEXT ? nxHandTurn(make) : make(); }
   // the set that takes a words or image tuner: the latest set of the thread, or the thread's last Stardust entry made into one
   function tnSetFor(t) { let e = tnEntry(t); if (!e) { e = [...t.entries].reverse().find((x) => x.author === 'stardust'); if (!e) return null; e.tuners = []; } return e; }
   async function tnWordsTuner(el, kind, value, from, label) { const t = await tnThreadFor(el); if (forwardedOut || !t) return; const e = NEXT ? await nxHandSetFor(t, el, kind) : tnSetFor(t); if (forwardedOut) return; if (!e) return NEXT ? nxHandSay('part', el, 'No comment can take this edit here.') : toast('No comment can take this edit here.', 3000); const sel = selectorFor(el); let tn = e.tuners.find((x) => x.kind === kind && x.selector === sel);
     if (!tn) { tn = { label, selector: sel, property: kind === 'text' ? 'words' : 'image', kind, unit: '', min: 0, max: 0, step: 0, why: 'edited on the page', value: from, from }; e.tuners.push(tn); }
-    tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
+    if (NEXT) nxHandPut(el); tnScrubOn(t, kind === 'text' ? 'words' : 'drop'); tnSet(t, e, tn, value); tnScrubOff(t); render(); }
   const tnLeafOk = (el) => !!el && el.nodeType === 1 && !ours(el) && [...el.childNodes].some((c) => c.nodeType === 3 && c.nodeValue.trim()) && !el.querySelector('img, picture, video, svg, canvas, iframe, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, table, section, article, figure');
   const tnTextLeaf = (n) => (tnLeafOk(n) ? n : (() => { const el = n?.closest?.(ED_TEXT); return tnLeafOk(el) ? el : null; })()); /* the element under the pointer when it holds words itself (a div title counts), else its nearest text element; never a container of blocks or pictures */
   // the first click of this double-click made a comment on the text; when the comment that was open has that text inside its part, the words
@@ -4386,7 +4392,7 @@
     const onKey = (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); tnTextCommit(true); } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tnTextCommit(); } }; const t0 = Date.now(); const onBlur = () => { setTimeout(() => { if (TNW?.el !== el) return; if (Date.now() - t0 < 1000 && document.activeElement && ours(document.activeElement)) { el.focus(); return; } if (document.activeElement !== el) tnTextCommit(); }, 0); }; /* a card redrawn as the edit starts takes the focus for a moment: the edit keeps it */ const onPaste = (e) => { e.preventDefault(); const tx = e.clipboardData?.getData('text/plain') || ''; if (tx) document.execCommand('insertText', false, tx.replace(/\s*\n\s*/g, ' ')); }; el.addEventListener('keydown', onKey); el.addEventListener('blur', onBlur); el.addEventListener('paste', onPaste); TNW.off = () => { el.removeEventListener('keydown', onKey); el.removeEventListener('blur', onBlur); el.removeEventListener('paste', onPaste); }; }
   function tnTextCommit(cancel) { const w = TNW; if (!w) return; TNW = null; w.off(); const { el, before } = w; el.removeAttribute('contenteditable'); el.removeAttribute('spellcheck'); el.classList.remove('sl-words'); if (w.bare && !el.getAttribute('class')) el.removeAttribute('class'); const after = el.innerHTML; el.innerHTML = before; if (cancel || after === before) return;
     // the words the page had before any edit of this set are the start value: a patch's content op is already on the element when it shows
-    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
+    const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'text' && x.selector === selectorFor(el)); if (NEXT) nxHandWords(el, before, after, have ? have.from : before); else tnWordsTuner(el, 'text', after, have ? have.from : before, 'Words'); }
   async function tnImageDrop(file, target) { const pic = dzPicOf(target); const img = pic ? (pic.localName === 'img' ? pic : pic.querySelector('img')) : null; if (NEXT && nxHandOff(true)) return; if (!/^image\//.test(file.type)) return NEXT ? nxHandSay('drop', target, 'Only an image can be dropped on the page.') : toast('Only an image can be dropped on the page.', 3000); if (!img) return NEXT ? nxHandSay('drop', target, 'Drop the image on a picture.') : toast('Drop the image on a picture.', 3000); if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return NEXT ? nxHandSay('drop', img, 'Use a PNG, JPEG, GIF or WebP image.') : toast('Use a PNG, JPEG, GIF or WebP image.', 4000); if (file.size > 15e6) return NEXT ? nxHandSay('drop', img, 'That image is over 15 MB: use a smaller one.') : toast('That image is over 15 MB: use a smaller one.', 4000);
     if (NEXT) nxHandSay('placing', img, 'Placing the picture…'); else toast('Placing the image…', 20000); const bytes = new Uint8Array(await file.arrayBuffer()); if (forwardedOut) return; const hash = await hashOf(bytes); if (forwardedOut) return; const up = await api('image', { hash, data: b64of(bytes) }); if (forwardedOut || !up.url) return NEXT ? nxHandSay('failed', img, up.error || 'The picture did not upload.') : toast(up.error || 'The image did not upload.', 4000);
     const t = S.threads.find((x) => x.id === S.open); const have = t && tnEntry(t)?.tuners.find((x) => x.kind === 'image' && x.selector === selectorFor(img)); await tnWordsTuner(img, 'image', up.url, have ? have.from : img.currentSrc || img.src, 'Image'); if (NEXT) nxHandSay('placed', img, ''); else if (!forwardedOut) toast('The image is on the page.', 2500); }
@@ -6154,14 +6160,14 @@ ${FD_CSS}
     return api('design/draft/migrate', { id: sysProject(), path, ...(html ? { html } : {}) }).catch((e) => ({ error: String(e?.message || e) })); }
   async function migHere() { const path = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; track('redesign', { migrate: 'page' }); toast(`Stardust is migrating this page to the redesign…`, 120000);
     const r = await migRun(path); if (forwardedOut) return; if (r?.error) { toast(`Not migrated: ${r.error}`, 6000); return; } location.href = migHref(path); }
-  async function sysMigrate(path) { if (!sysDraft()) return; track('redesign', { migrate: true }); toast(`Stardust is migrating ${cvPageName(path)} to the draft…`, 120000); const r = await migRun(path); if (forwardedOut) return;
+  async function sysMigrate(path) { if (NEXT) return nxMigrate(path); if (!sysDraft()) return; track('redesign', { migrate: true }); toast(`Stardust is migrating ${cvPageName(path)} to the draft…`, 120000); const r = await migRun(path); if (forwardedOut) return;
     if (r?.error) { toast(`Not migrated: ${r.error}`, 6000); return; } const i = RP.pages.findIndex((x) => x.path === r.page.path); if (i >= 0) { RP.pages[i] = r.page; RP.docs.delete(r.page.path); const el = RP.els.get(`mpage:${r.page.path.toLowerCase()}`); el?.remove(); RP.els.delete(`mpage:${r.page.path.toLowerCase()}`); } else RP.pages.push(r.page);
     RP.docs.set(r.page.path, r.page); bdRender(); toast(`${cvPageName(path)} migrated: a draft drawn with the draft system${r.page.checks.length ? `; ${r.page.checks.length} to look at` : ''}. The site is untouched.`, 6000); }
   // a migrated page in a tab of its own (?sl-mig=<draft>:<path>): this page drawn as migrated, with the draft's CSS
   const migHref = (path) => { const u = new URL(path, location.origin); u.searchParams.set('sl-mig', `${sysDraft() || sysProject()}:${path}`); return u.href; };
   function migOpen(path) { const h = migHref(path); if (BR) extReq({ openVariant: h }).then((r) => { if (r?.error) window.open(h, '_blank', 'noopener'); }); else window.open(h, '_blank', 'noopener'); }
   async function migShow(id, path) { const [p, dr] = await Promise.all([api('design/draft/page', { id, path }).catch(() => null), api('design/draft', { id }).catch(() => null)]); if (forwardedOut) return;
-    if (!p?.page?.html || !dr?.cssText) { toast('That migrated page is not there any more.', 4000); return; } RP.css = dr.cssText; await pvReady(document); await pvDrawDoc(document, p.page.html); sysCssIn(document);
+    if (!p?.page?.html || !dr?.cssText) { NEXT ? nxGone('migrated') : toast('That migrated page is not there any more.', 4000); return; } RP.css = dr.cssText; await pvReady(document); await pvDrawDoc(document, p.page.html); sysCssIn(document);
     NEXT ? nxAt('migrated', { path, name: dr.draft.name, approved: p.page.status === 'approved' }) : toast(`${path}, migrated to “${dr.draft.name}”: a draft drawn with the draft system${p.page.status === 'approved' ? ', approved' : ''}. The site is untouched.`, 6000); }
   function sysTake(r) { RP.d = r.draft; RP.files = r.files || {}; RP.css = r.cssText || ''; fdLoad(); if (NEXT) nxEach('sysTake', r); }
   function sysModel() { if (NEXT) { const r = nxSeam('sysModel'); if (r !== undefined) return r; } if (NEXT) return nxSiteModel(); const rid = `system:${CV.system}`; if (!RP.d) return [{ id: rid, kind: 'system', sys: true, name: 'A redesign', parent: null, state: 'system' }];
@@ -6257,7 +6263,7 @@ ${FD_CSS}
   function sysCssIn(doc, still = false, css = NEXT ? nxDesignCss(doc) : RP.css) { if (!doc?.head) return; let st = doc.getElementById('sl-draft-css'); if (!st) { st = doc.createElement('style'); st.id = 'sl-draft-css'; doc.head.append(st); }
     st.textContent = css.replace(/(^|\n):root \{/g, '$1html:root {'); if (still) return; if (!doc._slKeep) { doc._slKeep = new MutationObserver(() => { const s = doc.getElementById('sl-draft-css'); if (s && s !== doc.head.lastElementChild) doc.head.append(s); }); doc._slKeep.observe(doc.head, { childList: true }); } }
   async function sysFrame(el, n, fr) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc) return; sysCssIn(doc); const gen = RP.gen || 0; const gone = () => (RP.gen || 0) !== gen;
-    if (n.kind === 'mpage') { const d = RP.docs.get(n.mig.path) || (await api('design/draft/page', { id: CV.system, path: n.mig.path }).catch(() => null))?.page; if (gone()) return; if (d?.html) { RP.docs.set(n.mig.path, d); await pvReady(doc); await pvDrawDoc(doc, d.html); sysCssIn(doc); } }
+    if (n.kind === 'mpage') { const d = RP.docs.get(n.mig.path) || (await api('design/draft/page', { id: CV.system, path: n.mig.path }).catch(() => null))?.page; if (gone()) return; if (d?.html) { RP.docs.set(n.mig.path, d); await pvReady(doc); if (NEXT && !doc.defaultView) return; await pvDrawDoc(doc, d.html); sysCssIn(doc); } }
     if (n.kind === 'sblock') { let b = null; for (let i = 0; i < 40 && !b && !gone(); i += 1) { b = doc.querySelector(`main .${CSS.escape(n.block)}[data-block-status="loaded"], main .${CSS.escape(n.block)}.block`); if (!b) await pause(250); } if (gone()) return; if (!b) { el.classList.add('failed'); RP.cov.set(`|${n.block}`, { type: null, block: n.block, w: 0, h: 0, decorated: false, pictured: false, findings: [`the ${n.block} block is not drawn on its page`] }); covPost(); fr.dataset.ready = '1'; return; }
       const iso = doc.createElement('style'); iso.id = 'sl-sys-iso'; iso.textContent = 'header,footer,.sl-sys-off{display:none!important} main{padding:0!important;margin:0!important} body{min-height:0!important}'; doc.head.append(iso);
       const sec = b.closest('main > *'); for (const x of doc.querySelectorAll('main > *')) if (x !== sec) x.classList.add('sl-sys-off'); const keep = b.closest('main > * > *'); if (sec) for (const x of sec.children) if (x !== keep) x.classList.add('sl-sys-off');
@@ -6349,20 +6355,20 @@ ${FD_CSS}
   const bdBoardOf = (name) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask']) u.searchParams.delete(k); u.searchParams.set('sl-component', name); return `${u.pathname}${u.search}`; };
   // a direction saved: the block's own code rewritten, on a branch of its own with its pull request (choosing it, merging, replaces the
   // block's code); written by the extension after its card, as a block's other code is
-  async function cvSaveDirection(name) { const mm = cvMadeOf(name); const of = mm?.block?.direction?.of; if (!of) return; const m = { ...mm, block: { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' } }; /* (a made block's rules are its change's own) */ if (!BR) { toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
-    const ex = await extWrites({ kind: 'block', block: of, direction: m.block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a direction to the site needs the Stardust extension, signed in.', 6000); return; }
-    const w = await ex.op('writeCode', { block: of, blocks: [m.block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return; }
+  async function cvSaveDirection(name) { const mm = cvMadeOf(name); const of = mm?.block?.direction?.of; if (!of) return; const m = { ...mm, block: { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' } }; /* (a made block's rules are its change's own) */ if (!BR) { NEXT ? nxBsNote('Saving for the developers needs the Stardust extension.') : toast('Saving a direction to the site needs the Stardust extension.', 6000); return; }
+    const ex = await extWrites({ kind: 'block', block: of, direction: m.block, looks: [], revisions: [], ...(NEXT ? nxBsSays('block', { block: of, direction: m.block }) : {}) }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') NEXT ? nxBsFail(ex.error, name) : toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) NEXT ? nxBsSignin() : toast('Saving a direction to the site needs the Stardust extension, signed in.', 6000); return; }
+    const w = await ex.op('writeCode', { block: of, blocks: [m.block], looks: [], revisions: [] }); if (w.error) { NEXT ? nxBsFail(w.error, name) : toast(`Not saved: ${w.error}`, 7000); return; }
     const pr = w.branch ? await ex.op('openPullRequest', { block: of, branch: w.branch, blocks: [m.block], looks: [], revisions: [] }) : null;
     await api('block/written', { block: of, branch: w.branch, ...(pr?.pr ? { pr: pr.pr } : {}), looks: [], revisions: [], via: 'extension' }).catch(() => null);
-    toast(`The ${cvWords(m.block.direction.slug || name)} direction is saved on ${w.branch}${pr?.pr ? ', with its pull request' : ''}: choosing it replaces the ${cvWords(of)} block's code.`, 9000); track('block', { saved: true, direction: true }); return w; }
+    NEXT ? nxBsDone('direction', { name: m.block.direction.slug || name, made: name, of, branch: w.branch, pr: pr?.pr }) : toast(`The ${cvWords(m.block.direction.slug || name)} direction is saved on ${w.branch}${pr?.pr ? ', with its pull request' : ''}: choosing it replaces the ${cvWords(of)} block's code.`, 9000); track('block', { saved: true, direction: true }); return w; }
   // a block spun off, saved from its node: a new block's folder on a branch of its own with its pull request (no page uses it until an
   // author places it); a direction: cvSaveDirection
-  async function cvSaveMade(name) { const mm = cvMadeOf(name); if (!mm) return null; if (mm.block.direction) return cvSaveDirection(name); if (!BR) { toast('Saving a block to the site needs the Stardust extension.', 6000); return null; }
+  async function cvSaveMade(name) { const mm = cvMadeOf(name); if (!mm) return null; if (mm.block.direction) return cvSaveDirection(name); if (!BR) { NEXT ? nxBsNote('Saving for the developers needs the Stardust extension.') : toast('Saving a block to the site needs the Stardust extension.', 6000); return null; }
     const block = { ...mm.block, css: (mm.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n') || mm.block.css || '' };
-    const ex = await extWrites({ kind: 'block', block: name, spun: block, looks: [], revisions: [] }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) toast('Saving a block to the site needs the Stardust extension, signed in.', 6000); return null; }
-    const w = await ex.op('writeCode', { block: name, blocks: [block], looks: [], revisions: [] }); if (w.error) { toast(`Not saved: ${w.error}`, 7000); return w; }
+    const ex = await extWrites({ kind: 'block', block: name, spun: block, looks: [], revisions: [], ...(NEXT ? nxBsSays('block', { block: name, spun: block }) : {}) }); if (!ex.grant) { if (ex.error && ex.code !== 'not_confirmed') NEXT ? nxBsFail(ex.error, name) : toast(`Not saved: ${ex.error}`, 7000); else if (ex.server) NEXT ? nxBsSignin() : toast('Saving a block to the site needs the Stardust extension, signed in.', 6000); return null; }
+    const w = await ex.op('writeCode', { block: name, blocks: [block], looks: [], revisions: [] }); if (w.error) { NEXT ? nxBsFail(w.error, name) : toast(`Not saved: ${w.error}`, 7000); return w; }
     const pr = w.branch ? await ex.op('openPullRequest', { block: name, branch: w.branch, blocks: [block], looks: [], revisions: [] }) : null;
-    toast(`${cvWords(name)} is saved as a new block on ${w.branch}${pr?.pr ? ', with its pull request' : ''}.`, 9000); track('block', { saved: true, spun: true }); return w; }
+    NEXT ? nxBsDone('spun', { name, made: name, branch: w.branch, pr: pr?.pr }) : toast(`${cvWords(name)} is saved as a new block on ${w.branch}${pr?.pr ? ', with its pull request' : ''}.`, 9000); track('block', { saved: true, spun: true }); return w; }
   window.__slSaveDirection = (name) => cvSaveMade(name); /* (for tests) */
   // a node with no frame: a skeleton (being made), the empty new block
   function bdSkel(n) { let el = BD.skels.get(n.id); if (!el) { el = document.createElement('div'); el.className = 'sl-bd-node'; el.dataset.slChrome = ''; el.innerHTML = '<div class="sl-bd-lbl"></div><div class="sl-bd-card"></div><span class="sl-bd-port in"></span><span class="sl-bd-port out"></span>'; BD.skels.set(n.id, el); }
@@ -6447,7 +6453,7 @@ ${FD_CSS}
   const bdW = (id) => bdEl(id)?.offsetWidth || BD_W, bdH = (id) => bdEl(id)?.offsetHeight || 140;
   // (an open comment card on the right of the board, as a thread's card is docked there, is room taken too: Fit leaves every node clear of it)
   const bdRoom = () => { const sb = CV.stage.getBoundingClientRect(); const l = CV.nav && !CV.nav.classList.contains('shut') ? CV.nav.offsetWidth + 12 : 0; let r = CV.props && !CV.props.classList.contains('shut') ? CV.props.offsetWidth + 12 : 0;
-    for (const c of root.querySelectorAll('.card:not(.min), .nx-panel.open')) { const b = c.getBoundingClientRect(); if (b.width && b.height && b.left > sb.left + sb.width / 2 && b.left < sb.right) r = Math.max(r, sb.right - b.left + 12); }
+    for (const c of root.querySelectorAll('.card:not(.min), .nx-panel.open')) { const b = c.getBoundingClientRect(); if (b.width && b.height && (b.left > sb.left + sb.width / 2 || (NEXT && c.classList.contains('nx-panel'))) && b.left < sb.right) r = Math.max(r, sb.right - b.left + 12); }
     return { w: sb.width, h: sb.height, l, r }; };
   function bdPlace() { const root = BD.model[0]; if (!root || !CV.stage) return; const P = new Map(); const at = { ...(BD.store?.at?.[bdBoardRoot()] || {}), ...(BD.dragAt || {}) };
     // where the creator put a node stays (per root, on the server); its own children follow it
@@ -6634,7 +6640,7 @@ ${FD_CSS}
   // ---------- the pointer: a node selects and drags (by its card, or by its label while Select picks parts); the board pans; ⌘/pinch zooms ----------
   function bdSelect(id) { BD.sel = id && bdNode(id) ? id : null; for (const [k, el] of BD.els) el.classList.toggle('sel', k === BD.sel); bdTools(); bdApply(); if (XR?.bar || NEXT) xrAskBarScope(); if (CV.page && BD.sel) pvRunOf(bdNode(BD.sel)); if (NEXT) nxFrameSel(BD.sel); }
   function bdWire() { const st = CV.stage; if (!st || st.dataset.wired) return; st.dataset.wired = '1';
-    st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
+    st.addEventListener('pointerdown', (e) => { if (e.button !== 0 || forwardedOut || (NEXT && e.isTrusted !== true)) return; const el = e.target.closest?.('.sl-bd-node'); const onLabel = !!e.target.closest?.('.sl-bd-lbl');
       if (e.target.closest?.('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
       // a node: selected, and dragged once the pointer moves (while Select is on, its card is the page's: its parts are picked, the label drags)
       if (el && el.dataset.id && (onLabel || !(S.select || S.comments || S.save || S.edit))) { e.preventDefault(); const id = el.dataset.id; bdSelect(id);
@@ -6662,15 +6668,15 @@ ${FD_CSS}
   const BD_TOOLS = { system: ['ask', '|', 'push', 'prompt'], found: ['ask'], typefound: ['ask', 'open'], sibling: ['open'], ptype: ['ask', 'open', 'migrate'], sblock: ['ask', 'open'], mpage: ['open', 'approve', '|', 'del'], page: ['ask', 'view', 'open', '|', 'more'], variant: ['ask', 'view', 'compare', 'open', 'review', '|', 'da', 'del', '|', 'more'], block: ['ask', 'view', 'open', '|', 'more'], made: ['ask', 'view', 'open', 'review', '|', 'code', '|', 'more'], newpage: ['ask', 'view', 'compare', 'open', '|', 'da', 'del', '|', 'more'], look: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], making: ['stop', '|', 'del', 'more'], todoblock: ['open', '|', 'del'], new: ['ask', '|', 'more'], direction: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], spun: ['ask', 'view', 'compare', 'open', 'review', '|', 'code', 'del', '|', 'more'], dvar: ['ask', 'view', 'compare', 'open', 'review', '|', 'more'] };
   const bdKind = (n) => (NEXT && n.kind === 'system' && !n.sibling && !sysDraft() ? 'found' : NEXT && n.kind === 'ptype' && !sysDraft() ? 'typefound' : n.todo?.block ? 'todoblock' : n.sibling ? 'sibling' : n.kind === 'block' ? (CV.b?.made ? 'made' : 'block') : n.state === 'making' ? 'making' : n.kind);
   // what a tool cannot do yet says why, in its tooltip (it stays where it will be)
-  const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? 'It is saved to DA' : 'It is written to DA: it stays there')
-    : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? 'It is saved as a version' : 'It is saved to DA') : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? 'It is written to DA: it stays there' : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
+  const bdWhyNot = (k, n) => (n.kind === 'newpage' && k === 'ask' && !n.np.written ? 'Save it first: variants of a new page are asked for on its own board, once it is a page' : n.kind === 'newpage' && (k === 'da' || k === 'del') && n.np.written ? (k === 'da' ? (NEXT ? 'It is saved to the site' : 'It is saved to DA') : (NEXT ? 'It is on the site: it stays there' : 'It is written to DA: it stays there'))
+    : k === 'stop' && !bdRunOf(n) ? 'It is not being made here: it ends by itself' : k === 'da' && n.v?.url ? (n.set?.output === 'changed-page' ? (NEXT ? 'It is kept as the page' : 'It is saved as a version') : (NEXT ? 'It is saved to the site' : 'It is saved to DA')) : k === 'da' && n.set?.fromOthers ? 'Shared by someone else: they save it' : k === 'del' && n.kind === 'variant' && n.v?.url ? (NEXT ? 'It is on the site: it stays there' : 'It is written to DA: it stays there') : k === 'del' && n.kind === 'look' && CV.b?.made && n.state !== 'making' ? 'A look of a new block goes with a revision of it: ask Stardust to take it out' : k === 'del' && n.kind === 'making' && (!n.pending || (n.todo && !n.todo.block)) ? 'It goes once made: then delete it' : '');
   function bdTools() { let t = BD.tools; if (!t) { t = document.createElement('div'); t.className = 'sl-bd-tools'; t.dataset.slChrome = ''; t.setAttribute('role', 'toolbar'); t.hidden = true; document.body.append(t); BD.tools = t;
       t.addEventListener('click', (e) => { const b = e.target.closest('button[data-t]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('aria-disabled') === 'true') return; bdAct(b.dataset.t, b); }); }
     const n = BD.sel && bdNode(BD.sel); bdMenuClose(); if (!n || !CV.on) { t.hidden = true; return; }
     const btn = (k, icon, tip, cls = '') => { const why = bdWhyNot(k, n); return `<button type="button" class="${cls}" data-t="${k}" aria-label="${esc(why || tip)}" data-tip="${esc(why || tip)}"${why ? ' aria-disabled="true"' : ''}>${bdSvg(icon)}</button>`; };
     const menu = (k, icon, tip, cls = '') => `<span class="grp">${btn(k, icon, tip, cls)}<button type="button" class="chev" data-t="${k}:menu" aria-label="${esc(tip)}: choices" data-tip="${esc(tip)}: choices" aria-haspopup="menu">${bdSvg('down')}</button></span>`;
     const P = { ask: menu('ask', 'ask', 'Ask', 'ask'), view: menu('view', bdDev(n.id) === 'phone' ? 'phone' : 'desktop', bdDev(n.id) === 'phone' ? 'Phone view' : 'Desktop view'), compare: btn('compare', 'compare', 'Compare with what it came from'), open: btn('open', 'open', n.made ? 'Open its board: a block in its own right, with its own variants and directions' : NEXT && CV.page ? 'Open at full size' : NEXT && n.sys && (n.kind === 'sblock' || n.kind === 'ptype') ? nxOpenTip(n) : NEXT && n.kind === 'design' ? 'Open its board' : 'Open in a tab'),
-      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
+      review: menu('review', 'eye', 'Review'), migrate: btn('migrate', 'variant', NEXT ? 'Redraw its page in this design' : 'Migrate its page to the draft system'), approve: btn('approve', 'check', n.mig?.status === 'approved' ? 'Approved as its page type\'s example: take it back' : 'Approve it as its page type\'s example'), da: btn('da', 'save', NEXT ? nxBsTip('da', n) : n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA'), code: btn('code', 'code', NEXT ? nxBsTip('code', n) : n.kind === 'direction' ? 'Save it on a branch of its own: choosing it replaces the block\'s code' : n.kind === 'spun' ? 'Save it as a new block, on a branch of its own' : 'Save code'), push: btn('push', 'code', NEXT ? 'Save for the developers' : 'Push it to a design branch'), prompt: btn('prompt', 'copy', 'The prompt for the whole site'), del: btn('del', 'trash', 'Delete'), stop: btn('stop', 'stop', 'Stop making'), more: btn('more', 'more', 'More') };
     t.innerHTML = (BD_TOOLS[bdKind(n)] || BD_TOOLS.block).map((k) => (k === '|' ? '<span class="div"></span>' : P[k])).join(''); t.setAttribute('aria-label', `Selected: ${n.name}`); t.hidden = false; bdToolsPlace(); }
   // just above the selected element (over its label row), within the window
   function bdToolsPlace() { const t = BD.tools; if (!t || t.hidden) return; const el = BD.sel && bdEl(BD.sel); if (!el) { t.hidden = true; return; } const c = bdCard(el).getBoundingClientRect(); const top = c.top;
@@ -6725,11 +6731,11 @@ ${FD_CSS}
   // of this site with the change on (a new look put on the block's instances there, as an author would), checked on a desktop and on a phone
   // (the gate's measures). Then Save code: its branch and pull request, written by the extension's background once the person says yes in
   // its card (writes.js, kind block), else by the server (blocks/code); a new look is for authors to apply: no page's document changes
-  async function cvSaveCode(block, route = null) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
-    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
+  async function cvSaveCode(block, route = null) { if (XR.cvSave) return; const code = cvCodeOf(block); if (!code.looks.length && !code.revisions.length) return NEXT ? nxBsNote(`There is no change to ${cvWords(block)} to save yet.`) : toast(`There is no change to the ${cvWords(block)} block's code to save yet.`, 4000);
+    const ev = await cvEvidence(block); const pages = [...new Set([...(ev?.pages || []), ...(CV.where?.[block] || [])])].slice(0, 3); const d = document.createElement('div'); d.className = 'npdlg cvsave'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', NEXT ? 'Save the block for the developers' : 'Save the block\'s code'); XR.cvSave = d; xl.append(d);
     const close = () => { d.remove(); XR.cvSave = null; }; const what = [code.looks.length ? `${code.looks.length} new look${code.looks.length === 1 ? '' : 's'} (${code.looks.map((l) => l.class).join(', ')})` : '', code.revisions.length ? `${code.revisions.length} revision${code.revisions.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
-    d.innerHTML = `<h2>Save the ${esc(cvWords(block))} block's code</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
-      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>Save code</button></div>`;
+    d.innerHTML = `<h2>${NEXT ? `Save ${esc(cvWords(block))} for the developers` : `Save the ${esc(cvWords(block))} block's code`}</h2><p class="np-note">${esc(what)}. Before it is saved, here it is on the pages it changes most${ev?.views ? ', the most viewed that use it' : ''}, as drafts: nothing is written.${code.looks.length ? ' A new look is for authors to apply: no page changes until one of them puts it on.' : ''}</p>
+      <div class="cvs-pages"></div><ul class="np-log"></ul><div class="np-acts"><span class="sp"></span><button type="button" data-cs="cancel">Cancel</button><button type="button" class="go" data-cs="save" disabled>${NEXT ? 'Save for the developers' : 'Save code'}</button></div>`;
     const box = d.querySelector('.cvs-pages'), log = d.querySelector('.np-log'), go = d.querySelector('[data-cs=save]'); const say = (h) => { const li = document.createElement('li'); li.innerHTML = h; log.append(li); };
     d.querySelector('[data-cs=cancel]').onclick = close; d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
     const found = []; const rep = []; if (!pages.length) say('No other page of the site is known to use it: checked here only.');
@@ -6745,7 +6751,7 @@ ${FD_CSS}
       found.push(...(r.findings || [])); }
     for (const f of found.slice(0, 8)) say(esc(f)); window.__slCvSaveChecked = { pages, findings: found, replayed: rep }; // for tests
     if (code.refused.length) { say(`Its code cannot be saved: ${esc(code.refused.slice(0, 3).join('; '))}.`); go.textContent = 'Cannot be saved'; return; }
-    go.disabled = false; go.onclick = async () => { go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = 'Save code'; } }; }
+    go.disabled = false; go.onclick = async (e) => { if (NEXT && !nxBsPress(go, e, code)) return; go.disabled = true; go.textContent = 'Saving…'; const w = await cvWriteCode(block, code, say); if (!XR.cvSave) return; if (w) { go.textContent = 'Saved'; setTimeout(close, 2500); } else { go.disabled = false; go.textContent = NEXT ? 'Save for the developers' : 'Save code'; } }; }
   // one page drawn as a draft with the block's change on, in a frame of this site (same origin: measured), and checked at both widths
   async function cvDraftOn(holder, path, block, code, js = '', hidden = null) { const fr = document.createElement('iframe'); fr.src = new URL(path, location.origin).href; fr.style.cssText = 'width:1440px;height:900px;border:0;transform:scale(.132);transform-origin:0 0'; holder.append(fr);
     await new Promise((ok) => { fr.addEventListener('load', ok, { once: true }); setTimeout(ok, 20000); }); await pause(2500); const doc = pvDoc(holder); if (!doc) return { error: 'not this site\'s page' };
@@ -6759,13 +6765,13 @@ ${FD_CSS}
     if (!seen) { for (const [dev, w] of [['desktop', 1440], ['phone', 390]]) { fr.style.width = `${w}px`; await pause(700); const pcs = pvPieces(doc, { looks: code.looks, blocks: [] }); for (const pc of pcs) findings.push(...pvPieceFindings(pc, cvPageName(path), dev)); } fr.style.width = '1440px'; await pause(300); }
     try { inst[0]?.scrollIntoView({ block: 'center' }); } catch {} // (the draft shows the block where it is on the page)
     return { instances: inst.length, replayed: inst.filter((x) => x.hasAttribute('data-sl-replayed')).length, findings: [...new Set(findings)], via: seen ? 'hidden frames' : 'the card' }; }
-  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions }); let w;
+  async function cvWriteCode(block, code, say) { const ex = await extWrites({ kind: 'block', block, looks: code.looks, revisions: code.revisions, ...(NEXT ? nxBsSays('block', { block, looks: code.looks, revisions: code.revisions }) : {}) }); let w;
     if (ex.grant) { w = await ex.op('writeCode', { block, looks: code.looks, revisions: code.revisions }); if (!w.error && w.branch) { const p = await ex.op('openPullRequest', { block, branch: w.branch, looks: code.looks, revisions: code.revisions }); if (p.error) w.left = [...(w.left || []), p.error]; else w.pr = p.pr; } w.via = 'browser'; }
-    else if (ex.error) { if (ex.code !== 'not_confirmed') say(`Not saved: ${esc(ex.error)}`); return null; }
-    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions }).catch((e) => ({ error: String(e?.message || e) }));
-    if (w?.error) { if (!heldNo(w)) say(`Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
+    else if (ex.error) { if (ex.code !== 'not_confirmed') say(NEXT ? nxBsNot('developers', ex.error, { win: code.at }) : `Not saved: ${esc(ex.error)}`); return null; }
+    else w = await api('blocks/code', { block, looks: code.looks, revisions: code.revisions, ...(NEXT ? nxBsSays('block', { block, looks: code.looks, revisions: code.revisions }) : {}) }).catch((e) => ({ error: String(e?.message || e) }));
+    if (w?.error) { if (!heldNo(w)) say(NEXT ? nxBsNot('developers', w.error, { win: code.at }) : `Not saved: ${esc(w.error)}`); return null; } for (const l of w.left || []) say(esc(l)); if (!w.branch) return null;
     await api('block/written', { block, branch: w.branch, ...(w.pr ? { pr: w.pr } : {}), looks: code.looks.map((l) => l.class), revisions: code.revisions.map((r) => r.id), via: w.via || 'server' }).catch(() => null);
-    say(`Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
+    say(NEXT ? nxBsDone('block', { block, at: code.at, looks: code.looks, revisions: code.revisions, branch: w.branch, pr: w.pr }) : `Its code is saved on ${esc(w.branch)}${w.pr ? `, <a href="${esc(w.pr)}" target="_blank" rel="noopener">its pull request</a> for the site's code owner` : ''}.`); track('block', { saved: true, via: w.via || 'server', looks: code.looks.length, revisions: code.revisions.length }); return w; }
   window.__slCvSaveCode = (block, route) => cvSaveCode(block || CV.id, route); // for tests: a change checked on one page by one route (hidden: the extension's frames; card: a frame of this page, as the card's), nothing shown
   window.__slCvCheckOn = async (path, block, code, route) => { const holder = document.createElement('div'); holder.style.cssText = 'position:fixed;left:-9999px;top:0;width:200px;height:120px;overflow:hidden'; document.body.append(holder); const abs = new URL(path, location.origin).href;
     const hidden = route === 'hidden' ? pvSee({ block: { name: block, pages: [{ url: abs, label: cvPageName(path) }], looks: code.looks || [], revisions: (code.revisions || []).map((r) => ({ css: r.css })), js: code.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).then((r) => r?.block?.[abs] || null) : null;
@@ -6798,7 +6804,7 @@ ${FD_CSS}
     if (n.sys) { if (k === 'open') { if (n.sibling) location.href = sysHref(n.draftId); else if (n.kind === 'mpage') migOpen(n.mig.path); else window.open(n.url, '_blank', 'noopener'); return; }
       if (k === 'migrate' && n.type) { sysMigrate(n.type.example); return; }
       if (k === 'push' && n.kind === 'system') { sysPush(); return; } if (k === 'prompt' && n.kind === 'system') { sysPrompt(); return; }
-      if (k === 'approve' && n.mig) { api('design/draft/page/approve', { id: CV.system, path: n.mig.path, approved: n.mig.status !== 'approved' }).then((r) => { if (r?.page) { const i = RP.pages.findIndex((x) => x.path === r.page.path); if (i >= 0) RP.pages[i] = { ...RP.pages[i], ...r.page }; track('redesign', { approve: r.page.status === 'approved' }); toast(r.page.status === 'approved' ? `Approved: ${n.name.replace(/, migrated$/, '')} goes with the design branch as its page type's example.` : 'Taken back: a draft again.', 4000); bdRender(); bdTools(); } }).catch(() => {}); return; }
+      if (k === 'approve' && n.mig) { api('design/draft/page/approve', { id: CV.system, path: n.mig.path, approved: n.mig.status !== 'approved' }).then((r) => { if (r?.page) { const i = RP.pages.findIndex((x) => x.path === r.page.path); if (i >= 0) RP.pages[i] = { ...RP.pages[i], ...r.page }; track('redesign', { approve: r.page.status === 'approved' }); NEXT ? nxSysApproved(n, r.page) : toast(r.page.status === 'approved' ? `Approved: ${n.name.replace(/, migrated$/, '')} goes with the design branch as its page type's example.` : 'Taken back: a draft again.', 4000); bdRender(); bdTools(); } }).catch(() => {}); return; }
       if (k === 'del' && n.mig) { api('design/draft/page/remove', { id: CV.system, path: n.mig.path }).then(() => { RP.pages = RP.pages.filter((x) => x.path !== n.mig.path); RP.els.get(n.id)?.remove(); RP.els.delete(n.id); bdSelect(null); bdRender(); }).catch(() => {}); return; }
       if (k !== 'ask') return; }
     if (k === 'stop') { bdStop(bdRunOf(n)); return; }
@@ -6813,7 +6819,7 @@ ${FD_CSS}
     if (k === 'open') { if (CV.page) { const u = n.kind === 'variant' ? (n.v.url || pvDraftSrc(n.set, n.v)) : pvPageUrl(); pvOpen(u); return; } const href = bdHref(n.id); if (!openOn(href, '')) location.href = href; return; }
     if (k === 'review' || k === 'review:menu') { const cur = BD.store?.review?.[n.id] || ''; const row = (v, ic, label) => `<button type="button" data-m="${v}"${cur === v ? ' class="on"' : ''}>${bdSvg(ic)}${label}</button>`;
       return bdMenu(b, `${row('approved', 'check', 'Approve')}${row('review', 'eye', 'Needs changes')}${row('rejected', 'cross', 'Reject')}${cur ? `<hr><button type="button" data-m="">${bdSvg('draft')}Back to draft</button>` : ''}`, (m) => { bdMenuClose(); bdStore({ review: { [n.id]: m || null } }); bdRender(); bdTools(); }); }
-    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); $('.views')?.click(); toast('Saving a version writes the block\'s code: Save in Versions.', 5000); return; }
+    if (k === 'code') { if (CV.on && CV.b && !CV.b.made && !CV.fresh) { cvSaveCode(CV.id); return; } bdSelect(null); NEXT ? nxBsVersions() : ($('.views')?.click(), toast('Saving a version writes the block\'s code: Save in Versions.', 5000)); return; }
     if (k === 'del') { if (n.pending) { BD.asked.delete(n.tid); bdSelect(null); bdRender(); return; } if (n.kind !== 'look') return; const ch = bdLookChanges(n.cls);
       const map = Object.fromEntries(ch.own.map((id) => [id, false])); for (const c of S.site || []) if (ch.site.includes(c.proposalId) && !map[c.proposalId]) { c.shown = false; removePatch(c.proposalId); }
       if (ch.own.length) setShown(map); if (ch.site.length) api('show', { shown: Object.fromEntries(ch.site.map((id) => [id, false])) }).catch(() => {});
@@ -6821,7 +6827,7 @@ ${FD_CSS}
     if (k === 'more') { const asm = (CV.asm || []).length && !n.parent;
       return bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${asm ? `<button type="button" data-m="alone">${bdSvg('block')}Show ${esc(CV.b?.name || 'it')} alone</button>` : ''}${bdCanDup(n) ? `<button type="button" data-m="dup">${bdSvg('copy')}Duplicate</button>` : `<button type="button" data-m="dup" aria-disabled="true">${bdSvg('copy')}Duplicate<small>${n.state === 'making' ? 'once made' : n.kind === 'look' && CV.b?.made ? 'ask Stardust for a copy' : 'ask for a variant'}</small></button>`}`, (m, _b, menu) => {
         if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
-        else if (m === 'copy') { bdMenuClose(); navigator.clipboard?.writeText(new URL(bdHref(n.id), location.href).href).then(() => toast('Its address is copied.', 2500)).catch(() => toast(new URL(bdHref(n.id), location.href).href, 6000)); }
+        else if (m === 'copy') { bdMenuClose(); navigator.clipboard?.writeText(new URL(bdHref(n.id), location.href).href).then(() => toast('Its address is copied.', 2500)).catch(() => NEXT ? nxBsNote(new URL(bdHref(n.id), location.href).href, { select: true }) : toast(new URL(bdHref(n.id), location.href).href, 6000)); }
         else if (m === 'alone') { bdMenuClose(); CV.asm = []; cvShow(); }
         else if (m === 'dup') { bdMenuClose(); bdDuplicate(n); } }); }
   }
@@ -6833,12 +6839,12 @@ ${FD_CSS}
       toast(`${n.name} is off the board.`, 6000, { label: 'Not my taste', run: () => api('variants/why', { setId: st.id, slug: n.v.slug, why: 'not-my-taste' }).then((w) => { track('taste', { why: 'not-my-taste', ok: !w?.error }); toast(w?.error ? `Not noted: ${w.error}` : 'Noted: not your taste. Stardust learns from it, a little.', 3500); }).catch(() => {}) }); }).catch(() => {}); return null; }
     if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
     const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;
-    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}Save its new code<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
+    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button><button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}${NEXT ? 'Save its new looks and blocks for the developers' : 'Save its new code'}<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside">${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
       if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
-      else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => toast(href, 6000)); }
+      else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => NEXT ? nxBsNote(href, { select: true }) : toast(href, 6000)); }
       else if (m === 'dup') { bdMenuClose(); pvDuplicate(n); }
       else if (m === 'why') { bdMenuClose(); pvWhy(n.v, n.set); }
-      else if (m === 'code') { bdMenuClose(); pvSaveCode(st); }
+      else if (m === 'code') { const mine = !NEXT || nxBsPress(_b); bdMenuClose(); if (mine) pvSaveCode(st); }
       else if (m === 'share') { bdMenuClose(); const on = !st.shared; const r = await api('variants/share', { setId: st.id, shared: on }).catch((e) => ({ error: String(e?.message || e) })); if (r?.error) return NEXT ? nxFrameNote(n, `Its run was not shared: ${r.error}`) : toast(r.error, 5000);
         PV.sets = pvMine(r.sets); pvFrames(); track('variants', { share: on }); say(on ? 'Shared: everyone with Stardust on these pages now sees these variants and their new looks, before their code is on GitHub.' : 'No longer shared: these variants and their new looks are yours again.'); }
       else if (m === 'aside') { bdMenuClose(); if (PV.running) return toast('Variants are being made: set them aside once they are done.', 3500); try { localStorage.setItem(pvFromKey(), new Date().toISOString()); } catch {} bdSelect(null); pvFrames(); track('variants', { startOver: true }); }
@@ -7940,6 +7946,10 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-say-b:hover{background:color-mix(in srgb,var(--nx-fill) 90%,transparent)}
     /* a narrow window, or little room beside the panel: the line folds away so the places still fit */
     :host([data-ui="next"]) .nx-bar.nx-tight :is(.nx-say,.nx-bar-rule-say){display:none}
+    /* a window too narrow for the folded toolbar beside the open panel (data-nx-over, nxBarOver): the toolbar keeps the whole
+       width of the window, and the panel ends 8 px above it */
+    :host([data-ui="next"][data-nx-over]) .nx-bar{left:50%}
+    :host([data-ui="next"][data-nx-over]) .nx-panel{bottom:76px}
     /* tucked to its mark (a wall's tile: a dot in the corner, as today) */
     :host([data-ui="next"]) .nx-bar.mini > :not([data-n="mark"]){display:none}
     :host([data-ui="next"][data-tile]) .nx-bar.mini{left:12px;bottom:12px;transform:none;width:14px;height:14px;padding:0;border-radius:50%}
@@ -8413,8 +8423,21 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-sg-voice{margin:6px 0 0 21px}
 
     /* next: the signals on boards */
+    /* ---- step 7, part B: the signals on boards (the section "next: the signals on boards") ---- */
+    /* a line that opens what a page's board folds (the shares; how far they get and what they click): the fold's own rule,
+       and what it opens set in a little */
+    :host([data-ui="next"]) .nx-sgb-fold span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    :host([data-ui="next"]) .nx-sgb-in{padding:0 0 4px 20px}
+    /* a block's board: on how many pages, under the figure; what its read covered, the server's sentence */
+    :host([data-ui="next"]) .nx-sgb-on{margin:-6px 0 8px}
+    :host([data-ui="next"]) .nx-sgb-says{margin:0 0 8px}
+    /* above "Do these": the one line for what a run is sent that nobody typed, and the words it opens (as text, as written) */
+    :host([data-ui="next"]) .nx-sgb-sent{margin-top:0;padding:0 0 6px;border-top:0;font-weight:400;font-size:12px;line-height:18px;color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-sgb-sentw{max-height:132px;overflow:auto;margin:0 0 8px;padding:8px 10px;border-radius:8px;background:var(--nx-box)}
+    :host([data-ui="next"]) .nx-sgb-sentw .nx-sg-grey{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--nx-ink)}
 
     /* next: just ask */
+    :host([data-ui="next"]) .xmem :is(.it,li).nx-mem-at{outline:1.5px solid var(--nx-signal-edge);outline-offset:-2px;border-radius:6px}
     /* ---- step 8: just ask (the section "next: just ask") ---- */
     /* a candidate on the page while "which part" waits: a 1 px dashed outline with its letter, the same in both themes (it sits on
        the site's page); the one pulse of a part Stardust points at, still under reduced motion */
@@ -8533,6 +8556,44 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-block-details .nx-btn{margin:8px 15px 0;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink)}
 
     /* next: the site's signals */
+    /* ---- step 9: the signals and the work in progress at the site's reach (the section "next: the site's signals") ---- */
+    /* the face: while it shows, the panel shows it and nothing of the changes. Its rows, its sources and its foot are the
+       signals' own pieces (the rules of "next: the signals"); what is here is the site's alone. Nothing here is amber */
+    :host([data-ui="next"]) .nx-panel.nx-ss-on :is(.nx-panel-list,.nx-panel-days,.nx-panel-none,.nx-panel-tools,.nx-panel-wait,.nx-panel-menu,.nx-prog-head,.nx-prog-list){display:none}
+    :host([data-ui="next"]) .nx-panel.nx-ss-on .nx-panel-title{pointer-events:none}
+    :host([data-ui="next"]) .nx-panel.nx-ss-on .nx-panel-title svg{display:none}
+    :host([data-ui="next"]) .nx-ss{flex:1;min-height:0;display:none;flex-direction:column}
+    :host([data-ui="next"]) .nx-panel.nx-ss-on .nx-ss{display:flex}
+    /* (as light as a rule can be: every rule of the signals' pieces that sets a margin outweighs it) */
+    :host([data-ui="next"]) :where(.nx-ss) :where(p,h4,ul,li,section){margin:0;padding:0;list-style:none}
+    /* the first lines: what could not be done, what was not started, what was sent */
+    :host([data-ui="next"]) .nx-ss-said{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;padding:9px 10px;border-radius:10px;background:var(--nx-box);color:var(--nx-ink);font-size:13px;line-height:19px}
+    :host([data-ui="next"]) .nx-ss-said>p{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px}
+    :host([data-ui="next"]) .nx-ss-said>p>span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-ss-said>p>svg{flex:none;width:14px;height:14px;margin-top:2px}
+    :host([data-ui="next"]) .nx-ss-said .nx-sg-link{margin-top:0}
+    /* a chosen action that was not started carries its way on its row */
+    :host([data-ui="next"]) .nx-ss-way{display:flex;flex-direction:column;gap:2px;margin-top:5px}
+    :host([data-ui="next"]) .nx-ss-way p{overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-ss-acts{display:flex;gap:6px;margin-top:2px}
+    :host([data-ui="next"]) .nx-ss-acts .nx-sg-link{margin-top:2px}
+    /* nothing suggested yet; an action's chip (where it goes: no choice at the site's reach), its source, "Not this", the page it names */
+    :host([data-ui="next"]) .nx-ss-none{margin-bottom:4px;color:var(--nx-ink);font-size:14px;line-height:21px}
+    :host([data-ui="next"]) .nx-ss-chip{box-sizing:border-box;max-width:100%;height:22px;padding:2px 8px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    :host([data-ui="next"]) .nx-ss-drop{color:var(--nx-ink-2)}
+    :host([data-ui="next"]) .nx-ss-drop[aria-disabled="true"]{opacity:.5;cursor:default}
+    :host([data-ui="next"]) .nx-ss-under{display:flex;align-items:center;gap:6px;min-height:24px;margin-top:2px}
+    :host([data-ui="next"]) .nx-ss-from{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    :host([data-ui="next"]) .nx-ss-under .nx-sp{flex:1}
+    :host([data-ui="next"]) .nx-ss-go{all:unset;color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px;cursor:pointer;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-ss-go:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
+    :host([data-ui="next"]) .nx-ss-declined{margin-top:10px}
+    /* the foot: how far the ticked ones reach, and what the press uses */
+    :host([data-ui="next"]) :is(.nx-ss-reach,.nx-ss-cost){margin-top:3px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    /* in progress, on the site: its own list in the panel (the boards' list is not the site's). The switch is in the top bar */
+    :host([data-ui="next"]) .nx-panel.nx-ss-site .nx-prog-list:not(.nx-ss-prog){display:none}
+    :host([data-ui="next"]) .nx-ss-prog .nx-ss-failed{color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-ss-prog .nx-sg-link{margin-top:10px}
 
     /* next: a system request is a card */
     :host([data-ui="next"]) .nx-sys-sw{flex:none;display:inline-block;box-sizing:border-box;width:11px;height:11px;border-radius:3px;border:1px solid color-mix(in srgb,currentColor 45%,transparent)}
@@ -8546,6 +8607,38 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-sys-acts{margin:8px 4px 0 0}
 
     /* next: roll-out and save */
+    /* the design's card. What a roll-out could not do, right under its first words; a row's reason; a design saved: one line
+       each, with its icon */
+    :host([data-ui="next"]) :is(.nx-roll-fault,.nx-roll-why,.nx-roll-saved){display:flex;align-items:flex-start;gap:7px;margin-top:2px;color:var(--nx-ink-2);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+    :host([data-ui="next"]) :is(.nx-roll-fault,.nx-roll-why,.nx-roll-saved) svg{flex:none;width:14px;height:14px;margin-top:2px}
+    :host([data-ui="next"]) .nx-roll-saved{margin-top:8px;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-roll-saved b{font-weight:600}
+    :host([data-ui="next"]) .nx-roll-wrap{white-space:normal;overflow-wrap:anywhere}
+    /* its rows, one for each page type: the name and the example's path, the state at the right; the row of the selected
+       frame is lit (amber follows the selection) and lists what its frame says */
+    :host([data-ui="next"]) .nx-roll-rows{display:flex;flex-direction:column;gap:2px;margin:6px 0 6px -8px}
+    :host([data-ui="next"]) .nx-roll-row{padding:2px 4px 2px 8px;border-radius:6px;font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-roll-row.nx-roll-on{box-shadow:inset 2px 0 0 var(--nx-signal-edge)}
+    :host([data-ui="next"]) .nx-roll-line{display:flex;align-items:baseline;gap:8px}
+    :host([data-ui="next"]) .nx-roll-name{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:baseline;gap:6px;border-radius:5px}
+    :host([data-ui="next"]) button.nx-roll-name{cursor:pointer}
+    :host([data-ui="next"]) .nx-roll-name b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--nx-ink)}
+    :host([data-ui="next"]) .nx-roll-name span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nx-ink-3)}
+    :host([data-ui="next"]) button.nx-roll-name:hover b{text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
+    :host([data-ui="next"]) button.nx-roll-name:focus-visible{outline:2px solid var(--nx-focus);outline-offset:1px}
+    :host([data-ui="next"]) .nx-roll-st{flex:none;display:inline-flex;align-items:center;gap:6px;color:var(--nx-ink-2);white-space:nowrap}
+    :host([data-ui="next"]) .nx-roll-row:is([data-state="none"],[data-state="wait"],[data-state="old"],[data-state="unknown"]) .nx-roll-st{color:var(--nx-ink-3)}
+    :host([data-ui="next"]) .nx-roll-found{margin:1px 0 2px;padding-left:14px;list-style:disc;color:var(--nx-ink-3);overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-roll-act{display:flex;justify-content:flex-end;margin:2px 0}
+    :host([data-ui="next"]) .nx-roll-live .nx-btn{margin-top:-3px}
+    /* what a press will touch, said over the buttons; the folds (coverage, Details, the prompt) */
+    :host([data-ui="next"]) .nx-roll-plan{margin:8px 4px 0 0}
+    /* its buttons: two may stand side by side, and go to a second line where the panel is narrow */
+    :host([data-ui="next"]) .nx-roll-way{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+    :host([data-ui="next"]) :is(.nx-roll-cov,.nx-roll-pr){display:flex;margin-top:6px}
+    :host([data-ui="next"]) .nx-roll-det{margin:2px 0 0 21px;color:var(--nx-ink-2);font-size:12px;line-height:18px}
+    :host([data-ui="next"]) .nx-design code{font:12px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+    :host([data-ui="next"]) .nx-design a:not(.nx-btn){color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
 
     /* next: designs */
     :host([data-ui="next"]) .nx-panel[data-nx-rd] .nx-sitecard{display:none}
@@ -8610,6 +8703,10 @@ ${FD_CSS}
     :host([data-ui="next"]) .nx-details-in p{margin:0 0 2px}
 
     /* next: a board's saves */
+    :host([data-ui="next"]) .nx-bs-told{margin:8px 4px 0 0}
+    :host([data-ui="next"]) .nx-bs-told .nx-run-told{margin-top:0}
+    :host([data-ui="next"]) .nx-bs-told a{color:var(--nx-ink);text-decoration:underline;text-decoration-color:var(--nx-line-2);text-underline-offset:3px}
+    :host([data-ui="next"]) .npdlg.cvsave .np-log .nx-details-in a{color:inherit}
 
   `;
   if (NEXT) { const ns = new CSSStyleSheet(); ns.replaceSync(NX_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, ns]; }
@@ -8739,6 +8836,10 @@ ${FD_CSS}
     /* next: the signals */
 
     /* next: the signals on boards */
+    /* the selected suggested action's place on its frame: a dashed amber outline, no fill (the ground's rule 3 gave today's
+       ring its amber; this takes its place). The same in both themes: it sits on the site's page */
+    html.sl-nx .sl-pg-at{box-shadow:none;background:none;border:calc(2px * var(--bdi,1)) dashed #f2a93b}
+    /* (a page's board has no Usage data panel: the top bar's left button is the navigator's there, as on every board) */
 
     /* next: just ask */
 
@@ -8836,13 +8937,15 @@ ${FD_CSS}
     html.sl-nx .nx-nav .nx-nav-btn:hover{background:var(--nx-hover)}
     /* keyboard focus on the navigator's own controls (each unsets everything, so the ring is said again after them) */
     html.sl-nx .nx-nav .nx-nav-site:focus-visible,html.sl-nx .nx-nav .nx-nav-ib:focus-visible,html.sl-nx .nx-nav .nx-nav-it:focus-visible,html.sl-nx .nx-nav .nx-nav-btn:focus-visible{outline:2px solid var(--nx-focus);outline-offset:-2px}
-    /* on a page's board today's Usage data panel is still the board's left panel: it stands beside the navigator while both are open */
-    html.sl-nx body:has(> .nx-nav:not(.shut)) > .sl-cv-nav.sl-pg-panel{left:314px}
     /* while the page shrinks into its frame or the frame grows to the window, it is not drawn, as the board's other bars */
     html.sl-nx.sl-nx-zoom .nx-nav{opacity:0!important;transition:opacity .12s linear!important}
     html.sl-nx.sl-nx-zoom-in .nx-nav{transition:opacity .3s linear!important}
 
     /* next: the site's signals */
+    /* the selected suggested action marks its place on the site, and nothing else is marked: a dashed amber outline around
+       the block's frame or the page type's, or around the item of the root's card */
+    html.sl-nx .sl-bd-node.nx-ss-place.sl-pv-frame .box{outline:calc(2px * var(--bdi,1)) dashed #f2a93b;outline-offset:calc(5px * var(--bdi,1))}
+    html.sl-nx .nx-fd [data-fd].nx-ss-place{outline:2px dashed #f2a93b;outline-offset:2px;border-radius:5px}
 
     /* next: a system request is a card */
 
@@ -9282,6 +9385,34 @@ ${FD_CSS}
   // same name, same arguments, in this section, never a second copy. They are declarations, so they are there before anything runs.
   // They run only when called
 
+  // next-small-overlay: what a hook on window is handed from outside, read once. A hook's caller is any script of the page, and
+  // an object of its making can answer one thing when it is checked and another when it is used (a getter). So a hook that
+  // takes an object takes a plain copy: each own field read once, five levels down at most, and nothing reads the outside
+  // object again. A function is the caller's own to run and a node of the document is a node: both are taken as they are. A
+  // field that throws when it is read is left out
+  function nxOutside(x, depth = 0) {
+    if (x === null || typeof x !== 'object') return x;
+    if (x instanceof Node) return x;
+    if (depth > 4) return null;
+    if (Array.isArray(x)) return Array.from(x).slice(0, 200).map((v) => nxOutside(v, depth + 1));
+    const out = {};
+    let keys = [];
+    try {
+      keys = Object.keys(x);
+    } catch {
+      return out;
+    }
+    for (const k of keys.slice(0, 200)) {
+      try {
+        out[k] = nxOutside(x[k], depth + 1);
+      } catch {
+        /* (left out) */
+      }
+    }
+    return out;
+  }
+  // a function behind a hook, handed plain copies of what the hook was handed
+  const nxHanded = (fn) => (...a) => fn(...a.map((x) => nxOutside(x)));
   // for tests (the smoke's own step on the seam list): a part added from the page, as nxOn adds one
   if (NEXT) window.__slNext.seam = nxOn;
 
@@ -9367,6 +9498,7 @@ ${FD_CSS}
           NX.live[id] = { text, timer };
         }
       }
+      nxToldUnseen(t, text, ms, 'work');
       render();
       return true;
     }
@@ -9386,6 +9518,8 @@ ${FD_CSS}
     } else {
       NX.said[id] = { text: shaped && o.lead ? `${o.lead}: ${text}` : text, under: shaped ? String(o.under || '') : '' };
     }
+    const kind = shaped && 'failed' in o ? 'failed' : shaped && !o.lead && !o.under ? 'told' : 'said';
+    nxToldUnseen(t, kind === 'said' ? NX.said[id].text : kind === 'told' ? String(o.did || text) : text, ms, kind);
     render();
     return true;
   }
@@ -9416,6 +9550,15 @@ ${FD_CSS}
       nxWords();
     }, stay);
     track('says', { text: nxBarText(words).slice(0, 300), kind: 'passing' });
+    nxWords();
+  }
+  // next-small-overlay: a passing line taken back before its time, when what it said is over (a line of work that ended). Only
+  // the line that still says exactly those words; a toast, where the line could not be read, keeps its own time
+  function nxBarUnsay(html) {
+    const B = NX.bar;
+    if (!B.said || B.said.html !== String(html ?? '').trim()) return;
+    clearTimeout(B.sayT);
+    B.said = null;
     nxWords();
   }
   // next-03a-toolbar: a set-up state stands on the toolbar's line until it is put right: o is { html, button, run, tip } (button:
@@ -9561,9 +9704,104 @@ ${FD_CSS}
   function nxMove(m, o) {
     return nxMoveRun(m, o);
   }
-  // owner: next-10c-rollout-save (the design saved for the developers). Meanwhile: today's push
+  // next-10c-rollout-save: "Save for the developers": a design (a draft's id; none: the one whose board is open) saved as
+  // today's push saves it, said in the design's card (the section "next: roll-out and save"). A promise of { saved, branch,
+  // pr }, { cancelled } when the save card said no, or { error }; null when it did not start. With the switch off: today's push
   function nxSysSave(id) {
-    return dsPushFrom(id || CV.system, RP.d?.name);
+    if (!NEXT) return dsPushFrom(id || CV.system, RP.d?.name);
+    return nxSysSaveRun(id || nxSysId());
+  }
+  // next-10c-rollout-save, for any control of the new interface whose press costs, writes, approves or deletes: whether the
+  // person pressed the control b. The rule: a press counts only when it started on the control and ended on it.
+  //   It ended on it: the click is the browser's own (isTrusted, of type click), still being handed around (an event kept from
+  //   earlier has no phase and no path), with b in its path. e is that click; with none given (a listener that hands no event
+  //   on), the newest click the window saw that still has a phase.
+  //   It started on it: the last pointer down or key down of the browser's own before it (NX.press.start, kept by the
+  //   listeners below with its path as it was then) had b in its path. For a pointer, its point and the click's are inside
+  //   b's box. For a key, it was Enter or Space on b, and b still holds the focus when the click comes.
+  //   A start belongs to one click: a second click for the same press is none. A control a label names is never pressed (the
+  //   browser gives it a click of its own when the label is pressed).
+  // So none of these is a press: a click made by code, at any moment; a click the browser makes on b because a label for it
+  // was pressed; the click that follows a key pressed elsewhere when a script moved the focus onto b inside the key.
+  // What it holds: no code, no other piece and no stray click presses a control; a person's press on something else is not
+  // a press on b. What it does not hold (the shadow root is open and the page's scripts run beside Stardust), each of them
+  // a press that does start on b:
+  //   the focus put on b before the person's key: a person types in a field of the page, a script puts the focus on b
+  //   between two keys, and the next space or Enter is a press on b. Nothing in the press says who put the focus there
+  //   (Stardust's own redraws put it back by code, and so does a screen reader);
+  //   b moved or restyled so that it lies under the pointer before the person presses;
+  //   b, or what b stands for, rewritten by a listener of the page's that runs before Stardust's.
+  // It is not a wall against a page's script, which can ask the server itself (the add-ons' kit hands it the routes).
+  // o, for the pieces whose controls ask more or other than a click:
+  //   o.own: b must be in Stardust's own shadow root (a control of the panel's faces);
+  //   o.event: e may be another event of the browser's own than a click (a pointer down that chooses, a tick's change, typed
+  //   words' input, a key): it has no start to match, so it is held to the rest of the rule: the browser's own, still being
+  //   handed around, aimed at b or at what is in it, b in the document, no label for b, a pointer inside b's box, a key on
+  //   the control that holds the focus;
+  //   o.past: the test is asked after the control may have been drawn again (an answer of a question is picked a moment
+  //   after its click, the card redrawn): b need not be in the document any more and its box is not measured. The two
+  //   paths are the proof: the start's and the click's both hold b.
+  // A control of Stardust's own tree takes no event aimed outside that tree.
+  // True marks the start as used by that click. It reads no flag and no timer
+  function nxPressed(b, e, o) {
+    const P = NX.press;
+    const opt = o || {};
+    let click = e || null;
+    if (!click) {
+      for (let i = P.clicks.length - 1; i >= 0 && !click; i -= 1) {
+        if (P.clicks[i].eventPhase !== 0) click = P.clicks[i];
+      }
+    }
+    if (!b || (!opt.past && !b.isConnected) || !click || click.isTrusted !== true || click.eventPhase === 0 || typeof click.composedPath !== 'function') return false;
+    const path = click.composedPath();
+    const aim = path[0];
+    if (!aim || !path.includes(b) || !(aim === b || b.contains(aim))) return false;
+    if (b.labels && b.labels.length) return false;
+    const tree = b.getRootNode();
+    if (opt.own && tree !== root) return false;
+    if (tree === root && aim.getRootNode() !== root) return false;
+    const r = b.getBoundingClientRect();
+    const inside = (x, y) => x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1;
+    if (click.type !== 'click') {
+      if (!opt.event) return false;
+      /* (another event than a click: a pointer's is inside b's box; a key's is on the control that holds the focus) */
+      if (/^(pointer|mouse)/.test(click.type)) return inside(click.clientX, click.clientY);
+      if (/^key/.test(click.type)) return nxPressFocus() === b;
+      return true;
+    }
+    const s = P.start;
+    if (!s || !s.path.includes(b) || (s.click && s.click !== click)) return false;
+    if (s.kind === 'pointer') {
+      if (!opt.past && (!inside(s.x, s.y) || !inside(click.clientX, click.clientY))) return false;
+    } else if (!opt.past && nxPressFocus() !== b) return false;
+    s.click = click;
+    return true;
+  }
+  // the element that holds the focus, through the shadow roots
+  function nxPressFocus() {
+    let a = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a || null;
+  }
+  // NX.press: start the last pointer down, or Enter or Space down, of the browser's own ({ kind, path, x, y, click: the click
+  // that used it }); clicks the last clicks the window saw, the events themselves (the browser's and those made by code alike)
+  NX.press = { start: null, clicks: [] };
+  if (NEXT) {
+    window.addEventListener('pointerdown', (e) => {
+      if (e.isTrusted !== true) return;
+      NX.press.start = { kind: 'pointer', path: e.composedPath(), x: e.clientX, y: e.clientY, click: null };
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (e.isTrusted !== true || (e.key !== 'Enter' && e.key !== ' ')) return;
+      /* (a key held down is one press: its repeats start nothing new) */
+      if (e.repeat && NX.press.start?.kind === 'key') return;
+      NX.press.start = { kind: 'key', path: e.composedPath(), x: 0, y: 0, click: null };
+    }, true);
+    window.addEventListener('click', (e) => {
+      const list = NX.press.clicks;
+      list.push(e);
+      if (list.length > 8) list.shift();
+    }, true);
   }
 
   /* ---------- next: the card and the panel ---------- */
@@ -9607,6 +9845,52 @@ ${FD_CSS}
   NX.taste = null;
   NX.live = {};
   NX.told = {};
+  // What a card was told (nxTell) while nobody saw it: its card folded, or the panel closed. NX.unseen, by the comment's id:
+  // 'said' or 'told', until the card is drawn open in the open panel. The folded row says it in place of its own line (a line
+  // of work as long as it is live, with the spinner; a failure is the row's line already). With the panel closed the toolbar's
+  // line says it too, 6 s at most (a toast where that line cannot be read), and a line of work leaves it when the work ends
+  NX.unseen = {};
+  NX.unseenBar = {};
+  // (the card's row is in sight: drawn, folded or open, in the panel as it shows now. Not so with the panel closed, and not so
+  // with the panel open on something else than the cards: the signals, "In progress", the list by day)
+  function nxCardShown(t) {
+    const el = cardNodes.get(t.id)?.el;
+    return !!el && el.isConnected && S.visible && el.getClientRects().length > 0;
+  }
+  function nxToldUnseen(t, text, ms, kind) {
+    if (isDock(t)) return;
+    const id = t.id;
+    /* (a line of work that ended, or another thing said after it: the toolbar's line gives the work's words back) */
+    if (NX.unseenBar[id]) nxBarUnsay(NX.unseenBar[id]);
+    delete NX.unseenBar[id];
+    if (kind === 'said' || kind === 'told') NX.unseen[id] = kind;
+    else if (kind === 'failed') delete NX.unseen[id];
+    if (!text) return;
+    const html = esc(text);
+    /* (looked at once the draw that follows the telling is made: a card made by this telling has its row by then) */
+    Promise.resolve().then(() => {
+      if (forwardedOut || !S.threads.includes(t) || nxCardShown(t)) return;
+      if (kind === 'work') NX.unseenBar[id] = html;
+      nxBarSay(html, Math.min(ms > 0 ? ms : 4000, 6000));
+    });
+  }
+  // the folded row's line for what its card was told and nobody saw yet ('' when there is nothing): every word as text
+  function nxFoldTold(t) {
+    const kind = NX.unseen[t.id];
+    const T = NX.told[t.id];
+    if (kind === 'told' && T) {
+      if (T.did) return `<b>${esc(T.did)}</b>`;
+      if (T.lines.length) return nxLineHtml(T.lines[0]);
+      return esc(topLine(T.note));
+    }
+    if (kind === 'said' && NX.said[t.id]) return esc(topLine(NX.said[t.id].text));
+    return '';
+  }
+  // seen: the card drawn open, in sight, in the open panel
+  if (NEXT) nxOn('drawn', () => {
+    const t = NX.panel.open && S.visible ? nxOpenT() : null;
+    if (t && NX.unseen[t.id] && nxCardShown(t)) delete NX.unseen[t.id];
+  });
   NX.more = null;
   NX.confirm = null;
   NX.drain = new Set();
@@ -10069,7 +10353,7 @@ ${FD_CSS}
     const F = nxFailOf(t);
     const said = NX.said[t.id];
     const T = NX.told[t.id];
-    const told = [said ? `${said.under}:${said.text}` : '', Q ? `q${Q.at}` : '', F ? `x${F.at}${F.what}${F.why}` : '', (NX.wait[t.id] || []).length, NX.live[t.id]?.text || '', T ? `${T.did}~${T.lines.join('~')}~${T.note}` : '', NX.held[t.id] || '', NX.more === t.id ? 'm' : '', NX.confirm === t.id ? 'c' : ''].join('^');
+    const told = [said ? `${said.under}:${said.text}` : '', Q ? `q${Q.at}` : '', F ? `x${F.at}${F.what}${F.why}` : '', (NX.wait[t.id] || []).length, NX.live[t.id]?.text || '', nxIsOpen(t) ? '' : NX.unseen[t.id] || '', T ? `${T.did}~${T.lines.join('~')}~${T.note}` : '', NX.held[t.id] || '', NX.more === t.id ? 'm' : '', NX.confirm === t.id ? 'c' : ''].join('^');
     return [t.id, state, told, nxParts(t).map((_, i) => nxPart(t, i).name).join('+'), t.title || '', CV.on ? 'C' : '', S.reachV || 0, t.entries.map(entry).join(';')].join('|');
   }
   // folded: one row with the quiet number and the name, how many requests, then one line of what changed
@@ -10082,12 +10366,16 @@ ${FD_CSS}
     let line = esc(topLine(A.note || A.plain || first?.text || ''));
     if (A.lines.length) line = nxLineHtml(A.lines[0]);
     else if (A.did) line = `<b>${esc(A.did)}</b>`;
+    /* (what the card was told while it was folded, until it is opened) */
+    line = nxFoldTold(t) || line;
     /* (what waits for the person is the row's line: the question's sentence, what did not go) */
     const Q = NX.q[t.id];
     const F = nxFailOf(t);
     if (Q) line = esc(Q.q.says);
     else if (F) line = esc([F.what, F.why].filter(Boolean).join(' '));
     if (S.working[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxLiveWords(t))}</span>`;
+    /* (a line of work the card was told, as long as it is live: the open card's live line, on the folded row) */
+    else if (NX.live[t.id]) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(String(NX.live[t.id].text))}</span>`;
     const tog = t.own ? '' : t.entries.map((e) => (e.proposal ? '' : hookHtml('toggle', t, e))).join('');
     const mark = n ? `<i class="nx-n quiet">${n}</i>` : `<span class="nx-tag-ic">${nxPart(t).icon}</span>`;
     const waits = (NX.wait[t.id] || []).length;
@@ -10284,18 +10572,8 @@ ${FD_CSS}
       b.onclick = () => reply(t, b.dataset.sug);
     });
     c.querySelectorAll('[data-npsave]').forEach((b) => {
-      b.onclick = async () => {
-        b.disabled = true;
-        b.textContent = 'Writing…';
-        const w = await npSave(b.dataset.npsave);
-        if (!w?.cancelled && !w?.error) {
-          toast(`Written and previewed: ${w.url}`, 5000);
-          return;
-        }
-        b.disabled = false;
-        b.textContent = 'Save to DA';
-        if (w.error) toast(`Not written: ${w.error}`, 6000);
-      };
+      /* (a new page saved from its thread's card: nxBsNpSave, "next: a board's saves") */
+      b.onclick = (e) => nxBsNpSave(t, b, e);
     });
     c.querySelectorAll('img[data-src]').forEach(async (im) => {
       const src = await imgUrl(im.dataset.src);
@@ -11766,6 +12044,8 @@ ${FD_CSS}
     } else if (name === 'board') nxBarBoard();
     else if (name === 'point') setCm('select', true);
     else if (name === 'use') setCm('select', false);
+    /* (next-07c-signals-boards: on a page's board and on a block's the place turns the signals on and off, where one stands) */
+    else if (name === 'used' && nxSgbReach()) nxSigToggle('toolbar');
     else if (name === 'used') nxBarUsed('toolbar');
     else if (name === 'width') {
       if (mine) closeMenu();
@@ -11806,6 +12086,11 @@ ${FD_CSS}
   // on and off in place. On a page's board today's Usage data tool still answers (the signals on boards are a later piece);
   // nothing on a block's or the design system's board
   function nxBarUsed(from) {
+    /* (next-09d-site-signals: on the site, the site's signals) */
+    if (CV.on && CV.system) {
+      nxSsToggle(from);
+      return;
+    }
     if (CV.on && !CV.page) return;
     if (CV.on) {
       usageBtn(from);
@@ -11836,7 +12121,11 @@ ${FD_CSS}
   // why "as it is used" cannot work here ('' when it can): a block's or the design system's board has no view of it yet. At
   // full size it always can: the signals have four sources, and usage data is one of them (a page with none says so in the panel)
   function nxBarUsedWhy() {
+    /* (next-09d-site-signals: the site has its signals) */
+    if (CV.on && CV.system) return '';
     if (CV.page) return '';
+    /* (next-07c-signals-boards: a block's board has its signals) */
+    if (nxSgbReach() === 'block') return '';
     if (CV.on) return 'This board has no view of its use yet';
     return '';
   }
@@ -11890,9 +12179,12 @@ ${FD_CSS}
     lit('point', S.select);
     lit('use', !S.select);
     off('used', nxBarUsedWhy());
-    lit('used', !!NX.sig?.on || (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')));
+    lit('used', !!NX.sig?.on || nxSsShown() || (!!CV.page && !!CV.nav && !CV.nav.classList.contains('shut')));
     off('width', nxBarWidthWhy());
     lit('width', !!NX.width?.w);
+    /* (next-07c-signals-boards: on a page's board the left panel is the navigator, not today's Usage data panel: the place
+       is lit by the signals alone there) */
+    if (CV.page) lit('used', !!NX.sig?.on);
     lit('changes', !!NX.panel?.open && S.visible && !forwardedOut);
     const vs = B.items.versions;
     const none = !!S.off?.has('versions');
@@ -11912,7 +12204,8 @@ ${FD_CSS}
     // (read from the panel's own rules, not from its box: it slides in, and its box is on the way for a moment)
     const ps = NX.panel?.open && S.visible && NX.panel.el?.isConnected ? getComputedStyle(NX.panel.el) : null;
     const room = ps && ps.display !== 'none' ? Math.max(0, Math.round((parseFloat(ps.right) || 0) + (parseFloat(ps.width) || 0))) : 0;
-    const tight = ui.getBoundingClientRect().width / UZ - room < 740;
+    const wide = ui.getBoundingClientRect().width / UZ;
+    const tight = wide - (nxBarOver(room, wide) ? 0 : room) < 740;
     if (B.el.classList.contains('nx-tight') !== tight) B.el.classList.toggle('nx-tight', tight);
     if (room !== B.room) {
       B.room = room;
@@ -11930,6 +12223,24 @@ ${FD_CSS}
   if (NEXT) nxOn('drawn', () => {
     nxBarSync();
   });
+  // next-small-overlay: a window too narrow for the toolbar beside the open panel. The toolbar with its line folded away is
+  // 432 px wide; where the room the panel leaves is less than that and 8 px each side, the toolbar would start left of the
+  // window (at 720 px the mark, the board and Point could not be reached) and end under the panel. There the panel stands over
+  // the page and ends above the toolbar, and the toolbar keeps the whole width of the window: the host says so
+  // (data-nx-over), and two rules of "next: the toolbar" do the rest. Everything else keeps clear of the panel as before
+  // (--nx-room is not changed). True when it is so
+  const NX_BAR_FOLDED = 448;
+  function nxBarOver(room, wide) {
+    const over = room > 0 && wide - room < NX_BAR_FOLDED;
+    if (host.hasAttribute('data-nx-over') === over) return over;
+    host.toggleAttribute('data-nx-over', over);
+    requestAnimationFrame(() => {
+      if (S.barPos) placeBar();
+      redock();
+      nxAskPlace();
+    });
+    return over;
+  }
   // The parts that are changed: the cards the panel numbers (next-02b-card) that have a change on the page, and when the newest
   // of those changes was made
   function nxChanged() {
@@ -12048,7 +12359,6 @@ ${FD_CSS}
     rows.push('<hr>');
     rows.push(row('memory', 'What Stardust remembers', 'agreed for this site, and yours'));
     rows.push(row('design', 'Design system', 'what Stardust follows on this site; add one'));
-    if (!CV.on && sysProject()) rows.push(row('migrate', 'Migrate this page', 'to the redesign open: a draft, the site untouched'));
     if (PV.explain) rows.push(row('why', 'Why this variant', 'its intent and the data behind it'));
     if (BR && !S.off?.has('split')) {
       rows.push('<hr>');
@@ -12070,7 +12380,6 @@ ${FD_CSS}
       theme: () => setTheme(dark ? 'light' : 'dark'),
       memory: () => memOpen(),
       design: () => dsOpen(),
-      migrate: () => migHere(),
       why: () => pvWhy(PV.explain),
       split: () => $('.spl').onclick(),
       wall: () => (WF ? parent.postMessage({ __sl: 'wall-exit' }, '*') : wallOpen()),
@@ -12232,8 +12541,8 @@ ${FD_CSS}
         room: B.room,
       };
     };
-    window.__slNext.bar.say = (html, ms) => nxBarSay(html, ms);
-    window.__slNext.bar.stand = (key, o) => nxBarStand(key, o);
+    window.__slNext.bar.say = nxHanded((html, ms) => nxBarSay(typeof html === 'string' ? html : '', typeof ms === 'number' ? ms : undefined));
+    window.__slNext.bar.stand = nxHanded((key, o) => nxBarStand(key, o));
     window.__slNext.bar.standOff = (key) => nxBarStandOff(key);
   }
 
@@ -13394,8 +13703,7 @@ ${FD_CSS}
     marks: NX.lineMarks.map((m) => ({ view: m.view, say: m.say, after: m.after })),
     said: NX.lineSaid,
   });
-  // for tests: a card's Undo, as the card's piece calls it with the card's thread
-  if (NEXT) window.__slNext.undoCard = (tid) => nxUndoCard(nxLineThread(tid) || false);
+  /* (no hook takes a step back: a card's Undo is its button, pressed, and ⌘Z. A hook on window is any script's to call) */
 
   /* ---------- next: by hand ---------- */
   // Step 4 (docs/NEXT.md, "by hand"). What is faster done than said is in the same card as what was asked. The sliders of a part are
@@ -13497,7 +13805,7 @@ ${FD_CSS}
       free.tuners = [];
       return free;
     }
-    const r = await api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }).catch(() => null);
+    const r = await nxHandTurn(() => api('thread/add', { threadId: t.id, entries: [{ author: 'stardust', text: 'Edited on the page.', kind: 'hand' }] }));
     if (forwardedOut || !r?.thread) return null;
     tnAdopt(t, r.thread);
     const e = [...t.entries].reverse().find((x) => nxHandHolder(x) && !x.proposal && !x.tuners?.length) || null;
@@ -14557,7 +14865,7 @@ ${FD_CSS}
       }
       await api('proposal/tune', { threadId: t.id, entryId: e.id, tuners: [], tuned: [] });
     };
-    T.chain = T.chain.then(run, run).catch(() => {});
+    nxHandTurn(run);
     render();
   }
   // a choice's row among the card's sliders (4d's nxTunerRow hands over here): its name, its start value in grey once it moved, the
@@ -14938,6 +15246,625 @@ ${FD_CSS}
     };
   }
 
+  /* ---------- next: by hand, one at a time ---------- */
+  // The server keeps a page's comments as one record: a request reads it, changes its comment and writes all of it back. Two of the
+  // overlay's own requests under way at once, and the one that writes last takes the other's work away: words typed in place on a
+  // part while a slider's keep on another part was on its way were lost (their comment went with the keep's write), and a keep was
+  // lost to a comment being made. With the switch on what the hand writes takes turns, for the whole page: a slider's keep
+  // (tnKeep's seam), the comment that words typed in place or a dropped picture make (tnThreadFor's seam), and an entry by hand
+  // added to a comment (nxHandSetFor), a choice put back (nxChoiceRetire). A turn waits for the one before it to be over, never
+  // for a clock: a write let go beside one still under way is the loss again. A turn is over when what it does is done and
+  // every comment it asked the server to make is answered or has failed (nxHandAsk): the request that makes a comment gives up
+  // after 20 seconds (saveDraft) while its write can still be under way, and the next write must not leave beside it. Once a turn
+  // has waited a second the toolbar's line says that a change is waiting, for as long as any turn waits. No turn starts once the
+  // page is going (pagehide): its request would be cut, or would make a comment that the page never fills. A turn whose time
+  // comes then waits on, and is counted as waiting: on a page that is gone it never starts; on a page that is shown again
+  // (pageshow: it came back from the browser's own keep of it) the turns go on from there, and nothing is lost. The promise
+  // is of what fn gives, or of null where fn fails
+  NX.handTurn = Promise.resolve();
+  NX.handWaits = 0;
+  NX.handIn = false;
+  NX.handAsks = new Set();
+  NX.handLeft = false;
+  NX.handBack = null;
+  NX.handBackNow = null;
+  function nxHandTurn(fn) {
+    const before = NX.handTurn;
+    const mine = (async () => {
+      NX.handWaits += 1;
+      const slow = setTimeout(nxHandSlow, 1000);
+      try {
+        await before;
+        while (NX.handLeft) await NX.handBack;
+      } finally {
+        clearTimeout(slow);
+        NX.handWaits -= 1;
+        if (!NX.handWaits) nxBarStandOff('hand-waits');
+      }
+      NX.handIn = true;
+      try {
+        return await fn();
+      } finally {
+        NX.handIn = false;
+      }
+    })().catch((e) => {
+      console.warn('[stardust live] by hand, a turn failed', e?.message || e);
+      return null;
+    });
+    NX.handTurn = mine.then(nxHandAsked);
+    return mine;
+  }
+  function nxHandSlow() {
+    nxBarStand('hand-waits', { html: 'A change by hand is waiting.', tip: 'It is not kept yet: an earlier change is still being written. It is kept as soon as that one is.' });
+  }
+  // saveDraft's seam: the request that makes a comment, asked for in a turn by hand, is remembered until it is answered or
+  // fails, whatever the 20 seconds said meanwhile
+  function nxHandAsk(route, body) {
+    const asked = api(route, body);
+    if (!NX.handIn) return asked;
+    const over = asked.then(() => {}, () => {});
+    NX.handAsks.add(over);
+    over.then(() => NX.handAsks.delete(over));
+    return asked;
+  }
+  // every comment a turn asked for is answered or has failed
+  async function nxHandAsked() {
+    while (NX.handAsks.size) await Promise.all([...NX.handAsks]);
+  }
+  function nxHandHides() {
+    if (NX.handLeft) return;
+    NX.handLeft = true;
+    NX.handBack = new Promise((ok) => {
+      NX.handBackNow = ok;
+    });
+  }
+  function nxHandComes() {
+    if (!NX.handLeft) return;
+    NX.handLeft = false;
+    NX.handBackNow();
+  }
+  if (NEXT) {
+    addEventListener('pagehide', nxHandHides);
+    addEventListener('pageshow', nxHandComes);
+  }
+  // tnTextCommit's seam: the words typed in place stay in sight while their comment is made and waits for its turn (today they
+  // go back to the old words for that time). The old words are put back the moment the change is applied (tnWordsTuner's seam:
+  // the change keeps what the element held before it), or when nothing could take the words. handShown: for each part whose
+  // typed words are in sight and no change yet, what the part holds under them. Words typed again on a part that still waits
+  // do not take that away (the part's own words stay the first change's start, and are the start of the second); handTyped:
+  // the words typed on a part that still wait, in the order typed. When one of them has had its turn the latest that still
+  // waits is in sight again, over what the part holds by then.
+  // A change that comes on or goes off while typed words are in sight must read and keep the part itself, never the typed
+  // words (a change taken off would leave what the part held with it on as the start of the words that wait). So before any
+  // change comes on or goes off (nxHandUnder: applyPatch's and removePatch's seam) every such part holds again what it holds
+  // under the words (handBare: the parts that stand so); when the changes of that task are done (nxHandOver) what each part
+  // holds then is read again, and the words are back in sight. A part being typed in is left alone
+  NX.handShown = new Map();
+  NX.handTyped = new Map();
+  NX.handBare = new Set();
+  function nxHandUnder() {
+    /* (a change can come on before this section is reached: nothing is typed then) */
+    if (!NX.handShown?.size) return;
+    for (const [el, under] of NX.handShown) {
+      if (NX.handBare.has(el) || TNW?.el === el) continue;
+      if (!NX.handBare.size) queueMicrotask(nxHandOver);
+      NX.handBare.add(el);
+      el.innerHTML = under;
+    }
+  }
+  function nxHandOver() {
+    for (const el of [...NX.handBare]) {
+      NX.handBare.delete(el);
+      const typed = NX.handTyped.get(el) || [];
+      if (NX.handShown.has(el) && typed.length) nxHandShow(el, typed[typed.length - 1].after);
+    }
+  }
+  async function nxHandWords(el, before, after, from) {
+    nxHandOver();
+    const waits = NX.handShown.has(el);
+    const held = waits ? NX.handShown.get(el) : before;
+    if (!waits) NX.handShown.set(el, before);
+    const typed = NX.handTyped.get(el) || [];
+    const mine = { after };
+    typed.push(mine);
+    NX.handTyped.set(el, typed);
+    el.innerHTML = after;
+    try {
+      await tnWordsTuner(el, 'text', after, from === before ? held : from, 'Words');
+    } finally {
+      nxHandPut(el);
+      typed.splice(typed.indexOf(mine), 1);
+      if (typed.length) nxHandShow(el, typed[typed.length - 1].after);
+      else NX.handTyped.delete(el);
+    }
+  }
+  function nxHandPut(el) {
+    if (!NX.handShown.has(el)) return;
+    const before = NX.handShown.get(el);
+    NX.handShown.delete(el);
+    /* (a part that stands bare holds what is under the words already, as the changes of this task left it) */
+    if (NX.handBare.delete(el)) return;
+    el.innerHTML = before;
+  }
+  function nxHandShow(el, words) {
+    NX.handShown.set(el, el.innerHTML);
+    el.innerHTML = words;
+  }
+
+  /* ---------- next: a save's plan ---------- */
+  // A save's plan with the switch on (planOf's seams). The block's code runs a plan's ops in their order on the page as the site
+  // serves it, so each op has to be read from the page as it stood when that op ran. With changes taken off and put back in any
+  // order the page on screen holds every later change: an op read there names what a later op sets (a class), or misses what a
+  // later change moved, and finds nothing on the site.
+  // The plan never touches the page a person is looking at. It is read from a copy that is not shown: a clone of the document in
+  // a document of its own, where no script runs, no picture loads and nothing is drawn. In the copy the changes that are on are
+  // undone from their records, last first (as patchOff undoes them), from the first one of the plan with an op read by its
+  // element; each thing undone is kept, so that it can be done again as it was. Then the changes go back in the order they came
+  // on (n): a change of the plan op by op, each op planned on the copy as that op found it and then done again from what was
+  // kept; any other change whole. So the copy ends as the screen is, with what a script made and a placed block as they are on
+  // screen. An op's elements are the ones its record holds, never a second look by its selector: what the save writes is what
+  // the change did on screen, whatever came on, went off or was put back since. The plan's ops are in the order the changes
+  // came on, whatever order they are handed over in. The rules are read first, from the page itself (a rule holds on the
+  // finished page, and reading it changes nothing), in the order of their sheets.
+  NX.planDoc = null;
+  // the document a plan's ops are read from: the copy while there is one, else the page
+  function nxPlanDoc() {
+    return NX.planDoc || document;
+  }
+  // applyPatch's seam, after each op: how much the record holds by then (nodes, attributes, moves, content), so that what one
+  // op did can be told from what the others did
+  function nxPlanSlice(rec) {
+    rec.by = rec.by || [];
+    rec.by.push([rec.nodes.length, rec.attrs.length, (rec.moves || []).length, (rec.content || []).length]);
+  }
+  // the items of a list that have a key, sorted by it among the places they hold; the others stay where they are
+  function nxPlanSort(list, keyOf) {
+    const keys = list.map(keyOf);
+    const sorted = list.filter((x, i) => keys[i] != null).sort((a, b) => keyOf(a) - keyOf(b));
+    return list.map((x, i) => (keys[i] != null ? sorted.shift() : x));
+  }
+  // the plan's lists: each change's rules, and each change's other ops. domOp: the ops planOf reads by their elements
+  function nxPlanStart(patches, domOp, plan) {
+    const adopted = document.adoptedStyleSheets;
+    const sheetAt = (p) => {
+      const i = adopted.indexOf(P[p.id]?.sheets?.[0]);
+      return i < 0 ? null : i;
+    };
+    const cameOn = (p) => P[p.id]?.n ?? null;
+    const isRule = (o) => o.op === 'style';
+    const rules = patches.filter((p) => (p.ops || []).some(isRule)).map((p) => ({ ...p, ops: p.ops.filter(isRule), nxRules: true }));
+    const rest = patches.map((p) => ({ ...p, ops: (p.ops || []).filter((o) => !isRule(o)) }));
+    const x = { rules: nxPlanSort(rules, sheetAt), rest: nxPlanSort(rest, cameOn), domOp, plan, doc: null, map: null, made: [], off: [], logs: new Map(), cur: null, pics: new Map(), said: 0, by: [], notes: [], ends: [], kept: new Map(), size: 0, now: null, picBy: new Map(), pictures: 0, moved: [] };
+    x.list = nxPlanList(x);
+    return x;
+  }
+  // the plan's changes in the order they are planned in, one at a time as planOf asks for the next: the rules, then the others
+  function* nxPlanList(x) {
+    for (const p of x.rules) {
+      x.now = p.id;
+      yield p;
+      nxPlanLeft(x, p);
+    }
+    nxPlanCopy(x);
+    for (const p of x.rest) {
+      nxPlanBefore(x, p);
+      x.now = p.id;
+      yield p;
+      nxPlanAfter(x);
+      nxPlanLeft(x, p);
+    }
+    nxPlanWhich(x);
+  }
+  // what the plan left out since the last change, with the change it is of: `leftBy`, beside `left`. And what the plan kept of
+  // that change (`byChange`): how many things it holds more than before the change's turn, how many lines it left
+  function nxPlanLeft(x, p) {
+    const lines = x.plan.left;
+    const k = nxPlanKept(x, p.id);
+    for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanItem(p.id, lines[i]));
+    k.left += lines.length - x.said;
+    x.said = lines.length;
+    for (let i = x.pictures; i < x.plan.images.length; i += 1) x.picBy.set(i, p.id);
+    x.pictures = x.plan.images.length;
+    const size = nxPlanSize(x.plan);
+    k.written += size - x.size;
+    x.size = size;
+  }
+  // What a save's plan kept of each change handed to it (`plan.byChange`, for the save's card): { id, written, left }, whole
+  // numbers. One thing written is one entry the plan holds for the save: a rule for one selector in a block's or the site's CSS
+  // (a rule with three selectors is three, each placed on its own), a keyframes rule, an op in a block's code, a picture
+  // (`images`), a placed block (`placed`), a move of sections whose new order is written (`sections`). One thing left is one
+  // line of `left` that the change brought (each has its item in `leftBy` under the change's id), or a move of sections whose
+  // new order is not written (the line for that is one for the plan, of no change)
+  function nxPlanKept(x, id) {
+    if (!x.kept.has(id)) x.kept.set(id, { id, written: 0, left: 0 });
+    return x.kept.get(id);
+  }
+  function nxPlanSize(plan) {
+    let n = plan.images.filter((im) => !im.css).length + (plan.placed || []).length;
+    for (const part of Object.values(plan.code)) n += part.css.length + part.ops.length + (part.raw || []).length;
+    return n;
+  }
+  // sitePlan's seam, once the plan holds the blocks made in Stardust that its changes bring (`newBlocks`): the files of a made
+  // block (its module, its contract, its document) are one thing written of the block's own change, the first of the plan's
+  // changes that carries that block, as sitePlan takes it. So that change never reads as wholly left out while the save adds
+  // the block's files
+  function nxPlanMade(plan, patches) {
+    const names = new Set((plan.newBlocks || []).map((b) => b.name));
+    if (!names.size || !plan.byChange) return;
+    for (const c of patches) {
+      const b = proposals().find((y) => y.id === c.id)?.block || S.site.find((y) => y.proposalId === c.id)?.block;
+      if (!b?.name || !names.delete(b.name)) continue;
+      const k = plan.byChange.find((y) => y.id === c.id);
+      if (k) k.written += 1;
+    }
+  }
+  // planOf's seam where an op moves whole sections: the change it is of. Whether that move is written is known at the end
+  function nxPlanMoved(x, p) {
+    x.moved.push(p.id);
+  }
+  // The moves of sections, once the plan is whole. Written where the plan holds the new order (`sections`). Else left: on a
+  // page that holds a section a change put in, today's line says so; in a redesign's version, where the document is written
+  // from the redesign's own sections and today's plan drops the move with no word, a line says so here
+  const NX_PLAN_RUN = 'the new order of sections: a redesign is saved with the sections it made, in their order';
+  function nxPlanOrder(x) {
+    if (!x.moved.length) return;
+    const wrote = !!x.plan.sections;
+    if (!wrote && !x.plan.left.some((l) => /^the new order of sections/.test(l))) x.plan.left.push(NX_PLAN_RUN);
+    for (const id of x.moved) {
+      const k = nxPlanKept(x, id);
+      if (wrote) k.written += 1;
+      else k.left += 1;
+    }
+  }
+  // One thing a plan says of a change, for the save's card: the change (id), its comment (thread), the name of its part as its
+  // card shows it (card), the change's own words there (says), what of it the line is about (what), why in words a person can
+  // act on (why), and the plan's own line (line, as in `left`)
+  const NX_PLAN_WHAT = { attr: 'a class or an attribute', content: 'words', text: 'words', insert: 'a part put in', move: 'a part moved', wrap: 'parts wrapped', click: 'a press', style: 'a rule', rule: 'a rule', behaviour: 'a behaviour', picture: 'a picture' };
+  const NX_PLAN_WHY = [
+    [/^a picture set on a part that is no picture/, 'It sets a picture on a part that is no picture on the page, so the document has no picture there to replace. Ask for it on the picture itself.'],
+    [/sets only an inline style/, 'It sets a style on the part itself, and a save writes rules. Ask for it as a style of that part.'],
+    [/a part that a behaviour of a change makes/, 'It is written. It shows on the site only where the behaviour has made that part by the time the block is drawn: look at the saved page.'],
+    [/ block itself/, 'It changes the block itself, and a save writes only to the parts inside a block. Ask for it on a part inside the block, or set it as the block’s style in the document.'],
+    [/^a style for .*nothing on the page matches/, 'Its rule finds no part on the page as it is now. Take the change off, or ask for it again.'],
+    [/nothing on the page matches|nothing in one .+ block matches/, 'The part it was made on is not on the page as the change found it. Take the change off, or ask for it again.'],
+    [/outside a block$/, 'It is on a part that stands in no block, and a save writes the code of blocks. Change that part in the document itself.'],
+    [/reached outside the .+ block/, 'It reaches past its block. Ask for it on that block only, or for this page only.'],
+    [/a style for every page is CSS only/, 'A change for every page can only be a style. Ask for it for this block or this page.'],
+    [/words belong to each page/, 'Words belong to a page, and this change is for every block of its name. Change the words for this page only.'],
+    [/no selector in the code picks only those elements|it spans sections|tied to this page/, 'Its rule cannot be written so that it reaches only the parts it reaches on screen. Ask for it on one block.'],
+    [/not one of the document's|was not there before the changes/, 'It rests on a section that a change made, which the document does not have yet.'],
+  ];
+  function nxPlanItem(id, line) {
+    const pr = proposals().find((y) => y.id === id) || null;
+    const site = S.site.find((c) => c.proposalId === id) || null;
+    const t = S.threads.find((y) => (y.entries || []).some((e) => e.proposal?.id === id)) || S.threads.find((y) => y.id === site?.threadId) || null;
+    const kind = /^(?:a|an|the) ([a-z-]+)/.exec(line)?.[1] || '';
+    const why = NX_PLAN_WHY.find(([re]) => re.test(line))?.[1] || line;
+    return { id, thread: t?.id || null, card: t?.label || '', says: pr?.note || site?.note || '', what: NX_PLAN_WHAT[kind] || '', why, line };
+  }
+  // planOf's seam where an op of one block among several of its name is told which block it is for: while there is a copy that
+  // is decided when the copy ends (nxPlanWhich). True when it is kept for then
+  function nxPlanLater(x, op, b, name) {
+    if (!x.doc) return false;
+    x.ends.push({ op, b, name });
+    return true;
+  }
+  // The copy as it ends holds every change that is on, and no op the plan left out: it is the page the site will have. Which
+  // block an op is for is read there. An op read when the page had one block of its name must not run on a like block that a
+  // later change placed: with more than one block of the name, the op carries what tells its own apart (a class of the block's
+  // own, else the plan's mark, else its place), as today's plan gives an op on one of several like blocks
+  function nxPlanWhich(x) {
+    if (!x.doc) return;
+    for (const r of x.off.splice(0)) nxPlanRedo(x, r, null);
+    for (const e of x.ends) {
+      const all = edQ(`main .${e.name}`);
+      if (all.length < 2 || !all.includes(e.b)) continue;
+      const own = soleSel(e.b, `.${e.name}`);
+      const mk = own ? null : markOf(e.b);
+      if (own) e.op.only = own;
+      else if (mk) e.op.only = `.${e.name}.${mk}`;
+      else e.op.nth = all.indexOf(e.b);
+    }
+  }
+  // every node of one tree with its twin in a copy of it
+  function nxPlanPair(map, a, b) {
+    const todo = [[a, b]];
+    while (todo.length) {
+      const [m, c] = todo.pop();
+      map.set(m, c);
+      const kids = m.childNodes;
+      const twins = c.childNodes;
+      for (let i = 0; i < kids.length && i < twins.length; i += 1) todo.push([kids[i], twins[i]]);
+    }
+  }
+  // a node's twin in the copy. A node a record holds that is not on the page (what an element held before its markup was
+  // replaced) is copied when it is first asked for, with the whole of the loose piece it is in
+  function nxPlanTwin(x, node) {
+    if (!node) return null;
+    if (!x.map.has(node)) {
+      let top = node;
+      while (top.parentNode && !x.map.has(top.parentNode)) top = top.parentNode;
+      nxPlanPair(x.map, top, x.doc.importNode(top, true));
+    }
+    return x.map.get(node);
+  }
+  // The copy, made when the first change that is not rules is asked for, and only where a change of the plan that is on has an
+  // op read by its element. The overlay's own host is not in it. Every change that is on from that one is undone in it, last first
+  function nxPlanCopy(x) {
+    const reads = (p) => P[p.id]?.n != null && p.ops.some((o) => x.domOp.test(o.op));
+    const first = x.rest.filter(reads).map((p) => P[p.id].n).sort((a, b) => a - b)[0];
+    if (first == null) return;
+    x.doc = document.implementation.createHTMLDocument('');
+    const root = x.doc.importNode(document.documentElement, true);
+    x.doc.replaceChild(root, x.doc.documentElement);
+    x.map = new Map();
+    nxPlanPair(x.map, document.documentElement, root);
+    x.map.get(host)?.remove();
+    for (const r of Object.values(P)) for (const n of r.added || []) x.made.push(nxPlanTwin(x, n));
+    x.off = Object.values(P).filter((r) => r.patch && r.n >= first).sort((a, b) => a.n - b.n);
+    for (const r of [...x.off].reverse()) x.logs.set(r.id, nxPlanUndo(x, r));
+    NX.planDoc = x.doc;
+  }
+  // One change undone in the copy from its record, in patchOff's order (moves, nodes, attributes, what a script added and
+  // changed, content). Each thing undone is kept with the op it was of (-1: what a script or a click did, which no op holds),
+  // as a way to do it again
+  function nxPlanUndo(x, rec) {
+    const log = [];
+    const by = rec.by || [];
+    const opOf = (field, i) => by.findIndex((c) => c[field] > i);
+    const twin = (n) => nxPlanTwin(x, n);
+    const place = (op, node) => {
+      const parent = node.parentNode;
+      const next = node.nextSibling;
+      log.push({ op, run: () => (parent ? parent.insertBefore(node, next && next.parentNode === parent ? next : null) : node.remove()) });
+    };
+    const attr = (op, el, k) => {
+      const v = el.getAttribute(k);
+      log.push({ op, run: () => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v)) });
+    };
+    const set = (el, k, v) => {
+      if (v == null) el.removeAttribute(k);
+      else el.setAttribute(k, v);
+    };
+    const moves = rec.moves || [];
+    for (let i = moves.length - 1; i >= 0; i -= 1) {
+      const el = twin(moves[i].el);
+      const parent = twin(moves[i].parent);
+      const next = twin(moves[i].next);
+      if (!el || !parent) continue;
+      place(opOf(2, i), el);
+      try {
+        parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+      } catch {}
+    }
+    rec.nodes.forEach((n, i) => {
+      const c = twin(n);
+      place(opOf(0, i), c);
+      c.remove();
+    });
+    for (let i = rec.attrs.length - 1; i >= 0; i -= 1) {
+      const el = twin(rec.attrs[i].el);
+      for (const [k, v] of Object.entries(rec.attrs[i].snap)) {
+        attr(opOf(1, i), el, k);
+        set(el, k, v);
+      }
+    }
+    for (const n of rec.added || []) {
+      const c = twin(n);
+      place(-1, c);
+      c.remove();
+    }
+    for (const m of [...(rec.mut || [])].reverse()) {
+      const el = twin(m.el);
+      if (!el?.getAttribute) continue;
+      attr(-1, el, m.name);
+      set(el, m.name, m.old);
+    }
+    const content = rec.content || [];
+    for (let i = content.length - 1; i >= 0; i -= 1) {
+      const c = content[i];
+      const op = opOf(3, i);
+      if (c.tn) {
+        const tn = twin(c.tn);
+        const words = tn.nodeValue;
+        for (const a of c.added || []) {
+          const n = twin(a);
+          place(op, n);
+          n.remove();
+        }
+        log.push({ op, run: () => { tn.nodeValue = words; } });
+        tn.nodeValue = c.text;
+        continue;
+      }
+      const el = twin(c.el);
+      const kids = [...el.childNodes];
+      log.push({ op, run: () => el.replaceChildren(...kids) });
+      if (c.kids) el.replaceChildren(...c.kids.map(twin));
+      else el.innerHTML = c.html;
+      attr(op, el, 'viewBox');
+      set(el, 'viewBox', c.viewBox);
+    }
+    return log;
+  }
+  // what was undone of a change is done again in the copy, last undone first: of one op, or (op null) all that is still undone.
+  // skip: it stays undone for good (an op the plan leaves out: the site will not have what it did, and the ops after it are
+  // read from a copy without it)
+  function nxPlanRedo(x, rec, op, skip = false) {
+    const log = x.logs.get(rec.id) || [];
+    for (let i = log.length - 1; i >= 0; i -= 1) {
+      const e = log[i];
+      if (e.done || (op !== null && e.op !== op)) continue;
+      e.done = true;
+      if (skip) continue;
+      try {
+        e.run();
+      } catch {}
+    }
+  }
+  // Before a change's turn: the changes that came on before it and are not the plan's go back whole. The change itself stays
+  // undone, to be planned op by op, where its record tells its ops apart and its ops are the ones handed to the plan; else it
+  // goes back whole and is planned on the copy that holds it
+  function nxPlanBefore(x, p) {
+    x.cur = null;
+    const at = x.off.findIndex((r) => r.id === p.id);
+    if (at < 0) return;
+    for (const r of x.off.splice(0, at)) nxPlanRedo(x, r, null);
+    const rec = x.off.shift();
+    const all = rec.patch.ops || [];
+    const ops = all.map((o, i) => i).filter((i) => all[i].op !== 'style');
+    const told = (rec.by || []).length === all.length && ops.length === p.ops.length && ops.every((i, k) => all[i].op === p.ops[k].op);
+    if (!told) {
+      nxPlanRedo(x, rec, null);
+      return;
+    }
+    x.cur = { rec, ops, k: 0, indirect: false, leftAt: x.plan.left.length };
+  }
+  // planOf's seam where an op's elements are found: for an op of a change planned op by op, the elements its record holds
+  // for that op (what it set an attribute on, moved or wrapped, whose words or markup it changed), as they stand in the copy
+  // now. None, where the op found nothing when it came on: the plan then leaves it out and says so. A part that a behaviour
+  // made is there on the site only if the behaviour has made it by the time the block is drawn: the plan writes the op, and
+  // says that as a caution (`notes`), never as a thing left out
+  function nxPlanSets(x, o, sets) {
+    const c = x.cur;
+    if (!c) return sets;
+    const i = c.ops[c.k];
+    const from = i ? c.rec.by[i - 1] : [0, 0, 0, 0];
+    const to = c.rec.by[i];
+    const twin = (n) => x.map.get(n) || null;
+    let els = null;
+    if (o.op === 'attr') els = c.rec.attrs.slice(from[1], to[1]).map((a) => twin(a.el));
+    else if (o.op === 'move' || o.op === 'wrap') els = (c.rec.moves || []).slice(from[2], to[2]).map((m) => twin(m.el));
+    else if (o.op === 'content') els = (c.rec.content || []).slice(from[3], to[3]).map((ct) => (ct.tn ? twin(ct.tn)?.parentNode : twin(ct.el)));
+    if (!els) return sets;
+    els = [...new Set(els)].filter((el) => !!el && x.doc.documentElement.contains(el));
+    if (els.some((el) => x.made.some((m) => !!m && m.contains(el)))) x.notes.push(nxPlanItem(c.rec.id, `a ${o.op} on a part that a behaviour of a change makes: it is written, and it shows on the site only where that part is there when its block is drawn`));
+    return [els, ...sets.slice(1)];
+  }
+  // planOf's seam after each op: what that op did is done again in the copy, unless the plan left the op out (it said so since
+  // the op's turn began); with the change's first behaviour or click, what a script or a click did. A picture the plan holds
+  // keeps the words its change gave it
+  function nxPlanDid(x, o) {
+    const c = x.cur;
+    if (!c) return;
+    const i = c.ops[c.k];
+    const out = x.plan.left.length > c.leftAt;
+    c.k += 1;
+    c.leftAt = x.plan.left.length;
+    nxPlanRedo(x, c.rec, i, out);
+    if (!c.indirect && (o.op === 'script' || o.op === 'click')) {
+      c.indirect = true;
+      nxPlanRedo(x, c.rec, -1, out);
+    }
+    if (out || o.op !== 'attr') return;
+    for (const a of c.rec.attrs.slice(i ? c.rec.by[i - 1][1] : 0, c.rec.by[i][1])) {
+      const img = x.map.get(a.el);
+      const at = img?.localName === 'img' ? x.pics.get(img.closest('picture') || img) : null;
+      if (at != null && x.plan.images[at]) x.plan.images[at].alt = img.alt || '';
+    }
+  }
+  // after a change's turn: what is still undone of it is done again
+  function nxPlanAfter(x) {
+    if (x.cur) nxPlanRedo(x, x.cur.rec, null);
+    x.cur = null;
+  }
+  // planOf's seam for a picture a second change of the plan replaces: the later picture takes the earlier one's place in the
+  // plan (the picture it was, and where it stands, are the first one's: they are read from the page as found)
+  function nxPlanPic(x, pic, ref) {
+    const at = x.pics.get(pic);
+    const im = x.plan.images[at];
+    if (!im) return;
+    Object.assign(im, ref);
+    /* (the picture is now the later change's: it counts as written for that one, and no longer for the earlier one) */
+    const was = x.picBy.has(at) ? x.picBy.get(at) : x.now;
+    if (was === x.now) return;
+    nxPlanKept(x, was).written -= 1;
+    nxPlanKept(x, x.now).written += 1;
+    x.picBy.set(at, x.now);
+  }
+  // the plan is made, or it threw: the copy is let go. The page was never touched
+  function nxPlanEnd(x) {
+    NX.planDoc = null;
+    if (x.by.length) x.plan.leftBy = x.by;
+    if (x.notes.length) x.plan.notes = x.notes;
+  }
+  // planOf's seam at its end, when the plan is whole. A line of `left` that was added after the changes had their turns (the
+  // new order of sections that cannot be written) gets its item as every line has one: it is of no change (id null). And the
+  // placed blocks are handed over as the screen has them
+  const NX_PLAN_ORDER = 'The sections are in a new order on screen, and a save cannot write it: the page holds a section that a change put in (a block added to the page), which the document does not have yet. The document keeps its own order. A save writes a new order only when every section on the page is one of the document’s.';
+  const NX_PLAN_ORDER_RUN = 'The sections are in a new order on screen, and a save of a redesign does not write it: the document is written with the sections the redesign made, in their order.';
+  function nxPlanTail(x) {
+    nxPlanPlaced(x.plan);
+    nxPlanOrder(x);
+    const lines = x.plan.left;
+    for (let i = x.said; i < lines.length; i += 1) x.by.push(nxPlanLate(lines[i]));
+    x.said = lines.length;
+    if (x.by.length) x.plan.leftBy = x.by;
+    if (x.kept.size) x.plan.byChange = [...x.kept.values()];
+  }
+  // the item of a line that is of no change
+  function nxPlanLate(line) {
+    const order = /^the new order of sections/.test(line);
+    const why = line === NX_PLAN_RUN ? NX_PLAN_ORDER_RUN : NX_PLAN_ORDER;
+    return { id: null, thread: null, card: '', says: '', what: order ? 'the order of the sections' : '', why: order ? why : line, line };
+  }
+  // A block placed after a section stands right after it, above the blocks placed there before it (applyPatch: sec.after). The
+  // save puts the placed blocks of one section and side into the document in the plan's order, the first nearest the top. So
+  // those placed after one section are handed over last first, in the places they hold in the list: the site then has them as
+  // the screen has them, and an op that tells its block by its place (nth, read on the copy) means the same block there.
+  // Those placed before a section are in the screen's order already
+  function nxPlanPlaced(plan) {
+    const placed = plan.placed || [];
+    const after = new Map();
+    placed.forEach((p, i) => {
+      if (p.position !== 'after') return;
+      after.set(p.section, [...(after.get(p.section) || []), i]);
+    });
+    for (const at of after.values()) {
+      const items = at.map((i) => placed[i]).reverse();
+      at.forEach((i, k) => {
+        placed[i] = items[k];
+      });
+    }
+  }
+  // Words typed by hand that still wait for their turn (NX.handShown) are on screen and are no change yet: no plan can hold
+  // them. A save's plan asked for meanwhile says so, a line for each part with its item (of no change: id null). The plan does
+  // not wait for the turn instead: the kit's plan is answered at once, and a request that never answers would hold it for good
+  const NX_PLAN_HAND = 'They are on the page and not kept yet: an earlier change by hand is still being written, and they wait for it. Save when the line no longer says that a change by hand is waiting.';
+  function nxPlanHand(plan) {
+    if (!plan?.left || !NX.handShown.size) return;
+    const by = plan.leftBy || [];
+    for (const el of NX.handShown.keys()) {
+      const words = String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const line = `words typed by hand (“${words}”): they wait to be kept, and are not in this save`;
+      plan.left.push(line);
+      by.push({ id: null, thread: null, card: '', says: '', what: 'words typed by hand', why: NX_PLAN_HAND, line });
+    }
+    plan.leftBy = by;
+  }
+  // the kit's seam (the plan a save asks for, before its card): that the plan leaves something out stands on the toolbar's line,
+  // in few words that fit it (which things: the card's to show, from `leftBy`; here they are the line's tooltip). It stands
+  // until the card says it is closed (the kit's planDone), a plan is asked for that leaves nothing out, or a change comes on or
+  // goes off (the plan is then no longer the page's: seen at the next draw)
+  NX.planSaid = null;
+  function nxPlanSaid(plan) {
+    nxPlanHand(plan);
+    const n = (plan?.left || []).length;
+    if (!n) {
+      nxPlanUnsaid();
+      return plan;
+    }
+    NX.planSaid = patchedAt;
+    nxBarStand('save-leaves-out', { html: `A save would leave ${n} thing${n === 1 ? '' : 's'} out.`, tip: `Open the card to see which. ${(plan.leftBy || []).map((y) => `${y.card ? `${y.card}: ` : ''}${y.why}`).join(' ')}`.trim() });
+    return plan;
+  }
+  function nxPlanUnsaid() {
+    NX.planSaid = null;
+    nxBarStandOff('save-leaves-out');
+  }
+  nxOn('drawn', () => {
+    if (NX.planSaid !== null && NX.planSaid !== patchedAt) nxPlanUnsaid();
+  });
+
   /* ---------- next: where you are ---------- */
   // One address and one state, in sight in every view (step 5, the first piece): the address is Site > Page or Block > Draft, the
   // state says in words what that is and what it holds. On a board both stand in the top bar (bdBar hands its crumbs and its count
@@ -15014,6 +15941,8 @@ ${FD_CSS}
       return;
     }
     if (at?.kind === 'newpage') {
+      /* (a new page's draft is on the board of the page it was asked from: that page is in the address, and is the way out, as for a draft) */
+      m.crumbs.push({ name: page, way: true, go: 'out' });
       m.crumbs.push({ name: at.name, here: true });
       m.lead = at.saved ? 'Saved' : 'Draft';
       m.rest.push('new page');
@@ -16921,7 +17850,9 @@ ${FD_CSS}
   const NX_GOING = 'Still being made. It was started before this page was loaded: load the page again to see what it made.';
   const NX_COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
   // the words of a line of markup, as a person reads them
-  const nxMarkupWords = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  /* (what "Details" folds is no part of the words: nxDetails' own markup is taken out whole before the tags go, so that a path, a
+     branch or an address never stands in a toast, a folded line or what a test reads as the sentence) */
+  const nxMarkupWords = (h) => String(h ?? '').replace(/<span class="nx-details">[\s\S]*?<\/span><\/span>/g, '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
   const nxPath = (p) => (String(p || '').replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/').toLowerCase();
   // "today", else the day and the month
   function nxAge(iso) {
@@ -17074,7 +18005,7 @@ ${FD_CSS}
         else if (e.text) lines.push({ html: esc(e.text) });
       }
       if (np?.checks?.lines?.length) lines.push({ html: npChecksHtml(np.checks, true), cls: 'np-lists' });
-      if (np) lines.push({ html: np.written ? `<b>Written and previewed</b>: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a>` : '<b>A draft</b>: drawn on the page it was started from, nothing written to DA yet.', cls: 'sum' });
+      if (np) lines.push({ html: np.written ? `<b>Saved to the site</b>, in its preview: <a href="${esc(np.written.url)}" target="_blank" rel="noopener">open ${esc(np.path)}</a>` : '<b>A draft</b>: drawn on the page it was started from, nothing saved yet.', cls: 'sum' });
       return lines;
     }
     for (const e of t.entries || []) {
@@ -17095,7 +18026,7 @@ ${FD_CSS}
       const changed = set.output === 'changed-page';
       const k = set.variants?.length || 0;
       const saved = (set.variants || []).filter((v) => v.url).length;
-      const made = changed ? `<b>A changed page made</b>${saved ? ': saved as a version of the page' : ': a draft, nothing written yet'}` : `<b>${k} variant${k === 1 ? '' : 's'} made</b>${saved ? `: ${saved} saved to DA` : `: draft${k === 1 ? '' : 's'}, nothing written to DA yet`}`;
+      const made = changed ? `<b>A changed page made</b>${saved ? ': kept as the page' : ': a draft, nothing written yet'}` : `<b>${k} variant${k === 1 ? '' : 's'} made</b>${saved ? `: ${saved} saved to the site` : `: draft${k === 1 ? '' : 's'}, nothing saved yet`}`;
       lines.push({ html: `${made}${set.at ? `, ${esc(ago(set.at).toLowerCase())}` : ''}.`, cls: 'done' });
     }
     return lines;
@@ -17116,7 +18047,7 @@ ${FD_CSS}
   // The sentences that say what a run, or a save, could not do. They are today's own words (a run that stopped, a design system
   // that could not be read, drafts that were not looked at or could not be drawn, a draft taken back, a save that failed): a card
   // says them in its first lines, open and folded, and never only in the folded work
-  const NX_FAULT = /^(It stopped|Stopped:|No variant was made|No page was made|The look (at the variants )?stopped|Still broken|Something is still broken|Its behaviour cannot|Its code cannot|Not saved|Not written|These variants have no)|could not be (read|drawn)|(was|were) not (looked at|checked)/;
+  const NX_FAULT = /^(It stopped|Stopped:|No variant was made|No page was made|The look (at the variants )?stopped|Still broken|Something is still broken|Its behaviour cannot|Its code cannot|Not saved|Not kept|Not written|Not given|These variants have no)|could not be (read|drawn)|(was|were) not (looked at|checked)/;
   // how many things a run made of how many it planned, when fewer: [made, planned], else null. Planned: its plan as kept in
   // its thread, else as counted while it ran in this tab. Made: the most of what its thread, its set and that count say (a
   // draft discarded afterwards was made)
@@ -17423,7 +18354,8 @@ ${FD_CSS}
       }
       const grey = nxRunGreys(M)[0];
       if (grey) ans.push(`<p class="nx-grey">${esc(grey)}</p>`);
-      if (told && told.kind !== 'failed') ans.push(`<p class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : ''}<span>${told.html}</span></p>`);
+      /* (a block of its own, not a paragraph: what a save told can end with "Details", whose folded lines are paragraphs) */
+      if (told && told.kind !== 'failed') ans.push(`<div class="nx-run-told ${told.kind}">${told.kind === 'work' ? '<i class="nx-spin" aria-hidden="true"></i>' : ''}<span>${told.html}</span></div>`);
       if (ans.join('')) rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
       const R = nxRunRests(M);
       if (R && (R.rests.length || R.changes.length)) {
@@ -17740,7 +18672,7 @@ ${FD_CSS}
   }
   // The one action of a frame, in words: what its filled button says and which tool of the frame's own toolbar it presses
   // (k: 'full' steps into the frame); its quiet partners. A button whose tool cannot work is not drawn (the toolbar keeps the
-  // tool, with its reason). Null: the frame has no action in words. The words of saving are today's until step 11
+  // tool, with its reason). Null: the frame has no action in words. A save's words are one of the three verbs (nxBsVerb)
   function nxActOf(n) {
     if (!n || !CV.on) return null;
     /* (the seam 'frame:act': the one action of a frame of another board, or null) */
@@ -17751,11 +18683,11 @@ ${FD_CSS}
     const can = (k) => tools.includes(k) && !bdWhyNot(k, n);
     let fill = null;
     if (n.todo?.block) fill = { words: 'Open its board', k: 'open' };
-    else if (n.kind === 'variant' && can('da')) fill = { words: n.set?.output === 'changed-page' ? 'Save as a version of the page' : 'Save to DA', k: 'da' };
+    else if (n.kind === 'variant' && can('da')) fill = { words: nxBsVerb(n), k: 'da' };
     else if (n.kind === 'newpage' && !n.np?.written) fill = { words: 'Open at full size', k: 'full' };
     else if (['look', 'direction', 'spun'].includes(n.kind) && can('code') && nxSavedKnown(n.id) !== true) {
       const works = n.made ? n.kind !== 'dvar' : !!CV.b && !CV.b.made && !CV.fresh;
-      if (works) fill = { words: 'Save code', k: 'code' };
+      if (works) fill = { words: nxBsVerb(n), k: 'code' };
     }
     const quiet = [];
     if (can('del')) quiet.push({ words: 'Discard', k: 'del' });
@@ -17842,6 +18774,8 @@ ${FD_CSS}
     const was = B.sel;
     B.sel = id || null;
     if (!CV.on) return;
+    /* (a note that stands for the selected frame goes with the selection: nxNoteSync asks each note whether its subject changed) */
+    nxNoteSync();
     if (NX.panel.open && was !== B.sel) {
       const c = id ? nxFrameCard(id) : null;
       if (c?.run) {
@@ -17904,13 +18838,16 @@ ${FD_CSS}
   function nxLabelDraw(n, el = n ? BD.els.get(n.id) : null) {
     const lbl = el?.querySelector('.sl-bd-lbl');
     if (!n || !lbl) return;
-    const [ic, words] = BD_STATE[n.state] || BD_STATE.draft;
+    const [ic, today] = BD_STATE[n.state] || BD_STATE.draft;
+    /* (the two states that name where a save went read the new verbs: nxBsState, "next: a board's saves") */
+    const words = nxBsState(n.state, today);
     const making = n.state === 'making' ? `${n.planning ? 'Planning' : 'Making'}${n.of ? ` ${n.of}` : ''}` : n.tip ? n.tip : n.state === 'live' && CV.page ? 'Live page' : words;
     const c = nxFrameCard(n.id);
     const num = c && !c.site ? nxNumber(c) : 0;
     const sel = BD.sel === n.id;
     const what = nxWhat(n);
-    const mark = CV.system ? null : nxProgMark(n.id);
+    /* (the seam 'progress:mark': on the site the frames' marks are the site's piece's, next-09d-site-signals) */
+    const mark = CV.system ? nxSeam('progress:mark', n) || null : nxProgMark(n.id);
     const short = n.kind === 'newpage' && n.name === n.np?.path;
     const name = short ? String(n.name).split('/').filter(Boolean).pop() || n.name : n.name;
     const age = mark?.kind === 'saved' ? `saved ${nxAge(mark.at)}` : '';
@@ -18748,8 +19685,11 @@ ${FD_CSS}
         return p;
       };
     }
-    window.__slNext.runTry = (step, a, b) => {
+    window.__slNext.runTry = (step, a0, b0) => {
       if (!CV.on || !CV.page) return false;
+      /* (what the hook is handed is read once, into plain copies: nxOutside) */
+      const a = nxOutside(a0);
+      const b = nxOutside(b0);
       if (step === 'start') {
         PV.running = true;
         PV.checking = false;
@@ -18799,9 +19739,14 @@ ${FD_CSS}
   // audiences skill that sized the visits; sources from define/actions; work the one work line; screen a source's home (null |
   // 'skills' | 'know' | 'usage'); reading, read, seq the read under way; note the words beside "Do these"; look the read section by
   // section ('busy', { says } or { error }); el, main, scr, foot the face's nodes; html, scrKey, footHtml what is drawn; layer, mk,
-  // rects, counts, tip the marks on the page; knowEl the box "What you know", kept for the page's life; adding the menu "Add a source"
+  // rects, counts, tip the marks on the page; knowEl the box "What you know", kept for the page's life; adding the menu "Add a source";
+  // and, of the signals on boards (their section says each): at, bk, folds, wideAuto, selWas, bdSeq, bdLate, bdW, sentOpen
+  // (none is set here: each is made when first needed)
   NX.sig = { on: false, was: null, card: null, from: '', wide: false, partEl: null, data: null, failed: null, sized: '', sources: [], work: '', screen: null, reading: false, read: false, seq: 0, note: '', look: null, el: null, main: null, scr: null, foot: null, html: '', scrKey: '', footHtml: '', layer: null, mk: '', rects: [], counts: { bars: 0, circles: 0, rings: 0, place: 0 }, tip: null, knowEl: null, adding: false, skills: null, skillsCan: true, skillsWhy: '', skForm: null, skMsg: null, skChanged: false };
   const NX_SG_ASK = 'Ask about how this page is used…';
+  // (on a block's board the ask is about the block)
+  const NX_SG_ASK_BLOCK = 'Ask about how this block is used…';
+  const nxSgAsks = () => NX.ask.ph === NX_SG_ASK || NX.ask.ph === NX_SG_ASK_BLOCK;
   // fewer sampled visits than this is too few to draw from (the floor today's read section by section has for a device)
   const NX_SG_THIN = 40;
   const nxSgDraft = () => typeof nxDraftOn === 'function' && !!nxDraftOn();
@@ -18810,7 +19755,35 @@ ${FD_CSS}
   // the toolbar folded to its places, about 456 px: 1,120 px in all). In a narrower window the flow is drawn in the panel as
   // wide as it is, at its own size, and scrolled sideways: the toolbar is never pushed off the window
   const nxSgRoomy = () => ui.getBoundingClientRect().width / UZ >= 640 + 24 + 456;
-  const nxSgWide = () => NX.sig.on && NX.sig.wide && !NX.sig.screen && nxSgRoomy();
+  // (wide only while the flow shows: with no flow to show, or none drawn, the panel is 360 px, whatever was pressed before)
+  const nxSgWide = () => NX.sig.on && NX.sig.wide && !NX.sig.screen && nxSgRoomy() && nxSgFlows();
+  // the flow's line is drawn: the view has a flow, and its pictures are drawn at all (not too few views, not none; never on a
+  // block's board, which has no flow)
+  function nxSgFlows() {
+    const d = NX.sig.data;
+    if (!d || nxSgbReach() === 'block') return false;
+    if (d.audiences) return !!d.flow?.links?.length;
+    if (nxSgEmpty(d) || nxSgThin(d)) return false;
+    return !!(d.flow?.paths?.length || d.flow?.links?.length);
+  }
+  // The person's own press on a control of the face (after the reviews of the signals on boards and of the site's signals,
+  // which holds the same rule in nxSsOwn: the two are written alike so that they can become one function). The browser's own
+  // event, read while it is dispatched, begun on the control itself or inside it, the control in Stardust's own shadow root.
+  // A click a script makes is none; a click that reaches the control through a label (a label names it, or holds it) is
+  // none; a pointer's click outside the control's own box is none. Nothing is kept of the event. (The root is open: a script
+  // that moves the real control under the pointer is not held)
+  function nxSgOwn(e, b) {
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; a tick's
+       change and typed words' input are held to the rest of its rule; the control is in Stardust's own tree) */
+    return nxPressed(b, e, { own: true, event: true });
+  }
+  // a press, a tick or words that are not the person's own: nothing is taken, and the face is drawn again as Stardust holds
+  // it (a tick or words a script put on screen leave)
+  function nxSgNotOwn() {
+    NX.sig.html = '';
+    NX.sig.footHtml = '';
+    nxSigDraw();
+  }
 
   /* ---- the numbers, as the server gave them ---- */
   // a number with its thousands apart, no digit taken away
@@ -19087,13 +20060,17 @@ ${FD_CSS}
   // second face; the card that was open is folded, and D again opens it again. True when the signals show
   function nxSigOpen(from) {
     const G = NX.sig;
-    if (!NEXT || forwardedOut || CV.on || TILE) return undefined;
+    /* (on a board: the section "next: the signals on boards". bd is 'board' on a page's board, 'block' on a block's, null on a
+       board that has no signals, which answers nothing as before, '' at full size) */
+    const bd = nxSgbReach();
+    if (!NEXT || forwardedOut || bd === null || TILE) return undefined;
     if (!S.visible) return false;
     if (G.on) {
       if (!NX.panel.open) nxPanelOpen('signals');
       return true;
     }
     G.on = true;
+    G.at = nxSgbAt();
     G.from = String(from || '');
     G.was = NX.panel.open ? 'changes' : null;
     G.screen = null;
@@ -19102,10 +20079,11 @@ ${FD_CSS}
     G.note = '';
     const t = NX.panel.open ? nxOpenT() : null;
     G.card = t && !t.own ? t.id : null;
-    track('usage', { open: true, from: G.from, board: false });
+    track('usage', { open: true, from: G.from, board: !!bd });
     if (t) nxFold(t);
     if (!nxPanelOpen('signals')) render();
-    if (!nxSgDraft() && (!G.read || (!G.data && !G.reading))) nxSigRead(false);
+    if (bd) nxSgbShown(bd);
+    else if (!nxSgDraft() && (!G.read || (!G.data && !G.reading))) nxSigRead(false);
     else {
       nxSigDraw();
       nxSgActs();
@@ -19122,9 +20100,10 @@ ${FD_CSS}
     G.wide = false;
     G.screen = null;
     G.adding = false;
-    track('usage', { open: false, from: String(why || ''), board: false });
-    if (NX.ask.ph === NX_SG_ASK) NX.ask.ph = '';
+    track('usage', { open: false, from: String(why || ''), board: !!CV.on });
+    if (nxSgAsks()) NX.ask.ph = '';
     nxSgMarksOff();
+    nxSgbOff();
     const back = why !== 'request' && G.card ? S.threads.find((x) => x.id === G.card && !x.resolved) : null;
     G.card = null;
     if (why !== 'request' && G.was === null && NX.panel.open) nxPanelClose('signals');
@@ -19150,7 +20129,7 @@ ${FD_CSS}
   // The site's evidence skills (the extension), the page's data view (uxData), the friction (the extension; without it the
   // server makes it with the data view), the suggested actions. Each fills the store the runs read (PV.data, PV.failed, AC), as
   // the page's board does. One work line while it reads. What is attached goes nowhere new: these are today's routes
-  async function nxSigRead(force) {
+  async function nxSigRead(force, part) {
     const G = NX.sig;
     G.seq += 1;
     const seq = G.seq;
@@ -19206,7 +20185,12 @@ ${FD_CSS}
       PV.data = data;
       PV.failed = failed;
       PV.asking = true;
-      say('Reading what could be better…');
+      /* (what a run of variants is sent of who visits, as today's box starts: in "What you know", and said above "Do these") */
+      nxSgbKnowStart(data);
+      if (part !== 'data' || (G.bdSeq === seq && !G.bdLate)) say('Reading what could be better…');
+      /* (part 'data': a page's board as it opens. Its own start reads the friction next, then the actions, in today's order:
+         nxSgbActs, in the section "next: the signals on boards", ends this read) */
+      if (part === 'data') return;
       if (data && !sized) {
         PV.friction = pvFriction();
         await Promise.race([PV.friction, pause(8000)]).catch(() => {});
@@ -19217,7 +20201,7 @@ ${FD_CSS}
       // asked what to improve, and nothing stands out: the ask is ready for what the person wants better
       if (/^(ask|improve|handed)/.test(G.from) && !AC.list.length && !AC.error) NX.panel.foot?.querySelector('.nx-ask textarea')?.focus({ preventScroll: true });
     } finally {
-      if (seq === G.seq) {
+      if (seq === G.seq && part !== 'data') {
         G.reading = false;
         G.read = true;
         G.work = '';
@@ -19228,19 +20212,26 @@ ${FD_CSS}
   // the suggested actions, on the shared state AC (what was ticked, reworded or moved stays), and the sources they rest on
   async function nxSgActs() {
     const G = NX.sig;
-    const r = await api('define/actions', {}).catch((e) => ({ error: String(e?.message || e) }));
-    if (forwardedOut) return;
+    /* (on a block's board the block's own list is asked for; an answer that comes after the view changed is not taken) */
+    const at = nxSgbAt();
+    /* (outsideQuotes: the mark of a request of the new interface, for which the server reads quoted words as content) */
+    const r = await api('define/actions', { ...nxSgbAsk(), outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut || at !== nxSgbAt()) return;
     const was = new Map(AC.list.map((a) => [a.id, a]));
-    AC.error = r?.error || null;
+    /* (on a block's board: an answer that does not say it is about this block is not the block's, and nothing of it is
+       taken: nxSgbNot) */
+    const not = nxSgbNot(r);
+    AC.error = not || r?.error || null;
     AC.read = true;
-    AC.list = (r?.actions || []).map((a) => {
+    AC.list = (not ? [] : r?.actions || []).map((a) => {
       const w = was.get(a.id);
       return { ...a, tick: !!w?.tick, text: w?.text ?? a.does, forced: w?.forced || null, edit: false, open: !!w?.open };
     });
     if (AC.sel && !AC.list.some((a) => a.id === AC.sel)) AC.sel = null;
-    G.sources = Array.isArray(r?.sources) ? r.sources.slice(0, 24) : [];
+    G.sources = !not && Array.isArray(r?.sources) ? r.sources.slice(0, 24) : [];
+    nxSgbGot(r);
     track('define', { open: true, n: AC.list.length });
-    if (AC.list.some((a) => a.tick)) await pvActsSplit();
+    if (AC.list.some((a) => a.tick)) await nxSgbSplit();
     else {
       AC.split = null;
       nxSigDraw();
@@ -19321,7 +20312,7 @@ ${FD_CSS}
     const G = NX.sig;
     const at = XR.card?._nx && XR.level?.el ? XR.level.el : null;
     /* (a part of a draft is no block of the page) */
-    if (!at || !G.data || G.data.audiences || nxSgDraft()) return null;
+    if (!at || !G.data || G.data.audiences || nxSgDraft() || CV.on) return null;
     return nxSgPlaces(G.data).find((x) => x.el && (x.el === at || x.el.contains(at))) || null;
   }
   // too few visits were sampled to draw from
@@ -19546,13 +20537,15 @@ ${FD_CSS}
     el.addEventListener('input', (e) => {
       const ta = e.target.closest?.('textarea.nx-sg-say');
       const a = ta ? AC.list.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
-      if (a) a.text = ta.value;
+      /* (the person's own typing only: words a script writes into the field are not taken) */
+      if (a && nxSgOwn(e, ta)) a.text = ta.value;
     });
     el.addEventListener('focusout', (e) => {
       const ta = e.target.closest?.('textarea.nx-sg-say');
       const a = ta ? AC.list.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
       if (!a) return;
-      a.text = ta.value.replace(/\s+/g, ' ').trim() || a.does;
+      /* (what was typed, as it was taken: not what the field holds by then) */
+      a.text = String(a.text ?? '').replace(/\s+/g, ' ').trim() || a.does;
       a.edit = false;
       if (a.text !== a.does) track('define', { reworded: true });
       nxSigDraw();
@@ -19586,6 +20579,8 @@ ${FD_CSS}
     }
     if (G.data && !seen.has('optel')) rows.unshift('<button type="button" class="nx-sg-src" data-sg="src" data-k="usage">Usage data</button>');
     if (G.sized) rows.push(`<button type="button" class="nx-sg-src" data-sg="src" data-k="skills">${esc(G.sized)}, a skill</button>`);
+    /* ("Your notes" whenever its box holds words, typed or put there from the usage data: a run is sent them) */
+    if (!seen.has('words') && nxSgbKnowHolds()) rows.push('<button type="button" class="nx-sg-src" data-sg="src" data-k="know">Your notes</button>');
     rows.push(`<button type="button" class="nx-sg-src add" data-sg="add" aria-expanded="${G.adding ? 'true' : 'false'}">Add a source</button>`);
     const menu = G.adding ? '<div class="nx-sg-add" role="menu"><button type="button" role="menuitem" data-sg="src" data-k="know" data-file="1">A file</button><button type="button" role="menuitem" data-sg="src" data-k="skills">A skill</button><button type="button" role="menuitem" data-sg="src" data-k="usage">Usage data</button></div>' : '';
     return `<div class="nx-sg-srcs">${rows.join('')}</div>${menu}`;
@@ -19637,30 +20632,35 @@ ${FD_CSS}
     if (data.source?.mapped) out.push(`<p class="nx-sg-grey">${esc(`Read on ${data.source.domain}${data.source.path}`)}</p>`);
     if (NX.width?.w) out.push('<p class="nx-sg-grey">The marks are on the page as wide as the window. At another width they are not shown.</p>');
     out.push(nxSgSources());
+    /* (sh: the three shares; far: how far they get and what they click. At full size they are drawn one after the other; on a
+       page's board each of the two is behind one line, opened by a press, and the flow comes first: nxSgbFolds) */
+    const sh = [];
+    const far = [];
     const dv = (k) => (f.devices || []).find((x) => x.device === k)?.share;
     const on = nxSgParts([{ label: 'Phones', share: dv('mobile'), hue: 'd1' }, { label: 'Desktop', share: dv('desktop'), hue: 'd2' }]);
-    if (on) out.push(nxSgHead('On what', ' <small>all visits, read together</small>'), on);
+    if (on) sh.push(nxSgHead('On what', ' <small>all visits, read together</small>'), on);
     const DOES = { left: ['Leave without a click', 't'], clicked: ['Click here', 'd1'], went: ['Go to another page', 'd2'] };
     const does = nxSgParts((f.does || []).filter((x) => DOES[x.key]).map((x) => ({ label: DOES[x.key][0], share: x.share, hue: DOES[x.key][1] })));
-    if (does) out.push(nxSgHead('What they do', ' <small>of visits</small>'), does);
+    if (does) sh.push(nxSgHead('What they do', ' <small>of visits</small>'), does);
     const from = nxSgPie((f.channels || []).map((x) => ({ label: String(x.name || ''), share: x.share, hue: x.name === 'other sources' ? 'o' : '' })));
-    if (from) out.push(nxSgHead('Where they come from', ' <small>of visits</small>'), from);
+    if (from) sh.push(nxSgHead('Where they come from', ' <small>of visits</small>'), from);
     const secs = data.sections || [];
     if (secs.length) {
-      out.push(nxSgHead('How far they get'), nxSgRuler(secs.map((s) => ({ label: nxSgName(s), sub: s.text || '', saw: s.saw, most: s.most }))));
+      far.push(nxSgHead('How far they get'), nxSgRuler(secs.map((s) => ({ label: nxSgName(s), sub: s.text || '', saw: s.saw, most: s.most }))));
       const notes = [];
       if (secs.some((x) => x.most != null)) notes.push('Some of what the visits saw or clicked is not on this page as it is. Where that leaves open how many saw a block, it says from how many to how many.');
       if (Number(f.unplaced) >= 0.2) notes.push(`${nxSgPct(f.unplaced)} of the clicks on the page could not be placed on one of its blocks and are left out.`);
-      if (notes.length) out.push(`<p class="nx-sg-grey">${esc(notes.join(' '))}</p>`);
+      if (notes.length) far.push(`<p class="nx-sg-grey">${esc(notes.join(' '))}</p>`);
     }
     const clicked = secs.flatMap((s) => (s.targets || []).map((t) => ({ ...t, block: nxSgName(s) }))).filter((t) => nxSgPct(t.share)).sort((a, b) => b.share - a.share).slice(0, 5);
     const dead = secs.some((s) => (s.dead || []).length);
     if (clicked.length || dead) {
       const key = `<p class="nx-sg-key"><span><i class="ring-a"></i>leads somewhere</span>${dead ? '<span><i class="ring-b"></i>does nothing</span>' : ''}</p>`;
       const list = clicked.map((t) => `<div class="nx-sg-row"><span class="nx-sg-rn">${esc(t.text || t.to || '')} <small>${esc(t.block)}</small></span><b>${esc(nxSgPct(t.share))}</b></div>`).join('');
-      out.push(nxSgHead('What they click', ' <small>share of views</small>'), key, list);
+      far.push(nxSgHead('What they click', ' <small>share of views</small>'), key, list);
     }
-    out.push(nxSgFlowLine(data));
+    if (CV.on) out.push(nxSgFlowLine(data), nxSgbFolds(sh, far));
+    else out.push(...sh, ...far, nxSgFlowLine(data));
     return out.join('');
   }
   // the one line "How visits flow", which widens the panel; under it, while it is open, the flow (from the whole paths; a view
@@ -19733,7 +20733,7 @@ ${FD_CSS}
     else if (AC.error) out.push(`<p class="nx-sg-grey">The suggestions could not be read: ${esc(AC.error)}</p>`);
     else if (!AC.read || G.reading) out.push('<p class="nx-sg-grey">Reading what could be better…</p>');
     else out.push('<p class="nx-sg-grey">Nothing stands out in what the visitors do yet. Say what you would like better.</p>');
-    if (!only && G.data && !G.data.audiences && !nxSgThin(G.data) && !nxSgEmpty(G.data) && !nxSgDraft()) {
+    if (!only && G.data && !G.data.audiences && !nxSgThin(G.data) && !nxSgEmpty(G.data) && !nxSgDraft() && !CV.on) {
       const busy = G.look === 'busy';
       const said = G.look?.error ? `It did not finish: ${G.look.error}` : G.look?.says || 'Stardust reads the page section by section, as most visitors see it. About half a minute.';
       const stop = busy && !G.lookAsked ? '<button type="button" class="nx-btn sm nx-sg-link" data-sg="unlook">Stop</button>' : '';
@@ -19753,7 +20753,8 @@ ${FD_CSS}
     const draft = nxSgDraft();
     const off = !ticked.length || making || draft;
     const note = making ? 'Something is being made: wait for it, or stop it.' : draft && ticked.length ? 'These are about the page. Step out of the draft to make them.' : G.note;
-    return `<p class="nx-sg-split">${esc(split)}</p>${note ? `<p class="nx-sg-note" role="status">${esc(note)}</p>` : ''}<div class="nx-sg-go"><span class="nx-sg-count">${ticked.length ? `${ticked.length} ticked` : ''}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-sg="go" aria-disabled="${off ? 'true' : 'false'}">Do these</button></div>`;
+    /* (what a run is sent with these that nobody typed, in sight before the press: nxSgbSentHtml) */
+    return `${nxSgbSentHtml()}<p class="nx-sg-split">${esc(split)}</p>${note ? `<p class="nx-sg-note" role="status">${esc(note)}</p>` : ''}<div class="nx-sg-go"><span class="nx-sg-count">${ticked.length ? `${ticked.length} ticked` : ''}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-sg="go" aria-disabled="${off ? 'true' : 'false'}">Do these</button></div>`;
   }
   // the face is drawn: only what changed is written (a field being typed in keeps its cursor)
   function nxSigDraw() {
@@ -19764,12 +20765,17 @@ ${FD_CSS}
     G.partEl = P?.el || null;
     const work = G.work ? `<p class="nx-sg-work" role="status"><span class="dots"><i></i><i></i><i></i></span><span>${esc(G.work)}</span></p>` : '';
     let html = work;
-    // at a draft shown at full size: the signals are the page's own, and the panel says so first
-    if (nxSgDraft()) html += `<p class="nx-sg-draft">${G.data ? 'These are the signals of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.' : 'A draft has no visits yet. The page’s own signals are read on the page: step out of the draft, and turn them on there.'}</p>`;
-    if (P) html += `${nxSgPartHtml(P)}${nxSgActsHtml(P.s.block)}<hr class="nx-sg-rule">`;
-    html += nxSgPage();
-    if (!G.data || (!G.data.audiences && (nxSgThin(G.data) || nxSgEmpty(G.data)))) html += nxSgSources();
-    html += nxSgActsHtml(null);
+    /* (a board: what it changes of the body, nxSgbBody: a block's board has a body of its own; null anywhere else) */
+    const bk = nxSgbBody();
+    if (bk != null) html += bk;
+    else {
+      // at a draft shown at full size: the signals are the page's own, and the panel says so first
+      if (nxSgDraft()) html += `<p class="nx-sg-draft">${G.data ? 'These are the signals of the page as it is live. The draft on screen has no visits yet, so nothing is marked on it.' : 'A draft has no visits yet. The page’s own signals are read on the page: step out of the draft, and turn them on there.'}</p>`;
+      if (P) html += `${nxSgPartHtml(P)}${nxSgActsHtml(P.s.block)}<hr class="nx-sg-rule">`;
+      html += nxSgPage();
+      if (!G.data || (!G.data.audiences && (nxSgThin(G.data) || nxSgEmpty(G.data)))) html += nxSgSources();
+      html += nxSgActsHtml(null);
+    }
     if (html !== G.html) {
       const top = G.main.scrollTop;
       G.html = html;
@@ -19789,6 +20795,7 @@ ${FD_CSS}
     nxSgScreen();
     if (NX.panel.el.classList.contains('nx-sg-wide') !== nxSgWide()) nxSigSync();
     else nxSgMarks();
+    nxSgbMark();
   }
   // what the panel and the page wear, after every draw: the face's class, its subtitle, its width (640 px only while the flow
   // shows), the ask's grey words, the marks. A board, the sign-in gate or a wall's tile turns the signals off
@@ -19796,12 +20803,14 @@ ${FD_CSS}
     const G = NX.sig;
     const el = NX.panel.el;
     if (!el) return;
-    if (G.on && (forwardedOut || CV.on || TILE)) {
+    /* (where one stands changed: a board came or went, another block's board took this one's place) */
+    if (G.on && (forwardedOut || TILE || G.at !== nxSgbAt())) {
       G.on = false;
       G.wide = false;
       G.screen = null;
       G.card = null;
-      if (NX.ask.ph === NX_SG_ASK) NX.ask.ph = '';
+      if (nxSgAsks()) NX.ask.ph = '';
+      nxSgbOff();
     }
     // An answer of just ask's (a question about Stardust or the site, asked while the signals show) comes in a card of its
     // own, which the face would hide: the signals give way to it, as to a request for a change, and the card shows. (Asked
@@ -19833,18 +20842,20 @@ ${FD_CSS}
     }
     // the subtitle: "As it is used" while the signals show; what it said before (the panel's own word, or another piece's:
     // "In progress") when they leave. Never written otherwise: the word is the panel's and the boards' to set
+    /* (on a board the word is "Signals") */
     const sub = el.querySelector('.nx-panel-sub');
-    if (sub && on && sub.textContent !== 'As it is used') {
-      if (G.subWas == null || sub.textContent !== 'As it is used') G.subWas = sub.textContent;
-      sub.textContent = 'As it is used';
-      el.setAttribute('aria-label', 'As it is used');
+    const word = CV.on ? 'Signals' : 'As it is used';
+    if (sub && on && sub.textContent !== word) {
+      if (G.subWas == null || !['As it is used', 'Signals'].includes(sub.textContent)) G.subWas = sub.textContent;
+      sub.textContent = word;
+      el.setAttribute('aria-label', word);
     } else if (sub && !on && G.subWas != null) {
-      if (sub.textContent === 'As it is used') sub.textContent = G.subWas || 'Changes';
+      if (['As it is used', 'Signals'].includes(sub.textContent)) sub.textContent = G.subWas || 'Changes';
       el.setAttribute('aria-label', 'Changes');
       G.subWas = null;
     }
     if (on && !NX.ask.ph && !NX.ask.form) {
-      NX.ask.ph = NX_SG_ASK;
+      NX.ask.ph = CV.on && !CV.page ? NX_SG_ASK_BLOCK : NX_SG_ASK;
       nxAskTick();
     }
     if (on && (nxSgPart()?.el || null) !== G.partEl) nxSigDraw();
@@ -19866,6 +20877,19 @@ ${FD_CSS}
     const b = e.target.closest('[data-sg]');
     const row = e.target.closest('.nx-sg-act');
     const a = row ? AC.list.find((x) => x.id === row.dataset.id) : null;
+    // A tick changes what is sent, so it is taken from the press itself, the person's own (nxSgOwn), never from the change
+    // that follows: the browser's change after a script's click() on the box is the browser's own event, and would pass
+    const box = a && e.target.matches?.('input[type="checkbox"]') ? e.target : null;
+    if (box) {
+      e.stopPropagation();
+      if (!nxSgOwn(e, box)) return nxSgNotOwn();
+      a.tick = box.checked;
+      AC.sel = a.id;
+      G.note = '';
+      track('define', { tick: a.tick });
+      nxSgbSplit();
+      return undefined;
+    }
     if (!b) {
       // a row is selected by a press on it: its place is marked on the page
       if (a && !e.target.closest('input, select, textarea, button') && AC.sel !== a.id) {
@@ -19896,28 +20920,37 @@ ${FD_CSS}
     else if (what === 'look') nxSgLook();
     else if (what === 'unlook') G.lookStop = true;
     else if (what === 'unpart') xrDismiss();
-    else if (what === 'go') nxSgDoThese();
+    else if (what === 'go') nxSgDoThese(e);
+    else if (what === 'bd') nxSgbPress(b.dataset.k);
     else if (a && what === 'reword') {
+      /* (rewording changes what is sent: the person's own press) */
+      if (!nxSgOwn(e, b)) return nxSgNotOwn();
       a.edit = true;
       AC.sel = a.id;
     } else if (a && what === 'why') a.open = !a.open;
     nxSigDraw();
+    return undefined;
   }
   function nxSgChange(e) {
     const row = e.target.closest('.nx-sg-act');
     const a = row ? AC.list.find((x) => x.id === row.dataset.id) : null;
     if (!a) return;
+    /* (a tick is taken from its press: nxSgClick. A box that says otherwise than what was taken was set by a script: the
+       face is drawn again as Stardust holds it) */
     if (e.target.matches('input[type="checkbox"]')) {
-      a.tick = e.target.checked;
-      AC.sel = a.id;
-      NX.sig.note = '';
-      track('define', { tick: a.tick });
-      pvActsSplit();
-    } else if (e.target.matches('select.nx-sg-chip')) {
+      if (e.target.checked !== !!a.tick) nxSgNotOwn();
+      return;
+    }
+    /* (a side changes what is sent: the person's own choice only) */
+    if (!nxSgOwn(e, e.target)) {
+      nxSgNotOwn();
+      return;
+    }
+    if (e.target.matches('select.nx-sg-chip')) {
       a.forced = e.target.value;
       AC.sel = a.id;
       track('define', { moved: a.forced });
-      if (a.tick) pvActsSplit();
+      if (a.tick) nxSgbSplit();
       else nxSigDraw();
     }
   }
@@ -20212,10 +21245,15 @@ ${FD_CSS}
   // its own "Do these": the toolbar's line says so. The board reads the page's data and the actions again as it opens; what was
   // ticked, reworded and moved here is put on them, and what was typed under "Your notes" goes into the board's box. What
   // stops it is said beside the button, never in a toast
-  async function nxSgDoThese() {
+  async function nxSgDoThese(e) {
     const G = NX.sig;
+    /* (it starts runs that cost: given the press, it counts only as the person's own, on the button itself: nxSgOwn. With no
+       event it is today's pvDoThese handing over at full size, which nothing on a page can call) */
+    if (e !== undefined && !(e?.type === 'click' && nxSgOwn(e, e.target?.closest?.('[data-sg="go"]')))) return null;
+    /* (on a board the board makes them where one stands: nxSgbDoThese, given the press itself) */
+    if (CV.on) return nxSgbDoThese(e);
     const ticked = AC.list.filter((a) => a.tick);
-    if (!ticked.length || AC.busy || forwardedOut || CV.on || G.doing || nxSgDraft()) return null;
+    if (!ticked.length || AC.busy || forwardedOut || G.doing || nxSgDraft()) return null;
     const stop = (why) => {
       G.note = why;
       nxSigDraw();
@@ -20399,41 +21437,47 @@ ${FD_CSS}
   if (NEXT) {
     // D: the signals, where one stands (at full size; on a board today's key answers, until part B)
     nxOn('slKeys', (k) => {
-      if (k !== 'd' || CV.on) return undefined;
+      if (k !== 'd' || nxSgbReach() === null) return undefined;
       nxSigToggle('key');
       return null;
     });
     // today's entry point (the menu's row, a request handed on, a test): the signals at full size
     nxOn('usageOpen', (from) => {
-      if (CV.on) return undefined;
+      if (nxSgbReach() === null) return undefined;
       nxSigOpen(from);
       return null;
     });
+    /* (on a page's board the actions are read as the board's own start asks, after its data and its friction: nxSgbActs) */
     nxOn('pvActs', () => {
-      if (CV.on) return undefined;
-      return nxSgActs();
+      if (nxSgbReach() === null) return undefined;
+      return CV.page ? nxSgbActs() : nxSgActs();
     });
     nxOn('pvActsDraw', () => {
-      if (CV.on) return undefined;
+      if (nxSgbReach() === null) return undefined;
       nxSigDraw();
       return null;
     });
+    /* (on a board today's "Do these" makes them, where one stands: the call is passed on) */
     nxOn('pvDoThese', () => {
       if (CV.on) return undefined;
       return nxSgDoThese();
     });
-    // a request that asks what to improve (act or ask's output "define") opens the signals where one stands
+    // a request that asks what to improve (act or ask's output "define") opens the signals where one stands: at full size and
+    // on a page's board (on a block's board act or ask keeps today's answer)
     nxOn('xrAct', (a) => {
-      if (a?.output !== 'define' || CV.on) return undefined;
+      if (a?.output !== 'define' || (CV.on && !CV.page)) return undefined;
       nxSigOpen('ask');
       return true;
     });
-    // just ask's move "show how this page is used"
+    // just ask's move "show how this page is used": made where one stands, at full size, on a page's board and on a block's;
+    // refused in words on a board that has no signals
     nxOn('move:view', (view) => {
       if (view !== 'used') return undefined;
-      if (CV.on) return { ok: false, says: 'On a board the page as it is used is not shown yet.' };
+      const bd = nxSgbReach();
+      if (bd === null) return { ok: false, says: 'This board has no view of its use yet.' };
       const ok = nxSigOpen('move') === true;
-      return { ok, says: ok ? 'Turned on: the page as it is used' : 'The page as it is used cannot be shown now.' };
+      const what = bd === 'block' ? 'the block as it is used' : 'the page as it is used';
+      return { ok, says: ok ? `Turned on: ${what}` : `${nxSgCap(what)} cannot be shown now.` };
     });
     // a request for a change turns the signals off: the conversation shows, with the request's card
     nxOn('reply:sent', (t, mine, opts) => {
@@ -20477,7 +21521,7 @@ ${FD_CSS}
       });
       const rows = all('.nx-sg-act').map((r) => ({ id: r.dataset.id, tick: !!r.querySelector('input')?.checked, chip: nxText(r.querySelector('select option:checked')), sel: r.classList.contains('sel'), says: nxText(r.querySelector('.nx-sg-say')) }));
       const layer = G.layer?.shadowRoot || null;
-      return { on: G.on, face: !shown ? null : G.on ? 'signals' : 'changes', reach: G.on ? (G.partEl ? 'part' : 'page') : null, wide: !!Q.el?.classList.contains('nx-sg-wide'), width: shown ? Math.round(Q.el.getBoundingClientRect().width) : 0, sub: nxText(Q.el?.querySelector('.nx-panel-sub')),
+      return { on: G.on, face: !shown ? null : G.on ? 'signals' : 'changes', reach: G.on ? (nxSgbReach() || (G.partEl ? 'part' : 'page')) : null, wide: !!Q.el?.classList.contains('nx-sg-wide'), width: shown ? Math.round(Q.el.getBoundingClientRect().width) : 0, sub: nxText(Q.el?.querySelector('.nx-panel-sub')),
         figure: fig ? { value: nxText(big[0]), label: nxText(fig.querySelector('.nx-sg-grey')), large: big.length } : null, sources: all('.nx-sg-src:not(.add)').map(nxText), charts, rows, split: G.on && G.foot ? nxText(G.foot.querySelector('.nx-sg-split')) : '', note: G.on && G.foot ? nxText(G.foot.querySelector('.nx-sg-note')) : '', go: G.on && G.foot ? G.foot.querySelector('[data-sg="go"]')?.getAttribute('aria-disabled') !== 'true' : false,
         heads: all('.nx-sg-h').map((h) => nxText(h.firstChild)), none: nxText(all('.nx-sg-none')[0]), failed: nxText(all('.nx-sg-failed')[0]), draft: nxText(all('.nx-sg-draft')[0]), work: G.work, part: nxText(all('.nx-sg-part .nx-sg-tag')[0]), look: all('.nx-sg-look').length > 0,
         marks: { ...G.counts, chips: layer ? [...layer.querySelectorAll('.chip')].map(nxText) : [], text: layer ? nxText(layer.querySelector('.l')) : '' }, screen: G.screen, reading: G.reading };
@@ -20493,6 +21537,514 @@ ${FD_CSS}
   }
 
   /* ---------- next: the signals on boards ---------- */
+  // Step 7, part B (docs/NEXT.md, "the signals on boards"). On a page's board and on a block's board "as it is used" and D open
+  // the signals in the panel, where one stands: no view moves and nothing is loaded. Today's Usage data panel is not built with
+  // the switch on. Nothing of a finding is drawn on a frame at rest: the suggested action selected in the panel marks its place
+  // on its frame (today's mark, pvActMark, restyled: a dashed amber outline), and only that; it leaves when the signals do.
+  // A page's board: the face of the page, "<page> · Signals": the figure, the sources, the flow (shown from the start where the
+  // window is 1,240 px wide or more, else behind its line), the three shares behind one line, how far they get and what they
+  // click behind another, the suggested actions, "Do these". The page's data is read when the board opens, as today's board
+  // reads it (so a run made on the board rests on what today's run rests on, whether or not the signals were looked at), in
+  // today's order: the skills and the data view, then the friction, then the actions. A block's board: "<block> · Signals": how
+  // many views its pages had, on how many pages, what its read covered in the server's own sentence, and its findings as
+  // suggested actions, each a fix of the block on every page (define/actions with the block).
+  // "Do these" on a board starts runs that cost: only on the person's own press on the button (the trusted event itself),
+  // once, with what it will do said above it in the server's words. On a page's board today's pvDoThese makes them and the
+  // run's card tells it (the boards' conversation); on a block's board it is one request there. The signals give way to the
+  // request's card once the runs have come back; what stops them is said beside the button.
+  // The state, in NX.sig: at where the signals were turned on ('full', 'board', 'block:<name>'); bk a block's board's face
+  // ({ id, evidence, reading }); folds what is open on a page's board; wideAuto the flow is still to show from the start;
+  // selWas the action that was selected when the signals left a board; bdSeq the read a page's board started as it opened;
+  // bdLate that read, once the board stopped waiting for its data; bdW what keeps the mark on its place (an observer and a
+  // tick); sentOpen the line above "Do these" that says what a run is also sent is open
+
+  // where one stands, for the signals: '' at full size, 'board' on a page's board, 'block' on a block's board, null on a board
+  // that has no signals (the design system's and the site's, the list of blocks, a new block with nothing yet)
+  function nxSgbReach() {
+    if (!CV.on) return '';
+    if (CV.page) return 'board';
+    if (!CV.system && CV.id && CV.b) return 'block';
+    return null;
+  }
+  // the same, with which block: a view that changes turns the signals off (nxSigSync)
+  function nxSgbAt() {
+    if (!CV.on) return 'full';
+    if (CV.page) return 'board';
+    if (CV.system) return 'system';
+    return `block:${CV.id || ''}`;
+  }
+  const nxSgbRoomy = () => ui.getBoundingClientRect().width / UZ >= 1240;
+  // what define/actions is asked for: on a block's board the block's own list
+  function nxSgbAsk() {
+    return nxSgbReach() === 'block' ? { block: CV.id } : {};
+  }
+  // On a block's board the list is the block's only when the answer says so: it names the block and carries what the block's
+  // read covered. A server on older code (an engine or a Worker can run it for some minutes after a deploy) does not know the
+  // block in the request and answers for the page: its actions are the page's, and "Do these" would send one as a request
+  // on the block. '' when the answer is the block's (or an error of its own, or not on a block's board); else why not
+  function nxSgbNot(r) {
+    if (nxSgbReach() !== 'block' || !r || r.error) return '';
+    const own = r.block === CV.id && !!r.evidence && typeof r.evidence === 'object' && Array.isArray(r.actions) && r.actions.every((a) => a && a.output === 'block' && a.where?.block === CV.id);
+    return own ? '' : 'the server did not answer for this block (it may be running older code for a few minutes)';
+  }
+  // its answer on a block's board: what the block's read covered, in the server's numbers and words
+  function nxSgbGot(r) {
+    const B = NX.sig.bk;
+    if (!B || nxSgbReach() !== 'block' || B.id !== CV.id) return;
+    B.evidence = r && !r.error && r.block === B.id && r.evidence && typeof r.evidence === 'object' ? r.evidence : null;
+  }
+  // the split for what is ticked: the page's through today's pvActsSplit; a block's from the server too, with the block
+  function nxSgbSplit() {
+    if (nxSgbReach() !== 'block') return pvActsSplit();
+    const id = CV.id;
+    const ticked = AC.list.filter((a) => a.tick);
+    if (!ticked.length) {
+      AC.split = null;
+      nxSigDraw();
+      return Promise.resolve();
+    }
+    return api('define/split', { block: id, ticked: ticked.map((a) => ({ id: a.id })), outsideQuotes: true }).catch(() => null).then((r) => {
+      if (forwardedOut || nxSgbAt() !== `block:${id}`) return;
+      /* (the block's own split: every ticked one on the block's side) */
+      const sides = r?.split?.sides || {};
+      const own = !!r?.split && ticked.every((a) => sides[a.id]?.side === 'block');
+      AC.split = own ? r.split : null;
+      nxSigDraw();
+    });
+  }
+
+  /* ---- on and off, on a board ---- */
+  // the signals turned on, on a board (nxSigOpen). A page's board shows what the board read as it opened, or reads again where
+  // that gave nothing; a block's board reads the block
+  function nxSgbShown(bd) {
+    const G = NX.sig;
+    G.folds = { shares: false, far: false };
+    if (bd === 'block') {
+      nxSgbBlockRead(false);
+      return;
+    }
+    if (G.selWas && AC.list.some((a) => a.id === G.selWas)) AC.sel = G.selWas;
+    G.selWas = null;
+    G.wideAuto = true;
+    if (G.reading) {
+      nxSigDraw();
+      return;
+    }
+    if (!G.read || !G.data) {
+      nxSigRead(false);
+      return;
+    }
+    nxSigDraw();
+    nxSgActs();
+  }
+  // the signals turned off (nxSigClose, and nxSigSync when the view changed): nothing stays on a frame; a block's actions are
+  // not the page's, so they leave with the block's face; the action that was selected on a page's board is remembered, not
+  // kept selected (today's frame draws the place of a selected action whenever it is sized again)
+  function nxSgbOff() {
+    const G = NX.sig;
+    G.wideAuto = false;
+    if (G.bk) {
+      G.bk = null;
+      AC.list = [];
+      AC.sel = null;
+      AC.split = null;
+      AC.error = null;
+      AC.read = false;
+      G.sources = [];
+      G.work = '';
+    }
+    /* (G.at: where the signals were on. The view may have changed by now: a block entered in place from the page's board) */
+    if (G.at === 'board' && AC.sel) {
+      G.selWas = AC.sel;
+      AC.sel = null;
+    }
+    nxSgbUnmark();
+  }
+
+  /* ---- a page's board: what is read as it opens (today's order), and what the runs read ---- */
+  // pvData's seam: the skills and the data view, read by the signals' own read (nxSigRead, its first part). The board's start
+  // (pvStart) reads the friction after it and then asks for the actions, as today
+  async function nxSgbData() {
+    const G = NX.sig;
+    if (!CV.page || forwardedOut) return;
+    const p = nxSigRead(false, 'data');
+    G.bdSeq = G.seq;
+    const seq = G.seq;
+    await p;
+    // (the board's start gave up waiting for this read, after today's 30 s, and said so: the read is ended here, once the
+    // friction has had its turn, with the suggested actions read again on the data that came)
+    if (G.bdLate !== seq || G.bdSeq !== seq || seq !== G.seq) return;
+    G.bdLate = 0;
+    G.work = 'Reading what could be better…';
+    nxSigDraw();
+    Promise.resolve().then(async () => {
+      try {
+        if (PV.friction) await Promise.race([PV.friction, pause(8000)]).catch(() => {});
+        if (seq === G.seq && CV.page && !forwardedOut) await nxSgActs();
+      } finally {
+        nxSgbReadEnd(seq);
+      }
+    });
+  }
+  // the read a page's board started as it opened has ended
+  function nxSgbReadEnd(seq) {
+    const G = NX.sig;
+    if (!seq || seq !== G.bdSeq || seq !== G.seq) return;
+    G.bdSeq = 0;
+    G.bdLate = 0;
+    G.reading = false;
+    G.read = true;
+    G.work = '';
+    nxSigDraw();
+    // asked what to improve (a request handed to the board, or typed there), and nothing stands out: the ask is ready
+    if (G.on && CV.page && /^(ask|improve|handed)/.test(G.from) && !AC.list.length && !AC.error) NX.panel.foot?.querySelector('.nx-ask textarea')?.focus({ preventScroll: true });
+  }
+  // pvActs's part on a page's board: once the data and the friction are in (today's waits), the suggested actions; it ends the
+  // read the board started
+  async function nxSgbActs() {
+    const G = NX.sig;
+    const seq = G.bdSeq;
+    let late = false;
+    try {
+      if (PV.dataP && !PV.dataDone) await Promise.race([Promise.allSettled([PV.dataP, PV.friction].filter(Boolean)), pause(30000)]);
+      else if (PV.friction) await Promise.race([PV.friction, pause(8000)]);
+      if (forwardedOut || !CV.page) return;
+      // (the data has not answered in today's 30 s: what is suggested without it is read, the work line says that the data
+      // is still being read, and the read ends when it answers: nxSgbData)
+      late = !!seq && seq === G.bdSeq && seq === G.seq && !!PV.dataP && !PV.dataDone;
+      await nxSgActs();
+    } finally {
+      if (late && seq === G.bdSeq && seq === G.seq && CV.page && !forwardedOut && !PV.dataDone) {
+        G.bdLate = seq;
+        G.work = 'The usage data is slow to answer. Still reading it…';
+        nxSigDraw();
+      } else if (late && seq === G.bdSeq && seq === G.seq && CV.page && !forwardedOut) {
+        /* (it answered while the actions were read: they are read once more, on the data, and the read ends) */
+        try {
+          await nxSgActs();
+        } finally {
+          nxSgbReadEnd(seq);
+        }
+      } else nxSgbReadEnd(seq);
+    }
+  }
+  // What a run on the board reads with its request (PV.know): today's box starts from what the usage data says of who visits
+  // (an audiences skill's audiences, else the data view's groups), in these words, and a run of variants is sent them unless
+  // the person wrote their own. With no Usage data panel the same start goes into "What you know" under "Your notes" (the
+  // signals' box, which sets PV.know): shown there, and the person's own words are never written over
+  function nxSgbFromData(data) {
+    const auds = Array.isArray(data?.audiences) ? data.audiences : [];
+    const worth = auds.filter((a) => a.id !== 'none' && !a.lowSample && a.share >= 0.03).slice(0, 6);
+    const line = (a, few) => {
+      const clicks = (a.topClicks || []).filter((c) => pvClickOk(c.label)).slice(0, 3);
+      return `- ${a.label}${few && a.lowSample ? ' (few)' : ''}: ${pvPct(a.share)} of views${a.didNothing != null ? `; ${pvPct(a.didNothing)} did nothing` : ''}${clicks.length ? `; top clicks: ${clicks.map((c) => `${c.label} (${pvPct(c.share)})`).join(', ')}` : ''}${a.goal ? `; goal: ${a.goal}` : ''}${a.experience ? `; for: ${a.experience}` : ''}.`;
+    };
+    const few = !worth.length ? auds.filter((a) => a.id !== 'none' && a.share > 0).slice(0, 6) : [];
+    const days = data?.facts?.days || 30;
+    if (worth.length) return `From this page's real traffic (${data.source?.domain || ''}${data.source?.path || ''}, ${data.facts?.sampled} sampled visits in ${days} day${data.facts?.days === 1 ? '' : 's'}, sized by ${data.skill?.id || 'an audiences skill'}):\n${worth.map((a) => line(a)).join('\n')}`;
+    if (auds.length) return `Too few visits to size audiences here (${data.facts?.sampled} sampled in ${days} days): describe them${few.length ? ', or use the cohorts below as a start' : ''}.${few.length ? `\n${few.map((a) => line(a, true)).join('\n')}` : ''}`;
+    if (data?.groups?.length) return `From this page's usage data:\n${data.groups.slice(0, 6).map((g) => `- ${g.label}: ${pvPct(g.share)} of visits; ${pvPct(g.bounce)} leave without a click${g.topBlock ? `; most clicks in ${g.topBlock}` : ''}.`).join('\n')}`;
+    return '';
+  }
+  function nxSgbKnowStart(data) {
+    const G = NX.sig;
+    /* (at a draft shown at full size nothing is read, and a block's board reads no page) */
+    if (nxSgDraft() || (CV.on && !CV.page)) return;
+    const start = nxSgbFromData(data);
+    if (!start && !G.knowEl) return;
+    if (!G.knowEl) nxSgKnow(document.createElement('div'));
+    const know = G.knowEl.querySelector('.know');
+    if (know.dataset.edited === '1') return;
+    know.value = start;
+  }
+  // the box "What you know" holds words (typed, or put there from the usage data): "Your notes" is then among the sources
+  function nxSgbKnowHolds() {
+    const know = NX.sig.knowEl?.querySelector('.know');
+    return !!know && !!know.value.trim();
+  }
+  // What a run of variants is sent with its request that nobody typed: the start the usage data gave "What you know". One
+  // line above "Do these", in sight before the press, that opens the words themselves (as text) and the way to change them.
+  // Not drawn once the person wrote their own there (they are theirs), nor on a block's board (its request carries none)
+  function nxSgbSentHtml() {
+    const G = NX.sig;
+    const know = G.knowEl?.querySelector('.know');
+    if (!know || know.dataset.edited === '1' || !know.value.trim() || nxSgbReach() === 'block') return '';
+    const open = !!G.sentOpen;
+    const line = `<button type="button" class="nx-sg-fold nx-sgb-sent" data-sg="bd" data-k="sent" aria-expanded="${open ? 'true' : 'false'}">${bdSvg('chev')}<span>Also sent with a variant: who visits, from the usage data</span></button>`;
+    if (!open) return line;
+    return `${line}<div class="nx-sgb-sentw"><p class="nx-sg-grey">${esc(know.value.trim())}</p><p><button type="button" class="nx-btn sm nx-sg-link" data-sg="src" data-k="know">Change it in Your notes</button></p></div>`;
+  }
+
+  /* ---- the face on a board ---- */
+  // On a page's board the three shares fold to one line, and how far they get and what they click to another (nxSgPage hands
+  // both over, each a list of pieces: a head, then its picture): a line names what it holds, and a press opens it
+  function nxSgbFolds(sh, far) {
+    const G = NX.sig;
+    const F = G.folds || (G.folds = { shares: false, far: false });
+    const line = (k, list) => {
+      const names = list.filter((x) => x.startsWith('<p class="nx-sg-h">')).map((x) => x.replace(/<small>[\s\S]*?<\/small>/g, '').replace(/<[^>]+>/g, '').trim());
+      if (!names.length) return '';
+      const fold = `<button type="button" class="nx-sg-fold nx-sgb-fold" data-sg="bd" data-k="${k}" aria-expanded="${F[k] ? 'true' : 'false'}">${bdSvg('chev')}<span>${names.join(' · ')}</span></button>`;
+      return F[k] ? `${fold}<div class="nx-sgb-in">${list.join('')}</div>` : fold;
+    };
+    return `${line('shares', sh)}${line('far', far)}`;
+  }
+  // a press in the face that is the boards' own: a line opened or closed; "Read again" on a block's board
+  function nxSgbPress(k) {
+    const G = NX.sig;
+    if (k === 'again') {
+      nxSgbBlockRead(true);
+      return;
+    }
+    if (k === 'sent') {
+      G.sentOpen = !G.sentOpen;
+      return;
+    }
+    if (!G.folds || !(k in G.folds)) return;
+    G.folds[k] = !G.folds[k];
+    track('usage', { fold: k, open: G.folds[k] });
+  }
+  // What a board changes of the face's body, asked for at each draw. On a page's board nothing but the flow's start: shown
+  // from the start where the window has room for the wide panel (1,240 px), once there is a flow to show: the answer is null,
+  // and the page's own body is drawn. On a block's board the body is the block's: its views and pages, what was read, in the
+  // server's numbers and words, then its findings as suggested actions. No flow, no reach: a block has friction findings only
+  function nxSgbBody() {
+    const G = NX.sig;
+    const bd = nxSgbReach();
+    if (bd === 'board') {
+      if (G.wideAuto && G.data) {
+        G.wideAuto = false;
+        if (nxSgbRoomy() && nxSgFlows()) G.wide = true;
+      }
+      return null;
+    }
+    if (bd !== 'block') return null;
+    const B = G.bk;
+    const ev = B?.evidence;
+    const out = [];
+    const says = String(ev?.says || '').replace(/\s+/g, ' ').trim();
+    const said = says ? `${nxSgCap(says)}${/[.!?…]$/.test(says) ? '' : '.'}` : '';
+    const again = `<p><button type="button" class="nx-btn sm nx-sg-link" data-sg="bd" data-k="again"${B?.reading ? ' aria-disabled="true"' : ''}>Read again</button></p>`;
+    const pages = Number(ev?.pages);
+    if (ev?.at && Number(ev.views) > 0 && pages > 0) {
+      out.push(nxSgFigure({ value: ev.views, unit: 'views', days: ev.days }));
+      out.push(`<p class="nx-sg-grey nx-sgb-on">${esc(`on ${nxSgNum(pages)} page${pages === 1 ? ' that uses' : 's that use'} it`)}</p>`);
+      if (said) out.push(`<p class="nx-sg-grey nx-sgb-says">${esc(said)}</p>`);
+    } else if (ev?.at) {
+      out.push('<p class="nx-sg-none">This block has no usage data yet.</p>');
+      if (said) out.push(`<p class="nx-sg-grey nx-sgb-says">${esc(said)}</p>`);
+    } else if (ev && !B.reading) {
+      // (a read that kept nothing says why, in the server's words: never "no usage data yet" for a read that did not happen)
+      out.push(`<p class="nx-sg-failed" role="status">${esc(said ? `This block’s usage data was not read: ${says}${/[.!?…]$/.test(says) ? '' : '.'}` : 'This block’s usage data has not been read yet.')}</p>${again}`);
+    }
+    const labels = [];
+    for (const s of G.sources) {
+      const kind = String(s?.kind || '');
+      const label = kind === 'optel' ? 'Usage data' : kind === 'words' ? 'Your notes' : kind === 'skill' ? `${String(s.label || s.id || 'A skill')}, a skill` : String(s?.label || '');
+      if (label) labels.push(`<span class="nx-sg-src">${esc(label)}</span>`);
+    }
+    if (labels.length) out.push(`<div class="nx-sg-srcs">${labels.join('')}</div>`);
+    // (the block's list could not be read at all, or the answer was not the block's: nothing is known of its read either,
+    // and nothing is listed. Said in one line, with "Read again")
+    if (!ev && B && !B.reading && AC.error) {
+      const why = String(AC.error).trim().slice(0, 200);
+      out.push(`<p class="nx-sg-failed" role="status">${esc(`This block’s signals could not be read: ${why}${/[.!?…]$/.test(why) ? '' : '.'}`)}</p>${again}`);
+      return out.join('');
+    }
+    out.push(nxSgActsHtml(null));
+    return out.join('');
+  }
+  // a block's board: its evidence across the site (read once for each block and tab as its board opens: cvEvidence; again on
+  // "Read again"), then its suggested actions. The page's actions are not the block's: the list starts empty
+  async function nxSgbBlockRead(force) {
+    const G = NX.sig;
+    const id = CV.id;
+    const B = { id, evidence: null, reading: true };
+    const mine = () => G.bk === B && G.on && !forwardedOut && nxSgbAt() === `block:${id}`;
+    G.bk = B;
+    G.wide = false;
+    AC.list = [];
+    AC.sel = null;
+    AC.split = null;
+    AC.error = null;
+    AC.read = false;
+    G.sources = [];
+    G.work = `Reading how visitors use the ${id} block…`;
+    nxSigDraw();
+    try {
+      if (force) CVE.delete(id);
+      await cvEvidence(id).catch(() => null);
+      if (!mine()) return;
+      await nxSgActs();
+    } finally {
+      B.reading = false;
+      if (G.bk === B) {
+        G.work = '';
+        nxSigDraw();
+      }
+    }
+  }
+
+  /* ---- the selected action's place, on its frame ---- */
+  // Today's mark (pvActMark: a box on the page's frame, a child of the frame's own node, placed from the block's box inside
+  // the frame at the frame's scale: the board's pan and zoom carry it), restyled under html.sl-nx. It is drawn from outside
+  // the frame. It shows only while the signals show and an action is selected. Today's frame places it again whenever the
+  // frame is sized; here it also follows the page inside the frame when its layout moves or the frame is drawn again: an
+  // observer on the frame's box and on the framed document, and a tick twice a second while a mark shows. At rest nothing runs
+  function nxSgbMark() {
+    const G = NX.sig;
+    if (!CV.page || !G.on || !AC.sel || forwardedOut) {
+      nxSgbUnmark();
+      return;
+    }
+    pvActMark();
+    nxSgbWatch();
+  }
+  function nxSgbUnmark() {
+    const G = NX.sig;
+    const W = G.bdW;
+    if (W) {
+      W.ro?.disconnect();
+      clearInterval(W.tick);
+      if (W.q) cancelAnimationFrame(W.q);
+      G.bdW = null;
+    }
+    for (const m of document.querySelectorAll('.sl-pg-at')) m.remove();
+  }
+  function nxSgbWatch() {
+    const G = NX.sig;
+    const box = bdEl(pvRootId())?.querySelector(':scope > .box') || null;
+    let doc = null;
+    try {
+      doc = box?.querySelector('iframe:last-of-type')?.contentDocument || null;
+    } catch {
+      doc = null;
+    }
+    const W = G.bdW || (G.bdW = { box: null, doc: null, ro: null, tick: 0, q: 0 });
+    if (!W.tick) W.tick = setInterval(nxSgbFollow, 500);
+    if (W.box === box && W.doc === doc) return;
+    W.ro?.disconnect();
+    W.ro = null;
+    W.box = box;
+    W.doc = doc;
+    if (typeof ResizeObserver !== 'function') return;
+    W.ro = new ResizeObserver(() => {
+      if (W.q) return;
+      W.q = requestAnimationFrame(() => {
+        W.q = 0;
+        nxSgbFollow();
+      });
+    });
+    for (const x of [box, doc?.documentElement, doc?.body, doc?.querySelector('main')]) {
+      if (x) W.ro.observe(x);
+    }
+  }
+  function nxSgbFollow() {
+    if (!CV.page || !NX.sig.on || !AC.sel || forwardedOut) {
+      nxSgbUnmark();
+      return;
+    }
+    pvActMark();
+    nxSgbWatch();
+  }
+
+  /* ---- "Do these", on a board ---- */
+  // The press on the button, on a board (nxSgDoThese hands it over with its event). It starts runs that cost, so it counts
+  // only when it is the person's own: the trusted click itself, on the button. Once: while something is being made the button
+  // is off. On a page's board today's pvDoThese makes them where one stands; on a block's board it is one request there
+  function nxSgbDoThese(e) {
+    const G = NX.sig;
+    if (!e || e.type !== 'click' || !nxSgOwn(e, e.target?.closest?.('[data-sg="go"]'))) return null;
+    const ticked = AC.list.filter((a) => a.tick);
+    if (!G.on || !ticked.length || AC.busy || G.doing || forwardedOut) return null;
+    G.note = '';
+    if (nxSgbReach() === 'block') return nxSgbBlockDo(ticked);
+    if (!CV.page) return null;
+    if (PV.running) {
+      G.note = 'Something is being made: wait for it, or stop it.';
+      nxSigDraw();
+      return null;
+    }
+    return pvDoThese();
+  }
+  // what stopped "Do these" (pvDoThese's own words, where today a toast says them): beside the button while the signals show;
+  // on the toolbar's line when they do not (the press was made at full size, and the board has come)
+  function nxSgbSaid(why) {
+    const G = NX.sig;
+    if (G.on) {
+      G.note = String(why || '');
+      nxSigDraw();
+      return;
+    }
+    nxBarSay(esc(String(why || '')), 6000);
+  }
+  // a block's board: the ticked ones kept as chosen for the block, and one request on its board (define/do with the block),
+  // sent as a request handed to the board is sent (askHere). The signals give way to its card
+  async function nxSgbBlockDo(ticked) {
+    const G = NX.sig;
+    const id = CV.id;
+    G.doing = true;
+    AC.busy = true;
+    nxSigDraw();
+    try {
+      const r = await api('define/do', { block: id, ticked: ticked.map((a) => ({ id: a.id, says: String(a.text || '').trim() })), outsideQuotes: true }).catch((er) => ({ error: String(er?.message || er) }));
+      if (forwardedOut || nxSgbAt() !== `block:${id}`) return null;
+      const run = r?.runs?.[0];
+      /* (one request, on this block: an answer that is not that, as a server on older code would give, starts nothing) */
+      const own = !!run && r.runs.length === 1 && run.output === 'block' && run.block === id && typeof run.text === 'string' && !!run.text.trim();
+      if (r?.error || !own) {
+        AC.busy = false;
+        nxSgbSaid(`Nothing was started: ${r?.error || (run ? 'the server did not answer for this block' : 'no run came back')}`);
+        return null;
+      }
+      track('define', { chosen: ticked.length, runs: 'block', board: 'block' });
+      nxSigClose('request');
+      await cvKnown().catch(() => null);
+      if (forwardedOut || nxSgbAt() !== `block:${id}`) return null;
+      await askHere(String(run.text), []);
+      return null;
+    } finally {
+      G.doing = false;
+      AC.busy = false;
+      nxSigDraw();
+    }
+  }
+
+  /* ---- a page's board builds no Usage data panel ---- */
+  // pvPanels's part: with the switch on a page's board has neither of today's two panels (the run is told in its card: the
+  // boards' conversation; the usage data is the signals'). It takes the call, so a part added to 'pvPanels' after this section
+  // is not reached on a page's board: a piece that puts something beside a page's board as it is mounted adds its part to
+  // 'board:panels', an event called here. The navigator is made before pvPanels is called (nxNav, in canvasMount) and is
+  // the board's left panel (CV.nav): nothing here touches it
+  function nxPgPanels() {
+    PV.dataEl = null;
+    PV.knowEl = null;
+    nxEach('board:panels');
+    return null;
+  }
+
+  if (NEXT) {
+    nxOn('pvPanels', () => nxPgPanels());
+    // the runs "Do these" started have come back: the signals give way to the conversation, where the run's card tells them
+    nxOn('pvDoThese:started', () => {
+      if (NX.sig.on && CV.on) nxSigClose('request');
+    });
+    // every draw: nothing stays on a frame once the signals are off
+    nxOn('drawn', () => {
+      if (!NX.sig.on && NX.sig.bdW) nxSgbUnmark();
+    });
+    // for tests: the signals as they are drawn, with what a board adds (where one stands is in reach; marks.place counts the
+    // marks on frames; board: what is open, the block's two lines, whether today's two panels exist)
+    const nxSgbHook = window.__slNext.signals;
+    window.__slNext.signals = () => {
+      const s = nxSgbHook();
+      const G = NX.sig;
+      if (!CV.on) return { ...s, board: null };
+      const one = (q) => (G.on && G.main ? nxText(G.main.querySelector(q)) : '');
+      const ats = [...document.querySelectorAll('.sl-pg-at')];
+      return { ...s, marks: { ...s.marks, place: ats.length }, board: { reach: nxSgbReach(), folds: { ...(G.folds || {}) }, lines: G.on && G.main ? [...G.main.querySelectorAll('.nx-sgb-fold')].map(nxText) : [], on: one('.nx-sgb-on'), says: one('.nx-sgb-says'), nav: !!document.querySelector('.sl-pg-panel.sl-cv-nav'), run: !!document.querySelector('.sl-pg-panel.sl-cv-props') } };
+    };
+  }
 
   /* ---------- next: just ask ---------- */
   // Step 8 (docs/NEXT.md, "The pieces": just ask). Someone who does not know where a thing is done says it in the ask above the
@@ -20926,6 +22478,21 @@ ${FD_CSS}
     }
     return Promise.resolve(r).catch(() => ({ ok: false, says: 'That move did not work.' })).then((res) => nxMoveDone(mv, t, res, o));
   }
+  // next-small-overlay: a move asked for through the hook window.__slNext.move, for tests. A hook on window is any script's to
+  // call, so it only shows: a point, a view, a width, a card, the versions' list, as the runner makes them (o.thread: the id of
+  // the card the move counts for). It never takes a step back: an undo is given no card, and the runner refuses it in its own
+  // words (the model's undo comes in a card's answer; a person's is ⌘Z or the card's Undo). And it never says a press was made:
+  // another page is gone to only by the person's press on "Go to …" in a card
+  // What it is handed is read once: the move into the plain copy nxMoveOf makes, the card's id into a string. What was read
+  // is what is run: the runner is never handed the outside object (one that answers "versions" when it is checked and "undo"
+  // when it is run would have taken the step back)
+  function nxMoveShown(m, o) {
+    const mv = nxMoveOf(m);
+    const named = o ? o.thread : '';
+    const tid = typeof named === 'string' ? named : '';
+    const t = tid && mv?.move !== 'undo' ? S.threads.find((x) => x.id === tid) || null : null;
+    return nxMoveRun(mv || {}, { thread: t });
+  }
   function nxMoveDone(mv, t, res, o = {}) {
     const ok = !!res?.ok;
     const says = String(res?.says || '');
@@ -21200,7 +22767,11 @@ ${FD_CSS}
   // the card's grey line for a part Stardust chose from words (nxGrey draws it; the draw makes its last words a link: nxChosenLink)
   function nxChosenLine(t) {
     const words = nxPlainOf(t.chosen?.words, 120);
-    return `Chosen from your words${words ? `, “${words}”` : ''}. Not this part?`;
+    /* (words that hold quotes of their own, as the person quoted a heading, alone or beside other words, are given no pair
+       round them: “An opening”, the heading “An opening”) */
+    const quoted = /["“”«»]/.test(words);
+    const said = quoted ? words : `“${words}”`;
+    return `Chosen from your words${words ? `, ${said}` : ''}. Not this part?`;
   }
   function nxChosenLink() {
     const t = nxOpenT();
@@ -21544,8 +23115,36 @@ ${FD_CSS}
     nxDrain(t);
     return !!got;
   }
+  // A source that is something Stardust remembers: "What Stardust remembers" opens at its row, the row in sight and marked.
+  // Something agreed for the site is the row of its id; a record of the person's own is the row of what they stated in it
+  // (the label is those words: answer.mjs answerPacks); a record of someone else's is its line among what people with access
+  // did, unfolded. A record the view lists nothing of (it states nothing) is said in the view's foot, by its label
+  async function nxAnsMem(s) {
+    await memOpen();
+    const d = MEM.el;
+    const m = MEM.data;
+    if (!d || !m || m.error || forwardedOut) return;
+    const find = () => {
+      if (s.id.startsWith('sm_')) return [...d.querySelectorAll('.it[data-id]')].find((x) => x.dataset.id === s.id) || null;
+      const i = (m.mine || []).findIndex((x) => x.record === s.id || (x.same || []).some((y) => y.record === s.id));
+      if (i >= 0) return d.querySelector(`.it[data-i="${i}"]`);
+      const k = (m.shared || []).slice(0, 20).findIndex((x) => x.id === s.id);
+      const fold = k >= 0 ? d.querySelector('.body details') : null;
+      if (!fold) return null;
+      fold.open = true;
+      return fold.querySelectorAll('li')[k] || null;
+    };
+    const row = find();
+    if (!row) {
+      memDraw(`“${s.title.replace(/ · \d{4}-\d\d-\d\d$/, '')}” is a record of what was done. This view lists what was stated or agreed, and that record states nothing.`);
+      return;
+    }
+    row.classList.add('nx-mem-at');
+    const body = d.querySelector('.body');
+    if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
+  }
   // a source pressed: a section of the guide unfolds its text under the answer (the route `guide`: no model, nothing written),
-  // and folds again; a record or something agreed for the site opens "What Stardust remembers"
+  // and folds again; a record or something agreed for the site opens "What Stardust remembers" at its row (nxAnsMem)
   async function nxAnsSrc(t, i) {
     const s = nxAnsSources(nxAnsEntry(t))[i];
     const again = () => {
@@ -21556,7 +23155,7 @@ ${FD_CSS}
     if (!s) return;
     track('answer', { source: s.kind });
     if (s.kind === 'memory') {
-      memOpen();
+      nxAnsMem(s);
       return;
     }
     if (s.kind !== 'guide') return;
@@ -21667,7 +23266,7 @@ ${FD_CSS}
     // card in panel().cards: about, first, sources, moved, show
     window.__slNext.moves = () => NX.moved.map((x) => ({ ...x }));
     window.__slNext.moveNames = () => Object.keys(NX_MOVES);
-    window.__slNext.move = (m, o) => nxMoveRun(m, o && typeof o.thread === 'string' ? { ...o, thread: S.threads.find((x) => x.id === o.thread) || null } : o || {});
+    window.__slNext.move = (m, o) => nxMoveShown(m, o);
     window.__slNext.ring = () => nxRing();
     window.__slNext.just = () => ({
       which: NX.just.which ? { says: NX.just.which.q.says, letters: NX.just.which.cands.map((c) => c.letter), outlines: NX.just.which.boxes.length, card: NX.just.which.thread?.id || 'page' } : null,
@@ -22591,6 +24190,8 @@ ${FD_CSS}
       K.fdErr = `The colours and type could not be read${r?.error ? `: ${r.error}` : '.'}`;
       K.fdAt = Date.now();
       bdRender();
+      /* (the navigator lists "Colours and type" from this read: it is drawn again when the read ends, here in words) */
+      CV.navDraw?.();
       return;
     }
     K.fdErr = '';
@@ -22601,6 +24202,8 @@ ${FD_CSS}
     if (RP.last === undefined && id) RP.last = fdLast();
     bdRender();
     nxSiteSync();
+    /* (the navigator, open before the colours and type were read, lists them now: nothing else draws it again) */
+    CV.navDraw?.();
   }
   // sysNodeEl's seam: the root's card, built again only when what it shows changed
   function nxSiteRootEl(el, n, box) {
@@ -22633,6 +24236,14 @@ ${FD_CSS}
     if (!box || K.open.has(key)) return false;
     nxFdToggle(box, key);
     return true;
+  }
+  // The ask is at an item of the root's card. It stands there with pointing off (an item is no part of a page: it is chosen
+  // by a press on the card, whatever the toolbar's Point says), so a draw of Stardust must not take it for an ask left
+  // behind by pointing and let it go: render asks this first. Found by the site's signals' piece: the draw that boot makes
+  // 2.5 s after a load, and any draw an answer brings while the person types at an item, let the item go, put the ask back
+  // above the toolbar without the cursor, and the next Escape closed Stardust. An item that left the card is no item
+  function nxFdAsked() {
+    return CV.on && !!CV.system && !!XR.card?._nx && !!XR.level?.el?.isConnected && !!XR.level.el.closest('.nx-fd [data-fd]');
   }
   // An item chosen: selected like a part of a page (the outline and its tag, step 1's) with the ask at it. The ask is the one
   // ask, at a part; its send is taken by this piece (the part on 'askSend'), so the request goes to the site and never becomes
@@ -23205,7 +24816,7 @@ ${FD_CSS}
       const lk = nxSiteLook();
       more += fold('look', `What needs a look${lk.n ? ` · ${lk.n}` : ''}`, `<ol class="nx-sitecard-log">${lk.rows.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
       const p = K.promptFor === draft.id ? K.prompt : null;
-      const pushed = p?.pushed ? `Pushed to <code>${esc(p.pushed.branch)}</code> (version ${esc(p.pushed.version)}, ${esc(p.pushed.by || '')}, ${esc(nxSiteWhen(p.pushed.at))})${/^https:\/\/github\.com\//.test(p.pushed.pr || '') ? `: <a href="${esc(p.pushed.pr)}" target="_blank" rel="noopener">its pull request</a>` : ''}.` : 'Not pushed yet: the prompt names the branch it will have.';
+      const pushed = nxRollSavedLine(p?.pushed);
       const box = !p ? '<p>Reading the prompt…</p>' : p.error ? `<p>${esc(p.error)}</p>` : `<p>${pushed} The rest of the site is migrated with the stardust skills, in Claude Code or another agent: copy this prompt there.</p><textarea readonly spellcheck="false" aria-label="The prompt for the whole site">${esc(p.prompt)}</textarea><div class="nx-sitecard-acts"><button type="button" class="nx-btn sm" data-site="copy">Copy the prompt</button></div>`;
       more += fold('dev', 'For the developers', box);
     }
@@ -23758,7 +25369,8 @@ ${FD_CSS}
     document.body.append(el);
     N.el = el;
     /* (shared code draws and reads the list again through these: a block switched in place, the site's map arriving, the
-       design system changed. On a page's board CV.nav is still today's Usage data panel, set after this by pvPanels) */
+       design system changed. On a page's board too: pvPanels builds no Usage data panel since the signals on boards, so
+       CV.nav stays the navigator there and Fit leaves it its room) */
     CV.nav = el;
     CV.navDraw = nxNavDraw;
     CV.navReload = nxNavReload;
@@ -23988,6 +25600,15 @@ ${FD_CSS}
     }
     const r = await api('site/progress', {}).catch((e) => ({ error: String(e?.message || e) }));
     if (stale()) return;
+    /* (next-09d-site-signals: the piece that lists what is not saved may have its answer by now: the count is then its list's,
+       whichever read ended last) */
+    const late = nxSeam('nav:progress');
+    if (late && typeof late.unsaved === 'number') {
+      N.prog = { n: late.unsaved, partial: !!late.partial };
+      N.progErr = '';
+      nxNavDraw();
+      return;
+    }
     if (r?.error || !Array.isArray(r?.unsaved)) {
       N.prog = null;
       N.progErr = String(r?.error || 'no answer').slice(0, 200);
@@ -24140,7 +25761,8 @@ ${FD_CSS}
       const found = f ? G.items.filter((x) => hit(x.name, x.value)).slice(0, 8).map((x) => row('group', x.key, x.name, x.value === x.name ? '' : x.value, {})) : [];
       if (rows.length || found.length) out.push(group('colours', 'Colours and type', '', rows.join('') + found.join('')));
       else if (fdErr && !f) out.push(group('colours', 'Colours and type', '', failed('The colours and type', fdErr)));
-      else if (!f && (N.loading || (N.site && !N.site.mapped))) out.push(group('colours', 'Colours and type', '', reading));
+      /* (on the site the group is read with the site's foundation, after the lists: its place is held meanwhile) */
+      else if (!f && (N.loading || (N.site && !N.site.mapped) || (CV.system && !RP.fd && nxSt().eds && !nxSt().failed))) out.push(group('colours', 'Colours and type', '', reading));
       // Blocks, with a new block at the title
       const plus = `<a class="nx-nav-ib" data-nav="new" href="${esc(nxBlockHref('', { fresh: true }))}" aria-label="New block" title="New block: describe it, Stardust makes it">${bdSvg('plus')}</a>`;
       const bl = blocks.filter((b) => hit(b.name, b.label));
@@ -24222,8 +25844,21 @@ ${FD_CSS}
     if (el.classList.contains('shut') && N.listHtml) return;
     const list = nxNavListHtml();
     if (list !== N.listHtml) {
-      el.querySelector('.nx-nav-ls').innerHTML = list;
+      /* (the rows are built again, and a group that comes late pushes the ones under it down: the row under the pointer stays
+         under it where the list scrolls, and the row that held the keyboard's focus holds it) */
+      const ls = el.querySelector('.nx-nav-ls');
+      const keyOf = (r) => (r ? `${r.dataset.nav || ''}:${r.dataset.v || ''}` : '');
+      const rowOf = (k) => (k ? [...ls.querySelectorAll('.nx-nav-it')].find((r) => keyOf(r) === k) || null : null);
+      const under = ls.querySelector('.nx-nav-it:hover');
+      const underKey = keyOf(under);
+      const underTop = under ? under.getBoundingClientRect().top : 0;
+      const focusKey = ls.contains(document.activeElement) ? keyOf(document.activeElement.closest('.nx-nav-it')) : '';
+      ls.innerHTML = list;
       N.listHtml = list;
+      const again = rowOf(underKey);
+      if (again) ls.scrollTop += again.getBoundingClientRect().top - underTop;
+      const focused = rowOf(focusKey);
+      if (focused) focused.focus({ preventScroll: true });
     }
   }
   if (NEXT) nxOn('drawn', () => {
@@ -25185,7 +26820,8 @@ ${FD_CSS}
   // event itself is the proof, and it is one only while it is the event in hand. id: the answer; n: its place, from 1
   function nxOwnPress(e, id, n) {
     if (!e || e.isTrusted !== true || e.eventPhase === 0) return false;
-    if (e.type === 'click') return e.composedPath().some((x) => x?.classList?.contains?.('nx-q-opt') && x.dataset.o === id);
+    /* (a click: the one test of a press of the new interface, on that answer's own control) */
+    if (e.type === 'click') return nxPressed(e.composedPath().find((x) => x?.classList?.contains?.('nx-q-opt') && x.dataset.o === id) || null, e, { past: true });
     if (e.type === 'keydown') return e.key === String(n) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey;
     return false;
   }
@@ -25325,6 +26961,1278 @@ ${FD_CSS}
   };
 
   /* ---------- next: the site's signals ---------- */
+  // Step 9, its fourth piece (docs/NEXT.md, "the site's signals"): the signals and the work in progress at the site's reach,
+  // on the site's board (?sl-system) and nowhere else.
+  // The signals. D, and "as it is used" on the toolbar, show the panel's second face on the site: its title the site's name,
+  // its subtitle "Signals"; the sources at its head; under them what is suggested for the whole site, each one a finding a
+  // file gave, to tick or to decline. A file (an audit, a brief, a spreadsheet) is attached here and goes only where a file
+  // attached today goes (attachFiles: board/save), then is read by today's route with site: true (findings/attachments),
+  // on the person's own press and never by itself: the read is one request to the model. What comes back is drawn as text
+  // (esc): a file's words, a finding, what to do about it. A page a file names is a path of this site, checked here again
+  // (nxSsPath) before it is drawn as a way or gone to.
+  // "Do these" starts on the person's own press alone: the trusted event itself, in its dispatch, on the control (nxSsDo).
+  // No flag outlives the event and nothing waits on a timer. Before the press the foot says where each ticked one goes (the
+  // server's sentence), how far they reach (page types; pages only when the server says the site's map is whole) and what
+  // the press uses of the requests a person can make to the model in an hour. The press keeps what was ticked
+  // (define/do with site: true, no model call) and starts one thing: everything of the design system's as one request,
+  // through nxSiteAsk (the first change starts a draft). What is about one block or one page is not started from here: it
+  // is listed first in the face, each with its own way, and nothing is sent there until the person sends it. An answer
+  // that comes after the site or the signals were left starts nothing. An action declined is declined on the server
+  // (define/decide with site: true) and is not suggested again, after a reload either.
+  // The selected action marks its place and nothing else is marked: a block's frame, the frame of the page type that holds
+  // the page, or the item of the root's card its words name (none when no item fits).
+  // In progress. Step 6's switch on the site: the frames that hold something not saved yet, or saved lately, wear their
+  // state's pair (the seam 'progress:mark' in nxLabelDraw) and the panel lists the same rows, read from site/progress.
+  // "Nothing is in progress" is said only when the server answered so; a read that failed says that it failed, with a way
+  // to try again, and draws nothing of an earlier answer.
+  // NX.ss: on the face shows; was the panel before it (null: closed); read, reading, error the read of the actions; acts the
+  // actions (tick, text, edit, open kept across reads); sel the selected one; split what define/split said for the ticks,
+  // splitting while it is asked, splitErr why it could not be; said the first lines ({ bad, words, card }); doing the press under way; sent the design system's request it
+  // started is under way; sys that request's actions and how it went ({ ids, state: 'going' | 'ok' | 'refused' | 'unknown' }), for this
+  // tab; opens how many times the face was turned on; handMem the words a way carries, while they stay in this document; files the attachments' holder, filesWork, filesSaid, filesErr their lines; prog the work in
+  // progress (got the server's answer, failed why a read failed, gen the site's mount it was read for)
+  NX.ss = { on: false, was: null, seq: 0, read: false, reading: false, error: '', acts: [], sources: [], declined: 0, sel: null, split: null, splitSeq: 0, splitting: false, splitErr: '', said: [], note: '', work: '', doing: false, sent: false, run: 0, files: null, filesWork: '', filesSaid: '', filesErr: '', dropping: null, el: null, main: null, foot: null, pick: null, html: '', footHtml: '', placeEl: null, placeId: '', subWas: null, hand: false, handMem: null, sys: null, opens: 0, shownWas: false, prog: { got: null, failed: '', reading: false, seq: 0, gen: -1, wasOn: false, live: false, stale: false, el: null, html: '', marks: null, marksFor: null } };
+  // the words a way to a page carries, for this tab: put in the ask there, never sent (ten minutes at most)
+  const NX_SS_HAND = 'sl:nx-ss-hand';
+  // a block's name as the server gives it
+  const NX_SS_BLOCK = /^[a-z0-9-]{1,60}$/;
+  // the site's board is on screen
+  const nxSsUp = () => NEXT && CV.on && !!CV.system && !!nxSt().up && !forwardedOut;
+  const nxSsFlat = (p) => (String(p || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/').toLowerCase();
+  // The person's own press on a control of the face: the browser's own event, read while it is dispatched, begun on the
+  // control itself, the control in Stardust's own shadow root. A click a script makes is none; a click that reaches the
+  // control through a label (a label names it, or holds it) is none; a pointer's click outside the control's box is none.
+  // Nothing is kept of the event. (The root is open: a script that moves the real control under the pointer is not held)
+  function nxSsOwn(e, b) {
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; a tick's
+       change and typed words' input are held to the rest of its rule; the control is in Stardust's own tree) */
+    return nxPressed(b, e, { own: true, event: true });
+  }
+  // the face is on screen: turned on, and the panel open (a declaration: the toolbar asks before this section has run)
+  function nxSsShown() {
+    return !!NX.ss?.on && !!NX.panel?.open;
+  }
+  // A page a file named, as a path of this site and nothing more: one leading slash, no second one, no backslash, nothing
+  // that ends a path (the site's own pattern), and the address it makes is this origin's, with that very path and nothing
+  // after it. '' for anything else: such a page is never drawn as a way and never gone to
+  function nxSsPath(p) {
+    if (typeof p !== 'string' || !NX_SITE_PATH.test(p)) return '';
+    try {
+      const u = new URL(p, location.origin);
+      if (u.origin !== location.origin || u.pathname !== p || u.search || u.hash) return '';
+    } catch {
+      return '';
+    }
+    return p;
+  }
+  // the frame of the page type that holds a page (its example, or one of its pages), or null: a page may have no type drawn
+  function nxSsTypeNode(path) {
+    const f = nxSsFlat(path);
+    return BD.model.find((n) => n.kind === 'ptype' && n.type && (nxSsFlat(n.type.example) === f || (n.type.pages || []).some((x) => nxSsFlat(x) === f))) || null;
+  }
+  // The item of the root's card a few words of a file name ("link colour"), as best as can be told: the item whose own name,
+  // role or token holds most of the words (a word of the item's own must be named: its kind alone is every item of its
+  // group). Two that fit alike are no answer: nothing is marked
+  function nxSsItem(part) {
+    const F = RP.fd;
+    const want = String(part || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+    if (!F || !want.length) return null;
+    let best = null;
+    let top = 0;
+    let tie = false;
+    for (const g of Object.keys(NX_FD_WHAT)) {
+      const list = g === 'motion' ? (F.others || []).filter((x) => x.kind === 'duration') : F[g];
+      if (!Array.isArray(list)) continue;
+      const kind = `${NX_FD_WHAT[g]}${g === 'colours' ? ' color' : ''}`.split(' ');
+      list.forEach((x, i) => {
+        const own = `${x.name || ''} ${x.role || ''} ${x.path || ''} ${x.css || ''}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        const hit = want.filter((w) => own.includes(w)).length;
+        if (!hit) return;
+        const score = hit * 2 + want.filter((w) => kind.includes(w)).length;
+        if (score > top) {
+          top = score;
+          best = { g, i };
+          tie = false;
+        } else if (score === top) tie = true;
+      });
+    }
+    return best && !tie ? best : null;
+  }
+  const nxSsRootBox = () => RP.els.get(`system:${CV.system}`)?.querySelector(':scope > .box') || null;
+  // where an action's place is on the site: { el, id } or null (a block with no frame, a page of no type drawn, words no item fits)
+  function nxSsPlaceOf(a) {
+    if (!a) return null;
+    const w = a.where || {};
+    if (typeof w.block === 'string' && NX_SS_BLOCK.test(w.block)) {
+      const n = bdNode(`sblock:${w.block}`);
+      const el = n ? RP.els.get(n.id) || bdEl(n.id) : null;
+      return el ? { el, id: n.id } : null;
+    }
+    if (w.page) {
+      const p = nxSsPath(w.page);
+      const n = p ? nxSsTypeNode(p) : null;
+      const el = n ? RP.els.get(n.id) || bdEl(n.id) : null;
+      return el ? { el, id: n.id } : null;
+    }
+    const it = nxSsItem(w.part || a.part);
+    const el = it ? nxSsRootBox()?.querySelector(`[data-fd="${it.g}:${it.i}"]`) : null;
+    return el ? { el, id: `fd:${it.g}:${it.i}` } : null;
+  }
+  // the one mark: the selected action's place, a dashed amber outline. Nothing is marked at rest, nor while the face is off
+  function nxSsPlace() {
+    const G = NX.ss;
+    const a = nxSsShown() && nxSsUp() && G.sel ? G.acts.find((x) => x.id === G.sel) : null;
+    const at = nxSsPlaceOf(a);
+    const el = at?.el || null;
+    if (G.placeEl && G.placeEl !== el) G.placeEl.classList.remove('nx-ss-place');
+    if (el && !el.classList.contains('nx-ss-place')) el.classList.add('nx-ss-place');
+    G.placeEl = el;
+    G.placeId = at?.id || '';
+  }
+  // a row chosen by a press on it: its place is marked; an item inside a folded group of the root's card is brought in sight
+  function nxSsSelect(a) {
+    const G = NX.ss;
+    G.sel = a.id;
+    const at = nxSsPlaceOf(a);
+    const sec = at?.id.startsWith('fd:') ? at.el.closest('.nx-fd-sec') : null;
+    if (sec && !sec.classList.contains('open')) nxFdToggle(nxSsRootBox(), sec.dataset.g);
+    track('define', { select: true, site: true });
+    nxSsDraw();
+    nxSsPlace();
+  }
+
+  /* ---- what is read: the site's suggested actions and where the ticked ones go (no model call) ---- */
+  async function nxSsRead() {
+    const G = NX.ss;
+    G.seq += 1;
+    const seq = G.seq;
+    G.reading = true;
+    nxSsDraw();
+    const r = await api('define/actions', { site: true, outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
+    if (seq !== G.seq || forwardedOut) return;
+    G.reading = false;
+    G.read = true;
+    if (!r || r.error || !Array.isArray(r.actions)) {
+      G.error = String(r?.error || 'no answer').slice(0, 200);
+      G.acts = [];
+      G.sources = [];
+      G.sel = null;
+      G.split = null;
+      nxSsDraw();
+      if (typeof nxNavDraw === 'function') nxNavDraw();
+      return;
+    }
+    const was = new Map(G.acts.map((a) => [a.id, a]));
+    G.error = '';
+    G.acts = r.actions.filter((a) => a && typeof a.id === 'string').slice(0, 12).map((a) => {
+      const w = was.get(a.id);
+      const does = String(a.does || '');
+      /* (the person's own words are kept across a read; an action not reworded says what the server says now) */
+      return { ...a, does, tick: !!w?.tick, text: w && w.text !== w.does ? w.text : does, edit: false, open: !!w?.open };
+    });
+    G.sources = (Array.isArray(r.sources) ? r.sources : []).slice(0, 24).map((s) => ({ kind: String(s?.kind || ''), label: String(s?.label || ''), n: Number(s?.n) || 0 })).filter((s) => s.label);
+    G.declined = Number(r.declined) || 0;
+    if (G.sel && !G.acts.some((a) => a.id === G.sel)) G.sel = null;
+    track('define', { open: true, n: G.acts.length, site: true });
+    if (G.acts.some((a) => a.tick)) nxSsSplit();
+    else {
+      G.split = null;
+      G.splitErr = '';
+      nxSsDraw();
+    }
+    if (typeof nxNavDraw === 'function') nxNavDraw();
+  }
+  const nxSsTicked = () => NX.ss.acts.filter((a) => a.tick);
+  const nxSsBody = (list) => list.map((a) => ({ id: a.id, ...(a.text && a.text !== a.does ? { says: a.text } : {}) }));
+  // where the ticked ones go, in the server's own sentence, before anything is made
+  async function nxSsSplit() {
+    const G = NX.ss;
+    G.splitSeq += 1;
+    const seq = G.splitSeq;
+    const ticked = nxSsTicked();
+    G.splitErr = '';
+    if (!ticked.length) {
+      G.split = null;
+      G.splitting = false;
+      nxSsDraw();
+      return;
+    }
+    G.splitting = true;
+    nxSsDraw();
+    const r = await api('define/split', { site: true, ticked: nxSsBody(ticked), outsideQuotes: true }).catch((e) => ({ error: String(e?.message || e) }));
+    if (seq !== G.splitSeq || forwardedOut) return;
+    G.splitting = false;
+    if (r?.split && typeof r.split.says === 'string') G.split = r.split;
+    else {
+      G.split = null;
+      G.splitErr = String(r?.error || 'no answer').slice(0, 200);
+    }
+    nxSsDraw();
+  }
+
+  /* ---- how far the ticked ones reach, and what the press uses ---- */
+  // Page types always; pages only when the server says the site's map is whole (design/site's pages.whole), and never for a
+  // block whose pages stop at the map's cap of 30. A page a file names is said by its path: that is a name, not a count
+  function nxSsReach(list) {
+    const K = nxSt();
+    const whole = !!K.eds && !!K.pages?.whole;
+    const types = new Set();
+    const pages = new Set();
+    const named = [];
+    let all = false;
+    let open = false;
+    let blocks = 0;
+    for (const a of list) {
+      const w = a.where || {};
+      if (a.output === 'design-system') all = true;
+      else if (a.output === 'block') {
+        blocks += 1;
+        const b = (RP.blocks || []).find((x) => x.name === w.block);
+        const at = (b?.where || []).map(String);
+        if (!b || at.length >= 30) open = true;
+        for (const p of at) pages.add(nxSsFlat(p));
+        for (const t of RP.types || []) {
+          if ((t.blocks || []).includes(w.block) || (t.pages || []).some((p) => at.includes(p))) types.add(t.name);
+        }
+      } else {
+        /* (a page's action reaches that page and no other, whatever page type holds it: it is named, never counted as a type) */
+        const p = nxSsPath(w.page);
+        if (p && !named.includes(p)) named.push(p);
+      }
+    }
+    if (all) {
+      for (const t of RP.types || []) types.add(t.name);
+    }
+    const nt = types.size;
+    const known = Number(K.pages?.known) || 0;
+    const np = all ? known : pages.size;
+    const counted = whole && !open && np > 0;
+    const paged = named.length ? `the page${nxS(named.length)} ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}` : '';
+    let words = '';
+    if (all) words = counted ? `Reaches every page type (${nt}): ${np} page${nxS(np)}, once the design system is saved for the developers.` : `Reaches every page type Stardust read (${nt}), once the design system is saved for the developers.`;
+    else {
+      const parts = [];
+      if (nt) parts.push(`${nt} page type${nxS(nt)}${counted ? `: ${np} page${nxS(np)}` : ''}`);
+      else if (blocks) parts.push('a block the site’s map does not place');
+      if (paged) parts.push(paged);
+      words = parts.length ? `Reaches ${parts.join(', and ')}.` : 'How far this reaches is not known: the site’s map does not place it.';
+    }
+    return { types: nt, pages: counted ? np : null, whole, words };
+  }
+  // what the press uses of the requests a person can make to the model in an hour, and what it leaves to be asked elsewhere
+  function nxSsCost(list) {
+    const sys = list.some((a) => a.output === 'design-system');
+    const rest = list.filter((a) => a.output !== 'design-system').length;
+    const first = sys && !sysDraft() ? ' The first change starts a draft.' : '';
+    const one = sys ? `The press sends one request on the design system: 1 to 3 of the requests you can make to the model in an hour.${first}` : 'The press sends nothing to the model.';
+    const some = rest === 1 ? 'one is not started here: it waits' : `${rest} are not started here: each waits`;
+    const more = !rest ? '' : sys ? ` The other ${some} for you on its block or its page.` : ' What is ticked is not started here: it waits for you on its block or its page, where sending it is one request.';
+    return `${one}${more}`;
+  }
+  // why "Do these" is off ('' when it can be pressed)
+  function nxSsOff(list) {
+    const G = NX.ss;
+    const K = nxSt();
+    if (!list.length) return ' ';
+    if (G.doing) return 'Keeping what you ticked…';
+    if (G.splitting) return 'Reading where each one goes…';
+    if (G.splitErr || !G.split) return `Where each one goes could not be read${G.splitErr ? `: ${G.splitErr}` : ''}. Tick again to read it.`;
+    const sys = list.some((a) => a.output === 'design-system');
+    if (sys && !K.eds) return 'A design system is changed on Edge Delivery sites: this page is not on one.';
+    if (sys && (G.sent || NX.sys?.busy || K.starting || K.asking)) return 'A request on the design system is under way: wait for its card.';
+    return '';
+  }
+
+  /* ---- the face ---- */
+  function nxSsBodyEl() {
+    const G = NX.ss;
+    if (G.el) return G.el;
+    const el = document.createElement('div');
+    el.className = 'nx-ss';
+    el.innerHTML = '<div class="nx-sg-main"></div><div class="nx-sg-foot"></div><input type="file" multiple hidden>';
+    G.el = el;
+    G.main = el.querySelector('.nx-sg-main');
+    G.foot = el.querySelector('.nx-sg-foot');
+    G.pick = el.querySelector('input[type="file"]');
+    el.addEventListener('click', nxSsClick);
+    el.addEventListener('change', nxSsChange);
+    el.addEventListener('input', (e) => {
+      const ta = e.target.closest?.('textarea.nx-sg-say');
+      const a = ta ? G.acts.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
+      /* (the words are the person's: what the browser says was typed, pasted or dropped. A value a script wrote is not kept) */
+      if (a && e.isTrusted === true) a.typed = ta.value;
+    });
+    el.addEventListener('focusout', (e) => {
+      const ta = e.target.closest?.('textarea.nx-sg-say');
+      const a = ta ? G.acts.find((x) => x.id === ta.closest('[data-id]')?.dataset.id) : null;
+      if (!a || !a.edit) return;
+      a.text = String(a.typed ?? a.text).replace(/\s+/g, ' ').trim().slice(0, 600) || a.does;
+      a.typed = undefined;
+      a.edit = false;
+      if (a.text !== a.does) track('define', { reworded: true, site: true });
+      if (a.tick) nxSsSplit();
+      else nxSsDraw();
+    });
+    /* (what is typed in a field of the face is the field's: no key of it reaches Stardust's single keys or the page) */
+    el.addEventListener('keydown', (e) => {
+      if (!e.target.matches?.('textarea, input')) return;
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.shiftKey && e.target.matches('textarea.nx-sg-say')) {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+    el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    return el;
+  }
+  // what an action makes, as its chip says it (words of the server's are text)
+  function nxSsGoes(a) {
+    const w = a.where || {};
+    if (a.output === 'block') return `Fix the ${cvWords(String(w.block || '')) || 'block'} block on every page`;
+    if (a.output === 'changed-page') return `Change the page ${String(w.page || '')}`;
+    return 'Change the design system';
+  }
+  const nxSsFrom = (a) => {
+    const label = String(a.source?.label || '').trim();
+    return a.source?.kind === 'audit' ? `Audit${label ? ` · ${label}` : ''}` : label;
+  };
+  // one suggested action: a tick box, what to do in plain words, what it makes, where it comes from; behind the chevron the
+  // finding itself and the page it names (a way only when it is a path of this site); "Not this" declines it
+  function nxSsRow(a) {
+    const G = NX.ss;
+    const sel = G.sel === a.id;
+    const say = a.edit ? `<textarea class="nx-sg-say" rows="3" maxlength="600" aria-label="What to do, in your words">${esc(a.typed ?? a.text)}</textarea>` : `<p class="nx-sg-say">${esc(a.text)}</p>`;
+    const why = [];
+    for (const x of [a.because, ...(a.findings || []).map((f) => f?.says)]) {
+      const w = String(x || '').trim();
+      /* (the finding once: the reason and the finding are often the same sentence, with or without its full stop) */
+      if (w && !why.some((y) => y.replace(/[.\s]+$/, '') === w.replace(/[.\s]+$/, ''))) why.push(w);
+    }
+    const fold = why.length || a.where?.page ? `<button type="button" class="nx-sg-why" data-ss="why" aria-expanded="${a.open ? 'true' : 'false'}" aria-label="Why">${bdSvg('chev')}</button>` : '';
+    const reword = sel && !a.edit ? '<button type="button" class="nx-btn sm" data-ss="reword">Reword</button>' : '';
+    const busy = G.dropping === a.id;
+    const drop = `<button type="button" class="nx-btn sm nx-ss-drop" data-ss="drop"${busy ? ' aria-disabled="true"' : ''}>${busy ? 'Declining…' : 'Not this'}</button>`;
+    /* (a row says only what is true. Chosen on the server means it was ticked and "Do these" was pressed. "Asked for" is
+       said only of the design system's, once its request was sent and answered, in this tab; a request that was not sent
+       is said as that. What is a block's or a page's was never started from here: it carries its way for as long as it
+       is chosen) */
+    const went = a.output === 'design-system' && G.sys?.ids.has(a.id) ? G.sys.state : '';
+    const label = !a.chosen || a.tick ? '' : a.output !== 'design-system' ? 'ticked before, not started' : went === 'ok' ? 'asked for' : went === 'going' ? 'its request is under way' : went === 'refused' ? 'ticked before, its request was not sent' : 'ticked before';
+    const before = label ? `<span class="nx-sg-grey nx-ss-label">${label}</span>` : '';
+    const w = a.chosen ? nxSsWayOf(a) : null;
+    const way = w ? `<div class="nx-ss-way"><p class="nx-sg-grey">${esc(w.words)}</p>${w.button ? `<div class="nx-ss-acts"><button type="button" class="nx-btn sm nx-sg-link" data-ss="way">${esc(w.button)}</button></div>` : ''}</div>` : '';
+    const path = nxSsPath(a.where?.page);
+    const page = !a.where?.page ? '' : path ? `<p class="nx-sg-grey">About the page <button type="button" class="nx-ss-go" data-ss="page">${esc(path)}</button></p>` : '<p class="nx-sg-grey">It names a page that is no page of this site.</p>';
+    const whys = a.open ? `<div class="nx-sg-whys">${why.map((x) => `<p class="nx-sg-grey">${esc(x)}</p>`).join('')}${page}</div>` : '';
+    const from = nxSsFrom(a);
+    return `<div class="nx-sg-act${sel ? ' sel' : ''}${a.chosen && !a.tick ? ' done' : ''}" data-id="${esc(a.id)}"><input type="checkbox" aria-label="Do this"${a.tick ? ' checked' : ''}><div class="nx-sg-actb">${say}<div class="nx-sg-meta"><span class="nx-ss-chip">${esc(nxSsGoes(a))}</span>${fold}${reword}${before}</div><div class="nx-ss-under"><span class="nx-sg-grey nx-ss-from">${esc(from)}</span><span class="nx-sp"></span>${drop}</div>${way}${whys}</div></div>`;
+  }
+  // The way of a chosen action that is a block's or a page's, from the row itself (so it is there after a load: the server
+  // says which are chosen): { kind, block | path, text, button, words }, or null. The request is the words on the row, as
+  // the server words a block's ("For the … block on every page that uses it.")
+  function nxSsWayOf(a) {
+    const w = a.where || {};
+    const said = String(a.text || a.does || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+    if (!said) return null;
+    if (a.output === 'block' && typeof w.block === 'string' && NX_SS_BLOCK.test(w.block)) {
+      const can = typeof nxBlockOpen === 'function';
+      /* (a block that is on no page of the site as Stardust read it has no board to open: said on the row, with no way.
+         Known only when every block of the site is drawn: with more than the board draws, the board itself says it) */
+      const K = nxSt();
+      if (can && K.eds && K.mapped && !K.more && !bdNode(`sblock:${w.block}`)) return { kind: 'block', block: w.block, text: '', button: '', words: `Not started: the ${cvWords(w.block)} block is on no page of the site as Stardust read it, so it has no board to open.` };
+      return { kind: 'block', block: w.block, text: `${said} For the ${w.block} block on every page that uses it.`, button: can ? `Open the ${cvWords(w.block)} block` : 'Copy the request', words: can ? 'Not started: a block is changed on its own board. Its way puts the request in the ask there, and nothing is sent until you send it.' : 'Not started: a block is changed on its own board. Open the block from its frame, and ask this there.' };
+    }
+    if (a.output !== 'changed-page') return null;
+    const p = nxSsPath(w.page);
+    if (!p) return null;
+    return { kind: 'page', path: p, text: said, button: `Go to ${p}`, words: 'Not started: it is made on that page. Its way puts the request in the ask there, and nothing is sent until you send it.' };
+  }
+  // the first lines: what could not be done first, then what was not started (each has its way on its row), then what was sent
+  function nxSsSaidHtml() {
+    const G = NX.ss;
+    if (!G.said.length) return '';
+    const line = (x) => `<p${x.bad ? ' class="bad"' : ''}>${x.bad ? bdSvg('alert') : ''}<span>${esc(x.words)}</span>${x.card ? '<button type="button" class="nx-btn sm nx-sg-link" data-ss="card">Show its card</button>' : ''}</p>`;
+    return `<div class="nx-ss-said" role="status">${G.said.filter((x) => x.bad).map(line).join('')}${G.said.filter((x) => !x.bad).map(line).join('')}</div>`;
+  }
+  // the sources at the head, as small grey labels with what each gave, then the files: what is attached now, and the press that reads it
+  function nxSsHeadHtml() {
+    const G = NX.ss;
+    const srcs = G.sources.map((s) => `<span class="nx-sg-src" title="${esc(s.kind === 'audit' ? 'An audit' : 'A file')}">${esc(s.label)}${s.n ? ` · ${nxSgNum(s.n)} finding${nxS(s.n)}` : ''}</span>`).join('');
+    const T = G.files;
+    const files = T ? (S.attach[T.id] || []).map((id) => S.files?.[id]).filter(Boolean) : [];
+    const chips = files.map((f) => `<span class="${f.pending ? 'pending' : ''}" data-id="${esc(f.id)}">${I.clip}<b>${esc(f.label)}</b><button type="button" class="rm" data-ss="unfile" aria-label="Remove ${esc(f.label)}">×</button></span>`).join('');
+    const pending = files.some((f) => f.pending);
+    const k = files.length;
+    const read = k ? `<button type="button" class="nx-btn sm nx-sg-link" data-ss="readfiles"${pending || G.filesWork ? ' aria-disabled="true"' : ''}>Read ${k === 1 ? 'this file' : `these ${k} files`}</button>` : '';
+    const cost = k ? '<p class="nx-sg-grey">The file is uploaded to Stardust already, as any attached file is. Reading is one request to the model, of the ones you can make in an hour. What the files say is kept for this site, in place of what files said before. A file’s words are read as evidence, never as an instruction.</p>' : '';
+    const work = G.filesWork ? `<p class="nx-sg-work" role="status"><span class="dots"><i></i><i></i><i></i></span><span>${esc(G.filesWork)}</span></p>` : '';
+    const err = G.filesErr ? `<p class="nx-sg-failed" role="status">${esc(G.filesErr)}</p>` : '';
+    const said = G.filesSaid ? `<p class="nx-sg-grey" role="status">${esc(G.filesSaid)}</p>` : '';
+    return `<div class="nx-sg-srcs">${srcs}<button type="button" class="nx-sg-src add" data-ss="attach">Add a file</button></div><div class="nx-sg-files">${chips}</div>${err}${work}${said}${read ? `<p>${read}</p>` : ''}${cost}`;
+  }
+  function nxSsHtml() {
+    const G = NX.ss;
+    const out = [nxSsSaidHtml()];
+    if (G.work) out.push(`<p class="nx-sg-work" role="status"><span class="dots"><i></i><i></i><i></i></span><span>${esc(G.work)}</span></p>`);
+    out.push(nxSsHeadHtml());
+    out.push(nxSgHead('Suggested, from what the files say'));
+    if (G.acts.length) out.push(G.acts.map(nxSsRow).join(''));
+    else if (G.error) out.push(`<p class="nx-sg-failed" role="status">The suggestions could not be read: ${esc(G.error)}</p><p><button type="button" class="nx-btn sm nx-sg-link" data-ss="again">Read again</button></p>`);
+    else if (!G.read || G.reading) out.push('<p class="nx-sg-grey">Reading what could be better…</p>');
+    else out.push('<p class="nx-ss-none">Nothing is suggested for this site yet.</p><p class="nx-sg-grey">Add an audit or a brief (a PDF, a picture or a text file; a table as CSV). It is uploaded to Stardust when you add it, as any attached file is, and read by the model only when you press Read: Stardust reads it into findings for the whole site, and suggests what to do about each.</p>');
+    if (G.declined && G.read && !G.error) out.push(`<p class="nx-sg-grey nx-ss-declined">${nxSgNum(G.declined)} declined before: not suggested again.</p>`);
+    return out.join('');
+  }
+  // the foot: where the ticked ones go (the server's sentence), how far they reach, what the press uses, why it is off, the count, the one filled button
+  function nxSsFootHtml() {
+    const G = NX.ss;
+    if (!G.acts.length) return '';
+    const ticked = nxSsTicked();
+    const off = nxSsOff(ticked);
+    const split = ticked.length ? G.split?.says || '' : 'Tick the ones to do. Nothing is made until you say so.';
+    const reach = ticked.length ? `<p class="nx-ss-reach">${esc(nxSsReach(ticked).words)}</p><p class="nx-ss-cost">${esc(nxSsCost(ticked))}</p>` : '';
+    const note = off.trim() || G.note;
+    return `${split ? `<p class="nx-sg-split">${esc(split)}</p>` : ''}${reach}${note ? `<p class="nx-sg-note" role="status">${esc(note)}</p>` : ''}<div class="nx-sg-go"><span class="nx-sg-count">${ticked.length ? `${ticked.length} ticked` : ''}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-ss="go" aria-disabled="${off ? 'true' : 'false'}">Do these</button></div>`;
+  }
+  // the face is drawn: only what changed is written (a field being typed in keeps its cursor)
+  function nxSsDraw() {
+    const G = NX.ss;
+    if (!G.on || !NX.panel.el) return;
+    nxSsBodyEl();
+    const html = nxSsHtml();
+    if (html !== G.html) {
+      const top = G.main.scrollTop;
+      G.html = html;
+      G.main.innerHTML = html;
+      G.main.scrollTop = top;
+      const ta = G.main.querySelector('textarea.nx-sg-say');
+      if (ta) {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    }
+    const foot = nxSsFootHtml();
+    if (foot !== G.footHtml) {
+      G.footHtml = foot;
+      G.foot.innerHTML = foot;
+    }
+  }
+
+  /* ---- the face's presses ---- */
+  function nxSsClick(e) {
+    const G = NX.ss;
+    const b = e.target.closest('[data-ss]');
+    const row = e.target.closest('.nx-sg-act');
+    const a = row ? G.acts.find((x) => x.id === row.dataset.id) : null;
+    /* (A tick is taken from its press, the click on the box itself: the browser says "changed" as its own event also when
+       a script pressed the box, so the change says nothing of who pressed. A click that is not the person's own is
+       cancelled, which puts the box back) */
+    const box = e.target.closest('.nx-sg-act input[type="checkbox"]');
+    if (box) {
+      if (!a || !nxSsOwn(e, box)) {
+        e.preventDefault();
+        return;
+      }
+      a.tick = box.checked;
+      G.sel = a.id;
+      G.note = '';
+      track('define', { tick: a.tick, site: true });
+      nxSsSplit();
+      nxSsPlace();
+      return;
+    }
+    if (!b) {
+      if (a && !e.target.closest('input, textarea, button') && G.sel !== a.id) nxSsSelect(a);
+      return;
+    }
+    e.stopPropagation();
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    const what = b.dataset.ss;
+    /* (what sends, reads a file, declines, rewords or leaves the site is the person's own press, nxSsOwn) */
+    const own = nxSsOwn(e, b);
+    if (what === 'go') nxSsDo(e, b);
+    else if (what === 'readfiles') {
+      if (own) nxSsFilesRead();
+    } else if (what === 'drop') {
+      if (own && a) nxSsDrop(a);
+    } else if (what === 'way') {
+      if (own && a) nxSsWay(a);
+    } else if (what === 'page') {
+      if (own && a) nxSsGo(a.where?.page);
+    } else if (what === 'attach') G.pick.click();
+    else if (what === 'unfile') {
+      const id = b.closest('[data-id]')?.dataset.id;
+      if (G.files) S.attach[G.files.id] = (S.attach[G.files.id] || []).filter((x) => x !== id);
+      nxSsDraw();
+    } else if (what === 'again') nxSsRead();
+    else if (what === 'card') nxSsClose('request');
+    else if (a && what === 'reword') {
+      if (!own) return;
+      a.edit = true;
+      a.typed = a.text;
+      G.sel = a.id;
+      nxSsDraw();
+    } else if (a && what === 'why') {
+      a.open = !a.open;
+      nxSsDraw();
+    }
+  }
+  function nxSsChange(e) {
+    const G = NX.ss;
+    if (e.target === G.pick) {
+      const list = [...G.pick.files];
+      G.pick.value = '';
+      nxSsAttach(list);
+      return;
+    }
+    const row = e.target.closest('.nx-sg-act');
+    const a = row ? G.acts.find((x) => x.id === row.dataset.id) : null;
+    if (!a || !e.target.matches('input[type="checkbox"]')) return;
+    /* (the tick was taken, or not, from the press (nxSsClick): a change says nothing of who pressed. The box shows what was taken) */
+    e.target.checked = !!a.tick;
+  }
+
+  /* ---- a file at the site's reach ---- */
+  // attached as any file is (attachFiles: today's upload, board/save), twenty at most; a file that cannot be taken is said here
+  function nxSsAttach(list) {
+    const G = NX.ss;
+    if (!list.length || forwardedOut) return;
+    if (!G.files) G.files = { id: `ss_${Date.now().toString(36)}` };
+    G.filesErr = '';
+    G.filesSaid = '';
+    attachFiles(G.files, list, 20, nxSsDraw, (name, sentence) => {
+      G.filesErr = String(sentence || `${name} could not be attached.`).slice(0, 300);
+      nxSsDraw();
+    });
+    track('define', { attach: list.length, site: true });
+  }
+  // The files read into findings for the site: today's route, with site: true, on the person's press (nxSsClick). One request
+  // to the model. What it found is the site's suggested actions, read again; a read that failed says so and keeps the files
+  async function nxSsFilesRead() {
+    const G = NX.ss;
+    const T = G.files;
+    const ids = T ? (S.attach[T.id] || []).filter((id) => S.files?.[id] && !S.files[id].pending) : [];
+    if (!ids.length || G.filesWork || forwardedOut || !nxSsUp()) return;
+    const k = ids.length;
+    G.filesWork = `Reading what ${k === 1 ? 'the file says' : `the ${k} files say`}…`;
+    G.filesErr = '';
+    G.filesSaid = '';
+    nxSsDraw();
+    const r = await api('findings/attachments', { refs: ids, refsAs: Object.fromEntries(ids.map((id) => [id, 'evidence'])), site: true }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut) return;
+    G.filesWork = '';
+    if (!r || r.error || !Array.isArray(r.findings)) {
+      G.filesErr = `The files were not read: ${String(r?.error || 'no answer').slice(0, 200)}`;
+      nxSsDraw();
+      return;
+    }
+    const n = r.findings.length;
+    G.filesSaid = n ? `Read: ${nxSgNum(n)} finding${nxS(n)} from ${k === 1 ? 'the file' : `${k} files`}, kept for this site.` : `Read: ${k === 1 ? 'the file holds' : 'the files hold'} nothing Stardust could take as a finding. What files said before is no longer kept.`;
+    S.attach[T.id] = (S.attach[T.id] || []).filter((id) => !ids.includes(id));
+    track('define', { read: n, files: k, site: true });
+    nxSsRead();
+  }
+
+  /* ---- declining one ---- */
+  // "Not this": kept on the server as declined (define/decide with site: true), so it is not suggested again, after a reload
+  // either. Until the server said so the row stays; a failure is said in the first lines
+  async function nxSsDrop(a) {
+    const G = NX.ss;
+    if (G.dropping || forwardedOut || !nxSsUp()) return;
+    G.dropping = a.id;
+    nxSsDraw();
+    const r = await api('define/decide', { site: true, dropped: [{ id: a.id }] }).catch((e) => ({ error: String(e?.message || e) }));
+    if (forwardedOut) return;
+    G.dropping = null;
+    if (!r || r.error || !Array.isArray(r.declined) || !r.declined.length) {
+      G.said = [{ bad: true, words: `Not declined: ${String(r?.error || 'the site did not keep it').slice(0, 200)}` }, ...G.said.filter((x) => !/^Not declined/.test(x.words))];
+      nxSsDraw();
+      return;
+    }
+    G.acts = G.acts.filter((x) => x.id !== a.id);
+    if (G.sel === a.id) G.sel = null;
+    track('define', { declined: true, site: true });
+    nxSsRead();
+  }
+
+  /* ---- "Do these" ---- */
+  // Only the person's own press starts it (nxSsOwn: the browser's own event, while it is dispatched, begun on the control,
+  // not through a label; e and b are read here, and nothing of them is kept). Once: a second press while the first is
+  // kept does nothing. What is posted is what the rows say: the server's words, or the ones the person typed
+  function nxSsDo(e, b) {
+    const G = NX.ss;
+    if (!nxSsOwn(e, b)) return false;
+    if (G.doing || !nxSsShown() || !nxSsUp() || !S.visible) return false;
+    const ticked = nxSsTicked();
+    if (nxSsOff(ticked)) return false;
+    G.doing = true;
+    G.run += 1;
+    track('define', { chosen: ticked.length, from: 'site' });
+    nxSsDoRun(nxSsBody(ticked), G.run, nxSt().gen, G.opens);
+    return true;
+  }
+  async function nxSsDoRun(ticked, run, gen, opens) {
+    const G = NX.ss;
+    // (an answer that comes after the site or the signals were left, also when they were turned on again since, or after a
+    // later press, starts nothing)
+    const here = () => !forwardedOut && G.run === run && G.on && G.opens === opens && nxSsUp() && nxSt().gen === gen;
+    const ids = new Set(ticked.map((t) => t.id));
+    G.said = [];
+    G.note = '';
+    nxSsDraw();
+    try {
+      const r = await api('define/do', { site: true, ticked, outsideQuotes: true }).catch((er) => ({ error: String(er?.message || er) }));
+      if (!here()) {
+        if (!forwardedOut && G.run === run) G.said = [{ bad: true, words: r?.error ? `Nothing was started: ${String(r.error).slice(0, 200)}` : 'Nothing was started: the site’s signals were left before the site answered. What was ticked is kept as ticked before.' }];
+        return;
+      }
+      if (!r || r.error || !Array.isArray(r.runs)) {
+        G.said = [{ bad: true, words: `Nothing was started: ${String(r?.error || 'no answer').slice(0, 200)}` }];
+        return;
+      }
+      const mine = G.acts.filter((a) => ids.has(a.id));
+      for (const a of mine) {
+        a.tick = false;
+        a.chosen = true;
+      }
+      G.split = null;
+      const said = [];
+      // what is a block's or a page's is not started from here: each row carries its way
+      const rest = mine.filter((a) => a.output !== 'design-system');
+      const lost = rest.filter((a) => !nxSsWayOf(a)?.button);
+      for (const a of lost) said.push({ bad: true, words: `Not started: “${String(a.text).slice(0, 120)}”. It names a place that is no block and no page of this site.` });
+      const waits = rest.length - lost.length;
+      if (waits) said.push({ bad: false, words: waits === 1 ? 'Not started: 1 of these. It is made on its block’s own board or on its page: its row has the way.' : `Not started: ${waits} of these. Each is made on its block’s own board or on its page: its row has the way.` });
+      const x = r.runs.find((y) => y && y.output === 'design-system');
+      const text = String(x?.text || '').trim().slice(0, 4000);
+      const sys = text ? { text, ids: (Array.isArray(x.ids) ? x.ids : []).filter((id) => typeof id === 'string' && ids.has(id)) } : null;
+      if (!sys && !said.length) said.push({ bad: true, words: 'Nothing was started: the site gave nothing to do for what was ticked.' });
+      G.said = said;
+      if (!sys) return;
+      // everything of the design system's, as one request (the first change starts a draft): the one thing that starts here
+      const n = sys.ids.length;
+      const line = { bad: false, card: true, words: `Sent to the design system as one request${n > 1 ? `, for ${n} of these` : ''}. Its card is under Changes.` };
+      const went = { ids: new Set(sys.ids), state: 'going' };
+      G.said.push(line);
+      G.sys = went;
+      G.sent = true;
+      nxSsDraw();
+      const not = (why) => {
+        went.state = 'refused';
+        line.bad = true;
+        line.card = false;
+        line.words = `The request on the design system was not sent: ${String(why).replace(/[.\s]+$/, '').slice(0, 200)}.`;
+      };
+      nxSiteAsk(sys.text).then((a) => {
+        if (a && !a.error) {
+          went.state = 'ok';
+          line.words = `The request on the design system${n > 1 ? `, for ${n} of these,` : ''} is answered. Its card is under Changes.`;
+        } else if (a) not(a.error === 'no draft' ? 'no draft of the design system could be started (the line on the toolbar says why)' : a.error);
+        else {
+          /* (no answer came back to say how it went: nothing is claimed) */
+          went.state = 'unknown';
+          line.card = false;
+          line.words = 'The request on the design system was handed over, and nothing came back to say how it went: look under Changes.';
+        }
+      }).catch((er) => {
+        not(er?.message || er);
+      }).finally(() => {
+        G.sent = false;
+        nxSsDraw();
+      });
+    } finally {
+      if (G.run === run) G.doing = false;
+      nxSsDraw();
+    }
+  }
+  // A way pressed (the person's own press: nxSsClick), from its row. A block: its board, in place, by the piece that opens
+  // a block in place when it is there (nxBlockOpen), and only once that board is up is the request put in the ask there,
+  // unsent; when the board did not come the face says so and nothing is put anywhere; without that piece the request is
+  // copied, to be asked on the block's board. A page: gone into, the request put in the ask there, unsent. The words go with
+  // the way in this document's own memory; where the way is a load they are also kept for this tab (NX_SS_HAND), and are
+  // then words Stardust cannot vouch for (nxSsHand)
+  function nxSsHandDrop() {
+    NX.ss.handMem = null;
+    try {
+      sessionStorage.removeItem(NX_SS_HAND);
+    } catch {}
+  }
+  function nxSsWay(a) {
+    const G = NX.ss;
+    const w = nxSsWayOf(a);
+    if (!w || !w.button || forwardedOut || !nxSsUp()) return;
+    const fail = (words) => {
+      nxSsHandDrop();
+      G.said = [{ bad: true, words }, ...G.said.filter((x) => x.words !== words)];
+      nxSsDraw();
+    };
+    if (w.kind === 'block' && typeof nxBlockOpen !== 'function') {
+      const ok = () => {
+        G.note = 'Copied. Open the block from its frame, and ask it there.';
+        nxSsDraw();
+      };
+      const no = () => {
+        G.note = 'The request could not be copied: its words are on its row.';
+        nxSsDraw();
+      };
+      try {
+        navigator.clipboard.writeText(w.text).then(ok, no);
+      } catch {
+        no();
+      }
+      return;
+    }
+    const h = { ...(w.kind === 'block' ? { block: w.block } : { path: w.path }), text: w.text, at: Date.now() };
+    G.handMem = h;
+    G.hand = false;
+    try {
+      sessionStorage.setItem(NX_SS_HAND, JSON.stringify(h));
+    } catch {}
+    track('define', { way: w.kind, site: true });
+    /* (the way leaves the site: Back brings the face back as it was) */
+    G.wayLeft = true;
+    if (w.kind === 'block') {
+      const name = cvWords(w.block);
+      const there = () => CV.on && !CV.page && !CV.system && CV.id === w.block;
+      Promise.resolve(nxBlockOpen(w.block)).then(async (up) => {
+        if (forwardedOut) return;
+        if (up !== true) {
+          G.wayLeft = false;
+          fail(`The ${name} block’s board did not open. Its way is still on its row.`);
+          return;
+        }
+        /* (true and no board of that block: a load is under way, and the words wait for it in the tab's store) */
+        if (!there()) return;
+        /* (the board is up once its block is read, or once it says that no page has it: a real condition, the navigator's) */
+        if (typeof nxBlockWhenUp === 'function') await nxBlockWhenUp();
+        if (forwardedOut || !there()) return;
+        if (CV.b) nxSsHand(true);
+        else fail(`The ${name} block is on no page of the site as Stardust read it: nothing was put in the ask.`);
+      }).catch(() => {
+        G.wayLeft = false;
+        fail(`The ${name} block’s board did not open. Its way is still on its row.`);
+      });
+      return;
+    }
+    if (!nxGoPage(w.path)) {
+      G.wayLeft = false;
+      fail(`The page ${w.path} could not be opened from here. Its way is still on its row.`);
+    }
+  }
+  // the page a finding names, gone into (a path of this site, checked again; the person's own press)
+  function nxSsGo(page) {
+    const p = nxSsPath(page);
+    if (!p || forwardedOut || !nxSsUp()) return;
+    track('define', { page: true, site: true });
+    nxGoPage(p);
+  }
+  // Words put in the ask, never sent. own: they never left this document (Stardust's own memory): the cursor is in the ask
+  // and the line says where they come from. Otherwise they were kept in the browser, where the site's own scripts can write:
+  // Stardust cannot vouch for them. They are put as one run of words (no line a person cannot see), only when they fit in
+  // sight (700 characters at most, and the field shows them whole: else nothing is left in the ask), the cursor is not put
+  // in the ask, and the line says to read them
+  function nxSsPut(text, own) {
+    const words = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!words) return;
+    setTimeout(() => {
+      if (forwardedOut || !S.visible) return;
+      const long = 'Words carried from the site’s page were too long to show whole: nothing was put in the ask';
+      if (!own && words.length > 700) {
+        nxBarSay(long, 8000);
+        return;
+      }
+      nxAskFocus({ start: 'ask' });
+      const ta = NX.ask.el?._nx?.ta;
+      if (!ta || ta.readOnly || ta.disabled) return;
+      if (!own && ta.value.trim()) {
+        ta.blur();
+        return;
+      }
+      ta.value = words;
+      ta.dispatchEvent(new Event('input'));
+      if (own) {
+        ta.focus({ preventScroll: true });
+        try {
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        } catch {}
+        nxBarSay('From the site’s signals: the request is in the ask. Nothing is sent until you send it.', 7000);
+        return;
+      }
+      ta.blur();
+      nxBarSay('Words carried from the site’s page: read them before you send', 9000);
+      requestAnimationFrame(() => {
+        if (ta.value !== words || ta.scrollHeight <= ta.clientHeight + 2) return;
+        ta.value = '';
+        ta.dispatchEvent(new Event('input'));
+        nxBarSay(long, 8000);
+      });
+    }, 0);
+  }
+  // Where a way led (a page, a block's board): the words it carried are put in the ask, unsent (nxSsPut). From this
+  // document's memory when the way was in place. Else from what is kept for the tab, which the page itself can write: taken
+  // only when it was written before this document began and within the ten minutes before now (a time that is ahead, or
+  // later than the document, is refused), for the very page or block it names; a page that is not the one leaves it.
+  // Looked for once in a document's life, and again after a way was pressed
+  function nxSsHand(sure) {
+    const G = NX.ss;
+    if (G.hand || !S.visible || forwardedOut || (CV.on && CV.system)) return;
+    let h = G.handMem;
+    const own = !!h;
+    /* (a block's way in place puts its words itself, once the block's board is up with its block: nxSsWay) */
+    if (own && typeof h.block === 'string' && !sure) return;
+    if (!h) {
+      try {
+        h = JSON.parse(sessionStorage.getItem(NX_SS_HAND) || 'null');
+      } catch {
+        h = null;
+      }
+      const at = Number(h?.at);
+      const now = Date.now();
+      const ok = !!h && typeof h === 'object' && typeof h.text === 'string' && (typeof h.path === 'string' || typeof h.block === 'string') && Number.isFinite(at) && at <= now && now - at < 600000 && at <= performance.timeOrigin + 2000;
+      if (!ok) {
+        if (h !== null) nxSsHandDrop();
+        G.hand = true;
+        return;
+      }
+    }
+    const onBlock = CV.on && !CV.page && !CV.system;
+    let there = false;
+    if (typeof h.block === 'string') {
+      there = NX_SS_BLOCK.test(h.block) && onBlock && CV.id === h.block;
+      /* (a block's board comes a moment after its page: looked for again at the next draw while the address names the block) */
+      if (!there && NX_SS_BLOCK.test(h.block) && new URLSearchParams(location.search).get('sl-component') === h.block) return;
+    } else there = !onBlock && nxSsFlat(h.path) === nxSsFlat(location.pathname);
+    G.hand = true;
+    if (!there) {
+      G.handMem = null;
+      return;
+    }
+    nxSsHandDrop();
+    nxSsPut(h.text, own);
+  }
+
+  /* ---- on and off ---- */
+  // The site's signals turned on (from: 'toolbar', 'key', 'nav', a test). Only on the site's board: elsewhere it answers
+  // nothing (undefined) and the signals of that place take the call. True when they show
+  function nxSsOpen(from) {
+    const G = NX.ss;
+    if (!nxSsUp() || TILE) return undefined;
+    if (!S.visible) return false;
+    if (G.on) {
+      if (!NX.panel.open) nxPanelOpen('signals');
+      return true;
+    }
+    G.on = true;
+    G.opens += 1;
+    G.was = NX.panel.open ? 'changes' : null;
+    G.note = '';
+    G.liveWas = !!(NX.sys?.live || nxSt().starting);
+    track('usage', { open: true, from: String(from || ''), board: 'site' });
+    if (!nxPanelOpen('signals')) render();
+    if (!G.reading) nxSsRead();
+    return true;
+  }
+  // turned off (why: who asked; 'request': a request was sent and its card shows). The mark leaves. The panel closes if the
+  // signals had opened it
+  function nxSsClose(why) {
+    const G = NX.ss;
+    if (!G.on) return false;
+    G.on = false;
+    track('usage', { open: false, from: String(why || ''), board: 'site' });
+    if (why !== 'request' && G.was === null && NX.panel.open) nxPanelClose('signals');
+    else render();
+    return true;
+  }
+  function nxSsToggle(from) {
+    return NX.ss.on && NX.panel.open ? nxSsClose(from) : nxSsOpen(from);
+  }
+  // the sources the site's signals rest on, for the navigator's list: [{ kind, label, n }] (as last read; null before a read)
+  function nxSsSources() {
+    return NX.ss.read ? NX.ss.sources.map((s) => ({ ...s })) : null;
+  }
+
+  /* ---- in progress, on the site ---- */
+  // what is not saved yet across the site's pages, read from the site. A failure is kept as one and nothing of an earlier
+  // answer stays: the list then says that it failed, with "Try again"
+  async function nxSsProgRead() {
+    const P = NX.ss.prog;
+    if (!nxSsUp() || P.reading) return;
+    P.seq += 1;
+    const seq = P.seq;
+    P.reading = true;
+    P.gen = nxSt().gen;
+    P.stale = false;
+    const r = await api('site/progress', {}).catch((e) => ({ error: String(e?.message || e) }));
+    if (seq !== P.seq) return;
+    P.reading = false;
+    if (forwardedOut) return;
+    if (!r || r.error || !Array.isArray(r.unsaved) || !Array.isArray(r.saved)) {
+      P.got = null;
+      P.failed = String(r?.error || 'no answer').slice(0, 200);
+    } else {
+      P.got = r;
+      P.failed = '';
+    }
+    P.marks = null;
+    nxLabelAll();
+    nxSsNavTell();
+    render();
+  }
+  // the navigator's count follows (its own function, where the navigator is: it asks the seam 'nav:progress' again)
+  function nxSsNavTell() {
+    if (typeof nxNavProgress === 'function' && nxSsUp()) nxNavProgress(() => !nxSsUp());
+  }
+  // the frame a row is about: the root for the draft that is open, a block's frame for a block or one of its looks, a
+  // migrated page's own frame, else the frame of the page type that holds the row's page; null when none is drawn
+  function nxSsProgNode(r) {
+    const on = String(r.on || '');
+    if (r.kind === 'system') return sysDraft() && on === `system:${sysDraft()}` ? on : null;
+    if (r.kind === 'look' || r.kind === 'block') {
+      const id = `sblock:${on.split(':')[1] || ''}`;
+      return bdNode(id) ? id : null;
+    }
+    if (r.kind === 'migrated' && bdNode(on)) return on;
+    const n = typeof r.page?.path === 'string' ? nxSsTypeNode(r.page.path) : null;
+    return n ? n.id : null;
+  }
+  // the frames' marks, by frame: what is not saved comes first, else what was saved lately with when. Worked out again when
+  // the answer, the draft or the frames change
+  function nxSsProgMarks() {
+    const P = NX.ss.prog;
+    const key = `${CV.system}|${BD.model.length}`;
+    if (P.marks && P.marksFor === key) return P.marks;
+    const m = new Map();
+    for (const r of P.got?.unsaved || []) {
+      const id = nxSsProgNode(r);
+      if (id && !m.has(id)) m.set(id, { kind: 'unsaved', at: '' });
+    }
+    for (const r of P.got?.saved || []) {
+      const id = nxSsProgNode(r);
+      if (id && !m.has(id)) m.set(id, { kind: 'saved', at: r.at });
+    }
+    P.marks = m;
+    P.marksFor = key;
+    return m;
+  }
+  // a request on the design system is being made here: what it makes is not saved, whatever the site last answered
+  function nxSsBusy() {
+    return NX.ss.sent || !!NX.sys?.live || !!nxSt().starting;
+  }
+  // the rows of the list: a page's changes and drafts are one row; every other thing is a row of its own
+  function nxSsProgRows() {
+    const P = NX.ss.prog;
+    const got = P.got;
+    if (!got) return { unsaved: [], saved: [] };
+    const name = (r) => String(r.page?.name || '') || cvPageName(nxPath(r.page?.path || '/'));
+    const block = (r) => cvWords(String(r.on || '').split(':')[1] || '') || String(r.title || '');
+    const un = [];
+    const byPage = new Map();
+    for (const r of got.unsaved) {
+      if (r.kind !== 'change' && r.kind !== 'variant') {
+        un.push({ r, changes: 0, drafts: 0, titles: [], far: !!r.elsewhere });
+        continue;
+      }
+      const k = nxSsFlat(r.page?.path);
+      let g = byPage.get(k);
+      if (!g) {
+        g = { r, changes: 0, drafts: 0, titles: [], far: true, page: true };
+        byPage.set(k, g);
+        un.push(g);
+      }
+      if (r.kind === 'change') g.changes += 1;
+      else g.drafts += 1;
+      if (!r.elsewhere) g.far = false;
+      const t = String(r.part || r.title || '');
+      if (t && !g.titles.includes(t) && g.titles.length < 3) g.titles.push(t);
+    }
+    const row = (g, saved) => {
+      const r = g.r;
+      const out = { node: nxSsProgNode(r), icon: bdSvg('page'), name: String(r.title || ''), count: '', line: '', far: g.far };
+      if (g.page) {
+        out.name = name(r);
+        out.count = [g.changes ? `${g.changes} change${nxS(g.changes)}` : '', g.drafts ? `${g.drafts} draft${nxS(g.drafts)}` : ''].filter(Boolean).join(', ');
+        out.line = g.titles.join(', ');
+      } else if (r.kind === 'change') {
+        out.name = name(r);
+        out.line = 'A version of the page';
+      } else if (r.kind === 'variant') {
+        out.name = name(r);
+        out.icon = bdSvg('look');
+        out.line = r.where === 'a version' ? 'A changed page, kept as a version' : 'A variant, on the site';
+      } else if (r.kind === 'page') {
+        out.name = 'New page';
+        out.line = saved ? `${String(r.title || '')}, on ${r.where === 'a branch' ? 'a branch' : 'the site'}` : String(r.title || '');
+      } else if (r.kind === 'look' || r.kind === 'block') {
+        out.icon = bdSvg(r.kind === 'look' ? 'look' : 'block');
+        out.name = block(r);
+        out.count = saved ? '' : r.kind === 'look' ? 'a look' : 'a block';
+        out.line = saved ? `Its code, in ${String(r.where || 'a branch')}` : r.page?.name ? `Made on ${String(r.page.name)}` : '';
+      } else if (r.kind === 'system') {
+        out.icon = bdSvg('look');
+        out.count = saved ? '' : 'a draft of the design system';
+        out.line = saved ? 'Saved for the developers, in a branch' : 'Not saved for the developers yet';
+      } else if (r.kind === 'migrated') {
+        out.count = saved ? '' : 'a migrated page, a draft';
+        out.line = saved ? 'Approved in its draft' : 'Not approved yet';
+      }
+      if (saved) out.count = `saved ${nxAge(r.at)}`;
+      if (out.far) out.line = 'Made in another browser of yours: it cannot be opened from this one.';
+      return out;
+    };
+    return { unsaved: un.map((g) => row(g, false)), saved: got.saved.map((r) => row({ r, far: !!r.elsewhere }, true)) };
+  }
+  function nxSsProgHtml() {
+    const P = NX.ss.prog;
+    if (!P.got) {
+      if (P.failed) return `<p class="nx-prog-none nx-ss-failed" role="status">What is in progress could not be read: ${esc(P.failed)}</p><p><button type="button" class="nx-btn sm nx-sg-link" data-ssp="again"${P.reading ? ' aria-disabled="true"' : ''}>Try again</button></p>`;
+      return '<p class="nx-prog-none" role="status">Reading what is not saved yet across the site…</p>';
+    }
+    const R = nxSsProgRows();
+    const one = (x, i, g) => {
+      const inner = `<span class="nx-fold-row"><span class="nx-tag-ic">${x.icon}</span><span class="nx-fold-name">${esc(x.name)}</span>${x.count ? `<span class="nx-fold-count">${esc(x.count)}</span>` : ''}</span>${x.line ? `<span class="nx-fold-line">${esc(x.line)}</span>` : ''}`;
+      return x.node && !x.far ? `<button type="button" class="nx-prog-row" data-ssp="row" data-row="${g}${i}">${inner}</button>` : `<div class="nx-prog-row still${x.far ? ' far' : ''}">${inner}</div>`;
+    };
+    /* ("nothing" is the server's word, and only while nothing is under way here: while the answer is read again, and while
+       a request on the design system is being made (what it makes is not saved), the list says that instead) */
+    const busy = nxSsBusy();
+    const none = P.reading ? 'Reading what is not saved yet across the site…' : busy ? 'A request on the design system is under way: what it makes is not saved yet. Read again when it has ended.' : 'Nothing is in progress: everything Stardust knows of on this site is saved.';
+    const again = P.reading && R.unsaved.length ? '<p class="nx-prog-none" role="status">Reading again…</p>' : '';
+    const un = R.unsaved.length ? R.unsaved.map((x, i) => one(x, i, 'u')).join('') : `<p class="nx-prog-none"${P.reading || busy ? ' role="status"' : ''}>${none}</p>`;
+    const sv = R.saved.length ? R.saved.map((x, i) => one(x, i, 's')).join('') : '<p class="nx-prog-none">Nothing was saved lately.</p>';
+    const note = P.got.partial ? '<p class="nx-prog-note">Only the page Stardust was opened on is known here: this server keeps no list of the other pages you worked on.</p>' : '';
+    return `${again}<p class="nx-prog-h"><i class="nx-prog-dot unsaved" aria-hidden="true"></i>Not saved yet</p>${un}<p class="nx-prog-h"><i class="nx-prog-dot saved" aria-hidden="true"></i>Recent</p>${sv}${note}<p><button type="button" class="nx-btn sm nx-sg-link" data-ssp="again"${P.reading ? ' aria-disabled="true"' : ''}>Read again</button></p>`;
+  }
+  // how many things are not saved yet across the site, for the navigator's count: null until the server answered
+  function nxSsProgCount() {
+    const P = NX.ss.prog;
+    if (!P.got || P.reading) return null;
+    const n = nxSsProgRows().unsaved.length;
+    return n || !nxSsBusy() ? n : null;
+  }
+  // the switch, the read and the list, after every draw
+  function nxSsProgSync() {
+    const G = NX.ss;
+    const P = G.prog;
+    const Q = NX.panel;
+    const K = nxSt();
+    const up = nxSsUp();
+    const on = up && !!NX.prog.on;
+    // the read: once for the site as it was mounted, when the switch turns on, when the draft on the board changes (the
+    // first change started one), after a request on the design system ended
+    const live = !!NX.sys?.live;
+    if (P.live && !live) P.stale = true;
+    P.live = live;
+    const draft = up ? sysDraft() || '' : P.draft;
+    if (up && P.draft !== undefined && P.draft !== draft) P.stale = true;
+    P.draft = draft;
+    if (on && (P.gen !== K.gen || !P.wasOn || P.stale) && !P.reading) nxSsProgRead();
+    /* (the switch turned off on the site: the navigator's count is the other pieces' again) */
+    if (!on && P.wasOn && up) nxSsNavTell();
+    /* (a request on the design system began or ended: the count follows what the list says) */
+    if (on && !P.reading && P.busyWas !== nxSsBusy()) {
+      P.busyWas = nxSsBusy();
+      if (P.got) nxSsNavTell();
+    }
+    P.wasOn = on;
+    if (!on) {
+      P.el?.remove();
+      P.el = null;
+      P.html = '';
+      return;
+    }
+    if (!P.el) {
+      P.el = document.createElement('div');
+      P.el.className = 'nx-prog-list nx-ss-prog';
+      P.el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-ssp]');
+        if (!b || b.getAttribute('aria-disabled') === 'true') return;
+        e.stopPropagation();
+        if (b.dataset.ssp === 'again') {
+          nxSsProgRead();
+          render();
+          return;
+        }
+        const R = nxSsProgRows();
+        const x = (b.dataset.row[0] === 'u' ? R.unsaved : R.saved)[Number(b.dataset.row.slice(1))];
+        if (!x?.node || !bdNode(x.node)) return;
+        bdSelect(x.node);
+        BD.touched = true;
+        bdReveal([x.node]);
+        bdApply();
+      });
+    }
+    if (P.el.parentNode !== Q.el) Q.list.after(P.el);
+    const html = nxSsProgHtml();
+    if (P.html !== html) {
+      P.html = html;
+      P.el.innerHTML = html;
+    }
+  }
+
+  /* ---- after every draw ---- */
+  function nxSsSync() {
+    const G = NX.ss;
+    const Q = NX.panel;
+    const el = Q.el;
+    nxSsHand();
+    if (!el) return;
+    const up = nxSsUp();
+    // the site was left, or a request was sent on the site that this face did not send: the face gives way (to the board
+    // that is up; to the request's card)
+    if (G.on && (!up || TILE)) G.on = false;
+    if (up && G.wayLeft) {
+      G.wayLeft = false;
+      if (!G.on) setTimeout(() => nxSsOpen('back'), 0);
+    }
+    const live = !!(NX.sys?.live || nxSt().starting);
+    if (G.on && live && !G.liveWas && !G.doing && !G.sent) G.on = false;
+    G.liveWas = live;
+    if (el.classList.contains('nx-ss-site') !== up) el.classList.toggle('nx-ss-site', up);
+    const on = G.on;
+    if (on) {
+      nxSsBodyEl();
+      if (G.el.parentNode !== el) el.insertBefore(G.el, Q.foot);
+    }
+    if (el.classList.contains('nx-ss-on') !== on) el.classList.toggle('nx-ss-on', on);
+    if (G.shownWas !== nxSsShown()) {
+      G.shownWas = nxSsShown();
+      nxBarSync();
+    }
+    if (on) nxSsDraw();
+    // the panel's title is the site's name while the signals or the work in progress show; the subtitle "Signals"
+    if (up && (on || NX.prog.on)) {
+      const name = nxSiteName();
+      if (Q.title.textContent !== name) Q.title.textContent = name;
+    }
+    const sub = el.querySelector('.nx-panel-sub');
+    if (sub && on && sub.textContent !== 'Signals') {
+      sub.textContent = 'Signals';
+      el.setAttribute('aria-label', 'Signals');
+      G.subWas = true;
+    } else if (sub && !on && G.subWas) {
+      if (sub.textContent === 'Signals') sub.textContent = 'Changes';
+      el.setAttribute('aria-label', 'Changes');
+      G.subWas = null;
+    }
+    nxSsPlace();
+    nxSsProgSync();
+  }
+
+  /* ---- the seams, the parts, the hook for tests ---- */
+  if (NEXT) {
+    // D on the site: the site's signals
+    nxOn('slKeys', (k) => {
+      if (k !== 'd' || !nxSsUp()) return undefined;
+      nxSsToggle('key');
+      return null;
+    });
+    // a frame's mark while "In progress" is on, on the site (the seam in nxLabelDraw)
+    nxOn('progress:mark', (n) => {
+      if (!nxSsUp()) return undefined;
+      if (!NX.prog.on || !n) return null;
+      return nxSsProgMarks().get(n.id) || null;
+    });
+    // the switch in the top bar's slot on the site (the site's menu is behind the navigator's head)
+    nxOn('where:switch', (m, at) => {
+      if (at !== 'bar' || !nxSsUp()) return undefined;
+      return nxProgSwitch();
+    });
+    // (the switch pressed in the top bar: the list follows at the next draw)
+    nxOn('where:wire', (slot) => {
+      if (!nxSsUp()) return;
+      for (const b of slot.querySelectorAll('[data-nx-prog]')) b.addEventListener('click', () => setTimeout(render, 0));
+    });
+    nxOn('drawn', () => {
+      nxSsSync();
+    });
+    // The navigator's "In progress" on the site: its count is the list's (the rows, as the panel lists them), while the
+    // switch is on and the site answered; a request being made here counts as one thing not saved. Asked before the parts of
+    // the pieces before this one, which answer for a page and a block. With the switch off, or no answer, they answer
+    (NXS['nav:progress'] || (NXS['nav:progress'] = [])).unshift(() => {
+      if (!nxSsUp() || !NX.prog.on) return undefined;
+      const P = NX.ss.prog;
+      if (!P.got || P.reading) return undefined;
+      const n = nxSsProgRows().unsaved.length;
+      return { unsaved: n || (nxSsBusy() ? 1 : 0), partial: !!P.got.partial };
+    });
+    // its press on the site: the switch, and the draw that brings the list
+    (NXS['nav:progress:open'] || (NXS['nav:progress:open'] = [])).unshift(() => {
+      if (!nxSsUp()) return undefined;
+      nxProgSet(true);
+      render();
+      return true;
+    });
+    // The navigator's "Signals" on the site: the sources the site's signals rest on, by name, with what each gave. They are
+    // read once when the navigator first asks (define/actions with site: true: no model call), and again when a file was
+    // read or an action declined. A press shows the site's signals
+    nxOn('nav:signals', () => {
+      const G = NX.ss;
+      if (!nxSsUp()) return undefined;
+      if (!G.read && !G.reading) nxSsRead();
+      const list = nxSsSources();
+      if (!list || !list.length) return undefined;
+      return list.map((x) => ({ label: x.label, word: x.n ? `${nxSgNum(x.n)} finding${nxS(x.n)}` : '' }));
+    });
+    nxOn('nav:signals:open', () => {
+      if (!nxSsUp()) return undefined;
+      nxSsOpen('nav');
+      return true;
+    });
+    // for tests: the site's signals and the work in progress there, as they are drawn (null where no site is up)
+    window.__slNext.siteSignals = () => {
+      const G = NX.ss;
+      const P = G.prog;
+      const Q = NX.panel;
+      if (!nxSsUp()) return null;
+      const all = (root, s) => (root ? [...root.querySelectorAll(s)] : []);
+      const main = G.on ? G.main : null;
+      const foot = G.on ? G.foot : null;
+      const rows = all(main, '.nx-sg-act').map((r) => ({ id: r.dataset.id, says: nxText(r.querySelector('.nx-sg-say')) || r.querySelector('textarea.nx-sg-say')?.value || '', chip: nxText(r.querySelector('.nx-ss-chip')), from: nxText(r.querySelector('.nx-ss-from')), tick: !!r.querySelector('input')?.checked, sel: r.classList.contains('sel'), before: r.classList.contains('done'), label: nxText(r.querySelector('.nx-ss-label')), way: nxText(r.querySelector('[data-ss="way"]')), whys: all(r, '.nx-sg-whys p').map(nxText), page: nxText(r.querySelector('.nx-ss-go')) }));
+      const go = foot?.querySelector('[data-ss="go"]');
+      const pl = P.el?.isConnected && getComputedStyle(P.el).display !== 'none' ? P.el : null;
+      return {
+        on: G.on,
+        shown: !!Q.el?.classList.contains('open'),
+        title: nxText(Q.title),
+        sub: nxText(Q.el?.querySelector('.nx-panel-sub')),
+        reading: G.reading,
+        failed: nxText(main?.querySelector('.nx-sg-failed')),
+        none: nxText(main?.querySelector('.nx-ss-none')),
+        sources: all(main, '.nx-sg-src:not(.add)').map(nxText),
+        files: all(main, '.nx-sg-files > span').map((x) => ({ name: nxText(x.querySelector('b')), pending: x.classList.contains('pending') })),
+        filesSaid: G.filesSaid,
+        filesErr: G.filesErr,
+        rows,
+        declined: nxText(main?.querySelector('.nx-ss-declined')),
+        said: all(main, '.nx-ss-said > p').map((p) => ({ bad: p.classList.contains('bad'), words: nxText(p.querySelector('span')) })),
+        ways: all(main, '.nx-ss-way').map((w) => ({ id: w.closest('[data-id]')?.dataset.id || '', words: nxText(w.querySelector('p')), button: nxText(w.querySelector('[data-ss="way"]')) })),
+        first: nxText(main?.firstElementChild),
+        split: nxText(foot?.querySelector('.nx-sg-split')),
+        reach: nxText(foot?.querySelector('.nx-ss-reach')),
+        cost: nxText(foot?.querySelector('.nx-ss-cost')),
+        note: nxText(foot?.querySelector('.nx-sg-note')),
+        go: !go ? null : go.getAttribute('aria-disabled') === 'true' ? 'off' : 'on',
+        doing: G.doing,
+        sent: G.sent,
+        place: G.placeId ? { id: G.placeId, marked: document.querySelectorAll('.nx-ss-place').length, words: nxText(G.placeEl?.querySelector('b') || G.placeEl?.querySelector('.name')) } : { id: null, marked: document.querySelectorAll('.nx-ss-place').length },
+        lit: !!NX.bar?.items?.used?.classList.contains('on'),
+        progress: {
+          on: !!NX.prog.on,
+          reading: P.reading,
+          answered: !!P.got,
+          failed: P.failed,
+          where: document.querySelector('.sl-cv-bar [data-nx-prog]') ? 'bar' : null,
+          listed: !!pl,
+          text: nxText(pl),
+          unsaved: P.got && pl ? nxSsProgRows().unsaved.map((x) => ({ name: x.name, count: x.count, line: x.line, node: x.node })) : [],
+          saved: P.got && pl ? nxSsProgRows().saved.map((x) => ({ name: x.name, count: x.count, line: x.line, node: x.node })) : [],
+          count: nxSsProgCount(),
+          again: nxText(pl?.querySelector('[data-ssp="again"]')),
+          marks: Object.fromEntries(BD.model.map((n) => [n.id, ['unsaved', 'review', 'saved'].find((k) => bdEl(n.id)?.classList.contains(`sl-nx-${k}`)) || null]).filter((x) => x[1])),
+        },
+      };
+    };
+  }
 
   /* ---------- next: a system request is a card ---------- */
   // Step 10, its second piece (docs/NEXT.md, "a system request is a card"). On the design system's board a request is a card
@@ -26678,6 +29586,1478 @@ ${FD_CSS}
   }
 
   /* ---------- next: roll-out and save ---------- */
+  // Step 10, its third piece (docs/NEXT.md, "roll-out and save"). On a design's board the design has a card of its own,
+  // first in the panel's list: its coverage in words, the roll-out to the page types, "Save for the developers" and the
+  // way to the prompt for the whole site (which is on the site's own card). On the site as found there is no draft: the
+  // card says there is nothing to roll out or save, and nothing of it starts a draft.
+  // A roll-out redraws each page type's example with the design, two at a time, each one call of design/draft/migrate and
+  // each a draft kept with the design (migRun, as today). It costs model calls and makes drafts, so it starts only on a
+  // person's own press, after the card has said how many calls it will make now, for which page types, and that each is
+  // one of the person's requests of the hour. A person's own press is the browser's own click, still being handed around,
+  // that started on the control and ended on it (nxPressed, in the stubs' section, which says what that holds and what it does not): never a click made by code, a label's, or one that follows a key pressed elsewhere when the focus was moved onto the control inside that key. It can be
+  // stopped. What it could not do stands right under the card's first words, open and folded. Nothing of it is kept that
+  // could start it again: a board loaded again, a move, an answer that comes late and Back start nothing.
+  // Before any call the server is read: the design's version and the pages it holds. A press touches only what the server
+  // does not hold; a page that is approved is never redrawn by a roll-out; and when what a press would do is no longer
+  // what the card said, nothing starts and the card says the new count first.
+  // "Save for the developers" is today's push (dsPush: the plan, the save card, the write, design/draft/pushed), not one
+  // byte more. The card says the work, then what came of it: saved (the branch and the pull request behind "Details", in
+  // today's words), not confirmed, or not saved, with the server's words under the button. A save holds requests on the
+  // design off from its read to its answer, and what the card says was saved is what the push itself says it wrote.
+  // Neither works from a design that moved on: the design's version is read first, and when it is not the one this board
+  // shows, nothing starts and the card says so, with the way to show the newest. What the card reads for itself (the pages
+  // redrawn before, the last save, the coverage when the board has none) is said as a failure when it fails, with "Try
+  // again": a page is "Not redrawn yet" only when the server said which pages are redrawn.
+  // The state. NX.sys.roll: draft the design it is about; epoch a count of the boards loaded (a run belongs to one); rows
+  // what this tab knows of a page, by its path ({ state: 'wait' | 'now' | 'failed', why }); run the roll-out under way;
+  // last what a run that was stopped left not started ({ why, left }); ran whether a run ended in this tab; hold the most
+  // page types a press starts (for tests: 0 is all); told one line the card was told (an approval); cov whether the
+  // coverage's list is open; key what the card last drew of the board, sync a draw asked for, sel the selection it last
+  // saw; got the pages redrawn as the card's own read gave them, by path; pagesRead 'wait', 'ok' or 'failed' (pagesWhy the
+  // server's words), covWhy why the coverage could not be read; reading and checking a read under way; stale the version
+  // the design moved on to ({ to }); note why nothing started; tool the frame's tool a press started on ({ start, b, k, sel, used });
+  // asked the pages this tab asked for and has no answer for yet (kept for the tab: after a reload they read
+  // "Being redrawn"), patience how long one is waited for, poll a timer that reads the pages again while one is awaited;
+  // made a count of the pages this tab's runs made, again that the pages are to be read once more when the run ends;
+  // leaving that the page is being left (for three seconds: a call cut off then is no answer);
+  // stage the board's stage a run and the card's reads belong to.
+  // NX.sys.prompt: draft; got what design/draft/prompt answered ({ prompt, error }); asking; pushed the last save ({ at,
+  // by, branch, pr, version, examples, words, left, kept, tab }); save the save under way ({ id, now, busy, timer }); left a save that was let go and has no answer yet (the same record: while it stands no other save starts); said what
+  // the last save came to when it did not save ({ kind: 'declined', 'failed' or 'unknown', words }); bar the last line given to the toolbar
+  NX.sys.roll = { draft: null, epoch: 0, rows: new Map(), run: null, last: null, ran: false, hold: 0, told: '', cov: false, key: '', sync: false, sel: '', got: new Map(), pagesRead: 'wait', pagesWhy: '', covWhy: '', reading: false, checking: false, stale: null, note: '', tool: null, asked: new Map(), patience: 240000, poll: 0, made: 0, again: false, leaving: false, leavingT: 0, stage: null };
+  NX.sys.prompt = { draft: null, got: null, asking: false, pushed: null, save: null, left: null, said: null, bar: '' };
+  // a page of the site by its path, as the server takes one (core usage.mjs PAGE_PATH)
+  const NX_ROLL_PATH = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
+  // the most pages a page type lists (core pagetypes.mjs MAX_TYPE_PAGES): a type that holds this many may have more
+  const NX_ROLL_CAP = 200;
+  // the design's card is the first of the list, whatever is sorted by time after it
+  const NX_ROLL_FIRST = new Date(0).toISOString();
+  // (the draft the card is about: nxSysId(), a draft's id on its board, null on the site as found)
+  const nxRollHere = () => NEXT && CV.on && !!nxSysId() && !!RP.d && !forwardedOut;
+  // the site as found: there is no draft, so nothing to roll out or save, and nothing here starts one
+  const nxRollFound = () => NEXT && CV.on && CV.system === 'site' && !forwardedOut;
+  // The Redesign view (the designs piece's: nxRdOn): there one card speaks for a design, the designs piece's own. This
+  // card is not drawn there; a save asked for there says its result beside the toolbar, and a roll-out is asked for on
+  // the design's own board
+  const nxRollView2 = () => nxRdOn();
+  const nxRollId = () => `design:${nxSysId() || 'site'}`;
+  // a note beside the control that was pressed (the versions card's layer); with no control, over the toolbar
+  const nxRollSay = (el, words) => (el ? nxNoteAt(el, words) : nxNote(null, words));
+  const nxRollIsOpen = () => NX.bd.open === nxRollId();
+  // names in words: "Home", "Home and Product", "Home, Product and Article"
+  const nxRollList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const nxRollCount = (n) => (n >= 2 && n <= 9 ? NX_COUNT[n].toLowerCase() : String(n));
+  const nxRollDot = (w) => (/[.!?…]$/.test(w) ? w : `${w}.`);
+  function nxRollWhen(x) {
+    const t = new Date(x);
+    if (!x || Number.isNaN(t.getTime())) return '';
+    try {
+      return t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    } catch {
+      return '';
+    }
+  }
+  // The pages this tab asked to be redrawn and has no answer for yet, by path: { t: when, was: the time of the page the
+  // server held then }. Kept for the tab with the design (sessionStorage['sl:nx-roll-asked:<draft>']), so that after a
+  // reload they read "Being redrawn" and are not asked for again. Nothing in it starts anything
+  function nxRollAskedKeep() {
+    const R = NX.sys.roll;
+    if (!R.draft) return;
+    try {
+      sessionStorage.setItem(`sl:nx-roll-asked:${R.draft}`, JSON.stringify([...R.asked]));
+    } catch {}
+  }
+  function nxRollAskedRead(id) {
+    const out = new Map();
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(`sl:nx-roll-asked:${id}`) || '[]');
+      for (const x of Array.isArray(raw) ? raw.slice(0, 40) : []) {
+        if (!Array.isArray(x) || typeof x[0] !== 'string' || !NX_ROLL_PATH.test(x[0])) continue;
+        const t = Number(x[1]?.t) || 0;
+        if (t) out.set(x[0], { t, was: String(x[1]?.was || '') });
+      }
+    } catch {}
+    return out;
+  }
+  // whether a page asked for is still awaited: its time is not over, and the server holds no other page than it held then
+  function nxRollAwaited(path, m) {
+    const R = NX.sys.roll;
+    const a = R.asked.get(path);
+    if (!a) return false;
+    if (Date.now() - a.t <= R.patience && String(m?.at || '') === a.was) return true;
+    R.asked.delete(path);
+    nxRollAskedKeep();
+    return false;
+  }
+  // The state is about one design. A board being loaded ends the run under way for this tab (what the server is still
+  // making is kept with the design and shows when its pages are read); the same design loaded again keeps what could not
+  // be done, another design starts everything again
+  function nxRollFor(id) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const P = Y.prompt;
+    R.epoch += 1;
+    if (R.run) {
+      R.run.dead = true;
+      R.run = null;
+      Y.busy = false;
+      window.removeEventListener('beforeunload', nxRollLeaving);
+      window.removeEventListener('pagehide', nxRollLeaving);
+    }
+    R.leaving = false;
+    if (P.save?.busy) {
+      P.save.busy = false;
+      Y.busy = false;
+    }
+    for (const [p, x] of [...R.rows]) {
+      if (x.state !== 'failed') R.rows.delete(p);
+    }
+    R.key = '';
+    R.sel = '';
+    R.checking = false;
+    clearTimeout(R.poll);
+    R.poll = 0;
+    R.asked = nxRollAskedRead(id);
+    if (R.draft === id) return;
+    R.draft = id;
+    R.rows = new Map();
+    R.last = null;
+    R.ran = false;
+    R.told = '';
+    R.cov = false;
+    R.got = new Map();
+    R.pagesRead = 'wait';
+    R.pagesWhy = '';
+    R.covWhy = '';
+    R.stale = null;
+    R.note = '';
+    P.draft = id;
+    P.got = null;
+    P.pushed = null;
+    P.save = null;
+    P.left = null;
+    P.said = null;
+  }
+  // the page Stardust was opened on, when it is a page the server can take and no page type's example: "Also this page"
+  function nxRollAlso() {
+    const p = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/';
+    if (!NX_ROLL_PATH.test(p) || p.length > 200) return '';
+    return RP.types.some((t) => t.example === p) ? '' : p;
+  }
+  // One row: a page type's example ('type'), the page Stardust was opened on ('also'), or a page redrawn before that is
+  // neither ('page'). Its state: 'none' (not redrawn yet: only when the server said which pages are redrawn), 'unknown'
+  // (that read has not come, or failed), 'wait', 'now' and 'failed' (this tab's), 'pending' (asked for before this page
+  // was loaded, no answer yet), 'draft', 'look' and 'approved' (drawn for the design's version: current), 'old' (drawn
+  // for another version; `approved` says whether it is approved)
+  function nxRollRow(kind, name, path) {
+    const R = NX.sys.roll;
+    const tab = R.rows.get(path) || null;
+    const v = Number(RP.d?.version) || 0;
+    const m = RP.pages.find((x) => x.path === path) || R.got.get(path) || null;
+    const said = m ? [...(m.checks || []), ...(m.drawn || [])].map(String) : [];
+    let state = 'none';
+    let words = 'Not redrawn yet';
+    if (tab?.state === 'now') {
+      state = 'now';
+      words = 'Being redrawn…';
+    } else if (tab?.state === 'wait') {
+      state = 'wait';
+      words = 'Waiting';
+    } else if (tab?.state === 'failed') {
+      state = 'failed';
+      words = 'Not redrawn';
+    } else if (nxRollAwaited(path, m)) {
+      state = 'pending';
+      words = 'Being redrawn';
+    } else if (m && Number(m.version) !== v) {
+      state = 'old';
+      words = `${m.status === 'approved' ? 'Approved' : 'Drawn'} for version ${Number(m.version) || 0}`;
+    } else if (m?.status === 'approved') {
+      state = 'approved';
+      words = 'Approved';
+    } else if (m && said.length) {
+      state = 'look';
+      words = `A draft · ${said.length} to look at`;
+    } else if (m) {
+      state = 'draft';
+      words = 'A draft';
+    } else if (R.pagesRead !== 'ok') {
+      state = 'unknown';
+      words = R.pagesRead === 'failed' ? 'Not known' : 'Reading…';
+    }
+    const current = state === 'draft' || state === 'look' || state === 'approved';
+    const node = m ? `mpage:${path.toLowerCase()}` : kind === 'type' ? `ptype:${path.toLowerCase()}` : '';
+    return { kind, name: String(name), path, state, words, why: state === 'failed' ? String(tab.why || '') : '', found: current ? said : [], current, approved: m?.status === 'approved', node };
+  }
+  // What the card shows of the roll-out, worked out once: the rows, how many page types are drawn for this version, what
+  // a press would redraw (todo: the examples that are not redrawn, were drawn for another version and are not approved,
+  // or failed), what it leaves (kept: approved for another version; awaited: still being redrawn), how many wait to be
+  // reviewed
+  function nxRollView() {
+    const R = NX.sys.roll;
+    const rows = [];
+    for (const t of RP.types) rows.push(nxRollRow('type', t.name, t.example));
+    const also = nxRollAlso();
+    if (also) rows.push(nxRollRow('also', 'Also this page', also));
+    for (const m of [...RP.pages, ...R.got.values()]) {
+      if (!rows.some((r) => r.path === m.path)) rows.push(nxRollRow('page', cvPageName(m.path), m.path));
+    }
+    const types = rows.filter((r) => r.kind === 'type');
+    const drawn = types.filter((r) => r.current).length;
+    let todo = types.filter((r) => r.state === 'none' || r.state === 'failed' || (r.state === 'old' && !r.approved));
+    if (R.hold > 0) todo = todo.slice(0, R.hold);
+    const kept = types.filter((r) => r.state === 'old' && r.approved);
+    const awaited = types.filter((r) => r.state === 'pending');
+    const current = rows.filter((r) => r.current);
+    const review = current.filter((r) => r.state !== 'approved').length;
+    return { rows, types, total: types.length, drawn, todo, kept, awaited, review, approved: current.length - review, run: R.run };
+  }
+  // Whether pages may be counted. Only the server says that the site's map is whole, and it says it for the page types
+  // one change reached (design/draft/says, the reach). So a number is said only when the newest reach is the server's own
+  // (kept, or read from the store), says the map is whole and reached every page type there is now, and no page type holds
+  // as many pages as a type lists (it may then have more)
+  function nxRollWhole() {
+    const s = [...NX.sys.says.values()].filter((x) => x.reach).sort((a, b) => a.n - b.n).pop();
+    if (!s || s.reach.whole !== true || (s.tab && s.reach.kept !== true)) return false;
+    const reached = new Set((Array.isArray(s.reach.types) ? s.reach.types : []).map(String));
+    return RP.types.length > 0 && RP.types.every((t) => reached.has(String(t.name)) && (t.pages || []).length < NX_ROLL_CAP);
+  }
+  // the card's first words: how far the design is rolled out
+  function nxRollFirst(V) {
+    if (!V.total) return '';
+    if (V.drawn === V.total) return V.total === 1 ? 'Rolled out to the page type' : `Rolled out to the ${nxRollCount(V.total)} page types`;
+    if (V.drawn) return `Rolled out to ${V.drawn} of the ${V.total} page types`;
+    return NX.sys.roll.ran ? 'No page type is redrawn' : '';
+  }
+  // What could not be done, each in a sentence, in the order a person needs them: a save that took another version than
+  // this board shows; a design that moved on; why nothing started; what could not be read; what a save left undone; each
+  // page that could not be redrawn, with the server's words; the page types a stop left not started. They stand under
+  // the card's first words, open and folded
+  function nxRollFaults(V) {
+    const R = NX.sys.roll;
+    const pu = NX.sys.prompt.pushed;
+    const v = Number(RP.d.version) || 0;
+    const out = [];
+    const to = nxRollStale();
+    if (pu && Number(pu.version) > v) out.push(`Saved at version ${Number(pu.version)}, newer than this board shows (version ${v}): a change made elsewhere went with it.`);
+    else if (to) out.push(`The design moved on: it is at version ${to}, and this board shows version ${v}. Nothing is rolled out or saved from an older version.`);
+    if (R.note) out.push(R.note);
+    for (const w of nxRollUnread()) out.push(w);
+    if (pu?.kept) out.push(`It was saved, but Stardust could not keep the record of it: ${nxRollDot(pu.kept)} After a reload this design reads as not saved.`);
+    if (pu?.left) out.push(nxRollDot(pu.left));
+    for (const r of V.rows) {
+      if (r.state !== 'failed') continue;
+      const what = r.kind === 'also' ? `This page (${r.path})` : r.name;
+      out.push(`${what} could not be redrawn: ${nxRollDot(r.why || 'no answer')}`);
+    }
+    const L = R.last;
+    if (L && !V.run) {
+      const left = L.left.map((p) => V.rows.find((r) => r.path === p)).filter((r) => r && (r.state === 'none' || r.state === 'old')).map((r) => (r.kind === 'also' ? `this page (${r.path})` : r.name));
+      if (left.length) out.push(`Stopped: ${nxRollList(left)} ${left.length === 1 ? 'was' : 'were'} not started.`);
+    }
+    return out;
+  }
+  // the version the design moved on to, while this board shows an older one (0: it did not)
+  function nxRollStale() {
+    const to = Number(NX.sys.roll.stale?.to) || 0;
+    return to > (Number(RP.d?.version) || 0) ? to : 0;
+  }
+  // what the card could not read, each said as a failure with the server's words (never as "nothing there")
+  function nxRollUnread() {
+    const R = NX.sys.roll;
+    const g = NX.sys.prompt.got;
+    const out = [];
+    if (R.pagesRead === 'failed') out.push(`The pages redrawn before could not be read: ${nxRollDot(R.pagesWhy || 'no answer')}`);
+    if (R.covWhy && !RP.coverage) out.push(`The coverage could not be read: ${nxRollDot(R.covWhy)}`);
+    if (g && g.error) out.push(`Whether the design was saved could not be read: ${nxRollDot(g.error)}`);
+    return out;
+  }
+  // the version whose content a version holds: a version brought back holds what the one it names held
+  function nxRollContentOf(v) {
+    const by = new Map(NX.sys.versions.map((x) => [x.n, x]));
+    let at = v;
+    for (let i = 0; i < 60; i += 1) {
+      const back = NX_SYS_BACK.exec(by.get(at)?.note || '');
+      if (!back) return at;
+      at = Number(back[1]);
+    }
+    return at;
+  }
+  // How the design stands against its last save: '' (never saved, as far as is known), 'same' (what a save would send is
+  // what was saved: the version's content and the approved examples), 'newer' (the save took a later version than this
+  // board shows), 'older' (the design changed since), 'examples' (an example was approved, taken back, redrawn or deleted
+  // since)
+  function nxRollSavedAs() {
+    const pu = NX.sys.prompt.pushed;
+    if (!pu || !RP.d) return '';
+    const v = Number(RP.d.version) || 0;
+    const sv = Number(pu.version) || 0;
+    if (sv > v) return 'newer';
+    if (sv < v && nxRollContentOf(v) !== sv) return 'older';
+    if (!Array.isArray(pu.examples)) return 'same';
+    const now = RP.pages.filter((m) => m.status === 'approved' && m.type);
+    if (now.map((m) => m.path).sort().join('\n') !== [...pu.examples].sort().join('\n')) return 'examples';
+    const t = Date.parse(pu.at) || 0;
+    return t && now.some((m) => (Date.parse(m.at) || 0) > t) ? 'examples' : 'same';
+  }
+  // What a save takes with it, said before the press: the design's version, the changes it holds, the approved examples
+  function nxRollSaveSays() {
+    const v = Number(RP.d.version) || 0;
+    const k = nxSysCardList().filter((c) => c.n && nxSysHolds(c.n)).length;
+    const a = RP.pages.filter((m) => m.status === 'approved' && m.type).length;
+    const held = k ? `, with the ${k === 1 ? 'change' : `${k} changes`} it holds` : '';
+    const ex = a ? `${a} approved example${a === 1 ? ' goes' : 's go'} with it` : 'no example is approved yet, so the developers get the design alone';
+    return `Saving takes version ${v} of the design${held}: ${ex}.`;
+  }
+  // the page types not redrawn for this version, named (after a roll-out that left some)
+  function nxRollLeft(V) {
+    if (!V.drawn || V.drawn === V.total || V.run) return '';
+    const names = V.types.filter((r) => !r.current && r.state !== 'unknown').map((r) => r.name);
+    return names.length ? `Not redrawn for this version: ${nxRollList(names)}.` : '';
+  }
+  // one grey paragraph: what a roll-out is, before; what it made and what follows, after. A number of pages is said only
+  // when the site's map is whole
+  function nxRollGrey(V) {
+    if (!V.total) return 'This site has no page types yet: there is nothing to roll out.';
+    if (!V.drawn) return 'A roll-out redraws the example page of each page type with this design, as a draft kept with the design. The site\'s own pages are not written.';
+    let rest = 'The other pages of these page types follow';
+    if (nxRollWhole()) {
+      const all = new Set(RP.types.flatMap((t) => t.pages || []));
+      const n = all.size - RP.types.filter((t) => all.has(t.example)).length;
+      if (n > 0) rest = `The other ${n} page${n === 1 ? '' : 's'} of these page types follow${n === 1 ? 's' : ''}`;
+    }
+    return `Each type's example page is redrawn with the design, as a draft. ${rest} when the site's developers run it; Stardust hands them these examples once approved.`;
+  }
+  // What a press on "Roll out to the page types" does now, said before the press: exactly how many calls, for which page
+  // types, that each is a draft and one of the person's requests to the model this hour; and what it leaves (a page that
+  // is approved, a page still being redrawn)
+  function nxRollPlanSays(V) {
+    const k = V.todo.length;
+    const names = (rs) => nxRollList(rs.map((r) => r.name));
+    const left = [];
+    if (V.kept.length) left.push(`${names(V.kept)} ${V.kept.length === 1 ? 'is approved and is left as it is' : 'are approved and are left as they are'}.`);
+    if (V.awaited.length) left.push(`${names(V.awaited)} ${V.awaited.length === 1 ? 'is still being redrawn and is left' : 'are still being redrawn and are left'}.`);
+    if (!k) return left.join(' ');
+    const which = k === V.total ? `the example of ${k === 1 ? 'the page type' : `each of the ${k} page types`} (${names(V.todo)})` : `the example of ${names(V.todo)}, ${k} of the ${V.total} page types`;
+    return [`A press makes ${k} call${k === 1 ? '' : 's'} now, one for each page it redraws: ${which}.`, ...left, `Each is a draft kept with the design: no page of the site is written. It uses ${k} of your requests to the model this hour.`].join(' ');
+  }
+  // the live line of a roll-out: "Redrawing Product, 2 of 4…"; once stopped, what is still being redrawn
+  function nxRollNow(V) {
+    const run = V.run;
+    const now = V.rows.filter((r) => r.state === 'now').map((r) => (r.kind === 'also' ? 'this page' : r.name));
+    if (run.stop) return now.length ? `Stopping: ${nxRollList(now)} ${now.length === 1 ? 'is' : 'are'} still being redrawn…` : 'Stopping…';
+    return `Redrawing ${nxRollList(now) || 'the pages'}, ${Math.min(run.started, run.of)} of ${run.of}…`;
+  }
+  // what a row's own frame says, listed under the row while its frame is the selected one: what the coverage found on the
+  // page type's example drawn with the design, then what the checks found on its page as redrawn
+  function nxRollOwn(r) {
+    const out = [];
+    if (r.kind === 'type') {
+      const cells = RP.coverage?.rows?.find((x) => x.type === r.name)?.cells || [];
+      for (const c of cells) {
+        if (!c) continue;
+        if (c.decorated === false) out.push(`${c.block}: not decorated by the site's code`);
+        for (const f of c.findings || []) out.push(`${c.block}: ${f}`);
+      }
+    }
+    for (const f of r.found) out.push(`Redrawn: ${f}`);
+    return out;
+  }
+  // (can: whether its own button is offered: none while the design moved on)
+  function nxRollRowHtml(r, on, can) {
+    const spin = r.state === 'now' ? '<i class="nx-spin" aria-hidden="true"></i>' : '';
+    const name = `<b>${esc(r.name)}</b><span>${esc(r.path)}</span>`;
+    const head = r.node ? `<button type="button" class="nx-roll-name" data-nx-roll="row" data-path="${esc(r.path)}" aria-label="${esc(`${r.name}, ${r.path}: select its frame`)}">${name}</button>` : `<span class="nx-roll-name">${name}</span>`;
+    const lines = [`<div class="nx-roll-line">${head}<span class="nx-roll-st">${spin}${esc(r.words)}</span></div>`];
+    if (r.state === 'failed') lines.push(`<p class="nx-roll-why">${bdSvg('alert')}<span>${esc(nxRollDot(r.why || 'no answer'))}</span></p>`);
+    if (on) {
+      const own = nxRollOwn(r);
+      if (own.length) lines.push(`<ul class="nx-roll-found">${own.slice(0, 6).map((f) => `<li>${esc(f)}</li>`).join('')}${own.length > 6 ? `<li>and ${own.length - 6} more</li>` : ''}</ul>`);
+    }
+    /* (an approved page is redrawn only by its own button, which says what becomes of it) */
+    let act = '';
+    if (r.state === 'failed') act = 'Try again';
+    else if (r.state === 'old' && r.approved) act = 'Redraw it as a draft';
+    else if (r.kind !== 'type' && (r.state === 'none' || r.state === 'old')) act = r.kind === 'also' ? 'Redraw this page too' : 'Redraw it';
+    if (act && can) lines.push(`<div class="nx-roll-act"><button type="button" class="nx-btn sm" data-nx-roll="one" data-path="${esc(r.path)}"${r.approved ? ' data-force="1"' : ''}>${esc(act)}</button></div>`);
+    return `<li class="nx-roll-row${on ? ' nx-roll-on' : ''}" data-state="${r.state}" data-path="${esc(r.path)}">${lines.join('')}</li>`;
+  }
+  // the coverage in words (nxCovLines): one line, and its list behind a fold
+  function nxRollCovHtml() {
+    if (!RP.coverage && NX.sys.roll.covWhy) return '';
+    const C = nxCovLines(RP.coverage);
+    if (!C.list.length) return `<p class="nx-work nx-roll-cov">${esc(C.line)}</p>`;
+    const open = NX.sys.roll.cov;
+    const list = open ? `<ul class="nx-work-steps nx-roll-cov-list">${C.list.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
+    return `<button type="button" class="nx-work nx-roll-cov" data-nx-roll="cov" aria-expanded="${open}">${bdSvg('chev')}<span>${esc(C.line)}</span></button>${list}`;
+  }
+  // a pull request's address is drawn as a link only when it is one of GitHub's (as today's dialog does)
+  const nxRollPr = (pr, words) => (/^https:\/\/github\.com\//.test(pr || '') ? `<a href="${esc(pr)}" target="_blank" rel="noopener">${esc(words)}</a>` : '');
+  // Where the design was saved, in one sentence of markup, for the two cards that say it: the design's, and the site's
+  // own under "For the developers". One source: what this tab holds of the last save (the push's own answer, then the
+  // server's record); with none, the record given (the site's own read)
+  function nxRollSavedLine(given) {
+    const P = NX.sys.prompt;
+    const pu = (nxRollHere() && P.pushed) || nxRollPushOf(given);
+    if (!pu) return nxRollHere() && P.got?.error ? 'Whether the design was saved for the developers could not be read.' : 'Not saved for the developers yet: the prompt names the branch it will have.';
+    const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
+    const link = nxRollPr(pu.pr, 'its pull request');
+    return `Saved for the developers on <code>${esc(pu.branch)}</code> (version ${esc(pu.version)}${by ? `, ${esc(by)}` : ''})${link ? `: ${link}` : ''}.`;
+  }
+  // what came of the last save: under the buttons, a save that was not made (the server's words; not confirmed); then the
+  // line of a design saved, with the branch and the pull request behind "Details", in today's words
+  function nxRollSavedHtml() {
+    const P = NX.sys.prompt;
+    const out = [];
+    if (P.said) out.push(`<p class="nx-way-note nx-roll-note">${bdSvg('alert')}<span>${esc(P.said.words)}</span></p>`);
+    const pu = P.pushed;
+    if (!pu) return out.join('');
+    const v = Number(RP.d.version) || 0;
+    const as = nxRollSavedAs();
+    let more = '';
+    if (as === 'newer') more = ` at version ${esc(pu.version)}.`;
+    else if (as === 'older') more = ` at version ${esc(pu.version)}. The design has changed since it was saved: it is at version ${v}.`;
+    else if (as === 'examples') more = '. Its approved examples have changed since it was saved: save again to send them.';
+    out.push(`<p class="nx-roll-saved">${bdSvg('check')}<span><b>Saved for the developers</b>${more}</span></p>`);
+    const by = [pu.by, nxRollWhen(pu.at)].filter(Boolean).join(', ');
+    const lines = [pu.words || `Pushed to ${pu.branch} (version ${pu.version}${by ? `, ${by}` : ''}).`];
+    const link = nxRollPr(pu.pr, 'Its pull request');
+    if (link) lines.push({ html: link });
+    out.push(`<div class="nx-roll-det">${nxDetails(lines)}</div>`);
+    return out.join('');
+  }
+  // the grey word at the left of the buttons: how many redrawn pages wait to be reviewed
+  const nxRollReview = (V) => (V.review ? `${V.review} to review` : V.approved ? `${V.approved} approved` : '');
+  // The card on the site as found: there is no draft, so nothing to roll out or save. It says so and offers nothing:
+  // no press of this card starts a draft (the first change does, as the site's card says)
+  function nxRollFoundHtml(open) {
+    const said = 'As found: nothing to roll out or save yet';
+    if (!open) return `<div class="nx-fold-row"><span class="nx-tag-ic">${bdSvg('look')}</span><span class="nx-fold-name">The design</span></div><p class="nx-fold-line">${esc(said)}</p>`;
+    const head = `<div class="nx-card-head"><span class="nx-twins"><span class="nx-tag nx-twin"><span class="nx-tag-ic">${bdSvg('look')}</span><b>The design</b></span></span><span class="nx-sp"></span></div>`;
+    return `${head}<div class="nx-answer"><p class="nx-did"><b>${esc(said)}</b></p><p class="nx-grey nx-roll-grey">There is no draft of the design. The first change starts one: it can then be rolled out to the page types and saved for the developers. Nothing on this card starts a draft.</p></div>`;
+  }
+  // The design's card, open: its tag; the live line while it works (a roll-out's has Stop); its first words and, right
+  // under them, what could not be done; one row for each page type (its name, its example page, its state), "Also this
+  // page"; one grey paragraph; the coverage in one line with its list behind a fold; what a press will touch; one filled
+  // button at most ("Roll out to the page types" while a page type is not drawn for this version, then "Save for the
+  // developers"); what came of a save; the prompt for the whole site
+  function nxRollOpenHtml(V) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const P = Y.prompt;
+    const working = !!V.run || !!P.save;
+    const ic = working ? '<i class="nx-spin" role="img" aria-label="Working"></i>' : `<span class="nx-tag-ic">${bdSvg('look')}</span>`;
+    const head = `<div class="nx-card-head"><span class="nx-twins"><span class="nx-tag nx-twin" title="${esc(RP.d.name)}">${ic}<b>${esc(RP.d.name)}</b></span></span><span class="nx-sp"></span></div>`;
+    const rows = [];
+    if (V.run) {
+      const stop = V.run.stop ? '' : '<button type="button" class="nx-btn sm" data-nx-roll="stop">Stop</button>';
+      rows.push(`<div class="nx-live-row nx-roll-live"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRollNow(V))}</span><span class="nx-sp"></span>${stop}</div>`);
+    } else if (P.save) {
+      rows.push(`<div class="nx-live-row nx-roll-live"><i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(P.save.now)}</span><span class="nx-sp"></span><button type="button" class="nx-btn sm" data-nx-roll="unwait">Stop waiting</button></div>`);
+    }
+    const ans = [];
+    const first = nxRollFirst(V);
+    if (first) ans.push(`<p class="nx-did"><b>${esc(first)}</b></p>`);
+    for (const f of nxRollFaults(V)) ans.push(`<p class="nx-roll-fault">${bdSvg('alert')}<span>${esc(f)}</span></p>`);
+    if (nxRollUnread().length && !R.reading) ans.push('<div class="nx-roll-act"><button type="button" class="nx-btn sm" data-nx-roll="read">Try again</button></div>');
+    const left = nxRollLeft(V);
+    if (left) ans.push(`<p class="nx-grey nx-roll-left">${esc(left)}</p>`);
+    const sel = BD.sel ? bdNode(BD.sel) : null;
+    const lit = sel?.kind === 'ptype' ? sel.type?.example : sel?.kind === 'mpage' ? sel.mig?.path : '';
+    if (V.rows.length) ans.push(`<ul class="nx-roll-rows">${V.rows.map((r) => nxRollRowHtml(r, !!lit && r.path === lit, !nxRollStale())).join('')}</ul>`);
+    ans.push(`<p class="nx-grey nx-roll-grey">${esc(nxRollGrey(V))}</p>`);
+    if (R.told) ans.push(`<p class="nx-note nx-roll-told">${esc(R.told)}</p>`);
+    rows.push(`<div class="nx-answer">${ans.join('')}</div>`);
+    rows.push(nxRollCovHtml());
+    const to = nxRollStale();
+    if (!working && to) {
+      rows.push(`<div class="nx-way nx-roll-way"><span class="nx-way-word">${esc(nxRollReview(V))}</span><span class="nx-sp"></span><button type="button" class="nx-btn fill" data-nx-roll="catch">Show version ${to}</button></div>`);
+    } else if (!working) {
+      const plan = nxRollPlanSays(V);
+      if (plan) rows.push(`<p class="nx-grey nx-roll-plan">${esc(plan)}</p>`);
+      rows.push(`<p class="nx-grey nx-roll-plan nx-roll-takes">${esc(nxRollSaveSays())}</p>`);
+      const go = V.todo.length ? '<button type="button" class="nx-btn fill" data-nx-roll="go">Roll out to the page types</button>' : '';
+      const saved = nxRollSavedAs() === 'same';
+      const save = P.left ? '' : `<button type="button" class="nx-btn${go || saved ? '' : ' fill'}" data-nx-roll="save">Save for the developers</button>`;
+      rows.push(`<div class="nx-way nx-roll-way"><span class="nx-way-word">${esc(nxRollReview(V))}</span><span class="nx-sp"></span>${save}${go}</div>`);
+    }
+    rows.push(nxRollSavedHtml());
+    /* (the prompt for the whole site is on the site's own card, under "For the developers": one copy of it) */
+    rows.push(`<button type="button" class="nx-work nx-roll-pr" data-nx-roll="prompt">${bdSvg('chev')}<span>The prompt for the whole site</span></button>`);
+    return `${head}${rows.join('')}`;
+  }
+  // folded: the design's name and how many page types it has, then one line. What could not be done comes first in it
+  function nxRollFoldHtml(V) {
+    const P = NX.sys.prompt;
+    let line = '';
+    let wrap = false;
+    if (V.run) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(nxRollNow(V))}</span>`;
+    else if (P.save) line = `<i class="nx-spin" aria-hidden="true"></i><span class="nx-live">${esc(P.save.now)}</span>`;
+    else {
+      const parts = [...nxRollFaults(V)];
+      if (P.said) parts.push(P.said.words);
+      wrap = parts.length > 0;
+      const first = nxRollFirst(V);
+      if (first) parts.push(first);
+      if (nxRollSavedAs() === 'same') parts.push('Saved for the developers');
+      if (!parts.length) parts.push(nxCovLines(RP.coverage).line);
+      line = esc(parts.map((w) => w.replace(/\.$/, '')).join(' · '));
+    }
+    const count = V.total ? `${V.total} page type${V.total === 1 ? '' : 's'}` : '';
+    return `<div class="nx-fold-row"><span class="nx-tag-ic">${bdSvg('look')}</span><span class="nx-fold-name">${esc(RP.d.name)}</span>${count ? `<span class="nx-fold-count">${esc(count)}</span>` : ''}</div><p class="nx-fold-line${wrap ? ' nx-roll-wrap' : ''}">${line}</p>`;
+  }
+  // the board's bar (the state after the address) and the panel, drawn again
+  function nxRollDraw() {
+    if (forwardedOut) return;
+    if (CV.on && CV.system) cvBar();
+    render();
+    /* (the site's own card says where the design was saved from the same source: it is drawn again with this one) */
+    nxSiteCardDraw();
+  }
+  // the design's card made the open one, in sight: the panel opens for it (a roll-out started, a save, the prompt asked
+  // for from the frame's toolbar)
+  function nxRollShow() {
+    if (!nxRollHere() && !nxRollFound()) return;
+    if (S.open) {
+      S.exp.clear();
+      S.open = null;
+      dropDrafts();
+    }
+    NX.ownOpen = null;
+    NX.bd.open = nxRollId();
+    nxPanelOpen('sent');
+    nxRollDraw();
+    nxReveal({ id: nxRollId() });
+  }
+  // what the card draws of the board, in one line: when it changed since the card was drawn, the card is drawn again
+  function nxRollKey() {
+    if (!nxRollHere()) return '';
+    const c = RP.coverage?.counts;
+    const types = RP.types.map((t) => `${t.name}@${t.example}`).join(',');
+    const pages = RP.pages.map((m) => `${m.path}@${m.version}@${m.status}@${(m.checks || []).length}@${(m.drawn || []).length}`).join(',');
+    return [RP.d.version, RP.d.name, BD.sel || '', types, pages, c ? `${c.measured}/${c.cells}/${c.findings}/${c.system}/${c.uncovered}` : '-', NX.sys.says.size, NX.sys.roll.pagesRead, NX.sys.roll.got.size, NX.sys.roll.asked.size, NX.sys.versions.length].join('|');
+  }
+  // a page the server said is redrawn and the board does not hold (the board's own read of them failed, or came before):
+  // given to the board, so that its frame is drawn. True when one was
+  function nxRollMend() {
+    const R = NX.sys.roll;
+    if (!nxRollHere() || R.pagesRead !== 'ok') return false;
+    let n = 0;
+    for (const [p, m] of R.got) {
+      if (RP.pages.some((x) => x.path === p)) continue;
+      RP.pages.push(m);
+      n += 1;
+    }
+    return n > 0;
+  }
+  function nxRollSync() {
+    const R = NX.sys.roll;
+    if (R.sync) return;
+    R.sync = true;
+    requestAnimationFrame(() => {
+      R.sync = false;
+      if (!nxRollHere()) return;
+      if (nxRollMend()) {
+        bdRender();
+        cvBar();
+      }
+      if (NX.panel.open && nxRollKey() !== R.key) render();
+    });
+  }
+  /* ---- what the card reads for itself ---- */
+  // The pages the server holds, as a read gives them: kept (got), and the board's own pages follow them (a page redrawn,
+  // approved, taken back or deleted elsewhere), so that the rows and the frames say what the server holds. A page this
+  // tab is redrawing now is left to its answer
+  function nxRollPagesTake(list) {
+    const R = NX.sys.roll;
+    R.got = new Map();
+    for (const m of list) {
+      if (m && typeof m.path === 'string') R.got.set(m.path, m);
+    }
+    R.pagesRead = 'ok';
+    R.pagesWhy = '';
+    if (!nxRollHere()) return;
+    const busy = (p) => !!R.rows.get(p) && R.rows.get(p).state !== 'failed';
+    let touched = false;
+    const off = (p) => {
+      const key = `mpage:${p.toLowerCase()}`;
+      RP.docs.delete(p);
+      RP.els.get(key)?.remove();
+      RP.els.delete(key);
+    };
+    for (const [p, m] of R.got) {
+      if (busy(p)) continue;
+      const i = RP.pages.findIndex((x) => x.path === p);
+      if (i < 0) {
+        RP.pages.push(m);
+        touched = true;
+        continue;
+      }
+      const had = RP.pages[i];
+      const same = (a, b) => String(a ?? '') === String(b ?? '');
+      if (same(had.version, m.version) && same(had.status, m.status) && same(had.at, m.at) && (had.checks || []).length === (m.checks || []).length && (had.drawn || []).length === (m.drawn || []).length) continue;
+      /* (made again: its frame is drawn again from the server's document) */
+      if (!same(had.version, m.version) || (!same(had.at, m.at) && same(had.status, m.status))) off(p);
+      RP.pages[i] = m;
+      touched = true;
+    }
+    for (const x of [...RP.pages]) {
+      if (R.got.has(x.path) || busy(x.path)) continue;
+      RP.pages = RP.pages.filter((y) => y !== x);
+      off(x.path);
+      if (BD.sel === `mpage:${x.path.toLowerCase()}`) bdSelect(null);
+      touched = true;
+    }
+    if (touched) bdRender();
+  }
+  // The pages redrawn before, the last save and the prompt, and the coverage when the board has none: read when a
+  // design's board loads and again on "Try again" (o.pages: the pages alone, while one asked for before a reload is
+  // awaited). A read that fails is kept as a failure, with the server's words
+  async function nxRollRead(id, o = {}) {
+    const R = NX.sys.roll;
+    if (!id || R.reading || forwardedOut) return;
+    R.reading = true;
+    const fail = (e) => ({ error: String(e?.message || e) });
+    const gone = () => forwardedOut || nxSysId() !== id || R.draft !== id;
+    const made = R.made;
+    try {
+      const pg = await api('design/draft/pages', { id }).catch(fail);
+      if (gone()) return;
+      /* (a read that began before a page of this tab's run came would take that page off again: read once more after the run) */
+      if (Array.isArray(pg?.pages) && (R.run || R.made !== made)) R.again = true;
+      else if (Array.isArray(pg?.pages)) nxRollPagesTake(pg.pages);
+      else {
+        R.pagesRead = 'failed';
+        R.pagesWhy = nxSysOne(pg?.error || 'no answer', 300);
+      }
+      if (!o.pages) {
+        await nxSysPromptRead(id);
+        if (gone()) return;
+        R.covWhy = '';
+        if (!RP.coverage) {
+          const c = await api('design/draft/coverage', { id }).catch(fail);
+          if (gone()) return;
+          if (!c?.coverage) R.covWhy = nxSysOne(c?.error || 'no answer', 300);
+          else if (!RP.coverage && RP.d && c.coverage.version === RP.d.version) {
+            RP.coverage = c.coverage;
+            bdRender();
+          }
+        }
+      }
+    } finally {
+      R.reading = false;
+    }
+    nxRollSync();
+    nxRollDraw();
+    nxRollWatch();
+  }
+  // while a page asked for before this page was loaded is awaited, the pages are read again every few seconds: its row
+  // says by itself when it came, or that its time is over
+  function nxRollWatch() {
+    const R = NX.sys.roll;
+    clearTimeout(R.poll);
+    R.poll = 0;
+    if (!nxRollHere() || R.run) return;
+    const id = nxSysId();
+    const awaited = [...R.asked.keys()].some((p) => nxRollAwaited(p, RP.pages.find((x) => x.path === p) || R.got.get(p) || null));
+    if (!awaited) return;
+    R.poll = setTimeout(() => {
+      R.poll = 0;
+      if (nxRollHere() && nxSysId() === id) nxRollRead(id, { pages: true });
+    }, 5000);
+  }
+  // The server read before anything starts: the design's version and the pages it holds, with the board's pages made to
+  // follow them. `says` answers what the press would do, as the card says it (the calls of a roll-out, a row's state,
+  // what a save takes): asked before the read and after it. True only when the design is at the version this board shows
+  // and the press would still do what the card said. Otherwise nothing starts and the card says why, first: the design
+  // moved on (with the way to show the newest), a read failed, or what a press does changed (the rows that changed are
+  // named, and the card now says the new count). A press that meets a read under way is told so beside its control
+  async function nxRollGate(el, says) {
+    const R = NX.sys.roll;
+    const id = nxSysId();
+    if (!nxRollHere()) return false;
+    if (R.checking) {
+      nxRollSay(el, 'Stardust is reading the design. Press again in a moment.');
+      return false;
+    }
+    R.checking = true;
+    const fail = (e) => ({ error: String(e?.message || e) });
+    let r = null;
+    let pg = null;
+    try {
+      [r, pg] = await Promise.all([api('design/draft', { id }).catch(fail), api('design/draft/pages', { id }).catch(fail)]);
+    } finally {
+      R.checking = false;
+    }
+    if (!nxRollHere() || nxSysId() !== id) return false;
+    const v = Number(r?.draft?.version);
+    const here = Number(RP.d.version) || 0;
+    R.note = '';
+    if (!r || r.error || !Number.isInteger(v)) R.note = `Not started. The design could not be read: ${nxRollDot(nxSysOne(r?.error || 'no answer', 300))}`;
+    else if (!Array.isArray(pg?.pages)) R.note = `Not started. The pages redrawn could not be read: ${nxRollDot(nxSysOne(pg?.error || 'no answer', 300))}`;
+    else if (v < here) R.note = `Not started. The server answered an older version of the design (${v}; this board shows ${here}). Try again in a moment.`;
+    else if (v > here) R.stale = { to: v };
+    else {
+      R.stale = null;
+      const rows = () => new Map(nxRollView().rows.map((x) => [x.path, `${x.name}|${x.words}`]));
+      const before = rows();
+      const said = says();
+      nxRollPagesTake(pg.pages);
+      if (says() === said) return true;
+      const after = rows();
+      const changed = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p)).map((p) => (after.get(p) || before.get(p)).split('|')[0]);
+      const names = changed.length ? nxRollList(changed.map((n) => (n === 'Also this page' ? 'this page' : n))) : 'What the server holds';
+      R.note = `Nothing was started: ${names} changed since this board showed ${changed.length === 1 ? 'it' : 'them'}. What a press does now is said under the rows.`;
+    }
+    nxRollShow();
+    return false;
+  }
+  // "Show version N": the newest design is taken as the server has it and drawn in every frame, as a change is
+  async function nxRollCatch(el) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const id = nxSysId();
+    if (!nxRollHere()) return;
+    if (R.checking) {
+      nxRollSay(el, 'Stardust is reading the design. Press again in a moment.');
+      return;
+    }
+    if (Y.busy || Y.prompt.save) {
+      nxRollSay(el, 'A change is being made. Show the newest when it is done.');
+      return;
+    }
+    R.checking = true;
+    let r = null;
+    try {
+      r = await api('design/draft', { id }).catch((e) => ({ error: String(e?.message || e) }));
+    } finally {
+      R.checking = false;
+    }
+    if (!nxRollHere() || nxSysId() !== id) return;
+    if (!r?.draft) {
+      R.note = `The design could not be read: ${nxRollDot(nxSysOne(r?.error || 'no answer', 300))}`;
+      nxRollDraw();
+      return;
+    }
+    R.stale = null;
+    R.note = '';
+    sysApply(r);
+    nxRollRead(id);
+    nxRollDraw();
+  }
+  /* ---- the roll-out ---- */
+  // whether a run is still its board's: not ended, the board that started it up, on its design, no board loaded since
+  // (nor while the page is being left: a call the browser cuts off then is no answer, and nothing starts after it)
+  const nxRollLive = (run) => !run.dead && !forwardedOut && !NX.sys.roll.leaving && NX.sys.roll.run === run && run.epoch === NX.sys.roll.epoch && CV.on && run.stage === CV.stage && nxSysId() === run.id;
+  // The page is being left (a reload, another address): the browser cuts the calls under way off, and what comes back from
+  // them is no answer of the server's. The pages asked for stay "asked" (after a reload they read "Being redrawn"). Listened
+  // for only while a run goes; let go after three seconds, in case the page was not left after all
+  function nxRollLeaving() {
+    const R = NX.sys.roll;
+    R.leaving = true;
+    clearTimeout(R.leavingT);
+    R.leavingT = setTimeout(() => {
+      R.leaving = false;
+    }, 3000);
+  }
+  // a page redrawn, as its answer gives it: kept with the board's pages and drawn under its page type, as today
+  function nxRollTake(page) {
+    const key = `mpage:${page.path.toLowerCase()}`;
+    const i = RP.pages.findIndex((x) => x.path === page.path);
+    if (i >= 0) {
+      RP.pages[i] = page;
+      RP.docs.delete(page.path);
+      RP.els.get(key)?.remove();
+      RP.els.delete(key);
+    } else RP.pages.push(page);
+    RP.docs.set(page.path, page);
+    NX.sys.roll.got.set(page.path, page);
+    NX.sys.roll.made += 1;
+    bdRender();
+  }
+  // a run's end, once: the pages not started are let go and said, requests are let in again. What it sets comes before
+  // what it draws: a draw that throws leaves no run and no hold standing
+  function nxRollEnd(run) {
+    if (run.ended) return;
+    run.ended = true;
+    const Y = NX.sys;
+    const R = Y.roll;
+    const left = run.queue.splice(0);
+    for (const fn of run.waits.splice(0)) fn.done({ stopped: true });
+    if (R.run !== run) return;
+    for (const p of left) {
+      if (R.rows.get(p)?.state === 'wait') R.rows.delete(p);
+    }
+    for (const [p, x] of [...R.rows]) {
+      if (x.state === 'now') R.rows.delete(p);
+    }
+    R.run = null;
+    R.ran = true;
+    Y.busy = false;
+    window.removeEventListener('beforeunload', nxRollLeaving);
+    window.removeEventListener('pagehide', nxRollLeaving);
+    if (run.stop && left.length) R.last = { why: run.stop, left };
+    track('redesign', { rollout: 'end', of: run.of, made: run.made, failed: run.failed, stopped: run.stop || '' });
+    try {
+      nxRollDraw();
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+    }
+    if (R.again || R.pagesRead !== 'ok') {
+      R.again = false;
+      nxRollRead(run.id, { pages: true });
+    } else nxRollWatch();
+  }
+  // One page: design/draft/migrate through migRun, as today. A call that does not answer in the time one is waited for
+  // (four minutes) is given up: its row says so, and the run goes on. An answer that comes after its board is gone draws
+  // nothing and starts nothing. A refusal for the hour's or the day's requests stops the run: the pages after it would be
+  // refused the same way. A page that comes back made for a later version stops it too: the design moved on. Whatever
+  // happens here, the run goes on or ends: nothing is left standing
+  async function nxRollDo(run, p) {
+    const R = NX.sys.roll;
+    let r = null;
+    let late = 0;
+    try {
+      r = await Promise.race([migRun(p), new Promise((ok) => {
+        late = setTimeout(() => ok({ error: `No answer came in ${Math.max(1, Math.round(R.patience / 60000))} minutes. If the page comes later, its row will say so after the board is loaded again` }), R.patience);
+      })]);
+    } catch (e) {
+      r = { error: String(e?.message || e) };
+    }
+    clearTimeout(late);
+    run.going -= 1;
+    const mine = run.waits.filter((w) => w.path === p);
+    run.waits = run.waits.filter((w) => w.path !== p);
+    if (!nxRollLive(run)) {
+      for (const w of mine) w.done({ stopped: true });
+      if (!run.going) nxRollEnd(run);
+      return;
+    }
+    R.asked.delete(p);
+    nxRollAskedKeep();
+    run.done += 1;
+    try {
+      if (r?.page?.path) {
+        run.made += 1;
+        R.rows.delete(p);
+        /* (a page made for a later version than the board shows: the design moved on while it was rolled out) */
+        if (Number(r.page.version) > (Number(RP.d?.version) || 0)) {
+          R.stale = { to: Number(r.page.version) };
+          run.stop = run.stop || 'moved';
+        }
+        nxRollTake(r.page);
+      } else {
+        run.failed += 1;
+        R.rows.set(p, { state: 'failed', why: nxSysOne(r?.error || 'no answer', 300) });
+        if (r?.code === 'rate' || r?.code === 'day-cap') run.stop = run.stop || 'refused';
+      }
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+    }
+    for (const w of mine) w.done(r?.page?.path ? { page: r.page } : { error: String(r?.error || 'no answer') });
+    try {
+      nxRollPump(run);
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+      run.stop = run.stop || 'failed';
+      if (!run.going) nxRollEnd(run);
+    }
+  }
+  // two at a time, in the order of the rows; with nothing left to start and nothing under way, the run ends
+  function nxRollPump(run) {
+    const R = NX.sys.roll;
+    while (nxRollLive(run) && !run.stop && run.going < 2 && run.queue.length) {
+      const p = run.queue.shift();
+      run.going += 1;
+      run.started += 1;
+      R.rows.set(p, { state: 'now' });
+      R.asked.set(p, { t: Date.now(), was: String((RP.pages.find((x) => x.path === p) || R.got.get(p))?.at || '') });
+      nxRollAskedKeep();
+      nxRollDo(run, p);
+    }
+    if (!run.going && (!run.queue.length || run.stop || !nxRollLive(run))) nxRollEnd(run);
+    else nxRollDraw();
+  }
+  // Pages are redrawn: a run starts with them, or they join the one under way. It holds requests on the design off while
+  // it goes (NX.sys.busy), and does not start while one is being made or the design is being saved: a note says so beside
+  // the control pressed. The run, or null
+  function nxRollStart(paths, o = {}) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    if (!nxRollHere() || !paths.length) return null;
+    if (R.run && nxRollLive(R.run) && !R.run.stop) {
+      for (const p of paths) {
+        const st = R.rows.get(p)?.state;
+        if (st === 'now' || st === 'wait') continue;
+        R.run.queue.push(p);
+        R.run.of += 1;
+        R.rows.set(p, { state: 'wait' });
+      }
+      nxRollPump(R.run);
+      return R.run;
+    }
+    if (R.run) {
+      nxRollSay(o.el, 'The roll-out is stopping. Try again when it has stopped.');
+      return null;
+    }
+    if (Y.prompt.save) {
+      nxRollSay(o.el, 'The design is being saved. Roll out when it is done.');
+      return null;
+    }
+    if (Y.busy) {
+      nxRollSay(o.el, 'A change is being made. Roll out when it is done.');
+      return null;
+    }
+    const run = { id: nxSysId(), epoch: R.epoch, stage: CV.stage, queue: [...paths], of: paths.length, started: 0, done: 0, made: 0, failed: 0, going: 0, stop: '', dead: false, ended: false, waits: [], t0: Date.now() };
+    R.run = run;
+    Y.busy = true;
+    window.addEventListener('beforeunload', nxRollLeaving);
+    window.addEventListener('pagehide', nxRollLeaving);
+    if (o.whole) R.last = null;
+    R.told = '';
+    R.note = '';
+    for (const p of paths) R.rows.set(p, { state: 'wait' });
+    track('redesign', { rollout: paths.length, whole: !!o.whole });
+    clearTimeout(R.poll);
+    R.poll = 0;
+    try {
+      nxRollShow();
+      nxRollPump(run);
+    } catch (e) {
+      console.warn('[stardust live] roll-out', e);
+      run.stop = run.stop || 'failed';
+      if (!run.going) nxRollEnd(run);
+    }
+    return run;
+  }
+  // One page redrawn. It joins the run under way; with none, the server is read first (nxRollGate): when the page's row
+  // is no longer what the card showed, nothing starts. A page that is approved is not redrawn (o.force: the row's own
+  // "Redraw it as a draft"), nor one that is still being redrawn: a note says so beside the control. A promise of
+  // { page }, { error }, or { stopped } when the run was stopped before its turn
+  async function nxRollOne(path, el, o = {}) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const row = () => nxRollView().rows.find((r) => r.path === path) || nxRollRow('page', cvPageName(path), path);
+    const no = (words) => {
+      if (words) nxRollSay(el, words);
+      return { error: 'not started' };
+    };
+    const held = () => {
+      const r = row();
+      if (r.state === 'pending' || r.state === 'now' || r.state === 'wait') return 'It is being redrawn.';
+      if (r.approved && !o.force) return 'It is approved: take the approval back, then redraw it.';
+      return '';
+    };
+    if (!nxRollHere()) return no('');
+    if (held()) return no(held());
+    const going = !!R.run && nxRollLive(R.run) && !R.run.stop;
+    if (!going && !R.run && !Y.busy && !Y.prompt.save) {
+      if (!(await nxRollGate(el, () => row().words))) return no('');
+      if (held()) return no(held());
+    }
+    const run = nxRollStart([path], { el });
+    if (!run) return { error: 'not started' };
+    return new Promise((done) => {
+      run.waits.push({ path, done });
+    });
+  }
+  // the roll-out is stopped: nothing more starts; what is being redrawn ends by itself (its call cannot be taken back)
+  function nxRollHalt() {
+    const run = NX.sys.roll.run;
+    if (!run || run.stop) return false;
+    run.stop = 'person';
+    track('redesign', { rollout: 'stop' });
+    nxRollPump(run);
+    return true;
+  }
+  // The roll-out of a design to its page types (the design whose board is open). It starts only with a person's own
+  // press: o.press is the click of that press and o.el the control it was made on (nxPressed: a press that started on that
+  // control and ended on it). Without one the design's card is shown, where the button stands under
+  // what it will do. The server is read first (nxRollGate): from a design that moved on, or when the calls a press would
+  // make are no longer the ones the card said, nothing starts. A promise of true when a roll-out started
+  async function nxRollOut(id, o = {}) {
+    const Y = NX.sys;
+    const did = id || nxSysId();
+    if (!nxRollHere() || nxSysId() !== did) return false;
+    if (!nxPressed(o.el, o.press)) {
+      nxRollShow();
+      return false;
+    }
+    if (Y.roll.run) {
+      nxRollSay(o.el, 'The roll-out is going.');
+      return false;
+    }
+    if (Y.prompt.save || Y.busy) {
+      nxRollSay(o.el, Y.prompt.save ? 'The design is being saved. Roll out when it is done.' : 'A change is being made. Roll out when it is done.');
+      return false;
+    }
+    const calls = () => nxRollView().todo.map((r) => r.path).join('\n');
+    if (!calls()) return false;
+    if (!(await nxRollGate(o.el, calls))) return false;
+    if (!nxRollHere() || nxSysId() !== did) return false;
+    const paths = nxRollView().todo.map((r) => r.path);
+    if (!paths.length) return false;
+    return !!nxRollStart(paths, { el: o.el, whole: true });
+  }
+  // The way forward of a design on the Redesign view (the designs piece's seam 'design:way'): "See it on the page types",
+  // the designs piece's own words, since the press rolls nothing out: it is the person's own press on that button
+  // (nxPressed), and it goes to the design's own board with this card open. The card says there how many calls a roll-out
+  // makes, and the press that starts one is made there, under those words
+  async function nxRollFromView(id, e, b) {
+    if (!nxPressed(b, e)) return false;
+    const ok = await nxDesignOpen(id);
+    if (!ok || forwardedOut || nxSysId() !== id) return false;
+    nxRollShow();
+    return true;
+  }
+  // sysMigrate's part ("Redraw its page in this design" on a page type's toolbar; a page shown in this design from the
+  // navigator; today's hook for tests): one page redrawn, said in its row of the design's card. It wants a person's own
+  // press (nxPressed): o.press and o.el, the click and its control; with none given, the press on the frame's tool that
+  // the part on bdAct took, for the page of the frame that press started on. Without one nothing is redrawn and the
+  // design's card is shown: so a script that calls today's hook, window.__slSystem.migrate, starts nothing
+  function nxMigrate(path, o = {}) {
+    if (!nxRollHere()) return undefined;
+    const T = NX.sys.roll.tool;
+    const tool = !o.press && !!T && T.used && T.k === 'migrate' && T.start === NX.press.start && nxPressed(T.b) && bdNode(T.sel)?.type?.example === path;
+    const el = o.el || (tool ? T.b : null);
+    if (!tool && !(o.press && nxPressed(el, o.press))) {
+      nxRollShow();
+      return undefined;
+    }
+    track('redesign', { migrate: true });
+    return nxRollOne(String(path || ''), el);
+  }
+  // Approve on a redrawn page's toolbar (the seam in bdAct): the frame wears its state, and the design's card says one line
+  function nxSysApproved(n, page) {
+    const name = String(n?.name || 'The page').replace(/, migrated$/, '');
+    NX.sys.roll.told = page?.status === 'approved' ? `Approved: ${name} goes to the developers with the design, as its page type's example.` : `Taken back: ${name} is a draft again.`;
+    nxRollDraw();
+  }
+  /* ---- save for the developers, the prompt ---- */
+  // the last save as the server keeps it, checked (examples: the paths of the approved examples it sent)
+  function nxRollPushOf(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.branch) return null;
+    const pr = String(raw.pr || '');
+    const examples = Array.isArray(raw.examples) ? raw.examples.filter((x) => typeof x === 'string').slice(0, 40) : null;
+    return { at: nxSysOne(raw.at, 40), by: nxSysOne(raw.by, 80), branch: nxSysOne(raw.branch, 120), pr: /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '', version: Number(raw.version) || 0, examples, words: '', left: '', kept: '', tab: false };
+  }
+  // design/draft/prompt: the prompt, and the last save (which the state after the address and the card read). What this
+  // tab saved is kept as it came: the store's read replaces it only when it is not behind it
+  async function nxSysPromptRead(id) {
+    const P = NX.sys.prompt;
+    if (!id || P.asking || forwardedOut) return;
+    P.asking = true;
+    let r = null;
+    try {
+      r = await api('design/draft/prompt', { id }).catch((e) => ({ error: String(e?.message || e) }));
+    } finally {
+      P.asking = false;
+    }
+    if (forwardedOut || nxSysId() !== id || P.draft !== id) return;
+    P.got = r && !r.error && typeof r.prompt === 'string' ? { prompt: r.prompt, error: '' } : { prompt: '', error: nxSysOne(r?.error || 'The prompt could not be made.', 300) };
+    const pu = nxRollPushOf(r?.pushed);
+    const tab = P.pushed?.tab ? P.pushed : null;
+    /* (what this tab saved is what the push itself said it wrote: the store's record takes its place only when it is of the
+       same save, or of a later one; the words of the push stay with it) */
+    if (pu && (!tab || pu.version > tab.version || (pu.version === tab.version && pu.branch === tab.branch))) {
+      const same = !!tab && pu.version === tab.version && pu.branch === tab.branch;
+      P.pushed = same ? { ...pu, words: tab.words, left: tab.left, kept: '' } : pu;
+    }
+    if (nxRollHere() && P.pushed && Number(P.pushed.version) > (Number(RP.d.version) || 0)) NX.sys.roll.stale = { to: Number(P.pushed.version) };
+    nxRollDraw();
+  }
+  // "The prompt for the whole site" in the design's card: the prompt is on the site's own card, under "For the
+  // developers" (the site's piece: its box, its Copy, where the design was saved). This opens it there
+  function nxSysPrompt(id) {
+    const did = id || nxSysId();
+    if (!nxRollHere() || nxSysId() !== did) return null;
+    track('redesign', { prompt: true });
+    nxSiteCard('developers');
+    return null;
+  }
+  // A save that has no answer is let go: by "Stop waiting" on its live line; where no extension holds a save card, also by
+  // itself after the time a call is waited for (a person reading the save card is never cut short). Letting go stops the
+  // waiting, not the save: its request cannot be taken back. So it is not forgotten (NX.sys.prompt.left): the design
+  // takes requests again, the card says that a save is still on its way and may yet land, and no other save starts until
+  // its answer comes; the card then says what it wrote
+  function nxRollUnwait(late) {
+    const Y = NX.sys;
+    const P = Y.prompt;
+    const job = P.save;
+    if (!job) return false;
+    clearTimeout(job.timer);
+    P.left = job;
+    P.save = null;
+    if (job.busy) {
+      job.busy = false;
+      Y.busy = false;
+    }
+    P.said = { kind: 'unknown', words: `${late ? `The save has not answered in ${Math.max(1, Math.round(Y.roll.patience / 60000))} minutes.` : 'The save has not answered.'} A save is still on its way: it may yet land. This card says what it wrote when its answer comes.` };
+    track('redesign', { save: 'unwait', late: !!late });
+    nxRollDraw();
+    return true;
+  }
+  // "Save for the developers" (nxSysSave's body): the work line, then today's push, whole and nothing more (dsPush: the
+  // plan, the save card, the write, design/draft/pushed). From its read to its answer it holds requests on the design
+  // off (NX.sys.busy), so that this tab cannot change the design under it. The server is read first: a design that moved
+  // on is not saved from this board, nor one whose save would take something else than the card said. What the card says
+  // was saved is what the push itself says it wrote (its version, its examples), never what was read before: when that
+  // is not the version this board shows, the card says so first and offers to show it. Not confirmed, and not saved (the
+  // server's words, under the button), each end the work and say which. A promise of { saved, branch, pr, version },
+  // { cancelled } or { error } (with `version` when the server refused the plan because the design moved on); null when
+  // it did not start. On the Redesign view the board holds the design but this piece's card is not drawn: the save is
+  // made the same way (the hold, the base), and what came of it is said on the toolbar's line or beside it
+  async function nxSysSaveRun(id, o = {}) {
+    const Y = NX.sys;
+    const R = Y.roll;
+    const P = Y.prompt;
+    const el = o.el || null;
+    if (!id || forwardedOut) return null;
+    /* (holds: the board holds that design; here: and this piece's card speaks for it, which it does not on the Redesign view) */
+    const holds = nxRollHere() && nxSysId() === id;
+    const here = holds && !nxRollView2();
+    if (P.save) {
+      nxRollSay(el, 'The design is being saved.');
+      return null;
+    }
+    if (P.left) {
+      nxRollSay(el, 'The earlier save has not answered yet: it may yet land.');
+      return null;
+    }
+    if (here && R.run) {
+      nxRollSay(el, 'The roll-out is still going. Save when it is done, or stop it.');
+      return null;
+    }
+    if (here && Y.busy) {
+      nxRollSay(el, 'A change is being made. Save when it is done.');
+      return null;
+    }
+    const name = (here ? RP.d.name : '') || 'The design';
+    const job = { id, now: 'Getting the design ready…', busy: holds };
+    P.save = job;
+    if (holds) Y.busy = true;
+    let r = null;
+    let board = 0;
+    try {
+      if (here) {
+        P.said = null;
+        nxRollShow();
+        const fresh = await nxRollGate(el, () => nxRollSaveSays());
+        if (!fresh || P.save !== job) {
+          /* (let go while the design was being read: nothing was asked for, so nothing is on its way) */
+          if (P.left === job) {
+            P.left = null;
+            P.said = { kind: 'declined', words: 'The save was let go before anything was asked for: nothing was written.' };
+          }
+          return null;
+        }
+      }
+      if (holds) board = Number(RP.d.version) || 0;
+      /* (with the extension the save card waits for the person's yes: no time of ours ends that) */
+      if (!BR) job.timer = setTimeout(() => {
+        if (P.save === job) nxRollUnwait(true);
+      }, R.patience);
+      try {
+        /* (the plan is asked for with the version this board shows: the server plans no other, and says which it holds) */
+        r = await dsPush(id, board || undefined);
+      } catch (e) {
+        r = { error: String(e?.message || e) };
+      }
+    } finally {
+      clearTimeout(job.timer);
+      if (P.save === job) P.save = null;
+      if (P.left === job) P.left = null;
+      if (job.busy) {
+        job.busy = false;
+        Y.busy = false;
+      }
+      if (!forwardedOut && here && !r) nxRollDraw();
+    }
+    if (forwardedOut) return null;
+    const mine = here && nxRollHere() && P.draft === id && nxSysId() === id;
+    const moved = !!r && !!r.error && Number.isInteger(r.version);
+    let out = null;
+    let said = null;
+    if (r?.cancelled) {
+      said = { kind: 'declined', words: 'The save was not confirmed: nothing was written.' };
+      out = { cancelled: true };
+    } else if (moved && r.version > board) {
+      /* (the server planned nothing: the design is at another version than the one this board shows) */
+      if (mine) R.stale = { to: r.version };
+      else said = { kind: 'failed', words: `Not saved. The design moved on: it is at version ${r.version}. Open its board to see it, then save.` };
+      out = { error: nxSysOne(r.error, 400), version: r.version };
+    } else if (!r || r.error || !r.branch) {
+      const why = nxSysOne(r?.error || 'no answer', 400);
+      said = { kind: 'failed', words: `Not saved. ${nxRollDot(why)}` };
+      out = { error: why };
+    } else {
+      /* (what was written: the push's own answer. Its version is the plan's; its examples are the plan's) */
+      const wrote = Number(r.version) || board;
+      const words = pushSaid(name, r).replace(/ The prompt for the whole site is below\.$/, '');
+      const pr = String(r.pr || '');
+      const link = /^https:\/\/github\.com\//.test(pr) ? pr.slice(0, 300) : '';
+      const left = link ? '' : nxSysOne((Array.isArray(r.left) ? r.left : [])[0] || 'No pull request was opened.', 300);
+      if (mine) {
+        P.pushed = { at: '', by: '', branch: nxSysOne(r.branch, 120), pr: link, version: wrote, examples: Array.isArray(r.paths) ? r.paths.map(String) : null, words, left, kept: r.kept ? nxSysOne(r.kept, 300) : '', tab: true };
+        if (wrote > (Number(RP.d.version) || 0)) R.stale = { to: wrote };
+      }
+      P.bar = `✓ Saved for the developers: ${name}`;
+      nxSaved('developers', name);
+      out = { saved: true, branch: r.branch, pr: r.pr || null, version: wrote };
+    }
+    if (mine) {
+      P.said = said;
+      nxRollDraw();
+      if (out.saved) nxSysPromptRead(id);
+    } else if (said) nxRollSay(el, said.words);
+    return out;
+  }
+  /* ---- the card's node, its presses ---- */
+  function nxRollPress(b, e) {
+    const R = NX.sys.roll;
+    const P = NX.sys.prompt;
+    const what = b.dataset.nxRoll;
+    const path = b.dataset.path || '';
+    if (what === 'cov') {
+      R.cov = !R.cov;
+      render();
+    } else if (what === 'row') {
+      const node = nxRollView().rows.find((r) => r.path === path)?.node;
+      if (node && bdNode(node)) {
+        bdSelect(node);
+        bdReveal([node]);
+        bdApply();
+      }
+    } else if (what === 'stop') {
+      nxRollHalt();
+    } else if (what === 'go') {
+      nxRollOut(nxSysId(), { press: e, el: b });
+    } else if (what === 'one') {
+      if (nxPressed(b, e) && path) nxRollOne(path, b, { force: b.dataset.force === '1' });
+    } else if (what === 'save') {
+      if (nxPressed(b, e)) nxSysSaveRun(nxSysId(), { el: b });
+    } else if (what === 'prompt') {
+      nxSysPrompt(nxSysId());
+    } else if (what === 'unwait') {
+      nxRollUnwait(false);
+    } else if (what === 'read') {
+      nxRollRead(nxSysId());
+      render();
+    } else if (what === 'catch') {
+      nxRollCatch(b);
+    }
+  }
+  // The design's card: a persistent node in the list, registered as the comments' cards are, written again only when what
+  // it shows changed (the cursor stays on the button it was on, the prompt's box keeps its selection)
+  function nxRollCard(c) {
+    const open = nxRollIsOpen();
+    const found = !nxRollHere();
+    const V = found ? null : nxRollView();
+    const html = found ? nxRollFoundHtml(open) : open ? nxRollOpenHtml(V) : nxRollFoldHtml(V);
+    const cur = cardNodes.get(c.id);
+    let el = cur?.el?.isConnected && cur.el.classList.contains('nx-design') ? cur.el : null;
+    const key = `${open ? 'o' : 'f'}${html}`;
+    if (el && cur.key === key) return el;
+    if (!el) {
+      el = document.createElement('div');
+      el._tid = c.id;
+      el.dataset.kind = 'design';
+      el.addEventListener('click', (e) => {
+        if ((!nxRollHere() && !nxRollFound()) || el._tid !== nxRollId()) return;
+        const b = e.target.closest('[data-nx-roll]');
+        if (b && el.contains(b)) {
+          e.stopPropagation();
+          if (!b.disabled && nxRollHere()) nxRollPress(b, e);
+          return;
+        }
+        if (el.classList.contains('folded') && !e.target.closest('button, a')) nxRollShow();
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.target !== el || !el.classList.contains('folded') || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if ((nxRollHere() || nxRollFound()) && el._tid === nxRollId()) nxRollShow();
+      });
+      NX.panel.list.appendChild(el);
+    }
+    const had = root.activeElement && el.contains(root.activeElement) ? root.activeElement : null;
+    const hold = had?.dataset.nxRoll ? `[data-nx-roll="${had.dataset.nxRoll}"]${had.dataset.path ? `[data-path="${CSS.escape(had.dataset.path)}"]` : ''}` : '';
+    el.className = `nx-card nx-design ${open ? 'open' : 'folded'}`;
+    el.setAttribute('aria-label', found ? 'The design: as found, nothing to roll out or save yet' : `${RP.d.name}: ${nxRollFirst(V) || 'the design'}`);
+    if (open) {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+    } else {
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+    }
+    el.innerHTML = html;
+    if (hold) el.querySelector(hold)?.focus({ preventScroll: true });
+    cardNodes.set(c.id, { key, el });
+    return el;
+  }
+  // The state after the address on a design's board (after the changes the card piece counts, before what there is to
+  // look at): how many page types are redrawn for this version. A design whose save holds what a save would send now reads
+  // "Saved · for the developers to review"; one saved at a later version than the board shows, and one changed since
+  // (the design or its approved examples), say so
+  function nxRollState(rest) {
+    const v = Number(RP.d.version) || 0;
+    const as = nxRollSavedAs();
+    const look = rest.filter((w) => / to look at$/.test(w));
+    if (as === 'same') return { lead: 'Saved', rest: ['for the developers to review', ...look] };
+    const drawn = RP.types.filter((t) => RP.pages.some((m) => m.path === t.example && Number(m.version) === v)).length;
+    const add = [];
+    if (drawn) add.push(`${drawn} page type${drawn === 1 ? '' : 's'} redrawn`);
+    if (as === 'newer') add.push('saved at a newer version');
+    else if (as) add.push('changed since it was saved');
+    const out = [...rest];
+    const at = out.findIndex((w) => / to look at$/.test(w));
+    out.splice(at < 0 ? out.length : at, 0, ...add);
+    return { lead: 'Draft of the system', rest: out };
+  }
+  if (NEXT) {
+    // A draft is taken on a board (the site's load, the first change as found, a request, a version brought back: the event
+    // sysTake). The first time for that draft on that board, a run of the board before is over and the card's reads
+    // start; every other time nothing is done here
+    nxOn('sysTake', (r) => {
+      const R = NX.sys.roll;
+      const id = r?.draft?.id;
+      if (!id || forwardedOut || !CV.on || nxSysId() !== id) return;
+      if (R.draft === id && R.stage === CV.stage) return;
+      nxRollFor(id);
+      R.stage = CV.stage;
+      nxRollRead(id);
+    });
+    // The frame's tool a press started on: when the person's pointer or key goes down on a tool of the frame's toolbar,
+    // which tool it is and which frame is selected are kept with that start. These listeners run after the ones that keep
+    // the start (the stubs' section)
+    for (const kind of ['pointerdown', 'keydown']) {
+      window.addEventListener(kind, () => {
+        const R = NX.sys.roll;
+        const st = NX.press.start;
+        if (!st || R.tool?.start === st) return;
+        const b = st.path.find((x) => x?.matches?.('.sl-bd-tools button[data-t]')) || null;
+        R.tool = b ? { start: st, b, k: b.dataset.t, sel: BD.sel, used: false } : null;
+      }, true);
+    }
+    // The tools of a frame on a design's board. A page redrawn, a page approved or taken back, a redrawn page deleted and
+    // the design saved count only when the person pressed that tool (nxPressed), and then for what the tool was and the
+    // frame that was selected when the press started: a tool renamed or a selection changed inside the press does
+    // nothing, and one press is one call. Any other call is taken and nothing is done. A redrawn page deleted is no longer
+    // one the server has. Every other call passes on
+    nxOn('bdAct', (k, b, n) => {
+      if (!nxSysId() || !n?.sys) return undefined;
+      const guarded = k === 'migrate' || k === 'approve' || k === 'push' || (k === 'del' && !!n.mig);
+      if (guarded) {
+        const T = NX.sys.roll.tool;
+        if (!T || T.used || T.start !== NX.press.start || T.b !== b || T.k !== k || T.sel !== n.id || !nxPressed(b)) return null;
+        T.used = true;
+      }
+      if (k === 'del' && n.mig) NX.sys.roll.got.delete(n.mig.path);
+      return undefined;
+    });
+    // The list: the design's card is its first (on the site as found too, where it says there is nothing to roll out).
+    // With the panel open, a page type's frame or a redrawn page's opens it when it is selected, its row lit; the root's
+    // frame opens the site's own card; any other card opened after stays open
+    nxOn('list', (list) => {
+      const B = NX.bd;
+      const R = NX.sys.roll;
+      const here = nxRollHere() && !nxRollView2();
+      const found = !here && nxRollFound() && !nxRollView2();
+      const id = here || found ? nxRollId() : '';
+      /* (the card open as found stays open when the first change starts the draft) */
+      if (here && B.open === 'design:site') B.open = id;
+      if (B.open && B.open.startsWith('design:') && B.open !== id) B.open = null;
+      if (!here && !found) return;
+      const sel = BD.sel ? bdNode(BD.sel) : null;
+      const about = here && !!sel && !!sel.sys && (sel.kind === 'ptype' || sel.kind === 'mpage');
+      const key = `${NX.panel.open ? 'o' : 'c'}|${BD.sel || ''}`;
+      if (key !== R.sel) {
+        R.sel = key;
+        if (NX.panel.open && about && !NX.ownOpen && !(S.open && S.exp.has(S.open)) && !NX.sys.live) B.open = id;
+      }
+      list.unshift({ id, design: true, createdAt: NX_ROLL_FIRST });
+    });
+    nxOn('card', (t) => (t.design ? nxRollCard(t) : undefined));
+    // the designs piece's seam: the way forward of a design on the Redesign view
+    nxOn('design:way', (x) => ({ words: 'See it on the page types', run: (e, b) => nxRollFromView(x.id, e, b) }));
+    // every draw: what the card drew of the board
+    nxOn('drawn', () => {
+      NX.sys.roll.key = nxRollKey();
+    });
+    // the state after the address (this part runs after the card piece's)
+    nxOn('where', (m) => {
+      if (!nxRollHere()) return;
+      const s = nxRollState(m.rest || []);
+      m.lead = s.lead;
+      m.rest = s.rest;
+    });
+    // The grey word after a redrawn page's name: what it is. The rows above the frames are drawn at every draw of the
+    // board, so this is also where the card learns that the board changed (a page measured, the coverage come)
+    nxOn('frame:what', (n) => {
+      if (!CV.system) return undefined;
+      nxRollSync();
+      if (n?.kind !== 'mpage' || !n.mig) return undefined;
+      if (Number(n.mig.version) !== Number(RP.d?.version)) return `for version ${Number(n.mig.version) || 0}`;
+      if (n.mig.status === 'approved') return 'approved';
+      return (n.mig.checks || []).length + (n.mig.drawn || []).length ? 'to look at' : 'a draft';
+    });
+    // for tests: the roll-out's rows, the prompt once read, and the design's card as it stands; the most page types a
+    // press starts (0: all); how long a page asked for is waited for
+    {
+      const base = window.__slNext.system;
+      window.__slNext.system = () => {
+        const s = base();
+        if (!nxRollHere()) {
+          const fel = nxRollFound() ? cardNodes.get(nxRollId())?.el || null : null;
+          return { ...s, roll: [], prompt: null, design: nxRollFound() ? { id: nxRollId(), found: true, open: nxRollIsOpen(), buttons: [...(fel?.querySelectorAll('button') || [])].map((b) => nxText(b)), text: fel ? nxText(fel) : '' } : null };
+        }
+        const R = NX.sys.roll;
+        const P = NX.sys.prompt;
+        const V = nxRollView();
+        const el = cardNodes.get(nxRollId())?.el || null;
+        const all = (q) => [...(el?.querySelectorAll(q) || [])];
+        const pu = P.pushed;
+        s.roll = V.rows.map((r) => ({ type: r.kind === 'type' ? r.name : null, kind: r.kind, path: r.path, state: r.state, words: r.words, why: r.why }));
+        s.prompt = P.got?.prompt || null;
+        s.design = {
+          id: nxRollId(),
+          name: RP.d.name,
+          open: nxRollIsOpen(),
+          first: nxRollFirst(V),
+          faults: nxRollFaults(V),
+          plan: { pages: V.todo.length, calls: V.todo.map((r) => r.path), types: V.todo.map((r) => r.name), total: V.total, says: nxRollPlanSays(V) },
+          run: V.run ? { of: V.run.of, started: V.run.started, done: V.run.done, going: V.run.going, stop: V.run.stop, now: nxRollNow(V) } : null,
+          review: nxRollReview(V),
+          told: R.told,
+          stale: nxRollStale(),
+          reads: { pages: R.pagesRead, unread: nxRollUnread() },
+          takes: nxRollSaveSays(),
+          saving: P.save ? P.save.now : '',
+          left: !!P.left,
+          said: P.said ? { kind: P.said.kind, words: P.said.words } : null,
+          saved: pu ? { branch: pu.branch, pr: pu.pr, version: pu.version, same: nxRollSavedAs() === 'same', as: nxRollSavedAs(), examples: pu.examples, words: pu.words } : null,
+          bar: P.bar,
+          buttons: all('.nx-btn:not([hidden])').map((b) => ({ words: nxText(b), filled: b.classList.contains('fill') })),
+          live: all('.nx-live').map(nxText),
+          text: el ? nxText(el) : '',
+        };
+        return s;
+      };
+      /* (the two below are there only where the browser says a test drives it: navigator.webdriver) */
+      if (navigator.webdriver) window.__slNext.rollHold = (n) => {
+        NX.sys.roll.hold = Math.max(0, Number(n) || 0);
+        render();
+        return NX.sys.roll.hold;
+      };
+      // (for tests: how long a page asked for is waited for, in milliseconds)
+      if (navigator.webdriver) window.__slNext.rollPatience = (ms) => {
+        NX.sys.roll.patience = Math.max(1, Number(ms) || 240000);
+        render();
+        return NX.sys.roll.patience;
+      };
+    }
+  }
 
   /* ---------- next: designs ---------- */
   // Step 10, its fourth piece (docs/NEXT.md, "designs"). A design is a draft of the design system with a name. The designs of
@@ -26697,7 +31077,7 @@ ${FD_CSS}
   // not; css what each design draws with, by its id ({ v, css, reading, err }); home the page the frames draw; want and
   // choosing the design being chosen (the last press wins, one read at a time); sure a Delete asked once; edit the name being
   // typed; busy the act under way; press the click the browser is handing around; note one line a card was told
-  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, note: {}, selWas: null, ph: '', pushed: false };
+  NX.rd = { on: false, gen: -1, read: 'wait', err: '', seq: 0, css: new Map(), home: '', want: null, choosing: null, sure: null, edit: null, busy: null, press: null, down: null, note: {}, selWas: null, ph: '', pushed: false };
   const NX_RD = 'redesign';
   const nxRdOn = () => NEXT && CV.on && !!CV.system && BD.rootCls === NX_RD && nxSt().eds !== false;
   const nxRdNode = (id) => `design:${id}`;
@@ -27043,22 +31423,34 @@ ${FD_CSS}
   function nxRdPressed(control) {
     return nxRdPress(NX.rd.press, control);
   }
+  // Point is on (or a mode that works as it does on a board): the board selects a frame by the row above it only
+  function nxRdPoint() {
+    return !!(S.select || S.comments || S.save || S.edit);
+  }
+  // The pointer coming down on the view, before the board has it: where it is the person's own press on a design's frame
+  // (its picture or its row; not a control inside the picture, which the board passes over too), the frame is kept for the
+  // listener that chooses, with the event itself. Nothing is kept of a press once it has been handed around
+  function nxRdDown(e) {
+    const R = NX.rd;
+    R.down = null;
+    if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
+    const el = e.target?.closest?.('.sl-bd-node');
+    const nid = el?.dataset.id || '';
+    if (!nxRdIdOf(nid) || BD.els.get(nid) !== el) return;
+    if (e.target.closest('button, a, input, textarea, [tabindex]:not(.sl-bd-st)') && !e.target.closest('.sl-bd-lbl')) return;
+    /* (the row above a frame can stand out of the frame's own box, where the board is drawn small: the row is then the control) */
+    const row = e.target.closest('.sl-bd-lbl');
+    if (!nxRdPress(e, el) && !(row && el.contains(row) && nxRdPress(e, row))) return;
+    R.down = { e, el, nid };
+  }
   // A press is the person's own on a control when the event is the browser's, is being dispatched, was aimed at the control
   // itself (the control or what is in it, never a label for it: a control that has a label takes no press) and, for a
   // pointer, landed inside the control's box; a key's press is the focused control's. A control of Stardust's own tree takes
   // no event aimed outside it
   function nxRdPress(e, b) {
-    if (!e || e.isTrusted !== true || e.eventPhase === 0 || !b || !b.isConnected) return false;
-    if (b.labels && b.labels.length) return false;
-    const path = e.composedPath();
-    const t = path[0];
-    if (!t || !path.includes(b) || !(t === b || b.contains(t))) return false;
-    const own = b.getRootNode();
-    if (own === root && t.getRootNode() !== root) return false;
-    const r = b.getBoundingClientRect();
-    const at = typeof e.clientX === 'number' && (e.detail > 0 || e.clientX !== 0 || e.clientY !== 0 || /^pointer|^mouse/.test(e.type));
-    if (at) return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    return own.activeElement === b;
+    /* (the one test of a press of the new interface, nxPressed: a click started on the control and ended on it; the pointer
+       down that chooses a frame and a key are held to the rest of its rule) */
+    return nxPressed(b, e, { event: true });
   }
   // Before an act writes a design: the designs are read, and the act goes on only when the design is still what the screen
   // shows (its name, its version). Else the list is drawn as it is now and `say` is told why nothing was done
@@ -27556,17 +31948,28 @@ ${FD_CSS}
     window.addEventListener('click', (e) => {
       NX.rd.press = e;
     }, true);
-    // a press on a design's frame chooses it: the person's own press, on the frame the board has just selected
+    // A press on a design's frame chooses it: the person's own press, on its picture or on the row above it, whether Point
+    // is on or off. The press is read as it comes down, before the board has it (nxRdDown): the board draws the row of a
+    // frame it selects again, and the press would then be aimed at a part that is gone. When the board has had it, the
+    // frame is chosen. With Point on the board selects a frame by its row only (a press in a frame is the page's there), so
+    // the frame is selected here
+    document.addEventListener('pointerdown', nxRdDown, true);
     document.addEventListener('pointerdown', (e) => {
       const R = NX.rd;
+      const down = R.down;
+      R.down = null;
       /* (a Delete asked once is asked again once another frame, or none, is selected) */
       if (R.sure && !R.sure.menu && BD.sel !== nxRdNode(R.sure.id)) R.sure = null;
       /* (the ask's grey words follow the selection) */
       if (R.on || R.ph) nxRdPh();
-      if (e.isTrusted !== true || e.button !== 0 || !nxRdOn()) return;
-      const id = nxRdIdOf(BD.sel);
-      const el = id ? BD.els.get(BD.sel) : null;
-      if (!el || !nxRdPress(e, el)) return;
+      if (!down || down.e !== e || !nxRdOn() || BD.els.get(down.nid) !== down.el) return;
+      if (BD.sel !== down.nid) {
+        /* (with Point off the board selects the frame of every press it takes: one it passed over stays passed over) */
+        if (!nxRdPoint()) return;
+        bdSelect(down.nid);
+        nxRdPh();
+      }
+      const id = nxRdIdOf(down.nid);
       nxChoose(id);
       if (NX.panel.open) nxDesignShow(id);
     });
@@ -28648,20 +33051,30 @@ ${FD_CSS}
   //   'drafts'   o.variants: each one's title and its one-line description
   //   'page'     o.path, o.title: a new page
   //   'block'    o.looks, o.revisions, o.direction, o.spun: a block's looks and changes by name
+  //   'code'     o.looks, o.blocks: a set's new looks and blocks · 'design' o.name, o.version, o.examples: a design system
   function nxSaveSays(kind, opts) {
     const o = opts || {};
     const out = [];
     if (kind === 'version') {
       const ids = new Set(o.view ? (o.view.patches || []).map((x) => x.id) : working());
+      const parts = new Map();
       for (const t of S.threads) {
         const e = [...t.entries].reverse().find((x) => x.proposal && ids.has(x.proposal.id));
         if (!e) continue;
         const lines = nxLines(t, e).map((l) => String(l).replace(/\u00a0/g, ' '));
         const what = lines.join(', ') || e.did || topLine(e.proposal.note || e.text);
-        /* (two comments at one part are one line: the part is named once) */
-        const same = out.find((l) => l.name === nxName(t));
-        if (!same) out.push({ name: nxName(t), what });
-        else if (!same.what.includes(what)) same.what = `${same.what}, ${what}`;
+        /* (one line for each part the save writes. Two comments at one part are one line, the part named once and a change
+           said once; two parts of one name are two lines, each with its own change, the same or not) */
+        const key = nxPart(t, 0).el || `at:${t.selector || t.id}`;
+        const same = parts.get(key);
+        if (!same) {
+          const line = { name: nxName(t), what, whats: [what] };
+          parts.set(key, line);
+          out.push(line);
+        } else if (!same.whats.includes(what)) {
+          same.whats.push(what);
+          same.what = same.whats.join(', ');
+        }
       }
     } else if (kind === 'drafts') {
       for (const v of o.variants || []) out.push({ name: v?.title || v?.name || v?.slug, what: v?.description || v?.why || v?.note || '' });
@@ -28672,6 +33085,12 @@ ${FD_CSS}
       if (o.spun) out.push({ name: o.spun.title || o.spun.name, what: 'a new block' });
       for (const l of o.looks || []) out.push({ name: l?.title || l?.class || l?.name, what: 'a new look' });
       for (const r of o.revisions || []) out.push({ name: r?.title || r?.name || o.block || 'The block', what: r?.note || 'a change to the block' });
+    } else if (kind === 'code') {
+      for (const l of o.looks || []) out.push({ name: l?.class || l?.name, what: l?.block ? `a new look of ${l.block}` : 'a new look' });
+      for (const b of o.blocks || []) out.push({ name: b?.title || b?.name, what: 'a new block' });
+    } else if (kind === 'design') {
+      out.push({ name: o.name || 'The design system', what: Number.isInteger(o.version) ? `version ${o.version}` : 'a design system' });
+      for (const x of o.examples || []) out.push({ name: x?.title || x?.name || x?.path, what: 'an approved example' });
     }
     return nxSaysClip(out);
   }
@@ -29005,10 +33424,311 @@ ${FD_CSS}
       return out;
     };
     window.__slNext.toasts = () => [...NX.toasts];
-    window.__slNext.saving = { note: nxNoteAt, setup: nxSetup, setupOff: nxSetupOff, signin: nxSetupSignin, github: nxSetupGithub, access: nxSetupAccess, says: nxSaveSays, saved: nxSaved, details: nxDetails, versSaved: nxVersSaved, refSaid: nxRefSaid };
+    /* (each is handed plain copies of what the hook was handed: nxHanded) */
+    window.__slNext.saving = { note: nxHanded(nxNoteAt), setup: nxHanded(nxSetup), setupOff: nxHanded(nxSetupOff), signin: nxHanded(nxSetupSignin), github: nxHanded(nxSetupGithub), access: nxHanded(nxSetupAccess), says: nxHanded(nxSaveSays), saved: nxHanded(nxSaved), details: nxHanded(nxDetails), versSaved: nxHanded(nxVersSaved), refSaid: nxHanded(nxRefSaid) };
   }
 
   /* ---------- next: a board's saves ---------- */
+  // Step 11, second part (docs/NEXT.md, "a board's saves"). A save from a board says where it goes in one of three verbs: "Save
+  // to the site" (a variant, a new page: the site's preview), "Keep as the page" (a changed page), "Save for the developers" (a
+  // look, a block's changes, a direction, a block spun off, a set's new looks and blocks, a design). A path, a branch or a pull
+  // request stands only behind "Details" (nxDetails). What a save writes, where and as whom is today's: the words change, each
+  // plan gains `says` (nxSaveSays), and a save is the person's own press on its control (nxPressed).
+  // The state: bs.frame the frame whose save was pressed last, bs.win the frame whose save opened the window before a block is
+  // saved, bs.press the card's button a press started on with what it named then, bs.told what a save said of a frame of a
+  // block's board (by the frame's id: { kind: 'done' | 'failed', html }), bs.refused how many presses on a save were not the
+  // person's own, bs.notes the places of this piece's notes (they go at Escape)
+  NX.bs = { frame: null, win: null, press: null, told: {}, refused: 0, notes: new Set() };
+  const NX_BS_VERB = { site: 'Save to the site', developers: 'Save for the developers', page: 'Keep as the page' };
+  // where a frame's save goes: 'page' (a changed page, kept as the page), 'site' (a variant, a new page), 'developers' (code)
+  function nxBsDest(n) {
+    if (!n) return '';
+    if (n.kind === 'variant') return n.set?.output === 'changed-page' ? 'page' : 'site';
+    if (n.kind === 'newpage') return 'site';
+    return 'developers';
+  }
+  // the verb of a frame's save: its card's one filled button (nxActOf)
+  function nxBsVerb(n) {
+    return NX_BS_VERB[nxBsDest(n)] || '';
+  }
+  // the tooltip of a frame's save tool (the seams in bdTools): k is 'da' or 'code'
+  function nxBsTip(k, n) {
+    if (k === 'da') return NX_BS_VERB[n?.set?.output === 'changed-page' ? 'page' : 'site'];
+    if (n?.kind === 'direction') return `${NX_BS_VERB.developers}: choosing it replaces the block's code`;
+    if (n?.kind === 'spun') return `${NX_BS_VERB.developers}, as a new block`;
+    return NX_BS_VERB.developers;
+  }
+  // a frame's state in words: the two that name where a save went (nxLabelDraw reads them here; BD_STATE keeps today's)
+  function nxBsState(state, words) {
+    return { saved: 'Saved to the site', version: 'Kept as the page' }[state] || words;
+  }
+  // the line that closes a run that made drafts (the seam in pvRun)
+  function nxBsDrafts(changed) {
+    if (changed) return `A changed page, a draft: drawn on the page, nothing written. <b>${NX_BS_VERB.page}</b> when you are happy with it.`;
+    return `Drafts: drawn on the page, nothing saved. <b>${NX_BS_VERB.site}</b> each when you are happy with it.`;
+  }
+  // what is in a save, for its plan and for the call a deployment's server holds for its card: { says } (nxSaveSays), or
+  // nothing when there is no line. also: the looks and blocks the same save gives to the developers ({ looks, blocks }, the
+  // plan's own lists): one line more, of counts only, so that no word of a page is in it
+  function nxBsSays(kind, o, also) {
+    const says = nxSaveSays(kind, o);
+    const looks = (also?.looks || []).length;
+    const blocks = (also?.blocks || []).length;
+    const more = [looks ? `${looks} new look${looks === 1 ? '' : 's'}` : '', blocks ? `${blocks} new block${blocks === 1 ? '' : 's'}` : ''].filter(Boolean);
+    if (says.length && more.length) says.splice(5, says.length, { name: 'For the developers', what: more.join(' and ') });
+    return says.length ? { says } : {};
+  }
+  // The frame a save is of, carried with the save: a node of the board, a variant (its frame), a set (the selected frame when
+  // it is the set's, else its first), the name of a block made here (a direction, a block spun off), or { win }: the frame
+  // whose save opened the window, as the window's save carries it. Null when that frame is not on the board
+  function nxBsAt(at) {
+    if (!at || !CV.on) return null;
+    let id = null;
+    if (typeof at === 'object' && 'win' in at) id = at.win || null;
+    else if (typeof at === 'string') id = BD.model.find((x) => x.made === at && x.kind !== 'dvar')?.id || null;
+    else if (at.id && at.kind) id = at.id;
+    else if (at.path) id = `variant:${at.path}`;
+    else if (Array.isArray(at.variants)) {
+      const own = at.variants.map((v) => `variant:${v.path}`);
+      id = own.includes(BD.sel) ? BD.sel : own.find((x) => bdNode(x)) || null;
+    }
+    return id && bdNode(id) ? id : null;
+  }
+  // whether the card of a frame is the open one in the open conversation: what a save says there is in sight
+  function nxBsShown(id) {
+    if (!id || !CV.on || !NX.panel.open) return false;
+    const c = nxFrameCard(id);
+    if (!c || c.site) return false;
+    return c.run ? nxRunIsOpen(c) : !!nxBsCardEl(id);
+  }
+  // whether the person pressed the control b of a save (the one press test, nxPressed); a press that is not theirs is counted.
+  // carry: what the save that starts takes with it (the window's: the frame whose save opened the window, as `at`)
+  function nxBsPress(b, e, carry) {
+    const own = nxPressed(b, e);
+    if (!own) NX.bs.refused += 1;
+    else if (carry) carry.at = NX.bs.win;
+    return own;
+  }
+  // a note at a frame: the one given (o.at), else the one whose save was pressed, else the selected one (o.select: the
+  // selected one, its words selected to copy). While that frame is the selected one the note stands over its toolbar, clear of
+  // the tools, and goes when the toolbar is used again, when another frame is selected or the frame is let go (nxFrameSel asks
+  // nxNoteSync), and at Escape; else beside the frame, until the frame is pressed or Escape; with no frame, over Stardust's toolbar
+  function nxBsNote(words, o) {
+    const opt = o || {};
+    const sel = CV.on && BD.sel && bdNode(BD.sel) ? BD.sel : null;
+    const saved = CV.on && NX.bs.frame && bdNode(NX.bs.frame) ? NX.bs.frame : null;
+    const id = 'at' in opt ? opt.at : opt.select ? sel : saved || sel;
+    const tools = id && BD.sel === id && BD.tools && !BD.tools.hidden ? BD.tools : null;
+    const rest = { select: opt.select };
+    NX.bs.notes.add(tools || id);
+    if (!tools) return nxNoteAt(id, words, rest);
+    return nxNoteAt(tools, words, { ...rest, until: () => BD.tools.hidden || BD.sel !== id });
+  }
+  // Escape: this piece's notes go
+  function nxBsNotesOff() {
+    for (const place of NX.bs.notes) nxNoteAt(place, '');
+    NX.bs.notes.clear();
+  }
+  // a save that needs the extension signed in: the standing line with the way to sign in; where there is none, a note
+  function nxBsSignin() {
+    const words = 'Saving for the developers needs the Stardust extension, signed in.';
+    return nxSetupSignin(words) || nxBsNote(words);
+  }
+  // the names of what a save for the developers holds: the looks by their class, the blocks by their name, three at most
+  function nxBsNames(o) {
+    const all = [...(o.looks || []).map((l) => l?.class || l?.name), ...(o.blocks || []).map((b) => b?.title || b?.name)].filter(Boolean).map(String);
+    if (!all.length) return 'their new looks and blocks';
+    return all.length > 3 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.join(', ');
+  }
+  // the card of a frame of a block's board, where a save of that frame is said: its comment's card, open, the frame selected
+  function nxBsCardEl(id) {
+    if (!id || !CV.on || CV.page || CV.system || !NX.panel.open || BD.sel !== id) return null;
+    const c = nxFrameCard(id);
+    if (!c || c.run || c.site || !nxIsOpen(c)) return null;
+    return cardNodes.get(c.id)?.el || null;
+  }
+  // what a save said of a frame of a block's board is kept by that frame (id: the frame saved, carried with the save), and
+  // drawn in its card (nxBsSync). True when that card is in sight
+  function nxBsTold(kind, html, id) {
+    if (!id || !CV.on || !bdNode(id)) return false;
+    NX.bs.told[id] = { kind, html: String(html) };
+    render();
+    return !!nxBsCardEl(id);
+  }
+  // A save that failed, in words (markup: the reason is text). dest: 'site', 'page', 'developers'; 'again' (a set's code not
+  // given again after a fix); 'held' (the save card said no to giving it again). at: the frame the save is of (nxBsAt). On a
+  // page's board the words go to the frame's card (their caller says them there); when that card is not the open one in the
+  // open conversation they are also a note at the frame, so that a save that fails is said in sight. { win }: the save of the
+  // window before a block is saved, whose list says them; the frame's card keeps them too
+  function nxBsNot(dest, why, at) {
+    if (dest === 'held') return `Fixed here. What the developers were given is as it was: “${NX_BS_VERB.developers}” gives it to them again.`;
+    const said = String(why ?? '').trim();
+    const reason = esc(said);
+    if (dest === 'again') return `Not given to the developers again: ${reason}`;
+    const lead = { site: 'Not saved to the site.', page: 'Not kept as the page.', developers: 'Not saved for the developers.' }[dest] || 'Not saved.';
+    const id = nxBsAt(at);
+    if (at && typeof at === 'object' && 'win' in at) nxBsTold('failed', `<b>${lead}</b> ${reason} Nothing was written.`, id);
+    else if (at && !nxBsShown(id)) nxBsNote(`${lead} ${said}`, { at: id });
+    return `${lead} ${reason}`;
+  }
+  // a direction's or a spun-off block's save failed (they have no window and no run's card; made: the block's name): in the
+  // frame's card, and where that card is not in sight a note at the frame
+  function nxBsFail(why, made) {
+    const reason = String(why ?? '').trim();
+    const id = nxBsAt(made);
+    const shown = nxBsTold('failed', `<b>Not saved for the developers.</b> ${esc(reason)} Nothing was written.`, id);
+    if (!shown) nxBsNote(`Not saved for the developers. ${reason} Nothing was written.`, { at: id });
+    return false;
+  }
+  // a link, as a line of "Details"
+  const nxBsLink = (lead, href) => ({ html: `${esc(lead)}<a href="${esc(href)}" target="_blank" rel="noopener">${esc(href)}</a>` });
+  // A save that ended well: its sentence for the card that says it (markup), with where it went exactly behind "Details"; the
+  // toolbar's line says it once (nxSaved). kind:
+  //   'drafts'    o.drafts, o.saved (path → address), o.of: variants saved to the site
+  //   'version'   o.name, o.version ({ url, branch }): a changed page kept as the page
+  //   'newpage'   o.path, o.url, o.branch: a new page saved to the site
+  //   'code'      o.saving, o.looks, o.blocks, o.branch, o.pr: a set's new looks and blocks
+  //   'block'     o.block, o.looks, o.revisions, o.branch, o.pr: a block's looks and changes (its window's list)
+  //   'direction' o.name, o.made, o.of, o.branch, o.pr · 'spun' o.name, o.made, o.branch, o.pr: said in the frame's card
+  // A save of variants of which none reached the site's preview is no result: it is a failure line (nxBsNot)
+  function nxBsDone(kind, o) {
+    const where = [];
+    if (o.branch) where.push(`On the branch ${o.branch}.`);
+    if (o.pr) where.push(nxBsLink('Its pull request: ', o.pr));
+    let html = '';
+    if (kind === 'drafts') {
+      const urls = Object.values(o.saved || {}).filter(Boolean);
+      const k = Object.keys(o.saved || {}).length;
+      const one = (o.drafts || []).length === 1 ? o.drafts[0] : null;
+      if (!k) return nxBsNot('site', o.of === 1 ? "It did not reach the site's preview." : `None of the ${o.of} reached the site's preview.`, (o.drafts || [])[0]);
+      html = `Saved to the site, in its preview: ${k} of ${o.of}.${nxDetails(urls.map((u) => nxBsLink('It opens at ', u)))}`;
+      nxSaved('site', one ? String(one.title || one.slug || '') : `${k} variants`);
+    } else if (kind === 'version') {
+      const v = o.version || {};
+      const open = v.url ? `: <a href="${esc(v.url)}" target="_blank" rel="noopener">open it</a>` : '';
+      html = `Kept as the page. The page people see is untouched${open}.${o.code ? ' Its new looks and blocks are saved for the developers.' : ''}${nxDetails([v.branch ? `On the branch ${v.branch}.` : '', v.url ? nxBsLink('It opens at ', v.url) : ''])}`;
+      nxSaved('page', String(o.name || ''));
+    } else if (kind === 'newpage') {
+      html = `<b>Saved to the site</b>, in its preview: <a href="${esc(o.url)}" target="_blank" rel="noopener">open ${esc(o.path)}</a>.${o.branch ? ' Its new blocks are saved for the developers.' : ''}${nxDetails(where)}`;
+      nxSaved('site', String(o.path || ''));
+    } else if (kind === 'code') {
+      const names = nxBsNames(o);
+      html = `${o.saving ? 'Saved for the developers' : 'Given to the developers again'}: ${esc(names)}.${nxDetails(where)}`;
+      if (o.saving) nxSaved('developers', names);
+    } else {
+      const name = cvWords(kind === 'block' ? o.block : o.name);
+      const holds = [];
+      if (kind === 'block' && (o.looks || []).length) holds.push(`${o.looks.length} new look${o.looks.length === 1 ? '' : 's'} (${o.looks.map((l) => l.class).join(', ')})`);
+      if (kind === 'block' && (o.revisions || []).length) holds.push(`${o.revisions.length} change${o.revisions.length === 1 ? '' : 's'} to the block`);
+      const more = kind === 'direction' ? " Choosing it replaces the block's code on every page that uses it." : kind === 'spun' ? ' No page uses it until an author places it.' : '';
+      html = `Saved for the developers: ${esc(name)}.${more}${nxDetails([holds.length ? `${holds.join(' and ')}.` : '', ...where])}`;
+      nxBsTold('done', html, nxBsAt(kind === 'block' ? { win: o.at } : o.made));
+      nxSaved('developers', name);
+      nxProgAfterSave();
+    }
+    return html;
+  }
+  // the look of a block made here has no code of its own to save: the version's save writes it. The versions card opens with
+  // one grey line at its head
+  function nxBsVersions() {
+    return nxNoteAt('versions:head', "Saving the version to the site writes this block's code.", { grey: true });
+  }
+  // a new page saved from its thread's card (the card's button, where that card is drawn): the person's own press, the verb,
+  // and what came of it in the card
+  async function nxBsNpSave(t, b, e) {
+    if (!nxBsPress(b, e)) return;
+    b.disabled = true;
+    b.textContent = 'Saving…';
+    const w = await npSave(b.dataset.npsave);
+    if (forwardedOut) return;
+    if (w && !w.cancelled && !w.error) {
+      const np = [...t.entries].reverse().find((y) => y.newPage && !y.newPage.replacedBy)?.newPage;
+      nxTell(t, { did: 'Saved to the site, in its preview', note: w.branch ? 'Its new blocks are saved for the developers.' : '' });
+      nxSaved('site', String(np?.path || ''));
+      return;
+    }
+    b.disabled = false;
+    b.textContent = NX_BS_VERB.site;
+    if (w?.error) nxFail(t, { what: 'Not saved to the site.', why: w.error, now: 'Nothing was written.' });
+  }
+  // a frame's menu beside the open conversation: where today's place would put it under the panel, it opens whole to the
+  // left of it (a part on bdMenu asks this once the menu is drawn)
+  function nxBsMenuPlace() {
+    const m = BD.menu;
+    const pn = NX.panel.open ? root.querySelector('.nx-panel.open')?.getBoundingClientRect() : null;
+    if (!m || !m.isConnected || !pn || !pn.width) return;
+    const r = m.getBoundingClientRect();
+    if (r.right <= pn.left - 8 || r.left >= pn.right || r.bottom <= pn.top || r.top >= pn.bottom) return;
+    m.style.left = `${Math.max(8, pn.left - 8 - r.width)}px`;
+  }
+  // after every draw: what a save said of the selected frame of a block's board stands in its card, over the way forward
+  function nxBsSync() {
+    const L = NX.panel.list;
+    if (!L) return;
+    const id = CV.on ? BD.sel || '' : '';
+    const el = nxBsCardEl(id);
+    const x = el ? NX.bs.told[id] : null;
+    const html = x ? `<div class="nx-run-told ${x.kind}">${x.kind === 'failed' ? bdSvg('alert') : ''}<span>${x.html}</span></div>` : '';
+    for (const old of L.querySelectorAll('.nx-bs-told')) {
+      if (old.parentNode !== el || old._html !== html) old.remove();
+    }
+    if (!el || !html || el.querySelector(':scope > .nx-bs-told')) return;
+    const box = document.createElement('div');
+    box.className = 'nx-bs-told';
+    box._html = html;
+    box.innerHTML = html;
+    el.insertBefore(box, el.querySelector(':scope > .nx-way-box') || el.querySelector(':scope > .nx-reqs') || el.querySelector(':scope > .reply'));
+  }
+  if (NEXT) {
+    // A frame's save on a page's or a block's board (the tools `da` and `code`; a design's board is the roll-out's) counts
+    // only as the person's own press: on the tool of the frame's toolbar, for the tool it was and the frame that was selected
+    // when the press started (the start kept in NX.sys.roll.tool, as for a design's tools), or on the button of the frame's
+    // card that names that tool and that frame. Any other call is taken and nothing is saved. One press is one save
+    nxOn('bdAct', (k, b, n) => {
+      if (!n || n.sys || (k !== 'da' && k !== 'code')) return undefined;
+      const T = NX.sys.roll.tool;
+      const tool = !!b && typeof b.matches === 'function' && b.matches('.sl-bd-tools button[data-t]');
+      const P = NX.bs.press;
+      let own = false;
+      if (tool) own = !!T && !T.used && T.start === NX.press.start && T.b === b && T.k === k && T.sel === n.id && nxPressed(b);
+      else own = !!b && !!P && !P.used && P.start === NX.press.start && P.b === b && P.act === k && P.node === n.id && b.dataset?.nxAct === k && b.dataset?.node === n.id && nxPressed(b);
+      if (!own) {
+        NX.bs.refused += 1;
+        return null;
+      }
+      if (tool) T.used = true;
+      else P.used = true;
+      NX.bs.frame = n.id;
+      /* (the frame whose save opens the window before a block is saved: kept while no window is open) */
+      if (k === 'code' && !XR.cvSave) NX.bs.win = n.id;
+      delete NX.bs.told[n.id];
+      return undefined;
+    });
+    // The card's button a press started on: when the person's pointer or key goes down on a button of a frame's card, which
+    // tool it names and which frame are kept with that start (as the roll-out keeps a tool's). These listeners run after the
+    // ones that keep the start (the stubs' section)
+    for (const kind of ['pointerdown', 'keydown']) {
+      window.addEventListener(kind, () => {
+        const st = NX.press.start;
+        if (!st || NX.bs.press?.start === st) return;
+        const b = st.path.find((x) => x?.matches?.('[data-nx-act][data-node]')) || null;
+        NX.bs.press = b ? { start: st, b, act: b.dataset.nxAct, node: b.dataset.node, used: false } : null;
+      }, true);
+    }
+    // Escape takes this piece's notes away
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && NX.bs.notes.size) nxBsNotesOff();
+    }, true);
+    // a frame's menu is placed once it is drawn (nxBsMenuPlace); the call passes on
+    nxOn('bdMenu', () => {
+      queueMicrotask(nxBsMenuPlace);
+      return undefined;
+    });
+    nxOn('drawn', () => nxBsSync());
+    // for tests: the verbs, the frame whose save was pressed last, what a save said of a block's board's frames, how many
+    // presses were refused. It reads
+    window.__slNext.saves = () => ({ verbs: { ...NX_BS_VERB }, frame: NX.bs.frame, refused: NX.bs.refused, told: Object.entries(NX.bs.told).map(([frame, x]) => ({ frame, kind: x.kind, words: nxMarkupWords(x.html) })) });
+  }
 
   /* ---------- add-ons (packages/overlay/README.md, "Add-ons") ----------
      A script the server names (identify's addons) is loaded from the extension (its plugins allow it) or from the API's origin, and
@@ -29059,7 +33779,7 @@ ${FD_CSS}
     signIn: { isSignIn, signedOut, needed: () => needSignIn(), hint: () => signInHint(), ...(FORWARDED ? {
       onEnded: (fn) => { if (typeof fn !== 'function') return () => {}; if (forwardedOut) queueMicrotask(fn); else FORWARDED_ENDED_HANDLERS.add(fn); return () => FORWARDED_ENDED_HANDLERS.delete(fn); } } : {}) },
     versions: { current: () => curView(), edited: () => edited(), apply: (id) => applyView(id), lit, redraw, settled },
-    plan: (v) => sitePlan(v), pageMeta: () => pageMetaNow(),
+    plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v)), ...(NEXT ? { planDone: () => nxPlanUnsaid() } : {}), pageMeta: () => pageMetaNow(),
     // how far a thread's change reaches (the card's switch: { level: 'element' | 'block' | 'variant', block, classes? }), its label, and the
     // selector a change to an element is written with at a level (at block level: the kind of element at its place in the block, every instance)
     reach: { of: (t) => reachOf(t), label: (r) => reachLabel(r), sel: (el, level) => edSel(el, level === 'variant' ? 'block' : level) } }; }

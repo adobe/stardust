@@ -16,6 +16,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { GUIDE, SECTION_MAX, guideSections, guideSection } from '../src/guide.mjs';
 import { ANSWER_SYSTEM, GUIDE_WHOLE, answerPacks, answerOf, answerFor, plainWords } from '../src/answer.mjs';
+import { ownPrefs } from '../src/sitememory.mjs';
 import { MOVES } from '../src/moves.mjs';
 import { recallText, briefText } from '../src/records.mjs';
 import { TASKS } from '../src/models.mjs';
@@ -76,12 +77,26 @@ describe('the two packs', () => {
     const recs = answerPacks(GIVEN({ text: 'the calmer hero', records: [typed, photo, ...RECORDS()] })).site.filter((x) => x.kind === 'record'); const by = Object.fromEntries(recs.map((x) => [x.id, x]));
     assert.deepEqual(recs.map((x) => x.id), ['r_hero0001', 'r_typed001', 'r_photo001', 'r_cards001']);
     assert.equal(by.r_typed001.text, '2026-12-13, an intent chosen: "a calmer hero - a photo - fewer words [g:saving] Saving Press it", /attend'); assert.equal(by.r_typed001.title, 'a calmer hero - a photo - fewer words [g:saving] Saving Press it · 2026-12-13');
-    assert.equal(by.r_photo001.title, 'A calmer hero photo · 2026-12-11'); assert.equal(by.r_photo001.text, '2026-12-11, a changed page, /attend\n  · A calmer hero photo: made, a draft\n  · ruled out: a darker - photo');
+    // (its title is what the person stated in it, as the view of what is remembered lists it: the thing ruled out, on one line)
+    assert.equal(by.r_photo001.title, 'a darker - photo · 2026-12-11'); assert.equal(by.r_photo001.text, '2026-12-11, a changed page, /attend\n  · A calmer hero photo: made, a draft\n  · ruled out: a darker - photo');
     assert.match(by.r_hero0001.text, /^2026-12-10, a changed page, \/attend\n {2}· A calmer hero with the dates first: made, a draft/);
     for (const x of recs) assert.ok(x.text.split('\n').every((l, i) => (i === 0 ? /^\d{4}-\d\d-\d\d, /.test(l) : l.startsWith('  · '))), x.text); });
   test('a guide past 20,000 characters is given as the four sections that share most words with the question, in the guide\'s order', () => {
     const big = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Section ${i}`, text: `${i === 3 ? 'saving versions site ' : i === 9 ? 'saving site ' : i === 20 ? 'versions ' : i === 25 ? 'site ' : ''}${'filler words '.repeat(80)}` }));
     assert.deepEqual(answerPacks({ text: 'saving versions to the site', guide: big }).guide.map((x) => x.id), ['g:s3', 'g:s9', 'g:s20', 'g:s25']); });
+  test('a record that states something is titled by what "What Stardust remembers" lists for it: the label on the card and the row of the view are the same words', () => {
+    const stated = { id: 'r_seed0001', at: '2026-12-13T10:00:00.000Z', action: 'comment', scope: { site: 'example/demo', page: 'u_x', path: '/attend' }, target: 'the heading of this page', changes: [{ what: 'A bolder heading', kind: 'design', status: 'made' }], ruledOut: ['a serif in the heading'], prefs: ['no  sticky bars\non phones'] };
+    const out = { id: 'r_out00001', at: '2026-12-11T10:00:00.000Z', action: 'comment', scope: { site: 'example/demo', page: 'u_x', path: '/attend' }, target: 'the hero', changes: [], ruledOut: ['a carousel in the hero'], prefs: [] };
+    const others = { id: 'r_them0001', at: '2026-12-09T10:00:00.000Z', action: 'block', step: 'run', shared: true, scope: { site: 'example/demo', path: '/attend' }, changes: [{ what: 'A wider hero', kind: 'design', status: 'saved' }], ruledOut: ['a narrow hero'], prefs: [] };
+    const p = answerPacks(GIVEN({ text: 'heading hero sticky bars serif carousel cards', records: [...RECORDS(), stated, out], shared: [others] })); const title = Object.fromEntries(p.site.filter((x) => x.kind === 'record').map((x) => [x.id, x.title]));
+    // the view's rows of the person's own (the route memory/site: ownPrefs), by record
+    const rows = ownPrefs([...RECORDS(), stated, out]); const row = (id) => rows.find((x) => x.record === id)?.says;
+    assert.equal(row('r_seed0001'), 'no sticky bars on phones'); assert.equal(title.r_seed0001, `${row('r_seed0001')} · 2026-12-13`, 'what the person stated, not the record\'s first change or its target');
+    assert.equal(title.r_out00001, `${row('r_out00001')} · 2026-12-11`, 'a thing ruled out is a row of the view too'); assert.equal(title.r_cards001, 'shadows on the cards · 2026-12-12');
+    // a record that states nothing has no row there: it keeps the title of what was done; a record of someone else's is listed by what was saved, never by what they ruled out for themselves
+    assert.equal(row('r_hero0001'), undefined); assert.equal(title.r_hero0001, 'A calmer hero with the dates first · 2026-12-10'); assert.equal(title.r_them0001, 'A wider hero · 2026-12-09');
+    // the words the model reads of the record are as they were: its change, what was ruled out, the preference
+    const text = p.site.find((x) => x.id === 'r_seed0001').text; assert.match(text, /· A bolder heading: made/); assert.match(text, /· ruled out: a serif in the heading/); assert.match(text, /· preference: no sticky bars on phones/); });
 });
 
 describe('an answer, checked in code', () => {

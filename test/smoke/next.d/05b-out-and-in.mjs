@@ -377,7 +377,7 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       clean(problems, 'turns given back');
     });
 
-    await step('the rule: five rounds with the board\'s panel open, and the document holds what it held before any board', async () => {
+    await step('the rule: five rounds with the navigator and the signals open on the board and a frame\'s tools and menu up, and the document holds what it held before any board', async () => {
       const { p, problems } = await tab();
       await open(p, '/blocks');
       await p.waitForFunction(() => window.__slNext?.where?.().state === 'Live page · 1 change', null, { timeout: T(20) });
@@ -387,17 +387,21 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
       for (let round = 1; round <= 5; round += 1) {
         await p.keyboard.press('b');
         await settled(p, 'board', `round ${round}: out`);
-        // the board's panel open (the usage data; the run panel is not made since the boards' conversation: a run is told in its
-        // card, in Stardust's own host), a frame selected so that its tools are in the body, and its menu
+        // What the board has up when it is left. Neither of today's two panels is made on a page's board (the run is told in
+        // its card since the boards' conversation, the usage data is the signals' since the signals on boards). So: the
+        // board's left panel, the navigator, open; the signals turned on there (D: the panel in Stardust's own host, with
+        // their face); a frame selected so that its tools are in the body, and its menu
+        await p.keyboard.press('d');
+        await p.waitForFunction(() => window.__slNext.signals().on && window.__slNext.signals().reach === 'board', null, { timeout: T(8) }).catch(() => { throw new Error(`round ${round}: D did not turn the signals on on the board`); });
         await p.evaluate(() => {
-          for (const q of ['.sl-cv-nav', '.sl-cv-props']) document.querySelector(q)?.classList.remove('shut');
+          document.querySelector('.nx-nav')?.classList.remove('shut');
           window.__slBoard.select('variant:/blocks/variants/set-aaaaa1/short');
         });
         await p.locator('.sl-bd-tools').waitFor({ timeout: T(5) });
         await p.locator('.sl-bd-tools button[data-t="more"]').click().catch(() => {});
         await p.waitForTimeout(150);
-        const open2 = await p.evaluate(() => ({ nav: !!document.querySelector('.sl-cv-nav:not(.shut)'), props: !!document.querySelector('.sl-cv-props:not(.shut)'), tools: !!document.querySelector('.sl-bd-tools'), body: document.body.children.length }));
-        if (!open2.nav || open2.props || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
+        const open2 = await p.evaluate(() => ({ nav: !!document.querySelector('.nx-nav:not(.shut)'), old: document.querySelectorAll('.sl-pg-panel, .sl-cv-props').length, signals: window.__slNext.signals().on, tools: !!document.querySelector('.sl-bd-tools'), body: document.body.children.length }));
+        if (!open2.nav || open2.old || !open2.signals || !open2.tools || open2.body <= s0.nBody) throw new Error(`round ${round}: the board's panels and tools: ${JSON.stringify(open2)}`);
         await p.keyboard.press('Escape');
         await p.keyboard.press('b');
         await settled(p, 'full', `round ${round}: in`);
@@ -406,9 +410,12 @@ export default async function outAndIn({ browser, step, before, watch, up, API, 
         if (s.nBody !== s0.nBody || s.nHead !== s0.nHead || s.board.length) throw new Error(`round ${round}: body ${s.nBody} (before any board ${s0.nBody}), head ${s.nHead} (${s0.nHead}), left: ${JSON.stringify(s.board)}`);
         const d = differs(s0, s);
         if (d.length) throw new Error(`round ${round}: ${d.join(' | ')}`);
+        // (the signals left with the board: a view that changes turns them off, and nothing of them stays in the document)
+        const sg = await p.evaluate(() => ({ on: window.__slNext.signals().on, marks: document.querySelectorAll('.sl-pg-at, [data-nx-sg]').length }));
+        if (sg.on || sg.marks) throw new Error(`round ${round}: back at full size the signals are ${JSON.stringify(sg)}`);
       }
       await p.waitForTimeout(500);
-      clean(problems, 'five rounds with the panels open');
+      clean(problems, 'five rounds with the navigator and the signals open');
     });
 
     await step('a request that is made on the board asks first: Not now keeps the words, Step out and make it enters the board in place and starts there (twin of the request handed to the board)', async () => {

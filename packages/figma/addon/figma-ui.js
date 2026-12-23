@@ -21,6 +21,10 @@
       // stays: `o` is the card's shape ({ work }, { note }, { failed }, or a string for one small line). Else it is today's toast: `was`,
       // the words as they are today, for `ms`
       const tell = (t, o, ms, was) => (kit.next && typeof kit.say === 'function' && t ? kit.say(t.id, o, ms) : toast(was, ms));
+      // What Figma reports about a part it holds (closed there, its layers linked): in the new interface it is said in the card of
+      // the comment whose session has that capture; with no such comment, on the toolbar's line (kit.line). Else today's toast
+      const told = (cap, words, ms) => { const t = kit.next && cap ? S.threads.find((x) => (x.entries || []).some((e) => e.figma?.cap === cap)) : null;
+        if (t) return tell(t, { note: words }, ms, words); return kit.next && typeof kit.line === 'function' ? kit.line(esc(words), ms) : toast(words, ms); };
       const ICON = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.1"><path class="fa" d="M7 1.5v3.6H5.2a1.8 1.8 0 0 1 0-3.6H7Z"/><path class="fb" d="M7 1.5h1.8a1.8 1.8 0 0 1 0 3.6H7V1.5Z"/><path class="fc" d="M7 5.1v3.6H5.2a1.8 1.8 0 0 1 0-3.6H7Z"/><path class="fd" d="M7 8.7v1.8a1.8 1.8 0 1 1-1.8-1.8H7Z"/><circle class="fe" cx="8.8" cy="6.9" r="1.8"/></svg>`;
       window.__slFigmaCtx = () => ({ space: kit.space }); // figma.js writes Figma sessions into this space's threads
       // the card's switch decides how far what comes back from Figma reaches: at block or variant level figma.js writes its styles from the block
@@ -36,7 +40,7 @@
     let opening = null;
     const handoffCard = (said) => startCard(`<p>${esc(said.says)}</p><ol class="fgs">${said.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
     async function toFigma(t, btn, o = {}) { if (opening) { const wait = `${opening.said} One moment: this says what to do if Figma does not take it by itself.`; tell(t, wait, 6000, wait); return; } const top = (el) => el.getBoundingClientRect().top + scrollY; // in page order, whatever order they were picked in
-      const pairs = selsOf(t).map((x) => { try { return [x, document.querySelector(x)]; } catch { return [x, null]; } }).filter((p) => p[1]).sort((a, b) => top(a[1]) - top(b[1]) || a[1].getBoundingClientRect().left - b[1].getBoundingClientRect().left); const els = pairs.map((p) => p[1]); if (!els.length) return tell(t, 'This part is not on the page now.', 3000, 'This part is not on the page now.');
+      const pairs = selsOf(t).map((x) => { try { return [x, document.querySelector(x)]; } catch { return [x, null]; } }).filter((p) => p[1]).sort((a, b) => top(a[1]) - top(b[1]) || a[1].getBoundingClientRect().left - b[1].getBoundingClientRect().left); const els = pairs.map((p) => p[1]); if (!els.length) return kit.next && typeof kit.note === 'function' && btn ? kit.note(btn, 'This part is not on the page now.') : tell(t, 'This part is not on the page now.', 3000, 'This part is not on the page now.');
       btn?.classList.add('on'); const wide = reachAt(t); const goes = wide ? ` Styles you change there go to ${kit.reach.label(wide).replace(/^All/, 'all').replace(/^This/, 'this')}.` : ''; opening = { said: els.length > 1 ? `Opening ${els.length} parts in Figma…` : 'Opening in Figma…' }; tell(t, { work: opening.said }, 60000, `${opening.said}${goes}`); const host = location.hostname.replace(/^www\./, ''); let done = 0;
       // a server slow to answer (Figma coming forward, a paste tried again): said, so the wait is not taken for a hang
       const slow = [setTimeout(() => { if (opening) { opening.said = 'Still opening in Figma: bringing it forward and pasting can take a few seconds…'; tell(t, { work: opening.said }, 60000, opening.said); } }, 9000),
@@ -72,7 +76,7 @@
       if (e.figma.live) { await window.__slFigma?.unremove(r.cap, n); return; }
       const res = await api('figma/restore', { threadId: t.id, entryId, n }); if (res.error) return tell(t, { note: res.error, lead: 'Not restored' }, 4000, res.error);
       const was = e.proposal && P[e.proposal.id]; if (e.proposal) removePatch(e.proposal.id); Object.assign(t, res.thread); const ne = t.entries.find((x) => x.id === entryId); if (was && ne?.proposal) applyPatch({ id: ne.proposal.id, ops: ne.proposal.ops }); tell(t, `${r.label} is back on the page.`, 3500, `${r.label} is back on the page.`); render(); }
-    addEventListener('sl-figma-closed', (ev) => toast(`Closed in Figma: ${String(ev.detail.label || 'the part').split(' · ')[0]}. The page is unchanged.`, 5000));
+    addEventListener('sl-figma-closed', (ev) => told(ev.detail.cap, `Closed in Figma: ${String(ev.detail.label || 'the part').split(' · ')[0]}. The page is unchanged.`, 5000));
     // a font Figma doesn't have breaks the match with the page: the site's fonts, converted and named as Figma asks for them
     // after a paste: the layers linked, the fonts Figma shows by their plain name (interVariable as Inter), and the ones it does not have.
     // A site on Adobe Fonts: the designer activates them (Creative Cloud), which Figma then uses. Otherwise, on the local server only, the
@@ -82,7 +86,7 @@
       const shown = swapped.length ? ` Figma shows ${swapped.map(([a, b]) => `${a} as ${b}`).join(', ')}.` : '';
       // (the layers with no element of the page behind them: said, since what is changed on them stays in Figma; the plugin lists and marks them)
       const rest = `${d.unlinked ? ` ${d.unlinked} ${d.unlinked === 1 ? 'is' : 'are'} not: edits to ${d.unlinked === 1 ? 'it' : 'them'} stay in Figma (the plugin lists ${d.unlinked === 1 ? 'it' : 'them'}).` : ''}${d.grown ? ` ${d.grown} text layer${d.grown === 1 ? ' was' : 's were'} made taller there to hold ${d.grown === 1 ? 'its' : 'their'} lines.` : ''}`;
-      if (!d.missingFonts?.length) return toast(`In Figma: ${d.linked} of ${d.total} layers linked to the page.${rest}${shown}`, swapped.length || rest ? 8000 : 5000);
+      if (!d.missingFonts?.length) return told(d.cap, `In Figma: ${d.linked} of ${d.total} layers linked to the page.${rest}${shown}`, swapped.length || rest ? 8000 : 5000);
       const fams = d.missingFamilies?.length ? d.missingFamilies : d.missingFonts; const missing = `Figma is missing ${esc(d.missingFonts.join(', '))}, so the part there won't match the page.`;
       if (adobeFonts()) { startCard(`<p>${missing}</p><p class="sub">This site's fonts come from Adobe Fonts: activate ${esc(fams.join(', '))} with your Creative Cloud account, then open the part in Figma again.</p><div class="acts"><button data-adobe>Find in Adobe Fonts</button></div>`);
         $('.startwrap [data-adobe]').onclick = () => window.open(`https://fonts.adobe.com/search?query=${encodeURIComponent(String(fams[0]).replace(/[-_]+/g, ' '))}`, '_blank', 'noopener'); return; }

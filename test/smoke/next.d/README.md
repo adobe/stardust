@@ -15,4 +15,8 @@
   (`await open(page, `${API}/demo`)`), and write a step that holds on a page that already has comments.
 - One file alone, without the twelve: `NEXT_ONLY=card SMOKE_PORT=4540 node core/test/smoke/next.mjs` (a word of the file's name; several
   with commas). A failing file does not stop the files after it. Its steps are listed as `NN-<piece> · <label>`.
+- No file asks the open network. A page that must be an Edge Delivery site's says so with `window.__SL_PAGE_URL` on a made-up site;
+  what the smoke's server then asks of that site is answered by the server itself (`../server.mjs`: `SMOKE_SITE`, a site with nothing
+  on it; `ACME_SITE`, the made-up shop). Any other address that is not this machine's is not asked for, and fails the run with its
+  address when the file's server is stopped (`startApi`'s `stop` in `../harness.mjs`). The browser's side is `watch()`'s.
 - A helper more than one file needs goes into `../harness.mjs`, exported, as an addition. A fake answer of the model goes into `../server.mjs`.

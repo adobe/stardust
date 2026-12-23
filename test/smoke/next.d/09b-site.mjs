@@ -692,6 +692,65 @@ export default async function site({ browser, step, before, watch, up, OUT, API,
       await B.ctx.close();
     }).catch(() => {});
 
+    await step('a draft started by a value typed at a token: version 1 brought back holds the site’s own value, and nothing of the draft’s CSS says the value typed', async () => {
+      const H = await tab();
+      try {
+        await open(H.p, '/acme/products/kettle?sl-system');
+        await drawn(H.p);
+        const draftOf = (id) => H.p.evaluate(async ([api, draft]) => {
+          const r = await fetch(`${api}/api/design/draft`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: window.__SL_PAGE_URL, id: draft }) });
+          return r.json();
+        }, [MINE, id]);
+        // a colour that is a token of the design folder uploaded for this site, with a plain value
+        await until(H.p, () => /from the tokens/.test(window.__slNext.site().groups.find((g) => g.key === 'colours')?.count || ''), null, 'the site as found has no colour from the tokens');
+        const fd = (await foundation(H.p)).foundation || {};
+        const at = (fd.colours || []).findIndex((x) => x && x.from === 'tokens' && x.path && /^#[0-9a-f]{3,8}$/i.test(String(x.value || '')));
+        must(at >= 0, `no colour of the site as found is a token with a plain value: ${JSON.stringify(fd.colours || []).slice(0, 400)}`);
+        const token = fd.colours[at].path;
+        const was = String(fd.colours[at].value).toLowerCase();
+        const before = (await drafts(H.p)).map((d) => d.id);
+        // the first change by hand: a value alone, typed at the token. It starts the draft (version 1, the site's design
+        // system) and is its version 2
+        await H.p.locator(`.nx-fd [data-fd="colours:${at}"]`).click();
+        await until(H.p, () => window.__slNext.ask().at === 'part' && !!window.__slNext.site().sel, null, 'the ask did not come to the colour');
+        await H.p.keyboard.type('#0a7d5a');
+        await H.p.keyboard.press('Enter');
+        await until(H.p, () => !!window.__slNext.site().draft && /^Draft of the system · 1 change/.test(window.__slNext.where().state || '') && !window.__slNext.system().busy, null, 'the value typed started no draft');
+        const id = (await said(H.p)).draft;
+        must(!before.includes(id), 'the value typed went to a draft that was there before');
+        const two = await draftOf(id);
+        must(two.draft.version === 2 && two.versions.length === 2 && /started from/.test(two.versions.find((v) => v.n === 1)?.note || '') && two.cssText.includes('#0a7d5a'), `the draft after the first change: ${JSON.stringify({ version: two.draft.version, versions: two.versions.map((v) => [v.n, v.note]) })}`);
+        // a second change of the same token, then "Bring back" on version 1, under "versions" on the toolbar
+        must((await H.p.evaluate(async (t) => (await window.__slSystem.change([{ token: t, value: '#7a1f3d' }], 'a deeper red'))?.draft?.version, token)) === 3, 'the second change did not make version 3');
+        await until(H.p, () => window.__slSystem.state.version === 3, null, 'the board does not hold version 3');
+        await press(inHost(H.p, '.nx-bar button[data-n="versions"]'), 'versions');
+        await until(H.p, () => document.getElementById('stardust-host').shadowRoot.querySelectorAll('.menu .nx-vrow').length === 3, null, 'the three versions are not listed');
+        const one = inHost(H.p, '.menu .nx-vrow').last();
+        must(/^Version 1\b/.test(await one.locator('.vn').textContent()), `the last row is not version 1: ${await one.textContent()}`);
+        await press(one.locator('.nx-vback'), 'Bring back, on version 1');
+        await until(H.p, () => window.__slSystem.state.version === 4, null, 'version 1 was not brought back as version 4');
+        const back = await draftOf(id);
+        // the draft as the server holds it: the token has the site's own value again, in its tokens and in every declaration
+        const tokens = JSON.stringify(JSON.parse(back.files['tokens/tokens.json'])).toLowerCase();
+        const css = String(back.cssText || '');
+        const held = css.split('\n').filter((l) => /#0a7d5a|#7a1f3d/i.test(l));
+        must(back.draft.version === 4 && tokens.includes(was) && !/#0a7d5a|#7a1f3d/.test(tokens), `version 1 brought back, the tokens: ${tokens.slice(0, 300)}`);
+        must(!held.length, `version 1 brought back as version 4, and its CSS still says a value that was taken back: ${JSON.stringify(held)} (the draft is named ${JSON.stringify(back.draft.name)})`);
+        // and the frames are drawn with it
+        const drawnWith = await H.p.evaluate(() => [...document.querySelectorAll('.sl-cv-stage .sl-bd-node iframe')].map((f) => {
+          try {
+            return f.contentDocument.getElementById('sl-draft-css')?.textContent || '';
+          } catch {
+            return '';
+          }
+        }).filter(Boolean));
+        must(drawnWith.length > 0 && drawnWith.every((t) => !/#0a7d5a|#7a1f3d/i.test(t)), 'a frame is still drawn with a value that was taken back');
+        clean(H.problems, 'a draft started by a value typed');
+      } finally {
+        await H.ctx.close().catch(() => {});
+      }
+    });
+
     await step('with the switch off, and on a phone: today’s window from the menu’s row, today’s board rooted on a draft by its address, nothing as found', async () => {
       for (const o of [{ ui: null }, { ui: 'next', width: 480 }]) {
         const B = await tab(o);

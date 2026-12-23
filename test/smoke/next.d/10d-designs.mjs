@@ -189,6 +189,124 @@ export default async function designs({ browser, step, before, watch, up, API, O
       clean(problems, 'problems while choosing');
     });
 
+    // Point (the key V) is on when a person comes to the view from a page where they picked a part. The board then selects a
+    // frame by the row above it only: a press in a frame is the page's there. On this view a frame is a design, and the card
+    // says "A press on its frame chooses it": so it does, with Point on as with Point off, on its picture and on its name
+    await step('with Point on a press on a design’s frame selects it, chooses it and opens its card, on its picture and on its name, as with Point off; a click made by code chooses nothing', async () => {
+      await openPanel(p);
+      const point = (on) => p.evaluate(() => { const st = window.__stardustLive.state; return !!(st.select || st.comments); }).then(async (is) => {
+        if (is === on) return;
+        await p.mouse.move(720, 40);
+        await p.keyboard.press('v');
+        await p.waitForFunction((want) => { const st = window.__stardustLive.state; return !!(st.select || st.comments) === want; }, on, { timeout: T(5) }).catch(() => { throw new Error(`the key V did not turn Point ${on ? 'on' : 'off'}`); });
+      });
+      const name = (id) => p.locator(`.sl-bd-node[data-node="design:${id}"] .sl-bd-lbl .name`);
+      const told = async (id) => {
+        const d = await ds(p);
+        const c = d.cards.find((x) => x.design === id);
+        return { sel: d.sel, chosen: d.chosen, card: c?.open ? (/Not chosen/.test(c.text) ? 'open, not chosen' : /Chosen\./.test(c.text) ? 'open, chosen' : 'open') : 'not open' };
+      };
+      // (a press settles: the design is read and drawn, or nothing is on its way)
+      const settle = async () => {
+        await p.waitForTimeout(400);
+        await until(p, () => { const d = window.__slNext.designs(); return !d.choosing && !d.busy; }, null, 'a press did not settle');
+        await p.waitForTimeout(300);
+      };
+      const WANT = (id) => j({ sel: `design:${id}`, chosen: id, card: 'open, chosen' });
+      const bad = [];
+      try {
+        // with Point off, as the steps before: the picture, then the other design's name
+        await point(false);
+        await node(p, A).click();
+        await settle();
+        const offPicture = j(await told(A));
+        await name(B).click();
+        await settle();
+        const offName = j(await told(B));
+        if (offPicture !== WANT(A)) bad.push(`with Point off a press on the picture: ${offPicture}`);
+        if (offName !== WANT(B)) bad.push(`with Point off a press on the name: ${offName}`);
+        // with Point on, the same two presses
+        await point(true);
+        await node(p, A).click();
+        await settle();
+        const onPicture = j(await told(A));
+        if (onPicture !== WANT(A)) bad.push(`with Point on a press on the picture: ${onPicture}`);
+        await name(B).click();
+        await settle();
+        const onName = j(await told(B));
+        if (onName !== WANT(B)) bad.push(`with Point on a press on the name: ${onName}`);
+        // a click made by code on the other design's picture and on its name chooses nothing
+        await p.evaluate((a) => {
+          document.querySelector(`.sl-bd-node[data-node="design:${a}"] > .box`).click();
+          document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`).click();
+        }, A);
+        await settle();
+        const byCode = await told(B);
+        if (byCode.chosen !== B) bad.push(`a click made by code chose: ${j(byCode)}`);
+      } finally {
+        // as the step before left the view: Point off, no design chosen
+        await point(false);
+        await (await menuButton(p)).click();
+        await p.locator('.nx-site-menu [data-m="found"]').click();
+        await chosen(p, null);
+      }
+      if (bad.length) throw new Error(bad.join(' || '));
+      noWrite(sent, 0, 'choosing with Point on wrote');
+      clean(problems, 'problems while choosing with Point on');
+    });
+
+    // (a board's saves, after its review: the board's own listener took a pointer down a script made as a person's, selected
+    // the frame and started a drag of it that no pointer up ended, so the frame came under the person's mouse at their next
+    // move and took their press)
+    await step('a pointer down a script makes on a design’s frame selects nothing and starts no drag: the person’s press on another design then chooses the design that was pressed, and no frame moved', async () => {
+      const places = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.sl-bd-node[data-node^="design:"]')].map((n) => {
+        const b = n.getBoundingClientRect();
+        return [n.dataset.node, [Math.round(b.left), Math.round(b.top)]];
+      })));
+      const settle = async () => {
+        await p.waitForTimeout(400);
+        await until(p, () => { const d = window.__slNext.designs(); return !d.choosing && !d.busy; }, null, 'a press did not settle');
+        await p.waitForTimeout(300);
+      };
+      const bad = [];
+      try {
+        await p.mouse.move(720, 40);
+        const before = { at: await places(), sel: (await ds(p)).sel, chosen: (await ds(p)).chosen };
+        // a script's pointer down, pointer up and click on the first design's name (the row a frame is dragged by), as the
+        // page's own code could make them, with the mouse's own pointer id. (The row is drawn again when its frame is
+        // selected, so the pointer up, made on the part the script held, never reached the board: the drag stayed on)
+        await p.evaluate((a) => {
+          const el = document.querySelector(`.sl-bd-node[data-node="design:${a}"] .sl-bd-lbl .name`);
+          const b = el.getBoundingClientRect();
+          const o = { bubbles: true, composed: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+          el.dispatchEvent(new PointerEvent('pointerdown', o));
+          el.dispatchEvent(new PointerEvent('pointerup', o));
+          el.dispatchEvent(new MouseEvent('click', o));
+        }, A);
+        await settle();
+        const made = await ds(p);
+        if (made.sel !== before.sel || made.chosen !== before.chosen) bad.push(`a script's press selected or chose: ${j({ before: [before.sel, before.chosen], now: [made.sel, made.chosen] })}`);
+        // the person's own press, by the mouse, on the other design's picture
+        const box = await node(p, B).boundingBox();
+        await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+        const under = await places();
+        await p.mouse.down();
+        await p.mouse.up();
+        await settle();
+        const d = await ds(p);
+        if (d.chosen !== B || d.sel !== `design:${B}`) bad.push(`the person pressed ${NAME_B} and the view chose: ${j({ sel: d.sel, chosen: d.chosen })}`);
+        if (j(under) !== j(before.at) || j(await places()) !== j(before.at)) bad.push(`a frame moved: ${j({ before: before.at, under, after: await places() })}`);
+      } finally {
+        // as the step before left the view: no design chosen
+        await p.mouse.move(720, 40);
+        await (await menuButton(p)).click();
+        await p.locator('.nx-site-menu [data-m="found"]').click();
+        await chosen(p, null);
+      }
+      if (bad.length) throw new Error(bad.join(' || '));
+      clean(problems, 'problems after a press made by a script');
+    });
+
     await step('an address never chooses a design: the view opens on what this browser chose, whatever draft the address names', async () => {
       const x = await tab();
       // cold, with a design named in the address: none is chosen, none is remembered, the address names none, its board is not read
@@ -302,7 +420,7 @@ export default async function designs({ browser, step, before, watch, up, API, O
       await chosen(p, last);
       await tool(p, 'del').waitFor({ timeout: T(5) });
       const tools = await p.evaluate(() => [...document.querySelectorAll('.sl-bd-tools button[data-t]')].map((b) => `${b.dataset.t}:${b.dataset.tip}`));
-      if (tools.join('|') !== 'ask:Ask|ask:menu:Ask: choices|open:Open its board|push:Push it to a design branch|prompt:The prompt for the whole site|del:Delete') throw new Error(`a design's tools: ${j(tools)}`);
+      if (tools.join('|') !== 'ask:Ask|ask:menu:Ask: choices|open:Open its board|push:Save for the developers|prompt:The prompt for the whole site|del:Delete') throw new Error(`a design's tools: ${j(tools)}`);
       // a press made by code asks nothing
       await p.evaluate(() => document.querySelector('.sl-bd-tools button[data-t="del"]').click());
       if ((await ds(p)).sure) throw new Error('a press made by code on Delete was taken');

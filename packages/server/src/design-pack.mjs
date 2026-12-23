@@ -37,11 +37,13 @@ export function sectionsOf(md) {
   return { frontMatter: fm ? fm[1] : '', sections: out };
 }
 // a DTCG value as CSS (a colour's hex, a dimension's number and unit, a reference as the token it names)
+// (other: what an object of no form known here gives; as JSON unless the caller says, which is what the CSS has always been given;
+// a line drawn for a person gives its own: draft.mjs valueLine)
 const cssName = (path, ext) => ext?.cssName || `--${path.replace(/\./g, '-')}`;
-export function cssValueOf(v) {
+export function cssValueOf(v, other = JSON.stringify) {
   if (v == null) return ''; if (typeof v === 'string') { const ref = /^\{([^}]+)\}$/.exec(v); return ref ? `var(${cssName(ref[1])})` : v; }
-  if (typeof v === 'number') return String(v); if (Array.isArray(v)) return v.map(cssValueOf).join(', ');
-  if (typeof v === 'object') { if (v.hex) return v.hex; if ('value' in v && 'unit' in v) return `${v.value}${v.unit}`; return JSON.stringify(v); }
+  if (typeof v === 'number') return String(v); if (Array.isArray(v)) return v.map((x) => cssValueOf(x, other)).join(', ');
+  if (typeof v === 'object') { if (v.hex) return v.hex; if ('value' in v && 'unit' in v) return `${v.value}${v.unit}`; return other(v); }
   return String(v);
 }
 // tokens/tokens.json flattened: { path, css (the custom property), type, value (as CSS), role, description }; groups pass $type down

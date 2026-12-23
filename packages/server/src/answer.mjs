@@ -67,7 +67,11 @@ export function answerPacks({ text = '', guide = null, records = [], shared = []
   const flat = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ') : Array.isArray(v) ? v.map(flat) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, flat(x)])) : v);
   const mine = recallText([...(records || []), ...(shared || [])].filter((r) => !asked(r)).map(flat), { about: text, max: 8 }); const chunks = [];
   for (const l of mine.records.length ? mine.text.split('\n').slice(1) : []) { if (l.startsWith('- ')) chunks.push(l.slice(2)); else if (chunks.length) chunks[chunks.length - 1] += `\n${l}`; }
-  mine.records.forEach((r, i) => { const what = r.changes?.[0]?.what || r.says || r.target || r.action; put({ id: String(r.id || ''), title: line(`${what}${r.at ? ` · ${dateOf(r.at)}` : ''}`, 80), kind: 'record', text: chunks[i] || '' }); });
+  // (a record's title is what "What Stardust remembers" lists for it, so that the label on a card and the row it opens are the same
+  // words: what the person stated in it, a preference first, then a thing ruled out (prefs.mjs statedOf, the route memory/site). A
+  // record that states nothing, and one of someone else's (listed there by what was saved), is titled by what was done)
+  const statedBy = (r) => (r.shared ? '' : [...(Array.isArray(r.prefs) ? r.prefs : []), ...(Array.isArray(r.ruledOut) ? r.ruledOut : [])].map((x) => line(x, 300)).find(Boolean) || '');
+  mine.records.forEach((r, i) => { const what = statedBy(r) || r.changes?.[0]?.what || r.says || r.target || r.action; put({ id: String(r.id || ''), title: line(`${what}${r.at ? ` · ${dateOf(r.at)}` : ''}`, 80), kind: 'record', text: chunks[i] || '' }); });
   // what is agreed for the site: in its own words, with who agreed it
   for (const it of (items || []).slice(0, 20)) put({ id: String(it?.id || ''), title: line(it?.says, 80), kind: 'site', text: `${it.kind === 'ruled-out' ? 'Ruled out for the site: ' : it.kind === 'rule' ? 'A rule of the site: ' : 'Agreed for the site: '}${line(it.says, 400)}${it.by?.name ? ` (${line(it.by.name, 60)}${it.at ? `, ${dateOf(it.at)}` : ''})` : ''}` });
   // the site's content by words: the pages that match

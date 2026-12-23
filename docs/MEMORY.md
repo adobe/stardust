@@ -208,7 +208,11 @@ the routes `memory/site*` in `handlers.mjs`, the view "What Stardust remembers" 
   access). `memory/site` answers the same. An answer in the conversation reads the same records and the same site items as this view, from the
   same place. Something agreed for the site that an answer names is a row of this view. A record it names is a row here only when the
   view lists it (a preference, a thing ruled out, what people with access saved and decided): a person's other records (a comment, a
-  run) are read by the answer and have no row. The answer's label can open the view at a row only for those that have one.
+  run) are read by the answer and have no row. The answer's label can open the view at a row only for those that have one. A record
+  that states something is named on the answer's card by what it states (a preference first, then a thing ruled out: `answer.mjs`
+  `answerPacks`), which are the row's own words; in the new interface a press on the label opens the view at that row, in sight and
+  marked (a record of someone else's: its line among what people with access did, unfolded), and for a record with no row the view's
+  foot says that it lists nothing of it.
 
 ## Taste
 
