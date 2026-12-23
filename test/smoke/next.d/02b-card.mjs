@@ -1137,6 +1137,19 @@ export default async function card({ page, browser, problems, before, watch, $, 
     await $('.nx-panel.open').waitFor({ timeout: T(5) });
     c = await row();
     if (c.open || c.line !== 'Saved in the <b>other</b> tool') throw new Error(`the panel opened after the card was told: ${j({ open: c.open, line: c.line })}`);
+    // the panel open on something else than the cards ("In progress"): the card's row is not drawn, so the toolbar's line says it
+    await page.waitForFunction((w) => window.__slNext.bar().words === w, rest, { timeout: T(8) }).catch(async () => { throw new Error(`the toolbar's line did not come to rest: ${j(await bar())}`); });
+    await page.evaluate(() => { window.__slNext.progress(true); });
+    await page.waitForFunction(() => window.__slNext.progress().on === true, null, { timeout: T(5) });
+    await page.waitForTimeout(300);
+    const drawnRow = () => page.evaluate((id) => [...document.getElementById('stardust-host').shadowRoot.querySelectorAll('.nx-panel .nx-card')].some((x) => x._tid === id && x.getClientRects().length > 0), tid);
+    if (await drawnRow()) throw new Error('with "In progress" on, the card\'s row is still drawn: this part of the step holds nothing');
+    await say('Told while the panel shows what is in progress', 3000);
+    await page.waitForFunction(() => window.__slNext.bar().words === 'Told while the panel shows what is in progress', null, { timeout: T(3) }).catch(async () => { throw new Error(`told while the panel shows "In progress": the toolbar's line reads ${j(await bar())}, toasts ${j(await toasts())}`); });
+    await page.evaluate(() => { window.__slNext.progress(false); });
+    await page.waitForFunction(() => window.__slNext.progress().on === false, null, { timeout: T(5) });
+    c = await row();
+    if (c.line !== 'Told while the panel shows what is in progress') throw new Error(`back on the cards, the row reads ${j(c.line)}`);
     await shut();
   });
 }

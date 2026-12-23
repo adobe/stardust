@@ -9705,23 +9705,28 @@ ${FD_CSS}
   // line says it too, 6 s at most (a toast where that line cannot be read), and a line of work leaves it when the work ends
   NX.unseen = {};
   NX.unseenBar = {};
+  // (the card's row is in sight: drawn, folded or open, in the panel as it shows now. Not so with the panel closed, and not so
+  // with the panel open on something else than the cards: the signals, "In progress", the list by day)
+  function nxCardShown(t) {
+    const el = cardNodes.get(t.id)?.el;
+    return !!el && el.isConnected && S.visible && el.getClientRects().length > 0;
+  }
   function nxToldUnseen(t, text, ms, kind) {
     if (isDock(t)) return;
     const id = t.id;
-    const panel = !!NX.panel.open && S.visible;
     /* (a line of work that ended, or another thing said after it: the toolbar's line gives the work's words back) */
     if (NX.unseenBar[id]) nxBarUnsay(NX.unseenBar[id]);
     delete NX.unseenBar[id];
-    if (panel && nxIsOpen(t)) {
-      delete NX.unseen[id];
-      return;
-    }
     if (kind === 'said' || kind === 'told') NX.unseen[id] = kind;
     else if (kind === 'failed') delete NX.unseen[id];
-    if (panel || !text) return;
+    if (!text) return;
     const html = esc(text);
-    if (kind === 'work') NX.unseenBar[id] = html;
-    nxBarSay(html, Math.min(ms > 0 ? ms : 4000, 6000));
+    /* (looked at once the draw that follows the telling is made: a card made by this telling has its row by then) */
+    Promise.resolve().then(() => {
+      if (forwardedOut || !S.threads.includes(t) || nxCardShown(t)) return;
+      if (kind === 'work') NX.unseenBar[id] = html;
+      nxBarSay(html, Math.min(ms > 0 ? ms : 4000, 6000));
+    });
   }
   // the folded row's line for what its card was told and nobody saw yet ('' when there is nothing): every word as text
   function nxFoldTold(t) {
@@ -9735,10 +9740,10 @@ ${FD_CSS}
     if (kind === 'said' && NX.said[t.id]) return esc(topLine(NX.said[t.id].text));
     return '';
   }
-  // seen: the card drawn open in the open panel
+  // seen: the card drawn open, in sight, in the open panel
   if (NEXT) nxOn('drawn', () => {
     const t = NX.panel.open && S.visible ? nxOpenT() : null;
-    if (t) delete NX.unseen[t.id];
+    if (t && NX.unseen[t.id] && nxCardShown(t)) delete NX.unseen[t.id];
   });
   NX.more = null;
   NX.confirm = null;
