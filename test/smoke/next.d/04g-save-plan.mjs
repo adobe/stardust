@@ -816,6 +816,7 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
         sections: (plan.sections || []).length,
         placed: (plan.placed || []).length,
         made: (plan.newBlocks || []).map((b) => b.name),
+        pictures: (plan.images || []).length,
         rules: Object.values(plan.code).reduce((n, part) => n + part.css.length, 0),
         ops: Object.values(plan.code).reduce((n, part) => n + part.ops.length, 0),
       });
@@ -839,16 +840,26 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
       run('mark', { id: 'pg_d', reach: { level: 'style' }, ops: [{ op: 'attr', target: 'main .cards h3', set: { 'data-slp': 'k1' } }, { op: 'style', css: '[data-slp="k1"] { color: red }' }] });
       run('honest', { id: 'pg_e', ops: [{ op: 'attr', target: 'main .cards h3', set: { title: 'Dark' } }, BLOCK] });
       run('inline', { id: 'pg_i', ops: [{ op: 'attr', target: 'main .cards h3', set: { style: 'color: red' } }, { op: 'attr', target: 'main .cards p', set: { title: 'Said' } }] });
+      // a rule with a picture: the rule is the thing. Where the rule is left out the picture the plan still holds is no thing
+      // written of the change (no rule uses it); where the rule is written it counts once, as the rule
+      run('ruleLeft', { id: 'pg_r', ops: [{ op: 'style', css: 'main p.nothing-here { background-image: url(/img/cccccccccccccccc.png); }' }] });
+      run('ruleKept', { id: 'pg_s', ops: [{ op: 'style', css: '.cards h3 { background-image: url(/img/dddddddddddddddd.png); }' }] });
       // a block made in Stardust (its change is in a comment of the page) placed by a change that is not on: the plan brings
-      // the made block's own change along, and its two rules are written
-      const made = { id: 'pg_made', shown: true, note: 'A promo block', block: { name: 'promo', title: 'Promo' }, ops: [{ op: 'style', css: '.promo { color: red; } .promo h3 { margin: 0; }' }] };
-      st.threads.push({ id: 'th_made', label: 'Promo', selector: 'main', entries: [{ id: 'e_made', author: 'stardust', proposal: made }] });
-      try {
-        out.made = tell(window.__slSitePlan({ patches: [{ id: 'pg_p', ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'promo', html: '<div class="promo"><div><div><h3>Promo</h3></div></div></div>' }] }] }));
-      } catch (e) {
-        out.made = { threw: String(e?.message || e) };
-      }
-      st.threads.splice(st.threads.findIndex((t) => t.id === 'th_made'), 1);
+      // the made block's own change along. Its two rules are written, and its files are one thing more; where its one rule
+      // reaches outside the block and is left out, its files are still written
+      const placing = { id: 'pg_p', ops: [{ op: 'block', target: '.hero h1', position: 'afterend', block: 'promo', html: '<div class="promo"><div><div><h3>Promo</h3></div></div></div>' }] };
+      const makes = (name, css) => {
+        const made = { id: 'pg_made', shown: true, note: 'A promo block', block: { name: 'promo', title: 'Promo', js: 'export default function decorate(b) { b.dataset.promo = "1"; }' }, ops: [{ op: 'style', css }] };
+        st.threads.push({ id: 'th_made', label: 'Promo', selector: 'main', entries: [{ id: 'e_made', author: 'stardust', proposal: made }] });
+        try {
+          out[name] = tell(window.__slSitePlan({ patches: [placing] }));
+        } catch (e) {
+          out[name] = { threw: String(e?.message || e) };
+        }
+        st.threads.splice(st.threads.findIndex((t) => t.id === 'th_made'), 1);
+      };
+      makes('made', '.promo { color: red; } .promo h3 { margin: 0; }');
+      makes('madeLeft', 'main .section h3 { margin: 0; }');
       return out;
     });
     if (got.ui !== 'next') throw new Error(`the page is not in the new interface: ${got.ui}`);
@@ -863,7 +874,10 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
       mark: { left: ['a attr: a style for every page is CSS only'], by: ['pg_d: a class or an attribute'], kept: { pg_d: '1 written, 1 left', pg_k: '1 written, 0 left' }, sections: 0, ops: 1, rules: 1 },
       honest: { left: [BLOCK_LINE], by: ['pg_e: a class or an attribute'], kept: { pg_e: '1 written, 1 left', pg_k: '1 written, 0 left' }, sections: 0, ops: 2 },
       inline: { left: ['a attr that sets only an inline style: a save writes rules'], by: ['pg_i: a class or an attribute'], kept: { pg_i: '1 written, 1 left', pg_k: '1 written, 0 left' }, sections: 0, ops: 2 },
-      made: { left: [], by: [], kept: { pg_made: '2 written, 0 left', pg_p: '1 written, 0 left' }, sections: 0, ops: 0, rules: 2, placed: 1, made: ['promo'] },
+      ruleLeft: { left: ['a style for main p.nothing-here: nothing on the page matches'], by: ['pg_r: a rule'], kept: { pg_r: '0 written, 1 left', pg_k: '1 written, 0 left' }, rules: 0, pictures: 1 },
+      ruleKept: { left: [], by: [], kept: { pg_s: '1 written, 0 left', pg_k: '1 written, 0 left' }, rules: 1, pictures: 1 },
+      made: { left: [], by: [], kept: { pg_made: '3 written, 0 left', pg_p: '1 written, 0 left' }, sections: 0, ops: 0, rules: 2, placed: 1, made: ['promo'] },
+      madeLeft: { left: ['a rule reached outside the promo block: main .section h3'], by: ['pg_made: a rule'], kept: { pg_made: '1 written, 1 left', pg_p: '1 written, 0 left' }, rules: 0, placed: 1, made: ['promo'] },
     };
     const bad = [];
     for (const [name, want] of Object.entries(WANT)) {
@@ -873,6 +887,71 @@ export default async function savePlan({ page, browser, step, tags, before, up, 
       else if (!g.lines || (g.fields.length && j(g.fields) !== j(['id written left']))) bad.push(`${name}: one item for each line ${g.lines}, the fields of an entry ${j(g.fields)}`);
       else if (g.whys.some((w, i) => !w || w === g.left[i])) bad.push(`${name}: a reason is missing or is the plan's own line: ${j(g.whys)}`);
     }
+    if (bad.length) throw new Error(bad.join(' || '));
+  });
+
+  // A picture replaced by hand. A picture of an Edge Delivery page stands in a `picture` with its sources, and the overlay's
+  // own change for it has two ops: the address on the `img`, and the same address on the sources (one way writes them when a
+  // picture is dropped on the page, the other in the edit of a comment's part: the same two ops). The save replaces the
+  // picture whole, so the op on the sources is nothing left out: no line, the change is whole, the toolbar says nothing
+  await run("a save's plan of a picture replaced by hand, in a picture with two sources: the picture is written, nothing is left out, and the change is whole", async () => {
+    // (a page of its own for the server: the picture dropped here makes a comment)
+    await page.goto(`${HERE}/eds?picture`);
+    await page.waitForFunction(() => document.querySelectorAll('.cards .cards-card').length === 3, null, { timeout: T(15) });
+    await page.evaluate(() => {
+      const p = document.createElement('picture');
+      p.innerHTML = '<source type="image/webp" srcset="./media_1234567890abcdef1234567890abcdef12345678.png?width=2000&format=webply" media="(min-width: 600px)"><source type="image/webp" srcset="./media_1234567890abcdef1234567890abcdef12345678.png?width=750&format=webply"><img alt="one" src="./media_1234567890abcdef1234567890abcdef12345678.png?width=750" width="120" height="80" style="display:block;background:#ccd">';
+      document.querySelector('.cards .cards-card:nth-child(1) > div').prepend(p);
+    });
+    await tags(page, API);
+    await page.evaluate(() => window.Stardust.use({ name: 'smoke-save-plan-picture', setup: (kit) => { window.__pgKit = kit; return {}; } }));
+    await page.waitForFunction(() => !!window.__pgKit, null, { timeout: T(5) });
+    await page.waitForTimeout(300);
+    const IMG = '.cards .cards-card:nth-child(1) img';
+    const told = (plan) => ({ left: plan.left, by: plan.leftBy || null, kept: (plan.byChange || []).map((c) => `${c.written} written, ${c.left} left`), images: (plan.images || []).map((im) => `${im.url} for ${im.media}`) });
+    // the two ops written out (the edit's way to write them), for this page and for every block of the name
+    const written = await page.evaluate(([img, src]) => {
+      const L = window.__stardustLive;
+      const told = new Function('plan', `return (${src})(plan)`);
+      const ops = [{ op: 'attr', target: img, set: { src: '/img/aaaaaaaaaaaaaaaa.png' }, remove: ['srcset'] }, { op: 'attr', target: '.cards .cards-card:nth-child(1) picture > source', set: { srcset: '/img/aaaaaaaaaaaaaaaa.png' } }];
+      const out = { ui: L.ui };
+      L.applyPatch({ id: 'pg_h', ops }, true);
+      out.sources = [...document.querySelectorAll('.cards picture > source')].map((x) => x.getAttribute('srcset'));
+      out.page = told(window.__pgKit.plan({ patches: [{ id: 'pg_h', ops }] }));
+      out.line = window.__slNext.bar().words;
+      window.__pgKit.planDone();
+      out.block = told(window.__slSitePlan({ patches: [{ id: 'pg_h', ops, reach: { level: 'block', block: 'cards' } }] }));
+      L.removePatch('pg_h');
+      return out;
+    }, [IMG, told.toString()]);
+    const WHOLE = { left: [], by: null, kept: ['1 written, 0 left'], images: ['/img/aaaaaaaaaaaaaaaa.png for media_1234567890abcdef1234567890abcdef12345678.png'] };
+    const bad = [];
+    if (written.ui !== 'next' || j(written.sources) !== j(['/img/aaaaaaaaaaaaaaaa.png', '/img/aaaaaaaaaaaaaaaa.png'])) throw new Error(`the change did not come on the two sources: ${j(written.sources)}`);
+    if (j(written.page) !== j(WHOLE) || /leave/.test(written.line)) bad.push(`the two ops written out: the plan ${j(written.page)}, the toolbar's line ${j(written.line)}`);
+    if (j(written.block) !== j(WHOLE)) bad.push(`the two ops written out, for every block of the name: ${j(written.block)}`);
+    // a picture dropped on the page (the hand's own way): the overlay writes the change
+    await page.evaluate((sel) => {
+      const img = document.querySelector(sel);
+      const bytes = Uint8Array.from(atob('R0lGODlhAQABAIAAAP8AAP///ywAAAAAAQABAAACAUwAOw=='), (c) => c.charCodeAt(0));
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'new.gif', { type: 'image/gif' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) img.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt }));
+    }, IMG);
+    await page.waitForFunction(() => Object.values(window.__slPatches).some((r) => (r.patch?.ops || []).some((o) => o.op === 'attr' && o.set?.src)), null, { timeout: T(15) })
+      .catch(async () => { throw new Error(`the dropped picture did not become a change: ${j(await page.evaluate(() => ({ line: window.__slNext.bar().words, changes: Object.keys(window.__slPatches) })))}`); });
+    await page.waitForTimeout(300);
+    const dropped = await page.evaluate((src) => {
+      const told = new Function('plan', `return (${src})(plan)`);
+      const shown = window.__slShown();
+      const out = { ops: shown.flatMap((c) => c.ops.map((o) => `${o.op} ${/> source$/.test(o.target) ? 'the sources' : 'the img'} ${Object.keys(o.set || {}).join(' ')}`)), src: document.querySelector('.cards .cards-card:nth-child(1) img').getAttribute('src') };
+      out.plan = told(window.__pgKit.plan({ patches: shown }));
+      out.line = window.__slNext.bar().words;
+      window.__pgKit.planDone();
+      return out;
+    }, told.toString());
+    if (j(dropped.ops) !== j(['attr the img src', 'attr the sources srcset'])) bad.push(`the change the overlay wrote for the dropped picture: ${j(dropped.ops)}`);
+    const want = { ...WHOLE, images: [`${dropped.src} for media_1234567890abcdef1234567890abcdef12345678.png`] };
+    if (j(dropped.plan) !== j(want) || /leave/.test(dropped.line)) bad.push(`the picture dropped: the plan ${j(dropped.plan)}, not ${j(want)}; the toolbar's line ${j(dropped.line)}`);
     if (bad.length) throw new Error(bad.join(' || '));
   });
 

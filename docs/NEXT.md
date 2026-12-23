@@ -1098,9 +1098,10 @@ the page itself, as today: where two like blocks have no class to tell them apar
 
 - One thing written is one entry the plan holds for the save: a rule for one selector in a block's or the site's CSS (a rule
   with three selectors is three: each is placed on its own); a keyframes rule; an op in a block's code (a class or an
-  attribute, words, a part put in, moved or wrapped, a press, a behaviour); a picture (`images`: one that replaces a picture of
-  the document, or one a rule names); a placed block (`placed`); a move of whole sections, where the plan holds the new order
-  (`sections`).
+  attribute, words, a part put in, moved or wrapped, a press, a behaviour); a picture that replaces a picture of the document
+  (`images`); a placed block (`placed`); a move of whole sections, where the plan holds the new order (`sections`); the files
+  of a block made in Stardust (`newBlocks`: its module, its contract, its document), one thing for the block, of the block's
+  own change.
 - One thing left is one line of `left` that the change brought: each has its item in `leftBy` under the change's `id`. And a
   move of whole sections whose new order is not written: it counts in the `left` of the change that moved, and its line is one
   for the plan, of no change (`id: null`). So `left` of a change is the number of `leftBy` items with its `id`, plus its
@@ -1109,9 +1110,15 @@ the page itself, as today: where two like blocks have no class to tell them apar
   that sets only the mark an add-on puts on a part for its own rules; in a change for every page that op has today's line,
   "a attr: a style for every page is CSS only", and counts as left).
 - A picture that a later change of the plan replaces again counts for the later change only: the plan holds one picture
-  there, the one the screen shows. A picture a rule names that is already in the plan for another change counts once, for the
-  first.
-- The made block's files (`newBlocks`) and a new look (`looks`) are not counted: they come with the change's rules, which are.
+  there, the one the screen shows.
+- A picture that a rule names (`images` with `css`) is no thing of its own: the rule is the thing. Where the rule is written
+  it counts once, as the rule. Where the rule is left out the plan still holds the picture's file, and nothing of the change
+  is written.
+- A picture replaced by hand in a `picture` has two ops: the address on the `img`, and the same on the `source`s. The save
+  replaces the picture whole: the op on the sources is no thing either way, and has no line. (An op on a `source` whose
+  picture no op replaces is dropped with no word, as today.)
+- A made block's own change counts its rules, each as written or left, and its files as one thing written. So it never reads
+  `written: 0` while the save adds the block's files. A new look (`looks`) is not counted: it comes with the change's rules.
 - What the server drops as it writes (a picture that is not in the document, a section it does not find) is not known to the
   plan: `written` says what the plan hands over.
 
@@ -1164,7 +1171,8 @@ Two lines are of no change:
 | `planOf`, after each op | `finally { if (NEXT) nxPlanDid(nxp, o); <today's> }` | the op done again in the copy |
 | `planOf`, after its loop | `} finally { if (NEXT) nxPlanEnd(nxp); }` | the copy let go, `leftBy` |
 | `planOf`, its end | `if (NEXT) nxPlanTail(nxp);` before `return plan;` | the item of a line added after the changes, the placed blocks in the screen's order, `byChange` |
-| `planOf`, a picture on a part that is no `img` | `if (!img) { if (NEXT) plan.left.push(…); continue; }` | its line (today: dropped with no word) |
+| `planOf`, a picture on a part that is no `img` | `if (!img) { if (NEXT && el?.localName !== 'source') plan.left.push(…); continue; }` | its line (today: dropped with no word); none for the sources of a picture |
+| `sitePlan`, after `plan.newBlocks` | `if (NEXT) nxPlanMade(plan, withReach.patches);` | a made block's files counted as one thing written of its change |
 | `planOf`, an attribute op that sets only `style` | `{ if (NEXT) plan.left.push(…); continue; }` | its line (today: dropped with no word) |
 | `planOf`, a move of whole sections | `{ reorder = true; if (NEXT) nxPlanMoved(nxp, p); continue; }` | which change moved, for `byChange` and the line in a redesign's version |
 | the add-ons' kit | `plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v))` and `...(NEXT ? { planDone: () => nxPlanUnsaid() } : {})` | the toolbar's line, and the way to take it off |
@@ -1173,7 +1181,7 @@ Two lines are of no change:
 New names: `nxPlanDoc`, `nxPlanSlice`, `nxPlanSort`, `nxPlanStart`, `nxPlanList`, `nxPlanLeft`, `nxPlanPair`, `nxPlanTwin`,
 `nxPlanCopy`, `nxPlanUndo`, `nxPlanRedo`, `nxPlanBefore`, `nxPlanSets`, `nxPlanDid`, `nxPlanAfter`, `nxPlanPic`, `nxPlanEnd`,
 `nxPlanSaid`, `nxPlanUnsaid`, `nxPlanItem`, `nxPlanLater`, `nxPlanWhich`, `nxPlanTail`, `nxPlanLate`, `nxPlanPlaced`,
-`nxPlanHand`, `nxPlanKept`, `nxPlanSize`, `nxPlanMoved`, `nxPlanOrder`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`, `NX_PLAN_ORDER`,
+`nxPlanHand`, `nxPlanKept`, `nxPlanSize`, `nxPlanMoved`, `nxPlanOrder`, `nxPlanMade`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`, `NX_PLAN_ORDER`,
 `NX_PLAN_ORDER_RUN`, `NX_PLAN_RUN`, `NX_PLAN_HAND`; `NX.planDoc`, `NX.planSaid`.
 
 What the plan leaves out, and says:
@@ -1226,14 +1234,22 @@ under way, so the turn is held until that request is answered, and the keep or t
 
 Once a turn has waited a second the toolbar's line says "A change by hand is waiting." It stands for as long as any turn waits,
 and goes when none does. No turn starts once the page is going (`pagehide`): the request that was under way is cut by
-the browser, and the turn after it would make a comment that the page never fills. Typed words that waited then are lost with the
-page; the line said that they waited.
+the browser, and the turn after it would make a comment that the page never fills. A turn whose time comes then waits on,
+and counts as waiting. On a page that is gone it never starts: typed words that waited are lost with the page, and the line
+said that they waited. On a page that is shown again (`pageshow`: it came back from the browser's own keep of it) the turns go
+on from there: the words stayed in sight with the line, and they are kept. Nothing is passed over.
 
 Words typed in place stay on the page while their comment waits; the old words go back only for the moment the change is
 applied, in the same task. Words typed a second time into a part that still waits: the part's own words stay what the first
 change keeps as its start, and they are the start of the second change too. With both changes off the part reads its own
 words. Two comments are made, one for each time, as before. When the first has had its turn the second words are in sight
 again until theirs.
+
+A change that comes on or goes off while typed words are in sight reads and keeps the part itself, never the typed words.
+Before any change comes on or goes off, each part whose typed words are in sight holds again what it holds under them; when
+the changes of that task are done, what the part holds then is read again and the words are back in sight (before the next
+paint). So with the first change taken off while the second words wait, the second change starts from the part's own words,
+and with every change of words off the part reads its own words. A part that is being typed in is left alone.
 
 | Where | The line | What it keeps off with the switch off |
 |---|---|---|
@@ -1244,10 +1260,12 @@ again until theirs.
 | `tnTextCommit` | `if (NEXT) nxHandWords(el, before, after, …); else tnWordsTuner(…);` | the typed words in sight while their comment waits |
 | `tnWordsTuner` | `if (NEXT) nxHandPut(el);` before the change is applied | the old words back for the moment the change is applied |
 | `saveDraft` | `(NEXT ? nxHandAsk : api)('threads', …)` in place of `api('threads', …)` | the request that makes a comment in a turn by hand is remembered until it is answered |
-| the events `pagehide`, `pageshow` | `if (NEXT) { addEventListener(…) }` in the section | no turn starts while the page is going |
+| the events `pagehide`, `pageshow` | `if (NEXT) { addEventListener(…) }` in the section | no turn starts while the page is going; the turns go on when it is shown again |
+| `applyPatch`, `removePatch`, at their start | `if (NEXT) nxHandUnder();` | a part with typed words in sight holds what is under them while a change comes on or goes off |
 
-New names: `nxHandTurn`, `nxHandSlow`, `nxHandAsk`, `nxHandAsked`, `nxHandWords`, `nxHandPut`, `nxHandShow`; `NX.handTurn`,
-`NX.handWaits`, `NX.handIn`, `NX.handAsks`, `NX.handLeft`, `NX.handShown`, `NX.handTyped`.
+New names: `nxHandTurn`, `nxHandSlow`, `nxHandAsk`, `nxHandAsked`, `nxHandHides`, `nxHandComes`, `nxHandWords`, `nxHandPut`,
+`nxHandShow`, `nxHandUnder`, `nxHandOver`; `NX.handTurn`, `NX.handWaits`, `NX.handIn`, `NX.handAsks`, `NX.handLeft`,
+`NX.handBack`, `NX.handBackNow`, `NX.handShown`, `NX.handTyped`, `NX.handBare`.
 
 Known, and not mended:
 
@@ -1256,21 +1274,26 @@ Known, and not mended:
   still holds its draft with the card's "did not go". As today. The writes after it are no longer lost to it.
 - Typed words whose own request is slow, with no turn waiting behind another, are in sight with no line. A save's plan asked
   for meanwhile says that they are not in it.
-- A slider moved on the first comment of a part while second words typed into that part still wait puts the first words in
-  sight until the second have their turn (read in the code, not run).
+- A change that an earlier request wrote into a part's text by its place (not by hand) loses its hold on that text once words
+  are typed in place there, waiting or not. As today (read in the code, not run).
+- `pagehide` with no `pageshow` after it on a page that stays (no browser does this): the turns wait for good, with the line.
 - The server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's interface can still
   lose a write in the same way. The mend is on the server: one page's writes one at a time.
 
-The tests: `test/smoke/next.d/04g-save-plan.mjs` (24 steps) and `04h-words-beside-a-keep.mjs` (7 steps). In `04g`: a line added
+The tests: `test/smoke/next.d/04g-save-plan.mjs` (25 steps) and `04h-words-beside-a-keep.mjs` (9 steps). In `04g`: a line added
 after the changes has its item (a like block placed by the hero, then a section moved; alone, and with another thing left out
 beside it); two like blocks placed after one section and two before another come out on the site as on screen, with a change
-on one of them; `byChange` for seven shapes (sections moved in a redesign's version and in a version of its own, a picture on
-a part that is no picture, a mark whose rule is written, one op of two left, an inline style, a made block placed) and for two
-changes that replace one picture; with the switch off the plan of two like blocks placed after one section is today's, and no
+on one of them; `byChange` for ten shapes (sections moved in a redesign's version and in a version of its own, a picture on
+a part that is no picture, a mark whose rule is written, one op of two left, an inline style, a rule with a picture left out
+and written, a made block placed with its rules written and with its one rule left out) and for two changes that replace one
+picture; a picture in a `picture` with two sources replaced by hand (the two ops written out, for this page and for every
+block, and a picture dropped on the page: the overlay's own change), whole in the plan, in `byChange` and on the toolbar's
+line; with the switch off the plan of two like blocks placed after one section is today's, and no
 plan of that step holds `byChange` (each is compared whole). In `04h`: words typed twice
 into one heading while a keep hangs; the page left while typed words wait (the line within 2.5 s, the kit's plan, no comment
 made as the page goes); a new comment's write held 23 s, longer than the 20 s its request waits (no write beside it, the
-keep and the later words there after a reload). The smoke's server can make one request's store writes slow:
+keep and the later words there after a reload); words typed twice with the first change taken off while the second wait;
+the page hidden while typed words wait and shown again (the two events are made by the step). The smoke's server can make one request's store writes slow:
 `/smoke/hold?route=…&key=…&ms=…&n=…` (`?peek` says how many are left).
 
 ### where you are (`next-05a-where`)
@@ -3031,9 +3054,14 @@ reads it.
 
 **Chosen** is what the site's piece keeps already: the draft the site's board holds, remembered for the site in this browser
 (`localStorage['sl:project:<org/site>']`). So the site's menu and the view are one list with one tick, and nothing new is kept
-on the server. A press on a design's frame (the person's own: a trusted `pointerdown` on the frame the board has just
-selected) selects it and chooses it, through the site's own swap (`nxChoose(id)` is `nxSiteSwap(id)`, one read at a time, the
-last press wins). “As found” in the menu chooses none. A request sent on the view goes to the chosen design and is its card
+on the server. A press on a design's frame (the person's own: a trusted `pointerdown` on its picture or on the row above
+it) selects it and chooses it, through the site's own swap (`nxChoose(id)` is `nxSiteSwap(id)`, one read at a time, the
+last press wins). It does so whether Point is on or off. The press is read as it comes down, before the board has it
+(`nxRdDown`, a listener in the capture phase): the board draws the row of a frame it selects again, so a press on the name
+of a frame that was not selected was aimed at a part that was gone by the time it was tested, and chose nothing. With Point
+on the board selects a frame by its row only, so a press on a design's picture selected and chose nothing: there the frame
+is selected by the view. A control inside a picture, which the board passes over, chooses nothing. A click made by code
+chooses nothing. “As found” in the menu chooses none. A request sent on the view goes to the chosen design and is its card
 (“a system request is a card”); with a design selected the card is about the design (`on: { design: true }`). A request sent
 while a design is being chosen waits for it; one sent with a design selected that the board does not hold is not sent.
 
@@ -3094,7 +3122,8 @@ site's part takes a tool that needs a draft while none is chosen), `sysAsk`, `po
 card's part, which stands first there. `BD_TOOLS.design` and
 `BD_TOOLS.asis` are set from the section. New seam names: `design:way` (design) and `design:prompt` (id), for the next piece.
 Listeners at the top level, each inside `if (NEXT)`: `click` on the window (capture: the event kept for `nxRdPressed`),
-`pointerdown` and `click` on the document.
+`pointerdown` on the document twice (capture: `nxRdDown`, the press on a design's frame as it comes down; then the one that
+chooses) and `click` on the document.
 
 Section “next: designs”: `nxDesignsList`, `nxDesignsHome`, `nxDesignsModel`, `nxDesignCss`, `nxDesignsRead`, `nxDesignsView`,
 `nxChoose`, `nxDesignOpen`, `nxDesignGate`, `nxDesignAnother`, `nxDesignRename`, `nxDesignRemove`, `nxDesignDelete`,
@@ -3104,8 +3133,10 @@ Section “next: designs”: `nxDesignsList`, `nxDesignsHome`, `nxDesignsModel`,
 With the switch off, and on a phone, nothing changes: the address with `sl-root=redesign` is today's board of the draft, every
 frame gets the draft's CSS and is measured as today.
 
-Tests: `test/smoke/next.d/10d-designs.mjs`, eight steps (the view by its address; choosing; a design's card; a design that
-moved on; Open, B, Back and Forward; a request at a design; nothing offers several designs; the switch off and a phone).
+Tests: `test/smoke/next.d/10d-designs.mjs`, 12 steps (the view by its address; choosing; a press on a design's picture and
+on its name with Point on and off, and a click made by code; an address never chooses; a design's card; a design that moved
+on; a name never becomes CSS; a label is no press; Open, B, Back and Forward; a request at a design; nothing offers several
+designs; the switch off and a phone).
 
 ### saving (`next-11a-saving`)
 
