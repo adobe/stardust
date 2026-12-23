@@ -1077,7 +1077,7 @@ the page itself, as today: where two like blocks have no class to tell them apar
   Today's plan hands them over in the order they came on: on the site the two stand the other way round, and a change made
   on one of them lands on the other.
 
-**What a plan says of a change, for the save's card.** Three fields:
+**What a plan says of a change, for the save's card.** Four fields:
 
 - `left`: a line for each thing the plan does not write, as today (strings). Nothing that is written is in it.
 - `leftBy`: one item for each line of `left`, in the same order. There only when something is left out. A line that is of no
@@ -1087,6 +1087,33 @@ the page itself, as today: where two like blocks have no class to tell them apar
   on a part that a behaviour of a change made: it shows on the site only where the behaviour has made that part by the time the
   block is drawn. Nothing reads `notes` as left out: the check of a change for every page and a block's code read `left` only.
 
+- `byChange`: what the plan kept of each change handed to it, `{ id, written, left }`, whole numbers. One entry for each
+  change, also a made block's own change that the plan brings along with the change that places the block (its `id` is that
+  change's). In no promised order. There whenever the plan was handed a change. The card rests on it to say "saved in part"
+  (`written` and `left` both above 0) or "not in this save" (`written` 0, `left` above 0): what an op becomes is the plan's to
+  know, and counting ops against lines was wrong both ways.
+
+**What counts as one thing.**
+
+- One thing written is one entry the plan holds for the save: a rule for one selector in a block's or the site's CSS (a rule
+  with three selectors is three: each is placed on its own); a keyframes rule; an op in a block's code (a class or an
+  attribute, words, a part put in, moved or wrapped, a press, a behaviour); a picture (`images`: one that replaces a picture of
+  the document, or one a rule names); a placed block (`placed`); a move of whole sections, where the plan holds the new order
+  (`sections`).
+- One thing left is one line of `left` that the change brought: each has its item in `leftBy` under the change's `id`. And a
+  move of whole sections whose new order is not written: it counts in the `left` of the change that moved, and its line is one
+  for the plan, of no change (`id: null`). So `left` of a change is the number of `leftBy` items with its `id`, plus its
+  moves of sections where the order is not written.
+- Not a thing, either way: an op with nothing to write (a behaviour with no code, a rule with no declaration, an attribute op
+  that sets only the mark an add-on puts on a part for its own rules; in a change for every page that op has today's line,
+  "a attr: a style for every page is CSS only", and counts as left).
+- A picture that a later change of the plan replaces again counts for the later change only: the plan holds one picture
+  there, the one the screen shows. A picture a rule names that is already in the plan for another change counts once, for the
+  first.
+- The made block's files (`newBlocks`) and a new look (`looks`) are not counted: they come with the change's rules, which are.
+- What the server drops as it writes (a picture that is not in the document, a section it does not find) is not known to the
+  plan: `written` says what the plan hands over.
+
 An item of `leftBy` or `notes` is `{ id, thread, card, says, what, why, line }`:
 
 | Field | What it holds |
@@ -1095,7 +1122,7 @@ An item of `leftBy` or `notes` is `{ id, thread, card, says, what, why, line }`:
 | `thread` | its comment's id, or `null` where it has none |
 | `card` | the name of the comment's part, as the card's tag shows it ("Heading"); `''` where it has none |
 | `says` | the change's own words on its card (its note); `''` where it has none |
-| `what` | what of the change the item is about: "a class or an attribute", "words", "a part put in", "a part moved", "parts wrapped", "a press", "a rule", "a behaviour"; "the order of the sections" and "words typed by hand" for the two lines of no change; `''` where the line names none |
+| `what` | what of the change the item is about: "a class or an attribute", "words", "a part put in", "a part moved", "parts wrapped", "a press", "a rule", "a behaviour", "a picture"; "the order of the sections" and "words typed by hand" for the lines of no change; `''` where the line names none |
 | `why` | the reason, in words a person can act on ("It is on a part that stands in no block, and a save writes the code of blocks. Change that part in the document itself.") |
 | `line` | the plan's own line, the same words as in `left` |
 
@@ -1110,7 +1137,10 @@ Two lines are of no change:
 - **The new order of sections.** Sections moved on a page that holds a section a change put in (a placed block stands in one)
   cannot be written: the document does not have that section yet. Today's line says so ("the new order of sections: a section
   on the page was not there before the changes"). It is added after the changes had their turns, and its item is
-  `{ id: null, what: 'the order of the sections', why: … }`.
+  `{ id: null, what: 'the order of the sections', why: … }`. Sections moved in a redesign's version are not written either:
+  the document is written with the sections the redesign made, in their order. Today's plan drops that move with no word.
+  With the switch on it has its line ("the new order of sections: a redesign is saved with the sections it made, in their
+  order") and the same kind of item. Which change moved is in `byChange` (its `left`).
 - **Words typed by hand that still wait.** Words typed in place stay in sight while their comment waits for its turn (below).
   They are on screen and are no change yet, so no plan can hold them. Where a save asks for its plan (the kit's `plan`) while
   they wait, the plan says so: a line in `left` for each part ("words typed by hand (“…”): they wait to be kept, and are not in
@@ -1132,21 +1162,29 @@ Two lines are of no change:
 | `planOf`, which block an op is for | `&& !(NEXT && nxPlanLater(nxp, op, b, name))` in the test before today's lines | the block told apart on the copy as it ends |
 | `planOf`, after each op | `finally { if (NEXT) nxPlanDid(nxp, o); <today's> }` | the op done again in the copy |
 | `planOf`, after its loop | `} finally { if (NEXT) nxPlanEnd(nxp); }` | the copy let go, `leftBy` |
-| `planOf`, its end | `if (NEXT) nxPlanTail(nxp);` before `return plan;` | the item of a line added after the changes, the placed blocks in the screen's order |
+| `planOf`, its end | `if (NEXT) nxPlanTail(nxp);` before `return plan;` | the item of a line added after the changes, the placed blocks in the screen's order, `byChange` |
+| `planOf`, a picture on a part that is no `img` | `if (!img) { if (NEXT) plan.left.push(…); continue; }` | its line (today: dropped with no word) |
+| `planOf`, an attribute op that sets only `style` | `{ if (NEXT) plan.left.push(…); continue; }` | its line (today: dropped with no word) |
+| `planOf`, a move of whole sections | `{ reorder = true; if (NEXT) nxPlanMoved(nxp, p); continue; }` | which change moved, for `byChange` and the line in a redesign's version |
 | the add-ons' kit | `plan: (v) => (NEXT ? nxPlanSaid(sitePlan(v)) : sitePlan(v))` and `...(NEXT ? { planDone: () => nxPlanUnsaid() } : {})` | the toolbar's line, and the way to take it off |
 | the event `drawn` | `nxOn('drawn', …)` in the section | the line taken off once the page's changes are others |
 
 New names: `nxPlanDoc`, `nxPlanSlice`, `nxPlanSort`, `nxPlanStart`, `nxPlanList`, `nxPlanLeft`, `nxPlanPair`, `nxPlanTwin`,
 `nxPlanCopy`, `nxPlanUndo`, `nxPlanRedo`, `nxPlanBefore`, `nxPlanSets`, `nxPlanDid`, `nxPlanAfter`, `nxPlanPic`, `nxPlanEnd`,
 `nxPlanSaid`, `nxPlanUnsaid`, `nxPlanItem`, `nxPlanLater`, `nxPlanWhich`, `nxPlanTail`, `nxPlanLate`, `nxPlanPlaced`,
-`nxPlanHand`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`, `NX_PLAN_ORDER`, `NX_PLAN_HAND`; `NX.planDoc`, `NX.planSaid`.
+`nxPlanHand`, `nxPlanKept`, `nxPlanSize`, `nxPlanMoved`, `nxPlanOrder`, `NX_PLAN_WHAT`, `NX_PLAN_WHY`, `NX_PLAN_ORDER`,
+`NX_PLAN_ORDER_RUN`, `NX_PLAN_RUN`, `NX_PLAN_HAND`; `NX.planDoc`, `NX.planSaid`.
 
 What the plan leaves out, and says:
 
 - An op on the block itself (its class, an element put into it at its top): the block's code cannot reach its own element.
 - An op that found nothing when its change came on.
 - A change outside every block, and what today's plan leaves out.
-- A new order of sections on a page that holds a section a change put in, and words typed by hand that still wait (above).
+- A new order of sections on a page that holds a section a change put in, or in a redesign's version, and words typed by
+  hand that still wait (above).
+- A picture set on a part that is no picture on the page ("a picture set on a part that is no picture on the page"), and an
+  attribute op that sets only an inline style ("a attr that sets only an inline style: a save writes rules"). Today's plan
+  drops both with no word, and so does the plan with the switch off.
 
 For a change made for every block of a name these lines are findings of the check after the answer, as every line of `left` is:
 an op on the block itself, which was written `:scope >` and passed unseen before, now has the check find the change broken.
@@ -1169,6 +1207,11 @@ Known, and not mended:
   itself written `:scope >`, the first of two pictures saved, the page touched by a change that moves, wraps or inserts, two like
   blocks placed after one section handed over in the other order.
 - The order of the placed blocks is made by the rule above, from the order the changes came on. It is not read from the screen.
+- An op that sets a picture and other attributes at once is planned as the picture only: the other attributes are dropped with
+  no word, and not counted (the picture's words, `alt`, are carried). Read in the code, not run.
+- Where sections are moved and the new order is not written, an op that tells its block by its place (`nth`) is read on a
+  copy with the sections as on screen, which the site will not have. Read in the code, not run.
+- The two new lines are findings of the check after the answer too, for a change made for every block of a name.
 - A new order of sections beside a placed block is said and not written. What a person can do about it is not tested: the
   item's `why` says only what holds (a save writes a new order when every section on the page is one of the document's).
 
@@ -1217,10 +1260,13 @@ Known, and not mended:
 - The server's own fault. Two people on one page, two tabs, a request's answer beside a keep, and today's interface can still
   lose a write in the same way. The mend is on the server: one page's writes one at a time.
 
-The tests: `test/smoke/next.d/04g-save-plan.mjs` (23 steps) and `04h-words-beside-a-keep.mjs` (7 steps). In `04g`: a line added
+The tests: `test/smoke/next.d/04g-save-plan.mjs` (24 steps) and `04h-words-beside-a-keep.mjs` (7 steps). In `04g`: a line added
 after the changes has its item (a like block placed by the hero, then a section moved; alone, and with another thing left out
 beside it); two like blocks placed after one section and two before another come out on the site as on screen, with a change
-on one of them; with the switch off the plan of two like blocks placed after one section is today's. In `04h`: words typed twice
+on one of them; `byChange` for seven shapes (sections moved in a redesign's version and in a version of its own, a picture on
+a part that is no picture, a mark whose rule is written, one op of two left, an inline style, a made block placed) and for two
+changes that replace one picture; with the switch off the plan of two like blocks placed after one section is today's, and no
+plan of that step holds `byChange` (each is compared whole). In `04h`: words typed twice
 into one heading while a keep hangs; the page left while typed words wait (the line within 2.5 s, the kit's plan, no comment
 made as the page goes); a new comment's write held 23 s, longer than the 20 s its request waits (no write beside it, the
 keep and the later words there after a reload). The smoke's server can make one request's store writes slow:
