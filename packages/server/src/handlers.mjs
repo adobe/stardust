@@ -38,7 +38,7 @@ import { traitsOfChange, traitsOfLines, traitsOfCss, signalsOf, tendencies, tast
 import { prefScope } from './prefs.mjs';
 import { repoOf, siteKeyOf, githubAccess, accessNow, noAccessText, accessLine, itemOf, ownPrefs, isOwn, promoted, sharedView, siteBrief, ACCESS_RECHECK } from './sitememory.mjs';
 import { planOf, sameSkeleton, designBrief, remediesText, whoOf, requestName, titleOf } from './designer.mjs';
-import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
+import { readInput, decide, WHERE, toolsOf, aboutFrom, aboutText } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf, blockActionsOf, blockRunOf, sourcesOf, siteActionsOf, siteSplitOf, siteRunsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
 import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent, withoutIds } from './findings.mjs';
@@ -598,7 +598,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       if (one) { t.variants = { ...t.variants, planAsked: true }; await saveThreads(ctx, doc.pageId, threads); return { text: `Not shown yet: ${one}. Seen small beside each other they would look like one page. Give each its own opening, order and form for its intent, then call plan again with all of them (as they are, if the creator asked for exactly this).` }; }
       // (who a variant is for is the request's to say, designer.mjs whoOf: for everyone, no group; a group the request names, that group)
       const { items } = pl; if (doc.forAll) for (const v of items) v.for = ''; else if (doc.for) for (const v of items) v.for = doc.for;
-      const e = { id: mkId('e'), author: 'stardust', text: words(`${items.length} variant${items.length === 1 ? '' : 's'}: ${items.map((v) => `${v.title || v.slug}${v.intent ? ` (${v.intent})` : ''}`).join('; ')}`, 90), at: now(), plans: { items, callId } };
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${items.length} variant${items.length === 1 ? '' : 's'}: ${items.map((v) => `${v.title || v.slug}${v.intent ? ` (${v.intent})` : ''}`).join('; ')}`, 90), at: now(), plans: { items, callId, ...guessed(args) } };
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
       return { text: `Shown to the creator, a node set for each.${pl.said.length ? ` Check: ${pl.said.join('. ')}. Call plan again to fix it, or go on.` : ''} Now find their content, make their looks and blocks (plan_look, then make_look or make_block), then write them, in that order.` }; }
     // what it is about to make, said at once: its name, what it changes, its colours (each with its value from the tokens), the rule it bends
@@ -607,7 +607,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const swatches = String(args.colors || '').split(/[,;]+/).map((c) => c.trim()).filter(Boolean).slice(0, 8).map((c) => { const key = c.startsWith('--') || /^[a-z]/i.test(c) && !/^(#|rgb|hsl|oklch|color-mix)/i.test(c) ? c : null; const v = key ? resolve(toks.get(key) ?? toks.get(`--${key.replace(/^--/, '')}`)) : c;
         return { name: c.replace(/^--(color-)?/, ''), value: /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\(|color-mix\()/i.test(v || '') ? v : null }; }).filter((x) => x.value);
       const name = String(args.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-      const e = { id: mkId('e'), author: 'stardust', text: words(`${clip(args.title, 60) || name}: ${clip(args.what, 300)}`, 40), at: now(), plan: { name, title: clip(args.title, 60), what: clip(args.what, 300), swatches, ...(args.block ? { block: clip(args.block, 60) } : {}), ...(args.bends ? { bends: clip(args.bends, 300) } : {}), ...blockPlan(args, doc), callId } };
+      const e = { id: mkId('e'), author: 'stardust', text: words(`${clip(args.title, 60) || name}: ${clip(args.what, 300)}`, 40), at: now(), plan: { name, title: clip(args.title, 60), what: clip(args.what, 300), swatches, ...(args.block ? { block: clip(args.block, 60) } : {}), ...(args.bends ? { bends: clip(args.bends, 300) } : {}), ...guessed(args), ...blockPlan(args, doc), callId } };
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t); return { text: 'Shown to the designer; a frame is set for it. Now make it.' }; }
     // a look of a block made in Stardust: added to that block (its CSS after the block's, marked with the look's name so a later layer takes its
     // place; the look declared in the block's contract), the rest of the block as it is: the model writes only the look
@@ -947,7 +947,7 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
     const on = lookFrom.length ? ` The request is about its look ${lookFrom.join(' + ')} (selected on the board): a new look asked for here is a variant of that look, drawn with its classes (.${made.name}.${lookFrom.join('.')}) and the new look's together; write only what the new look changes from it, every selector at .${made.name}.<new class>. A change to that look itself is make_look with its class.` : '';
     const brief = await memoryBrief(ctx, page, body.url, { reach: 'block', blocks: [made?.name || asked].filter(Boolean) });
-    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block.${on}` : `: make it with make_block.${t.twin ? TWIN_SAYS[t.twin.n] : ''}`})${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
+    const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block.${on}` : `: make it with make_block.${t.twin ? TWIN_SAYS[t.twin.n] : ''}`})${t.about && !made ? `\n\n${aboutText(t.about)}` : ''}${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
     const rv = reviewOf(body.review);
     yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc, input: rv ? reviewInput(input, rv) : input, target: { selector: t.selector, html: '', css: '' } });
   })() };
@@ -1020,6 +1020,9 @@ const usedMade = (made, variants) => { const lk = new Set(variants.flatMap((v) =
 const withStreamed = (stored, streamed) => { const m = new Map((stored || []).map((e) => [e.id, e])); for (const [id, e] of streamed) if (!m.has(id)) m.set(id, e); return [...m.values()].sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))); };
 // runs started together by one press ("Do these"): what the overlay sends of them, kept on each run's thread, so they are shown as one
 const groupOf = (g) => (g && typeof g === 'object' && /^[\w-]{1,40}$/.test(g.id || '') ? { id: g.id, n: Math.max(1, Math.min(20, Math.round(Number(g.n)) || 1)), says: clip(typeof g.says === 'string' ? g.says : '', 300) } : null);
+// what was guessed of a request: by who read it (intake.mjs), a list of short sentences; by who makes it (its plan's `assumed`), one
+const saidOf = (list) => { const l = (Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => clip(x.trim(), 300)).slice(0, 4); return l.length ? l : null; };
+const guessed = (args) => { const x = typeof args?.assumed === 'string' ? args.assumed.replace(/\s+/g, ' ').trim() : ''; return x && !/^(?:none|nothing|no|n\/a|-)\W*$/i.test(x) ? { assumed: clip(x, 240) } : {}; };
 async function variantsMake(ctx, page, body) {
   if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('Page variants need Stardust\'s engine, which is off on this server.', 409);
   const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim();
@@ -1046,7 +1049,7 @@ async function variantsMake(ctx, page, body) {
   const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   // (the run's first entry is what the person asked, in their words only: what they gave with it, the usage data's box, their notes, is kept
   // beside it as given, never added to their words: a run's title is its request)
-  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(groupOf(body.group) ? { group: groupOf(body.group) } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(groupOf(body.group) ? { group: groupOf(body.group) } : {}), ...(saidOf(body.assumed) ? { assumed: saidOf(body.assumed) } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
   await onThreads(ctx, page.id, (list) => saveThreads(ctx, page.id, [...list, t])); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
@@ -1093,7 +1096,7 @@ async function variantsMake(ctx, page, body) {
       content: more, files: pk?.refs.length || 0, constraints: clip(body.constraints, 3000), memory: brief,
       output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page. ${doc.forAll ? `It is for every visitor of the page${doc.oneDevice ? '' : ', on any device'}: the request names no group, so the plan's "for" and the draft's audience stay empty${doc.oneDevice ? '' : ' and no look is for one device'}. What the findings, the content given or the memory say of a group of visitors is evidence for the change, never who it is for` : `It is for ${doc.for}, as the request says`}${doc.titled ? ". The plan's title is what the creator will see it called: two to six words that name the change (\"A calmer opening\"), not the request repeated, and no group of visitors" : ''}`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
         : { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
-    const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
+    const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${aboutFrom(body.about) ? `${aboutText(aboutFrom(body.about))}\n\n` : ''}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
@@ -1797,7 +1800,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // answer (answer: { key, id }) is recorded with its question (records, action question) and not asked again where it holds
   if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [], outsideQuotes: body.outsideQuotes === true });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
-    const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300) } : null;
+    const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300), ...((({ selector, ...x }) => x)(aboutFrom(body.selected) || {})), ...(body.selected.whole === true ? { whole: true } : {}) } : null;
     const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
     const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
@@ -2439,6 +2442,7 @@ async function reply(ctx, page, body) {
   t.entries.push({ id: mkId('e'), author: 'designer', text, at: now(), ...(shown.length ? { refs: shown } : {}), ...(review ? { review: true } : {}) });
   // what act or ask assumed to send it here (intake.mjs), said in the thread before the answer: kept where the work is, and undoable there
   if (typeof body.assumed === 'string' && body.assumed.trim()) t.entries.push({ id: mkId('e'), author: 'stardust', text: `Assumed: ${clip(body.assumed.trim(), 300)}.`, at: now(), assumed: true });
+  if (aboutFrom(body.about)) t.about = aboutFrom(body.about);
   await saveThreads(ctx, pid, threads); return null; }); if (none) return none;
   if (refs.length) { const r = await stardustReply(ctx, page, body, t, threads, text, refs); return r.stream ? { stream: (async function* () { yield { type: 'agent', agent: 'stardust' }; yield* r.stream; })() } : r; }
   // Who answers: OpTel when the question is about visitors (this page or anywhere on the site; needs the site's key here),

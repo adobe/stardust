@@ -13,7 +13,7 @@
 // content and constraints; a question answered once and not asked again; never a question about the reach; ask/route and its records.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readInput, decide, RULES, slugOf } from '../src/intake.mjs';
+import { readInput, decide, RULES, slugOf, aboutText, aboutFrom } from '../src/intake.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post } from './helpers.mjs';
@@ -206,4 +206,20 @@ describe('"take" as what something does, and the ones a part has already', () =>
     assert.notEqual(run('These three cards take too much room', page), 'variants'); });
   test('new ones asked for are still variants, at a part and on the page', () => { for (const t of ['three takes on this title', 'make 3 versions of these cards', 'another take', 'two calmer takes', 'three variations of this part']) assert.equal(run(t, part), 'variants', t);
     for (const t of ['Three takes on the opening', 'a fresh take on the hero', 'the two versions darker', '3 variants for members']) assert.equal(run(t, page), 'variants', t); });
+});
+
+describe('a block pointed at goes with the request', () => {
+  const sel = { kind: 'element', selector: '#how .accordion', block: 'accordion', label: 'How to apply', whole: true }; const inside = { ...sel, selector: '#how .accordion h3', whole: undefined };
+  const at = (text, selected = sel, where = 'comment') => decide(readInput({ text, outsideQuotes: true }), { where, selected }, { base: '/', blocks: ['accordion', 'cards'] });
+  test('variants of this block are made on its own board', () => { for (const t of ['make 2 variants of this block', 'Make two variants of this block in its canvas', '3 new looks, three variants of the accordion', 'two versions of this accordion', 'make 2 new variants in its own canvas', 'three variants of this', 'another variant of this component']) {
+    const d = at(t); assert.deepEqual([d.rule, d.act.output, d.act.block, d.act.named, d.act.looks], ['variants', 'block', 'accordion', true, true], t); assert.deepEqual(d.act.assumed, [], t); assert.equal(d.act.text, t); }
+    assert.equal(at('make 2 variants of this block').act.n, 2); assert.equal(at('make 2 variants of this block', inside).act.output, 'block', 'a part inside it pointed at'); });
+  test('variants of the page stay the page\'s, with the block told; both at once: the page\'s, and it says so', () => {
+    const p = at('make 3 variants of this page'); assert.equal(p.act.output, 'variants'); assert.deepEqual(p.act.about, { selector: '#how .accordion', block: 'accordion', label: 'How to apply' }); assert.deepEqual(p.act.assumed, []);
+    const both = at('make 2 variants of this block in its canvas and then build 2 new variants of this page each using each of the variants of this block'); assert.equal(both.act.output, 'variants'); assert.equal(both.act.n, 2); assert.equal(both.act.about.block, 'accordion'); assert.match(both.act.assumed.join(' '), /Accordion block and variants of the page: made as variants of the page/);
+    assert.equal(at('three takes on this title', inside).act.output, 'variants'); assert.equal(at('three variants of this', inside).act.output, 'variants', 'a part of it: not the block'); });
+  test('a new block asked for beside it knows it; with no block known nothing is new', () => { assert.equal(at('Make a new block that says the same in one row').act.about?.block, 'accordion');
+    const old = at('make 2 variants of this block', { kind: 'element', selector: '#a' }); assert.equal(old.act.output, 'variants'); assert.deepEqual(old.act.about, { selector: '#a' }); });
+  test('told to who makes it, and only as it should be', () => { assert.match(aboutText({ selector: '#how .accordion', block: 'accordion', label: 'How to apply' }), /the accordion block \(“How to apply”\), at `#how \.accordion`/); assert.equal(aboutText(null), '');
+    assert.deepEqual(aboutFrom({ selector: '#a', block: 'Not A Name', label: ' x  y ' }), { selector: '#a', label: 'x y' }); assert.equal(aboutFrom({ block: 'cards' }), null); assert.equal(aboutFrom('x'), null); });
 });

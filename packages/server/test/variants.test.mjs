@@ -110,6 +110,7 @@ describe('variants made from what the creator knows', () => {
     const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2 }] }, { slug: '', title: 'nameless' }]) }, 'p1');
     assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1);
     assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', what: 'Parents find life insurance basics first.', cites: [], changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2, cites: [], choice: true }], moments: [] }], 'no findings: a design choice');
+    const g = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'calm', title: 'Calm', intent: 'It reads calmly.', changes: [{ kind: 'design', what: 'more air', choice: true }] }]), assumed: ' the hero is  the block meant ' }, 'p1g'); assert.match(g.text, /^Shown/); assert.equal((await stored(ctx))[0].entries.at(-1).plans.assumed, 'the hero is the block meant');
     assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
     // (two that would read as one page: sent back once and nothing is shown; asked for as they are, they are taken)
     const twins = { variants: JSON.stringify(['a', 'b'].map((slug) => ({ slug, intent: 'x', changes: [{ kind: 'content', what: 'x' }], parts: [{ from: 0 }, { from: 1 }] }))) }; const n = (await stored(ctx))[0].entries.length;
@@ -120,6 +121,9 @@ describe('variants made from what the creator knows', () => {
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
     assert.match(calls[0].input, /Content and context the creator gave[^\n]*:\nGroup A: 40% of members/); assert.match(calls[0].input, /The findings it rests on: none/); assert.equal(calls[0].doc.n, 2);
     // no count given: Stardust makes one for each audience it finds in what the creator gave
+    // what was pointed at, and what was guessed of the request: told to the run, and kept with it
+    await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'two of this page', n: 2, about: { selector: '#how .accordion', block: 'accordion', label: 'How to apply' }, assumed: ['of the page, not of the block', 7, ' '] }); for await (const _ of res.stream); });
+    assert.match(String(calls.at(-1).input?.[0]?.text || calls.at(-1).input), /pointed at a part of the page when they asked: the accordion block \(“How to apply”\)/); assert.deepEqual((await ctx2.store.get('threads:u_main_demo_example_aem_page_attend') || []).at(-1)?.variants.assumed, ['of the page, not of the block']); calls.length = 1;
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
 });
 

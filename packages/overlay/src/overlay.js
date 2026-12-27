@@ -1709,7 +1709,7 @@
       // (a changed page is a plain change for everyone: what the usage data put in the box, untouched, is not sent as what the person gave;
       // the run has the data as its findings. What they wrote there is sent; for variants the box is where their groups start, as shown)
       const given = [output === 'changed-page' && kn.own === false ? '' : kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
-      await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(audience ? { audience } : {}), ...(NEXT ? { titled: true } : {}), ...(base ? { from: base } : {}), ...(NEXT && o.group ? { group: o.group } : {}), blocks: NEXT ? NX.from0.blocks : cvSiteBlocks(), made, pageMeta, rendered: NEXT ? NX.from0.rendered : pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (NEXT) nxRunHears(ev);
+      await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(audience ? { audience } : {}), ...(NEXT ? { titled: true } : {}), ...(base ? { from: base } : {}), ...(NEXT && o.group ? { group: o.group } : {}), ...(NEXT && o.about ? { about: o.about } : {}), ...(NEXT && o.assumed?.length ? { assumed: o.assumed } : {}), blocks: NEXT ? NX.from0.blocks : cvSiteBlocks(), made, pageMeta, rendered: NEXT ? NX.from0.rendered : pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (NEXT) nxRunHears(ev);
         if (ev.type === 'thread') { PV.tid = ev.thread.id; (S.runs ||= []).push({ ...ev.thread }); /* (a run's thread: the board's, not one of the page's comments) */ say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
@@ -2785,6 +2785,8 @@
   /* ---------- act or ask (intake.mjs, docs/AGENT.md): any input read by the server, acted on, or one question ---------- */
   // where the input comes from (a shortcut, never a gate) and what is selected on a board
   const askWhere = () => (CV.on && CV.system ? 'board-system' : CV.on && CV.page ? 'board-page' : CV.on ? 'board-block' : 'page');
+  // the part a request is asked at, as act or ask reads it: its block, whether it is the block itself, its first words ("this block" is that one)
+  const askPart = (el, selector) => { const block = (NEXT && el?.isConnected && blockKey(el)) || ''; const words = block ? (el.closest(`[data-block-name="${CSS.escape(block)}"]`) || el).textContent.replace(/\s+/g, ' ').trim().slice(0, 80) : ''; return { kind: 'element', selector: selector || '', ...(block ? { block, ...(words ? { label: words } : {}), ...(el.matches(`[data-block-name="${CSS.escape(block)}"], .${CSS.escape(block)}`) ? { whole: true } : {}) } : {}) }; };
   const askSelected = () => { const n = CV.on ? xrAskNode() : null; return n && n !== BD.model[0] ? { kind: n.kind, id: n.id, name: n.name } : null; };
   // Stardust's own tools a part is handed to (an add-on's `handoff` hook: { id, name, open(thread, { from: 'comment' | 'part' }), can?() }; Figma is one): a request that
   // asks for one by name is that tool's (act or ask's rule 'tool', intake.mjs), opened on the part the request was made on, never the
@@ -2822,7 +2824,8 @@
   async function ACT_CHANGED_PAGE(a, o) { if (CV.page) { pvRun({ text: a.text, refs: o.refs, parts: a.parts, output: 'changed-page' }); if (a.assumed?.length) askSaid(a, 'Making a changed page'); return true; }
     if (CV.on) return false; pvHandTo(a.text, { output: 'changed-page', refs: o.refs, parts: a.parts }); return true; }
   // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
-  function pvHandTo(text, { n = null, output = null, refs = [], parts = null } = {}) { if (NEXT) { const r = nxSeam('pvHandTo', text, { n, output, refs, parts }); if (r !== undefined) return r; } const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
+  const nxOfAct = (a) => (NEXT ? { ...(a.about ? { about: a.about } : {}), ...(a.assumed?.length ? { assumed: a.assumed } : {}) } : {}); // (what was pointed at, and what was guessed: with the run)
+  function pvHandTo(text, { n = null, output = null, refs = [], parts = null, about = null, assumed = null } = {}) { if (NEXT) { const r = nxSeam('pvHandTo', text, { n, output, refs, parts, about, assumed }); if (r !== undefined) return r; } const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
     u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   /* ---------- suggested actions (define.mjs actionsOf): the page's usage data with what could be done about it ---------- */
   // One view, one way in. The page's data (all its visits) with its findings as suggested actions, in the Usage data panel beside the page on
@@ -2922,8 +2925,8 @@
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
     if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
     if (a.output === 'define') { if (CV.page) { xrAskBarClose(); usageOpen('ask'); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
-    if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
-      pvHandTo(a.text, { n: a.n, refs: o.refs, parts: a.parts }); return true; }
+    if (a.output === 'variants') { if (CV.page) { pvRun({ text: a.text, from: a.from || (o.selected?.kind === 'variant' ? o.selected.id : null), refs: o.refs, ...(a.n ? { n: a.n } : {}), parts: a.parts, ...nxOfAct(a) }); if (a.assumed?.length) askSaid(a, 'Making variants of the page'); return true; }
+      pvHandTo(a.text, { n: a.n, refs: o.refs, parts: a.parts, ...nxOfAct(a) }); return true; }
     if (NEXT && a.output === 'new-page') return nxAskForm({ path: a.path || '', intent: a.text }, o.refs);
     if (a.output === 'new-page') { const refs = [...(o.refs || [])]; delete S.attach[XB.id]; xrAskBarClose(); npStart({ intent: a.text, path: a.path || '', refs, refsAs: refsAsOf(refs, 'newpage') }); if (a.assumed?.length) askSaid(a, 'Making a new page'); return true; }
     // an existing block named for every page that uses it: its own board, the request sent there (the block output); on that board already,
@@ -3374,7 +3377,7 @@
     // answer is the Figma tool on this comment's part)
     if (NEXT && !NX.reads.has(opts.read)) return nxReading(t, (read) => reply(t, text, refs, { ...opts, read }), [text, refs, opts]);
     let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return true; } }
-    if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = { kind: 'element', selector: t.selector || '' };
+    if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = askPart(targetOf(t), t.selector);
       const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
       if (NEXT && r) { const x = nxSeam('reply:routed', t, text, refs, r); if (x !== undefined) return (await x) ?? true; }
@@ -3426,7 +3429,7 @@
     // (the block's evidence across the site, read before its first run here: block/evidence; the read is bounded, and the card says it while it waits)
     if (cvb && !nbr) { CVE.line = (x) => line(String(x).slice(0, 120)); if (!CVE.done?.has(cvb)) line(`Reading how visitors use the ${cvb} block…`, true); await cvEvidence(cvb).catch(() => null); CVE.line = null; (CVE.done = CVE.done || new Set()).add(cvb); }
     if (NEXT) NX.reads.delete(opts.read); // (what is of the page has been read)
-    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(NEXT && opts.partial ? { partial: opts.partial } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}), ...(NEXT && opts.replaces?.length ? { replaces: opts.replaces } : {}), ...(NEXT && !CV.on && !opts.review ? { moves: true } : {}) }, (ev) => { if (NEXT) nxReplyHears(t, ev); if (ev.type === 'agent') setAgent(t, ev.agent);
+    await stream('reply', { threadId: t.id, text, refs, target, screen, agent, map, device: RD.dev, block: blockKey(el), reach: nbr || reach, active, ...(cvb && !nbr ? { output: 'block' } : {}), ...(opts.assumed ? { assumed: String(opts.assumed).slice(0, 300) } : {}), ...(NEXT && opts.partial ? { partial: opts.partial } : {}), ...(NEXT && opts.about ? { about: opts.about } : {}), ...(bdFromId ? { from: bdFromId } : {}), ...(CV.on ? {} : { blocks: cvSiteBlocks(), made }), ...(opts.review ? { review: opts.review } : {}), ...(NEXT && opts.replaces?.length ? { replaces: opts.replaces } : {}), ...(NEXT && !CV.on && !opts.review ? { moves: true } : {}) }, (ev) => { if (NEXT) nxReplyHears(t, ev); if (ev.type === 'agent') setAgent(t, ev.agent);
       else if (ev.type === 'tool') { const w = S.working[t.id]; if (NEXT) NX.work[t.id]?.steps.push(ev.label); w.label = ev.label; w.raw = ''; line(`${ev.label}…`, true); w.step = true;
         // how long it has been, on the step's line, every second while it runs
         if (!w.tick) { const t0 = Date.now(); w.tick = setInterval(() => { const ww = S.working[t.id]; if (!ww) { clearInterval(w.tick); return; } if (ww.label && ww.step) { const th = cardNodes.get(t.id)?.el.querySelector('.thinking, .nx-live'); if (th) th.textContent = `${ww.label}… ${Math.round((Date.now() - t0) / 1000)} s`; } }, 1000); } }
@@ -8564,7 +8567,7 @@ ${FD_CSS}
     nxTaken(ans, v, refs);
     const part = ans && !CV.on ? nxAnsPart(ans) : null;
     const where = part ? 'comment' : askWhere();
-    const selected = part ? { kind: 'element', selector: part.selector } : askSelected();
+    const selected = part ? askPart(tnEl(part.selector), part.selector) : askSelected();
     const d = v ? await askRoute(v, refs, where, selected) : null;
     A.sent = null;
     if (forwardedOut) return;
@@ -8653,7 +8656,7 @@ ${FD_CSS}
   // the request as a comment on the page (the block in view on its board): the one it has already, or a new one
   // went: called as the request goes
   // fresh: a comment of its own, also when the block has one
-  async function nxAskHere(v, refs, { reach = null, assumed = '', went = null, fresh: anew = false } = {}) {
+  async function nxAskHere(v, refs, { reach = null, assumed = '', went = null, fresh: anew = false, about = null } = {}) {
     const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body;
     const making = CV.on && CV.fresh && !CV.b;
     let t = making ? nxNewThread() : anew ? null : nxThreadOf(n);
@@ -8665,7 +8668,7 @@ ${FD_CSS}
     went?.();
     const two = making && t.draft && nxTwinMay() && nxTwinOn() && !bdCountOf(v) && !/\?\s*$/.test(v);
     if (two) t.twin = { set: `w_${Math.random().toString(36).slice(2, 12).padEnd(8, '0')}`, n: 1 };
-    const opts = { routed: true, ...(assumed ? { assumed } : {}) };
+    const opts = { routed: true, ...(assumed ? { assumed } : {}), ...(about ? { about } : {}) };
     const first = nxAskReply(t, v, refs, opts);
     if (two) nxTwinSend(t, v, refs, opts);
     await first;
@@ -9332,6 +9335,8 @@ ${FD_CSS}
     ${H} .nx-note .rk{color:var(--nx-ink-2)}
     ${H} .nx-ans.off :is(.nx-did,.nx-val,.nx-val b){color:var(--nx-ink-2)}
     ${H} .nx-grey{padding-top:4px;font-size:12px;line-height:18px;color:var(--nx-ink-2)}
+    ${H} .nx-guess{margin:6px 0 2px;padding:6px 10px;border-radius:8px;background:var(--nx-box);font-size:12px;line-height:18px;color:var(--nx-ink-2)}
+    ${H} .nx-guess b{color:var(--nx-ink);font-weight:600}
     ${H} .nx-grey1{color:var(--nx-ink-2)}
     ${H} .nx-issue{display:flex;align-items:center;gap:6px;padding-top:4px}
     ${H} .nx-issue i{flex:none;width:8px;height:8px;border-radius:50%}
@@ -9768,7 +9773,10 @@ ${FD_CSS}
     drawn.innerHTML = own;
     return { e, did, lines, note, hand, pics: vals.find((v) => v.pics)?.pics || null, off, reach, own, ownSays: drawn.content.querySelector('p')?.textContent || '', plain: plain.at(-1) || null, said: (plain.at(-1)?.text || '').replace(NX_UNDONE, ''), grey: nxGrey(t, e, off) };
   }
-  // one grey line: what just went wrong, what the check says of the result, what was assumed, why a slider is not there
+  // what was guessed of a request, first in its card: by who read it, and by who makes it (its plan)
+  const nxGuessHtml = (l) => { const all = [...new Set((l || []).map((x) => String(x || '').replace(/^Assumed:\s*/, '').replace(/[.\s]+$/, '').trim()).filter(Boolean))]; return all.length ? `<p class="nx-guess"><b>Assumed:</b> ${esc(all.join('; '))}.</p>` : ''; };
+  const nxGuessesOf = (t) => t.entries.slice(t.entries.findLastIndex(nxAsks) + 1).flatMap((e) => (e.assumed ? [e.text] : e.plan?.assumed ? [e.plan.assumed] : []));
+  // one grey line: what just went wrong, what the check says of the result, why a slider is not there
   function nxGrey(t, e, off) {
     const last = t.entries.at(-1);
     if (NX.told[t.id]) return NX.told[t.id].say;
@@ -9777,9 +9785,7 @@ ${FD_CSS}
     if (!e && nxQuickSet(t)?.tuners.length) return 'Nothing is changed yet. Move a handle on the page or a slider here, or ask.';
     if (e?.checks?.findings?.length) return e.checks.findings[0];
     if (nxChosen(t)) return ''; // (its own line, with the way out)
-    const asked = t.entries.findLastIndex(nxAsks);
-    const assumed = t.entries.slice(asked + 1).find((x) => x.assumed);
-    return assumed?.text || t.entries.findLast((x) => x.tunote && !x.tuners?.length)?.tunote || '';
+    return t.entries.findLast((x) => x.tunote && !x.tuners?.length)?.tunote || '';
   }
   // A card reads as a conversation: the older above, the newer below, each answer under its request. The requests before the last, each with
   // what was answered to it, in its own words; more than two of them stand behind one row
@@ -9925,7 +9931,7 @@ ${FD_CSS}
     const turns = nxTurnsOf(t);
     const now = going || turns.pop() || null;
     nxWrite(q('earl'), nxEarlHtml(t.id, turns.map((x) => ({ ...x, says: nxTurnSays(x.last), off: !!x.last?.proposal && !a.off && !nxIsOn(x.last.proposal.id) }))));
-    nxWrite(q('ask1'), `${now ? nxReq(now.text, now.refs) : ''}${answering ? live : ''}`);
+    nxWrite(q('ask1'), `${now ? nxReq(now.text, now.refs) : ''}${going ? '' : nxGuessHtml(nxGuessesOf(t))}${answering ? live : ''}`);
     // (what is on may be the answer to an earlier request, which says it above: under the last one stands its own)
     const mine = !now || now.i === undefined || !a.e || t.entries.indexOf(a.e) > now.i;
     const undone = !mine && now.last?.proposal ? now.last : null;
@@ -11171,7 +11177,7 @@ ${FD_CSS}
         const text = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
         const all = (n, q) => [...n.querySelectorAll(q)];
         return { open: seen, title: seen ? text(el.querySelector('.nx-title')) : '', day: seen && NX.panel.face?.name === 'day', face: seen ? NX.panel.face?.name || null : null,
-          cards: el ? all(el, '.nx-list .nx-card').map((c) => ({ id: c._tid, tag: text(c.querySelector('.nx-tag')), n: Number(c.querySelector('.nx-n')?.textContent) || null, open: c.classList.contains('open'), kind: c.dataset.kind, about: c.dataset.about || null, sources: all(c, '.nx-src').map(text), did: text(c.querySelector('.nx-did')), values: c.querySelector('.nx-vals') ? (c._vals || []).map((v) => { const d = document.createElement('template'); d.innerHTML = v; return d.content.textContent.replace(/\s+/g, ' ').trim(); }) : all(c, '.nx-val').map(text), order: [...c.children].filter((r) => r.textContent.trim() && !r.hidden).map((r) => r.className.split(' ')[0].slice(3)), note: text(c.querySelector('.nx-ans .nx-note')), grey: all(c, '.nx-ans > .nx-grey').map(text).join(' | '), says: text(c.querySelector('.nx-q > p, .nx-finding > p:nth-of-type(2), .nx-failure > .nx-nh')), live: text(c.querySelector('.nx-live')), requests: all(c, '.nx-req').map(text), sum: text(c.querySelector('.nx-sum')), count: text(c.querySelector('.nx-count')), options: all(c, '.nx-opts button').map((b) => text(b.querySelector('b'))), buttons: all(c, '.nx-ch button, .nx-acts button').filter((b) => !b.classList.contains('nx-row') && b.getClientRects().length).map((b) => ({ words: text(b) || b.getAttribute('aria-label'), filled: b.classList.contains('fill') })), worked: text(c.querySelector('.nx-worked, .nx-fold[data-i=work]')), waiting: Number(c.dataset.waiting) || 0 })) : [] };
+          cards: el ? all(el, '.nx-list .nx-card').map((c) => ({ id: c._tid, tag: text(c.querySelector('.nx-tag')), n: Number(c.querySelector('.nx-n')?.textContent) || null, open: c.classList.contains('open'), kind: c.dataset.kind, about: c.dataset.about || null, sources: all(c, '.nx-src').map(text), did: text(c.querySelector('.nx-did')), values: c.querySelector('.nx-vals') ? (c._vals || []).map((v) => { const d = document.createElement('template'); d.innerHTML = v; return d.content.textContent.replace(/\s+/g, ' ').trim(); }) : all(c, '.nx-val').map(text), order: [...c.children].filter((r) => r.textContent.trim() && !r.hidden).map((r) => r.className.split(' ')[0].slice(3)), note: text(c.querySelector('.nx-ans .nx-note')), grey: all(c, '.nx-ans > .nx-grey').map(text).join(' | '), guess: text(c.querySelector('.nx-guess')), says: text(c.querySelector('.nx-q > p, .nx-finding > p:nth-of-type(2), .nx-failure > .nx-nh')), live: text(c.querySelector('.nx-live')), requests: all(c, '.nx-req').map(text), sum: text(c.querySelector('.nx-sum')), count: text(c.querySelector('.nx-count')), options: all(c, '.nx-opts button').map((b) => text(b.querySelector('b'))), buttons: all(c, '.nx-ch button, .nx-acts button').filter((b) => !b.classList.contains('nx-row') && b.getClientRects().length).map((b) => ({ words: text(b) || b.getAttribute('aria-label'), filled: b.classList.contains('fill') })), worked: text(c.querySelector('.nx-worked, .nx-fold[data-i=work]')), waiting: Number(c.dataset.waiting) || 0 })) : [] };
       },
       marks: () => [...pinsL.querySelectorAll('.nx-on, .nx-pn')].filter((b) => { const m = NX.marks.find((x) => x.b === b); return (b.style.display !== 'none' && b.style.visibility !== 'hidden') || (m?.edge && !m.edge.hidden); }).map((b) => { const m = NX.marks.find((x) => x.b === b); const t = b.querySelector('.nx-tag'); return { id: m?.id, tag: t ? t.textContent.trim() : '', n: Number((b.querySelector('.nx-n') || b.querySelector('.nx-pin'))?.textContent) || null, quiet: b.classList.contains('nx-pn'), edge: m?.edge && !m.edge.hidden ? m.edge.dataset.where : null, dashed: b.classList.contains('dash') }; }),
     });
@@ -14546,10 +14552,11 @@ ${FD_CSS}
     return true;
   }
   // asked at full size: one question, and the board only on a yes. From a block's board: the page's board, in place or over a load
-  function nxHandTo(text, { n = null, output = null, refs = [], parts = null } = {}) {
+  function nxHandTo(text, { n = null, output = null, refs = [], parts = null, about = null, assumed = null } = {}) {
+    const run = { text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}), ...(about ? { about } : {}), ...(assumed?.length ? { assumed } : {}) };
     if (CV.on) {
-      if (output !== 'define' && nxMaking()) return nxRunWait('variants', { text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}) }); // (the page is at work: in its line, and this board stays)
-      if (output !== 'define' && nxPageBoard(() => pvRun({ text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}) }))) return null;
+      if (output !== 'define' && nxMaking()) return nxRunWait('variants', run); // (the page is at work: in its line, and this board stays)
+      if (output !== 'define' && nxPageBoard(() => pvRun(run))) return null;
       if (output !== 'define') nxCarry({ text, refs });
       return undefined;
     }
@@ -14558,7 +14565,7 @@ ${FD_CSS}
       if (!nxSigOpen('handed') && of?.text) nxGive(null, of.text, of.refs);
       return null;
     }
-    nxAskOut('This makes a draft of the whole page. Drafts live on the board, beside the page.', { text, refs: refs || [] }, () => { pvRun({ text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}) }); });
+    nxAskOut('This makes a draft of the whole page. Drafts live on the board, beside the page.', { text, refs: refs || [] }, () => { pvRun(run); });
     return null;
   }
   // A request sent where there is no page's board goes over a load with its files and, a new page's, its path. It arrives in the ask, and one
@@ -14929,7 +14936,7 @@ ${FD_CSS}
     const part = el ? { selector: selectorFor(el), label: partName(el).text } : null;
     A.sent = { v, refs, t: ans };
     nxTaken(ans, v, refs);
-    const d = v ? await askRoute(v, refs, el ? 'comment' : askWhere(), el ? { kind: 'element', selector: part.selector } : null) : null;
+    const d = v ? await askRoute(v, refs, el ? 'comment' : askWhere(), el ? askPart(el, part.selector) : null) : null;
     A.sent = null;
     if (forwardedOut) return;
     if (d?.act?.output === 'go') { await nxGoTo(d.act, refs); return; }
@@ -14945,7 +14952,7 @@ ${FD_CSS}
       nxAskPut();
       return;
     }
-    nxAskOut(`This makes a draft from “${D.name}”. Drafts live on the board, beside the page.`, { text: v, refs }, () => { pvRun({ text, from: D.node, refs }); });
+    nxAskOut(`This makes a draft from “${D.name}”. Drafts live on the board, beside the page.`, { text: v, refs }, () => { pvRun({ text, from: D.node, refs, ...nxOfAct(d?.act || {}) }); });
   }
 
   if (NEXT) {
@@ -16420,7 +16427,7 @@ ${FD_CSS}
     const gone = parts.reduce((n, p) => n + p.gone, 0);
     const stopped = recs.some((r) => r.stopped);
     const why = parts.map((p) => (p.rec?.why !== 'No variant was made.' && p.rec?.why) || (p.t && !p.made.length && !p.gone ? p.t.entries.findLast((e) => e.author === 'stardust' && e.text && !e.variant && !e.plans && !e.proposal && !e.designUnread)?.text : '')).find(Boolean) || recs.map((r) => r.why).find(Boolean) || '';
-    return { c, parts, live, going, silent, ended, earlier, made, missing, one, group, page, changed, gone, stopped, why, name, known: parts.every((p) => p.known), nothing: ended && !silent && !made.length && !gone && parts.every((p) => p.known), text: mine?.text || first?.text || c.set?.followUp || '', refs: first?.refs?.length ? first.refs : mine?.refs || [], assumed: recs.map((r) => r.assumed).find((l) => l?.length) || null };
+    return { c, parts, live, going, silent, ended, earlier, made, missing, one, group, page, changed, gone, stopped, why, name, known: parts.every((p) => p.known), nothing: ended && !silent && !made.length && !gone && parts.every((p) => p.known), text: mine?.text || first?.text || c.set?.followUp || '', refs: first?.refs?.length ? first.refs : mine?.refs || [], assumed: [...recs.flatMap((r) => r.assumed || []), ...c.threads.flatMap((t) => [...(t.variants?.assumed || []), ...t.entries.map((e) => e.plans?.assumed)])].filter(Boolean) };
   }
   // the bold first words: what came of it, counted
   function nxRunFirst(s) {
@@ -16437,9 +16444,8 @@ ${FD_CSS}
     const from = src && src !== pvRootId() ? (CV.on && bdNode(src)?.name) || v?.name || v?.title || '' : '';
     return `${n} variant${n === 1 ? '' : 's'} ${from ? `of ${from}` : 'beside the page'}`;
   }
-  // one grey line, the first there is: what was assumed, the measure and its number today, how what was ticked was split
+  // one grey line, the first there is: the measure and its number today, how what was ticked was split
   function nxRunGrey(s) {
-    if (s.assumed) return `Assumed: ${esc(s.assumed.join('; '))}.`;
     const of = s.one?.v ? [s.one] : s.made.filter((m) => m.v);
     const probes = of.flatMap((m) => pvProbes(m.set, m.v));
     const c = probes[0];
@@ -16627,7 +16633,7 @@ ${FD_CSS}
     nxWrite(q('sum'), '');
     nxWrite(q('ch'), `${nxRunTag(c, s)}<span class="nx-sp"></span>${s.live ? nxLiveStop(s.live) : s.going ? '<button type="button" class="nx-quiet" data-k="run-stop">Stop</button>' : ''}`);
     nxWrite(q('earl'), brief || !s.earlier.length ? '' : nxEarlHtml(c.id, s.earlier.map((x) => ({ ...x, says: nxCut(x.says, 220) })), 'request', 'run-fold'));
-    nxWrite(q('ask1'), `${req}${under ? `${nxTaleHtml(nxTaleRun(s), brief ? 2 : 4)}${brief ? `${nxRunLiveHtml(s).split('</p>')[0]}</p>` : nxRunLiveHtml(s)}` : ''}`);
+    nxWrite(q('ask1'), `${req}${nxGuessHtml(s.assumed)}${under ? `${nxTaleHtml(nxTaleRun(s), brief ? 2 : 4)}${brief ? `${nxRunLiveHtml(s).split('</p>')[0]}</p>` : nxRunLiveHtml(s)}` : ''}`);
     if (brief) { for (const x of ['earl', 'ans', 'need', 'log']) nxWrite(q(x), ''); q('tun').hidden = true; return el; }
     const rows = s.made.length > 1 || (s.made.length && s.missing.length) ? `${s.made.map((m) => `<button type="button" class="nx-fr${m.id === BD.sel && CV.on ? ' on' : ''}" data-k="run-frame" data-i="${esc(m.id)}">${bdSvg('check')}<span><b>${esc(m.name)}</b>${m.says ? ` · ${esc(m.says)}` : ''}${m.saved ? ' <small>saved</small>' : ''}</span></button>`).join('')}${s.missing.map((p) => `<p class="nx-fr no">${bdSvg('alert')}<span><b>${esc(p.title || p.slug)}</b> · not made${s.stopped ? ': it was stopped' : s.why ? `: ${esc(s.why)}` : ''}</span></p>`).join('')}` : '';
     const note = !rows && s.one?.says ? `<p class="nx-note">${esc(s.one.says)}</p>` : '';
@@ -19276,7 +19282,7 @@ ${FD_CSS}
     const el = A.about === 'part' ? XR.level?.el : A.t ? targetOf(A.t) : null;
     if (!v || (!el && !A.t) || !NX_GOES.test(v) || v.length > 140) return false;
     const { t } = A;
-    const d = await (CV.on ? askRoute(v, refs, askWhere(), askSelected()) : askRoute(v, refs, 'comment', { kind: 'element', selector: el ? selectorFor(el) : t?.selector || '' }));
+    const d = await (CV.on ? askRoute(v, refs, askWhere(), askSelected()) : askRoute(v, refs, 'comment', askPart(el, el ? selectorFor(el) : t?.selector)));
     if (forwardedOut) return true;
     if (d?.act?.output !== 'go') return false;
     nxTaken(t || null, v, refs);
@@ -21207,7 +21213,7 @@ ${FD_CSS}
     return true;
   }
   // a request for a block's board, sent there: once, for the press that sent it here. Its words are in the ask again when it could not go
-  async function nxBlockAsk(name, text, refs = [], thread = '') {
+  async function nxBlockAsk(name, text, refs = [], thread = '', about = null) {
     const A = NX.ask;
     const mine = { v: text, refs }; // (until it goes: what is under way when the page is left is kept with the ask)
     const free = () => { if (A.sent === mine) A.sent = null; };
@@ -21221,7 +21227,7 @@ ${FD_CSS}
     if (!here()) { back('Not sent: the board was left before it went.'); return true; }
     if (name && !CV.b) { back('Not sent: the block could not be drawn.'); return true; }
     free();
-    await nxAskHere(text, refs);
+    await nxAskHere(text, refs, { about });
     return true;
   }
   // a block that waits to be made ("Do these"): its board, with its request, for the press on Open
@@ -21302,7 +21308,7 @@ ${FD_CSS}
     if (CV.system) return undefined;
     if (a.output === 'design-system' && !CV.on && nxSiteHas()) return nxToSite(a, o.refs || []);
     if (a.output !== 'block' || (a.named && a.block && !a.fresh ? nxOnBlock() && CV.id === a.block : nxOnBlock())) return undefined;
-    return nxBlockAsk(a.named && a.block && !a.fresh ? a.block : '', a.text, o.refs || []);
+    return nxBlockAsk(a.named && a.block && !a.fresh ? a.block : '', a.text, o.refs || [], '', a.about || null);
   }
   // one for the design system, sent on a page: asked first, the view does not move by itself
   function nxToSite(a, refs) {
