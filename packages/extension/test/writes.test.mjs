@@ -66,6 +66,15 @@ describe('the background\'s write operations', () => {
     const p = await run(w, 'preview', { grant: c.grant, paths: draftsPlan.preview }); assert.deepEqual(p.urls, { '/drafts/stardust/products/variants/set-a1/bold': 'https://main--web--acme.aem.page/drafts/stardust/products/variants/set-a1/bold' });
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/preview/acme/web/main/drafts/stardust/products/variants/set-a1/bold' && x.m === 'POST')); assert.ok(!net.calls.some((x) => /\/live\//.test(x.url)), 'never published'); });
 
+  // (the new interface's card, docs/NEXT.md: what the page says is in a save)
+  test('what the page says is in a save reaches the card clipped, with no character that hides or turns text; nothing written depends on it', async () => {
+    const says = [{ name: 'Head\u202eing\u200b', what: `weight 300 \u2192 500\n<b>${'x'.repeat(200)}` }, { name: { a: 1 }, what: 7 }, null, ...Array.from({ length: 9 }, (_, i) => ({ name: `Part ${i}`, what: 'color' }))];
+    const w = writes({ hasUi: async () => true }); const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, says, left: ['a move\u2066: nothing matches', 3] } }); assert.ok(c.grant, JSON.stringify(c)); const { plan } = said[0];
+    assert.equal(plan.says.length, 6); assert.equal(plan.more, 4); assert.equal(plan.says[0].name, 'Heading'); assert.ok(plan.says[0].what.startsWith('weight 300 \u2192 500 <b>xx') && plan.says[0].what.length === 140); assert.deepEqual(plan.left, ['a move: nothing matches']); assert.equal(plan.leftN, 1);
+    const [id] = Object.keys(session.data).filter((k) => k.startsWith('wgrant:')); assert.ok(!JSON.stringify(session.data[id]).includes('Heading'), 'the grant does not hold it'); });
+  test('a plan without those words is as it was; a build without the switch drops them', async () => {
+    await run(writes({ hasUi: async () => true }), 'confirmWrites', { plan: draftsPlan }); await run(writes(), 'confirmWrites', { plan: draftsPlan }); await run(writes(), 'confirmWrites', { plan: { ...draftsPlan, says: [{ name: 'a', what: 'b' }], left: ['c'] } });
+    assert.deepEqual(said[0].plan, said[1].plan); assert.deepEqual(said[1].plan, said[2].plan); });
   test('rules agreed for the site: the card shows them and the file, GitHub only (no Adobe token needed), the rules pinned', async () => {
     const md = "# Web\n\n## Do's and Don'ts\n\n- Do keep it plain.\n"; const base = net.f;
     net.f = async (url, init = {}) => { const u = new URL(url); if (u.hostname === 'api.github.com' && u.pathname.endsWith('/contents/design/DESIGN.md')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ content: Buffer.from(md).toString('base64') }); }
@@ -111,6 +120,18 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: ['/../../other/site/x'] } })).code, 'bad_plan');
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: ['/products/page'] } })).code, 'bad_plan', 'a set writes under variants/ only'); });
 
+  test('a yes is for the content the plan handed over, written once, its images where the background put them', async () => {
+    const [path] = draftsPlan.docs; const w = writes({ pins: async () => true }); assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan })).code, 'bad_plan', 'no content: no card'); assert.equal(said.length, 0);
+    const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, html: [draft] } }); assert.ok(c.grant, JSON.stringify(c)); assert.ok(!JSON.stringify(said).includes('Spring'), 'the card is not handed the document');
+    const other = await run(w, 'writeDocument', { grant: c.grant, path, html: draft.replace('Spring', 'Free money') }); assert.equal(other.code, 'not_confirmed'); assert.ok(!net.calls.some((x) => x.m === 'PUT'));
+    const [a, b] = await Promise.all([run(w, 'writeDocument', { grant: c.grant, path, html: draft }), run(w, 'writeDocument', { grant: c.grant, path, html: draft })]); assert.deepEqual([a, b].filter((x) => x.written).length, 1, 'two at once: one');
+    assert.match((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).error, /written already/); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    const p = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, html: [DOC] } }); await run(w, 'writeImages', { grant: p.grant, images: [{ n: 1, url: `${API}/api/files/1.png` }] }); net.calls.length = 0;
+    assert.equal((await run(w, 'writeDocument', { grant: p.grant, path: '/products/spring', html: DOC, placed: { 1: 'https://content.da.live/acme/web/elsewhere.png' } })).written, true);
+    const put = await net.calls.find((x) => x.m === 'PUT').body.get('data').text(); assert.ok(/content\.da\.live\/acme\/web\//.test(put) && !put.includes('elsewhere'), put); });
+  test('a write DA refused can be tried again with the same yes', async () => {
+    const [path] = draftsPlan.docs; let no = true; const f = async (url, init) => (no && init?.method === 'PUT' ? new Response('', { status: 503 }) : net.f(url, init)); const w = writes({ pins: async () => true, fetch: f }); const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, html: [draft] } });
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).code, 'da'); no = false; assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).written, true); });
   test('refused without the person\'s yes: no card in this build, a no, no grant, an ended grant', async () => {
     assert.equal((await run(writes({ confirm: null }), 'confirmWrites', { plan: draftsPlan })).code, 'no_confirm');
     assert.equal((await run(writes({ confirm: async () => null }), 'confirmWrites', { plan: draftsPlan })).code, 'no_confirm');

@@ -19,13 +19,13 @@ or attachments, and the repair round after the page check, still take the one-ca
 - **A block added here, on a page**: `add_block` places one of the site's blocks (or one made in Stardust) by the selection, in a section
   of its own, its rows authored (`sampleOf` cleans them); the overlay decorates it with the site's own code, and the save puts it in the
   document (`plan.placed`). When none fits, `new_block` hands the request over: the card links to a new block's canvas in a new tab,
-  which sends it; the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
-- **A new page** (the menu's "New page", route `page/new`): the creator's words and files (up to 20) and the path it takes, shown and
-  editable, in the Ask bar's composer (each file content or evidence; a tall picture says it is read in parts). It is made on the page's
+  which sends it (in the new interface the press opens the block's board in place and sends it there; a modified click opens a tab, where it waits); the block made there remembers the page's thread (`block.for`), and that thread places it once it is made.
+- **A new page** (asked for in the ask; in today's interface also the menu's "New page"; route `page/new`): the creator's words and files
+  (up to 20) and the path it takes, shown and editable, in the new page's form of the ask (today: the Ask bar's composer) (each file content or evidence; a tall picture says it is read in parts). It is made on the page's
   board: a node at once, connected to the page it was started from and named by its path; the stream gives an `outline` (how many
   sections the material's headings promise, and the attached pictures) and, as `make_page` is written, `draft` events with its sections so
   far (cleaned as the document will be), which the node's frame draws with the site's own code over grey bands holding the places of
-  the sections to come; the run panel tells the run and lists what the checks left out; afterwards the page's draft is a node of the
+  the sections to come; the run's card tells the run and lists what the checks left out (today: the run panel); afterwards the page's draft is a node of the
   board (open in a tab, save to DA through the card, compare, delete; variants once it is saved, on its own board). The server lists the blocks the page may use (`siteBlockList` in `newpage.mjs`): the blocks of the page it was started
   from, the design system's components, the ones the site's pages use (the site's map) and the ones made in Stardust, each with what
   its contract says it holds, its looks, how often the site's pages use it and a page that does; the dialog's own list (the page it
@@ -50,6 +50,9 @@ or attachments, and the repair round after the page check, still take the one-ca
   measurements that rebuild a page from its own text. Writing it (DA, its
   images, the branch of its new blocks) is a save module's route, `pages/write`. A page that uses a block made in Stardust whose code
   is not on the site yet draws it live with its module.
+  The blocks made in Stardust before are listed with the content each was made with: they go on the page as they are, and `make_block` refuses
+  a name that another comment's block has. A page that is still a draft is changed by asking (`page/change`): its conversation goes on with the
+  words, the page as it is and the blocks there are now, and the page made again takes the place of the one before; a saved page is refused.
 - **Page variants** (the menu's "Variants of this page", `?sl-variants`): the page canvas. First the data view (`signals.mjs`, read by the
   extension's background and kept by `variants/data/keep`; the route `variants/data` without the extension: `INPUTS.md`): the page's
   usage data read where it is served in production (a host's profile maps an EDS copy to its production path), as the flow of visits
@@ -123,8 +126,9 @@ or attachments, and the repair round after the page check, still take the one-ca
   page: its `variants.setId`) keeps what was asked and made, and the looks made in the run as proposals. The overlay keeps such threads
   apart from the page's comments: on the page itself nothing of a run is listed, pinned, switched or applied. Its drafts are on the board,
   each in its node, and a draft's looks are drawn only where the draft is: its node's frame, the draft opened in a tab of its own
-  (`?sl-draft=<set>:<slug>`), its saved page. The page shows the page as it is, plus what its comments changed. The board's run panel
-  reads the thread to tell a selected draft's run. Its first entry is the request in the person's words only (a run's title); what they
+  (`?sl-draft=<set>:<slug>`), its saved page. The page shows the page as it is, plus what its comments changed. The run's card
+  is built from the thread, so a draft selected after a reload, or a draft of an earlier run, has its run there (in today's interface the
+  board's run panel reads the thread the same way). Its first entry is the request in the person's words only (a run's title); what they
   gave with it (the usage data's box, their notes) is kept beside it (`given`) and reaches the run as the content given.
 - **On a page** (`pageExtension`): the same rules and context as the one-call reply (`system` with `tools: true`, `userMessage`, the
   screenshot), the answer a `change` tool (the whole patch, the earlier changes it replaces by their c-labels, a title) whose result is

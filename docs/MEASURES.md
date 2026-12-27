@@ -58,5 +58,5 @@ finding bears on it: no probe, and nothing else changes.
 ## The card
 
 The run's card says, under what was planned, what each variant is measured by and its number today ("Measured by the cards block's
-clicks that go nowhere: 25% today"); "Why this variant" says the same, and the outcome once it is read. Nothing is drawn on the board's
-nodes.
+clicks that go nowhere: 25% today"), and the outcome once it is read; today's interface says both in "Why this variant" too. Nothing is
+drawn on the board's nodes.

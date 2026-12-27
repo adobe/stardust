@@ -90,6 +90,18 @@ describe('act or ask: the written rules', () => {
     const a = run('Copy the layout of /pricing into the hero', { where: 'page' }, { unread: ['/pricing'], near: ['/prices'], answer: { key: 'unread', id: d.ask.options[0].id } }); assert.equal(a.act.output, 'changed-page'); assert.match(a.act.text, /\/prices/); });
 });
 
+// what the words name on the page, given with it (place.mjs partOf; ctx.part)
+describe('act or ask: a part found from the words', () => {
+  const g = (label, sel, more = {}) => ({ label, title: `The ${label.toLowerCase()}`, sub: '', kind: 'heading', selectors: [sel], ...more }); const one = { one: g('Hero title', 'h1'), words: 'the title' }; const three = { many: [g('Hero title', 'h1'), g('Card titles', '.cards h2'), g('Titles', 'h2', { all: true })], words: 'the titles', plural: true };
+  test('one: the element, pointed at; several: which; none: a changed page', () => {
+    const a = run('make the title bigger', { where: 'page' }, { part: one }); assert.equal(a.rule, 'part'); assert.equal(a.act.output, 'element'); assert.deepEqual(a.act.moves, [{ move: 'point', selector: 'h1' }]); assert.deepEqual(a.act.assumed, []);
+    const b = run('make the titles bigger', { where: 'page' }, { part: three }); assert.equal(b.ask.key, 'which-part'); assert.equal(b.ask.says, 'Which titles?'); assert.equal(b.ask.options.length, 3); assert.equal(run('x', { where: 'page' }, { part: { many: [g('A', 'a'), g('B', 'b', { kind: 'block' })] } }).ask.says, 'Which part?'); assert.equal(run('x', { where: 'page' }, { part: { many: [g('A', 'a'), g('B', 'b')] } }).ask.says, 'Which title?');
+    assert.equal(run('make the title bigger').rule, 'page'); });
+  test('the rules that need a board, a count, a new page or a block, and a question, keep their meaning', () => {
+    for (const [text, scope, rule] of [['Why is the title so big?', { where: 'page' }, 'question'], ['Three variants of the title', { where: 'page' }, 'variants'], ['Create a new page for the title', { where: 'page' }, 'new-page'], ['Make the cards block calmer on every page', { where: 'page' }, 'named-block'], ['Make the title bigger', { where: 'board-block' }, 'board-block'], ['Make the title bigger', { where: 'board-page' }, 'page'], ['Make the title bigger', { where: 'comment', selected: { kind: 'element', selector: '.x' } }, 'element'], ['Make the title calmer or more playful', { where: 'page' }, 'competing'], ['Try a bigger title', { where: 'page' }, 'explore'], ['Make the title bigger', { where: 'page', selected: { kind: 'variant', id: 'v' } }, 'variant']]) assert.equal(run(text, scope, { part: one }).rule, rule, text); });
+  test('a tool asked for by name opens on the part; not on several, not over a selection', () => { assert.equal(run('open the title in Figma', { where: 'page' }, { part: one }).act.selector, 'h1'); assert.equal(run('open the titles in Figma', { where: 'page' }, { part: three }).act.selector, undefined); assert.equal(run('open the title in Figma', { where: 'page', selected: { kind: 'element', selector: '.x' } }, { part: one }).act.selector, undefined); });
+});
+
 describe('act or ask: the input read in parts', () => {
   test('intent, findings (figures, evidence), content (quoted words, a pasted table), constraints (keep, never, without)', () => {
     const i = readInput({ text: 'Shorten the intro. Keep the tracking box as it is. 54% of visitors leave without a click. Use "Ship with us" as the heading.\nroute,days,price\nLHR-JFK,1,100\nLHR-SIN,2,200' });
@@ -136,6 +148,15 @@ describe('ask/route', () => {
 });
 
 describe('act or ask: a tool asked for by name', () => {
+  test('words in quotes are content, not a request (outsideQuotes); without it, the answers of before', () => {
+    const say = (text, outsideQuotes) => { const r = decide(readInput({ text, outsideQuotes }), { where: 'page', selected: { kind: 'part', id: 'a', name: 'Heading' } }, { base: '/cargo', blocks: ['cards', 'hero'], tools: [] }); return r.act?.output || r.ask?.key; };
+    const part = say('Make it calmer', true); assert.ok(part);
+    for (const t of ['Change this to "Three versions of calm"', 'Replace the text with "Build a block at a time"', 'Make it say "A new page for every customer"', 'Change this to “One look on every page”', 'Set this to "What should I improve?"', 'Change it to "All cards on every page"']) assert.equal(say(t, true), part, t);
+    assert.notEqual(say('Change this to "Three versions of calm"', false), part); assert.equal(say('Three versions of "calm"', true), 'variants');
+    for (const t of ["Change this to 'Three versions of calm'", 'Change this to ‘Three versions of calm’.', 'Change this to «Three versions of calm»', 'Change this to „Three versions of calm“', "Change this to 'We don't need three versions'"]) assert.equal(say(t, true), part, t);
+    // (inches and apostrophes are not quotes)
+    const inches = 'Make the hero 12" tall and 3 variants 10" wide'; assert.equal(say(inches, true), 'variants'); assert.equal(say(inches, false), 'variants'); assert.equal(say("Make 3 variants of the visitors' page, don't change its words", true), 'variants');
+    const i = readInput({ text: 'Make a new page at /spring from "See /autumn"', outsideQuotes: true }); assert.equal(i.signals.path, '/spring'); assert.deepEqual(i.signals.paths, ['/autumn']); assert.match(i.parts.content, /See \/autumn/); });
   test('only the tools this Stardust has are heard: with none, the same words are a request as any other', async () => {
     const { toolAsked, toolsOf } = await import('../src/intake.mjs');
     assert.equal(run('adjust in figma', { where: 'comment', selected: { kind: 'element' } }, { tools: [] }).act.output, 'element');
@@ -150,4 +171,31 @@ describe('act or ask: a tool asked for by name', () => {
     for (const [text, scope] of [['Could you open this in Figma?', { where: 'page' }], ['Edit it in Figma', { where: 'board-system' }], ['open in figma', { where: 'board-block', selected: { kind: 'block', name: 'hero' } }]]) {
       const d = run(text, scope); assert.equal(d.rule, 'tool', text); assert.deepEqual(d.act.assumed, []); assert.equal(d.act.text, text); }
   });
+});
+
+// The next interface's reading (outsideQuotes): what was typed in the two tests by hand, and sentences close to them that ask for something else
+describe('the next interface: where to go, what only speaks of a thing, and what is missing', () => {
+  const BLOCKS = ['accordion', 'cards', 'discover-more', 'route-finder']; const nx = (text, scope = { where: 'page' }, ctx = {}) => decide(readInput({ text, outsideQuotes: true }), scope, { base: '/', blocks: BLOCKS, tools: [{ id: 'figma', name: 'Figma' }], ...ctx });
+  const el = { kind: 'element', selector: '.discover-more' }; const look = { kind: 'look', id: 'plum-panels', name: 'discover-more' }; const variant = { kind: 'variant', id: 'v1', name: 'Calm' }; const block = (b) => ({ move: 'block', block: b }); const view = (v) => ({ move: 'view', view: v });
+  for (const [w, s, t, want] of [
+    ['comment', el, 'open this block in the canvas', { selector: '.discover-more' }], ['comment', el, 'open this clock in the canvas', { selector: '.discover-more' }], ['page', el, 'Open this in the canvas.', { selector: '.discover-more' }],
+    ['page', null, 'open this block in the canvas', { pick: true }], ['page', null, 'open this page in the canvas', { move: view('board') }], ['page', null, 'open the accordion block', { move: block('accordion') }], ['page', null, 'Can you show me the route finder block?', { move: block('route-finder') }],
+    ['page', null, 'go to the route finder', { move: block('route-finder') }], ['page', null, 'open the discover more on the board', { move: block('discover-more') }], ['board-page', null, 'open the route finder', { move: block('route-finder') }], ['board-block', look, 'open this block', { move: block('discover-more') }],
+    ['page', null, 'show me the board', { move: view('board') }], ['board-page', null, 'go to the design system', { move: view('site') }], ['page', null, 'please open the versions', { move: { move: 'versions' } }], ['board-page', null, 'back to the page', { move: view('full') }],
+    ['page', null, 'open /pricing', { move: { move: 'page', path: '/pricing' } }], ['page', null, 'open the weather block', { block: 'weather' }]])
+    test(`${w}${s ? ` (${s.kind})` : ''}: "${t}" goes there`, () => { const d = nx(t, { where: w, ...(s ? { selected: s } : {}) }); assert.equal(d.rule, 'go', JSON.stringify(d)); assert.equal(d.act.output, 'go'); for (const [k, v] of Object.entries(want)) assert.deepEqual(d.act[k], v); });
+  for (const [w, s, t] of [['page', null, 'open the menu by default'], ['page', el, 'show the prices on the cards'], ['page', el, 'open the links in a new tab'], ['page', null, 'open the accordion'], ['page', null, 'show the cards in two columns'], ['page', el, 'open the first item of this block by default'], ['page', null, 'show a new block'],
+    ['board-page', null, 'show the design system colours in the hero'], ['page', null, 'open the page with a big picture'], ['page', el, 'see through header'], ['board-page', null, 'open this page in the canvas and make the hero calmer'], ['page', null, 'Open this in Figma']])
+    test(`${w}: "${t}" is not a place to go`, () => assert.notEqual(nx(t, { where: w, ...(s ? { selected: s } : {}) }).rule, 'go'));
+  test('today\'s interface reads as it did', () => { assert.equal(run('open the accordion block', { where: 'page' }).act.output, 'changed-page'); assert.equal(run('Follow the design system', { where: 'page' }).act.output, 'design-system'); assert.equal(run('a new variation', { where: 'board-page' }).act.output, 'changed-page'); });
+  test('the part of the sentence that asks decides: the design system only spoken of', () => {
+    const d = nx('now that I have added a github token and you can see the design system, build a new variation for this page with no cards and looking great', { where: 'board-page' }); assert.equal(d.act.output, 'variants'); assert.equal(d.act.n, 1);
+    for (const t of ['Make the hero calmer, in line with our design system', 'Follow the design system and tidy the spacing here', 'Make the title bigger because the design system says so', 'Use the design system for the new hero']) assert.equal(nx(t).act.output, 'changed-page', t);
+    for (const t of ['change plum with green in the design system', 'Remove plum from the design system', 'Update the design system: rounder corners', 'Make the links green on every page', 'Add a token for the plum']) assert.equal(nx(t).act.output, 'design-system', t); });
+  test('a question is a question in every view, about the design system too', () => { for (const w of ['page', 'board-page', 'board-block', 'board-system']) for (const t of ['which blocks use plum the most?', 'do you see different audiences from the usage data I provided?']) assert.equal(nx(t, { where: w, project: w === 'board-system' ? 'dr_abc' : undefined }, { noData: true }).act.output, 'answer', `${w}: ${t}`); });
+  test('usage data named, and none known: asked before the run; guessed, it says so; brought first, nothing is made', () => {
+    const t = 'build 3 variants of thiese page to optimise it for the 3 most important audiences from the usage data'; const d = nx(t, { where: 'board-page' }, { noData: true }); assert.equal(d.ask.key, 'no-data'); assert.equal(d.ask.says, 'This page has no usage data. Guess three audiences, or bring the data first?');
+    const g = nx(t, { where: 'board-page' }, { noData: true, answer: { key: 'no-data', id: 'guess' } }); assert.equal(g.act.output, 'variants'); assert.equal(g.act.n, 3); assert.match(g.act.assumed.join(' '), /the audiences are guesses/); assert.equal(nx(t, { where: 'board-page' }, { noData: true, answer: { key: 'no-data', id: 'bring' } }).act.output, 'bring-data');
+    assert.equal(nx(t, { where: 'board-page' }).act.output, 'variants', 'data known: no question'); assert.equal(nx('build 3 variants of this page', { where: 'board-page' }, { noData: true }).act.output, 'variants'); assert.equal(nx('3 variants, bolder each time', { where: 'board-page' }, { noData: true }).act.output, 'variants');
+    assert.equal(decide(readInput({ text: t, outsideQuotes: true, refs: [{ id: 'f1', as: 'evidence' }] }), { where: 'board-page' }, { noData: true }).act.output, 'variants', 'a file of it is given'); });
 });

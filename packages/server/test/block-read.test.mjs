@@ -107,6 +107,11 @@ describe('the server\'s read, through the route', () => {
     await withFetch(async () => new Response('', { status: 403 }), async () => { const r = await post(makeCtx({ seed: seed() }), 'block/evidence', { block: 'teaser', read: true }); assert.equal(r.body.read, null); assert.equal(r.body.note, 'the usage data key was refused for this site: nothing was read'); });
     await withFetch(async () => { throw new Error('no call expected'); }, async () => { const r = await post(makeCtx({ seed: { [`optelkey:${HOST}`]: { key: 'k' } } }), 'block/evidence', { block: 'teaser', read: true }); assert.equal(r.body.note, 'the site\'s map has no page with this block yet: nothing was read'); });
   });
+  test('a person\'s own "Read again" (again) is a new read; without it, what was kept in the last day is the answer', async () => { const ctx = makeCtx({ seed: seed() }); let calls = 0;
+    await withFetch(async () => { calls += 1; return streamOf(JSON.stringify({ rumBundles: dead('/a', '.cmp-teaser .cmp-teaser__image img', 12) }), 500); }, async () => {
+      await post(ctx, 'block/evidence', { block: 'teaser', read: true }); const n = calls; assert.ok(n > 0);
+      await post(ctx, 'block/evidence', { block: 'teaser', read: true }); assert.equal(calls, n, 'kept'); await post(ctx, 'block/evidence', { block: 'teaser', again: true }); assert.equal(calls, n, 'only with a read');
+      await post(ctx, 'block/evidence', { block: 'teaser', read: true, again: true }); assert.ok(calls > n, 'read again'); }); });
   test('the browser\'s read kept with its window: the words are the server\'s, a partial read is logged', async () => { const ctx = makeCtx({ seed: {} });
     await withFetch(async () => { throw new Error('no call expected'); }, async (said) => {
       const k = await post(ctx, 'block/evidence/keep', { block: 'teaser', findings: [], pages: ['/a'], views: { '/a': 900 }, window: { hours: 9, of: 24, failed: 0, ended: 'time', ms: 40000, says: 'all of it' } }); assert.equal(k.status, 200);

@@ -21,6 +21,8 @@ import { createHash } from 'node:crypto';
 import { servedOverlay } from '../../packages/overlay/served.mjs';
 import { chromium } from 'playwright';
 
+// where a request is typed, and the ask at a part: today's bar and card, or the new interface's one ask (E2E_UI=next, docs/NEXT.md)
+const NEXT = process.env.E2E_UI === 'next'; const ASK = NEXT ? '.nx-ask' : '.xaskbar'; const PART = NEXT ? '.nx-ask[data-at="part"]' : '.xchip';
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const ROOT = path.resolve(HERE, '../..');
 const OUT = path.join(HERE, 'out/forwarded'); const PREFIX = '/stand-in/overlay';
 const HEADED = process.argv.includes('--headed'); const MATCH = process.env.FORWARDED_STEP || ''; const SESSION = `as_${'5e'.repeat(24)}`;
@@ -101,6 +103,7 @@ kit.signIn.onEnded?.(()=>clearInterval(timer));},keep(){window.__keepStarted=(wi
 </script>`;
 const editAddon = `<script>window.__slAddons=[{name:'edit-smoke',setup(kit){window.__forwardedKit=kit;return{tools(){return'<button class="ed" title="Edit">Edit</button>'}}}}];</script>`;
 const page = (kind, origin) => {
+  const next = NEXT; // (E2E_UI=next: the same steps with the new interface's switch on, docs/NEXT.md)
   const marked = kind === 'marked' ? ' data-stardust-extension' : ''; const manual = ['mount', 'mount-headers', 'manual', 'manual-host'].includes(kind);
   const forwarded = !['plain', 'plain-addon', 'plain-addon-frame', 'plain-frame', 'empty', 'capital', 'custom'].includes(kind); const add = ['addon', 'addon-fail', 'mount-headers', 'origin', 'inline', 'plain-addon', 'plain-addon-frame'].includes(kind) ? addon : kind === 'edit' ? editAddon : '';
   const auth = kind === 'empty' ? ' data-auth=""' : kind === 'capital' ? ' data-auth="Forwarded"' : forwarded ? ' data-auth="forwarded"' : '';
@@ -112,8 +115,8 @@ const page = (kind, origin) => {
   return `<!doctype html><html${marked}><head><meta charset="utf-8"><title>Forwarded smoke</title></head><body>
 ${state.direct ? '<div id="sl-veil"></div>' : ''}<main><div class="section" data-section-status="loaded"><div class="hero block" data-block-name="hero" data-block-status="loaded"><div><div><h1>Host page</h1><p>The page is signed in by its host.</p><img alt="A square" width="100" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='80'%3E%3Crect width='100' height='80' fill='%23999'/%3E%3C/svg%3E"></div></div></div></div></main>${add}
 <script>window.__extensionWanted=0;window.__rendererCalls=0;document.addEventListener('stardust:extension-wanted',()=>window.__extensionWanted++);window.__SL_PAGE_URL=${pageUrl};</script>
-${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
-${['mount', 'mount-headers'].includes(kind) ? `<script>Stardust.mount({api:'${api}',mode:'viewer',auth:'forwarded',transport:'bridge',pageUrl:window.__SL_PAGE_URL${kind === 'mount-headers' ? ",headers:{'x-sl-session':'mount-supplied'}" : ''}})</script>` : ''}
+${hostObject}${siteScript}${kind === 'inline' ? '' : `<script src="${PREFIX}/overlay.js" data-api="${api}" data-mode="viewer"${next ? ' data-ui="next"' : ''}${auth}${manual || kind === 'custom' ? ' data-manual' : ''}></script>`}
+${['mount', 'mount-headers'].includes(kind) ? `<script>Stardust.mount({api:'${api}',mode:'viewer',auth:'forwarded',transport:'bridge'${next ? ",ui:'next'" : ''},pageUrl:window.__SL_PAGE_URL${kind === 'mount-headers' ? ",headers:{'x-sl-session':'mount-supplied'}" : ''}})</script>` : ''}
 ${custom}
 </body></html>`;
 };
@@ -543,7 +546,7 @@ try {
   });
 
   await step('later 503s toast each time and keep the shown person', { kind: 'tag' }, async (x) => {
-    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill(`Try ${word}`); await input.press('Enter');
+    await settle(x); for (const word of ['one', 'two']) { state.fail.reply = { status: 503, body: { error: `later unavailable ${word}` } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill(`Try ${word}`); await input.press('Enter');
       await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), `the ${word} later 503`); if (!new RegExp(`later unavailable ${word}`, 'i').test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail(`the ${word} later 503 toast is missing`);
       if (!(await x.$('.bar .ims.on').count())) fail(`the ${word} later 503 hid the person`); }
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('a later 503 raised the gate');
@@ -555,7 +558,7 @@ try {
 
   const replyHold = holding('reply');
   await step('a reply stream body held across the gate changes neither its thread nor the page', { kind: 'tag', bodyHold: replyHold, replyResult: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Change the heading'); await input.press('Enter'); await replyHold.here;
     const before = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
     await focusFail(x); await gate(x); replyHold.release(); await turn(x);
     const after = await x.page.evaluate(() => ({ threads: JSON.stringify(window.__stardustLive.state.threads), page: document.querySelector('main').outerHTML }));
@@ -564,27 +567,27 @@ try {
 
   const lateReplyHeaders = holding('reply'); const lateReplyBody = holding('reply');
   await step('a reply whose headers arrive after the gate closes its open server connection', { kind: 'tag', hold: lateReplyHeaders, bodyHold: lateReplyBody }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Hold the reply headers'); await input.press('Enter'); await lateReplyHeaders.here;
     await focusFail(x); await gate(x); lateReplyHeaders.release(); await lateReplyBody.here;
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the reply connection to close after late headers', 1200); lateReplyBody.release();
   });
 
   const partialReplyBody = holding('reply');
   await step('a reply being read when the gate comes closes its open server connection', { kind: 'tag', bodyHold: partialReplyBody, bodyFirst: true }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Hold the reply body'); await input.press('Enter'); await partialReplyBody.here;
     await x.$('.card').filter({ hasText: 'first' }).waitFor({ timeout: 5000 });
     await focusFail(x); await gate(x);
     await waitFor(x.page, () => Promise.resolve(state.replyCancelled), 'the partly read reply connection to close', 1200); partialReplyBody.release();
   });
 
   await step('the gate closes Ask, toast and tour, disables shortcuts and hides the person', { kind: 'addon' }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$('.xaskbar').waitFor({ timeout: 3000 });
+    await settle(x); await x.page.keyboard.press('Meta+K'); await x.$(ASK).waitFor({ timeout: 3000 });
     await x.page.evaluate(() => { window.__forwardedKit.toast('showing', 60000); window.__slTour.start(); }); await x.$('.tour').waitFor({ timeout: 3000 });
     await focusFail(x); await gate(x);
-    if (await x.$('.xaskbar, .xchip, .toastwrap .toast, .tour').filter({ visible: true }).count()) fail('an outside layer stayed visible');
+    if (await x.$('.xaskbar, .xchip, .nx-ask, .toastwrap .toast, .tour').filter({ visible: true }).count()) fail('an outside layer stayed visible');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person stayed visible');
     for (const key of ['Meta+K', 'Control+K']) await x.page.keyboard.press(key);
-    if (await x.$('.xaskbar').count()) fail('a shortcut opened Ask behind the gate');
+    if (await x.$(ASK).count()) fail('a shortcut opened Ask behind the gate');
     for (const tool of ['.bar .ask', '.bar .sel', '.bar .cmt', '.bar .sv', '.bar .views', '.bar .more', '.bar .ims']) await press(x, tool);
     await gate(x);
   });
@@ -599,8 +602,8 @@ try {
   });
 
   await step('an open Ask card closes when the gate comes', { kind: 'tag' }, async (x) => {
-    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$('.xchip').waitFor({ timeout: 3000 });
-    await focusFail(x); await gate(x); if (await x.$('.xchip').filter({ visible: true }).count()) fail('the Ask card stayed open');
+    await settle(x); if (!(await x.$('.bar .sel.on').count())) await x.$('.bar .sel').click(); await x.page.click('h1'); await x.$(PART).waitFor({ timeout: 3000 });
+    await focusFail(x); await gate(x); if (await x.$(PART).filter({ visible: true }).count()) fail('the Ask card stayed open');
   });
 
   await step('file and reference drops behind the gate are not intercepted or highlighted', { kind: 'addon' }, async (x) => {
@@ -789,7 +792,7 @@ try {
 
   await step('auth me 404 keeps the person hidden after a later 503', { kind: 'tag', me: 404 }, async (x) => {
     await settle(x); if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the person is visible after auth/me 404');
-    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Try'); await input.press('Enter');
+    state.fail.reply = { status: 503, body: { error: 'later unavailable' } }; const before = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Try'); await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the later 503'); if (!/later unavailable/i.test(await x.$('.toastwrap .toast').innerText({ timeout: 3000 }).catch(() => ''))) fail('the later 503 toast is missing');
     if (await x.$('.bar .ims').filter({ visible: true }).count()) fail('the later 503 showed the person hidden by auth/me 404');
   });
@@ -820,14 +823,14 @@ try {
   });
 
   await step('a core reply stream non-passcode 401 raises the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'ended' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the refused core reply'); await gate(x);
   });
 
   await step('a passcode reply stream toasts without raising the gate', { kind: 'tag', fail: { reply: { status: 401, body: { error: 'passcode' } } } }, async (x) => {
-    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$('.xaskbar textarea'); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
+    await settle(x); await x.page.keyboard.press('Meta+K'); const input = x.$(`${ASK} textarea`); await input.fill('Change the heading'); const before = state.hostReqs.length; await input.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', before)), 'the passcode reply'); await waitFor(x.page, () => x.$('.toastwrap .toast').innerText().then((t) => /passcode/i.test(t)).catch(() => false), 'the passcode toast');
-    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$('.xaskbar textarea'); await next.fill('Try again'); await next.press('Enter');
+    state.fail.reply = undefined; const after = state.hostReqs.length; await x.page.keyboard.press('Meta+K'); const next = x.$(`${ASK} textarea`); await next.fill('Try again'); await next.press('Enter');
     await waitFor(x.page, () => Promise.resolve(!!request('reply', after)), 'the reply after the passcode answer');
     if (/Your sign-in has ended/i.test(await gateText(x))) fail('the passcode reply raised the gate');
   });
@@ -920,7 +923,7 @@ try {
       s.threads.push(t); s.comments = true; s.open = t.id; s.exp.add(t.id); window.__forwardedKit?.applyPatch?.(proposal); window.__stardustLive.applyPatch(proposal); window.__forwardedKit?.render?.(); });
     const tuner = x.$('.tnf input.ein').first(); await tuner.waitFor(); await tuner.fill('24'); await tuner.press('Enter');
     if ((await x.page.evaluate(() => window.__slTuners('t_edit').undo)) < 1) fail('the tuner has no undo state before the gate');
-    await x.$('.reply .ed').click(); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
+    await (NEXT ? x.$('.reply .ed').evaluate((b) => b.click()) : x.$('.reply .ed').click()); await x.page.dblclick('h1'); await waitFor(x.page, () => x.page.locator('h1[contenteditable]').count().then(Boolean), 'the in-place text edit'); await x.page.keyboard.type(' changed');
     await focusFail(x); await gate(x); const before = await x.page.evaluate(() => document.querySelector('main').outerHTML);
     for (const key of ['x', 'Enter', 'Meta+Z', 'Meta+Shift+Z', 'Escape', 'ArrowUp']) await x.page.keyboard.press(key);
     const after = await x.page.evaluate(() => ({ html: document.querySelector('main').outerHTML, editable: document.querySelectorAll('[contenteditable]').length, edit: !!window.__stardustLive.state.edit, undo: window.__slTuners('t_edit').undo }));

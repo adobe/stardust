@@ -38,6 +38,7 @@ export function linkKey(href, base = null) { const h = String(href || '').trim()
 const digits = (s) => String(s || '').replace(/\D/g, '');
 // the links a text gives: [label](target) and <a href>, bare addresses, emails, phone numbers (as tel: with their digits)
 // (soft: an email or a phone number written out as plain words: the page may link it, and it is not counted as a link the creator gave)
+// (had: a link the page had before a change to it: it may stay, and the creator did not give it)
 export function linksIn(text) { const t = String(text || ''); const out = []; const seen = new Set(); const add = (href, label = '', soft = false) => { const h = String(href || '').trim().replace(/[.,;:!?]+$/, ''); if (!h) return; const k = `${linkKey(h)}|${norm(label).toLowerCase()}`; if (seen.has(k)) return; seen.add(k); out.push({ href: h, label: one(norm(label), 200), ...(soft ? { soft: true } : {}) }); };
   for (const m of t.matchAll(/\[([^\]\n]{0,300})\]\(\s*<?((?:tel:|mailto:)[^)\n>]{3,80}|[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) add(m[2], m[1].replace(/[*_`]/g, ''));
   for (const m of t.matchAll(/<a\b[^>]*\shref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi)) add(decode(m[1]), textOf(m[2]));
@@ -51,15 +52,26 @@ export function pdfLinks(b64) { let bin = ''; try { bin = atob(String(b64 || '')
   for (const m of bin.matchAll(/\/URI\s*\(((?:\\.|[^\\)]){4,600})\)/g)) out.add(m[1].replace(/\\([()\\])/g, '$1'));
   return [...out].filter((h) => /^(https?:|mailto:|tel:)/i.test(h)).slice(0, 400).map((href) => ({ href, label: '' })); }
 
+// A file that lists files (a table of pictures: a name, a place, a description) says where things go: it is the creator's note, not words for
+// the page. So is a line that names a picture's file
+const PICTURE_FILE = /[\w)-]\.(?:jpe?g|png|webp|gif|avif|svg|heic|tiff?)\b/i;
+export const listsFiles = (text) => { const l = String(text || '').split(/\n+/).filter((x) => x.trim()); return l.length > 1 && l.slice(1).filter((x) => PICTURE_FILE.test(x)).length >= (l.length - 1) * 0.6; };
+
 // What the creator gave, for the checks: { text (their content files' text, else their own words when they are long), links, cut }.
 // intent: the request's words; files: [{ label, text, pdf, role, left }] (left: characters of the file Stardust did not keep)
-export function materialOf({ intent = '', files = [] } = {}) { const texts = files.filter((f) => f?.text && f.role !== 'evidence').map((f) => String(f.text));
+// a brief: it tells of the page (called one by its name or its first line, or it names the other files), and is not its words where another file holds them
+const BRIEF = /(?:^|[^a-z])(?:brief|briefing|instructions?|guidelines?)(?:[^a-z]|$)/i;
+const isBrief = (f, files) => BRIEF.test(String(f.label || '')) || /^\W*(?:the\s+)?(?:brief|briefing|instructions?|guidelines?)\b\W*(?::|$)/i.test(String(f.text).trim().split('\n')[0]) || files.some((x) => x !== f && /\.\w{2,5}$/.test(x?.label || '') && f.text.includes(x.label));
+export function materialOf({ intent = '', files = [] } = {}) { const told = files.filter((f) => f?.text && f.role !== 'evidence' && !listsFiles(f.text)); const words = told.filter((f) => !isBrief(f, files)); const texts = (words.length ? words : told).map((f) => String(f.text));
   // (the request itself is an instruction; it is content only when it carries the words: no text file, and more than a few lines of its own)
   const own = String(intent || ''); const ownIsContent = !texts.length && own.split(/\s+/).length > 80;
   const text = (texts.length ? texts : ownIsContent ? [own.split('\n').slice(1).join('\n')] : []).join('\n\n').slice(0, 240000);
   const links = [...linksIn(own), ...files.flatMap((f) => [...(f?.text ? linksIn(f.text) : []), ...(f?.pdf ? pdfLinks(f.pdf) : [])])];
   const cut = files.filter((f) => f?.left > 0).map((f) => ({ file: one(f.label, 80), left: f.left }));
   return { text, links: links.slice(0, 1200), cut, pdf: files.some((f) => f?.pdf), pictures: files.some((f) => f?.image && !f?.text) }; }
+
+// what a page rests on, with what a later request for it brought
+export function withMaterial(had, more) { if (!more) return had; return { ...had, text: [had.text, more.text].filter(Boolean).join('\n\n').slice(0, 240000), links: [...(had.links || []), ...(more.links || [])].slice(0, 1200), cut: [...(had.cut || []), ...(more.cut || [])], pdf: !!(had.pdf || more.pdf), pictures: !!(had.pictures || more.pictures) }; }
 
 const anchorsOf = (html) => [...String(html || '').matchAll(/<a\b[^>]*?\shref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: decode(m[2]).trim(), label: one(textOf(m[3]), 200) }));
 const labelKey = (s) => norm(s).toLowerCase().replace(/[\s>›→»:]+$/g, '').trim();
@@ -87,7 +99,7 @@ export const NEWPAGE_LINK_RULE = "A new page links where the creator's material 
 // off, each once; pictures' lines ([image: …]) are not text, nor is a bare identifier (an id on a line of its own)
 const plainOf = (line) => line.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[image:[^\]]*\]/gi, ' ').replace(/\[([^\]\n]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, ' ').replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)]|>)\s+/, '').replace(/(\*\*|__|`)/g, '').replace(/(^|\s)[*_](?=\S)|(?<=\S)[*_](?=\s|$)/g, '$1');
 export function sentencesOf(text) { const out = []; const seen = new Set();
-  for (const raw of String(text || '').split(/\n+/)) { if (/^\s*([-=*_]{3,}|\|?\s*:?-{3,}.*)\s*$/.test(raw)) continue;
+  for (const raw of String(text || '').split(/\n+/)) { if (/^\s*([-=*_]{3,}|\|?\s*:?-{3,}.*)\s*$/.test(raw) || PICTURE_FILE.test(plainOf(raw))) continue;
     for (const cell of (/^\s*\|.*\|\s*$/.test(raw) ? raw.split('|') : [raw])) { const line = norm(decode(plainOf(cell))); if (!line) continue;
       for (const s of line.split(/(?<=[.!?])\s+(?=["'(A-Z0-9$])/)) { const x = s.trim(); if (x.length < 2 || !/[A-Za-z0-9]/.test(x) || /^[a-z0-9]+([-_][a-z0-9]+)+$/.test(x)) continue; const k = squeeze(x); if (seen.has(k)) continue; seen.add(k); out.push(x); } } }
   return out; }
@@ -100,22 +112,30 @@ export const COVERAGE_ASK = 0.98;
 export const coverageAsk = (cov) => `${cov.missing.length} part${cov.missing.length === 1 ? '' : 's'} of the creator's material ${cov.missing.length === 1 ? 'is' : 'are'} not on the page (${cov.placed} of ${cov.total} are): ${cov.missing.slice(0, 60).map((s) => `"${one(s, 160)}"`).join('; ')}${cov.missing.length > 60 ? `; and ${cov.missing.length - 60} more, further down the material` : ''}. Call make_page once more with the whole page and these placed where they belong, word for word (it takes this page's place); leave one out only when it cannot be part of the page, and say which in your answer. The creator is shown what is still missing.`;
 
 // ---- what was left out, for the creator ------------------------------------------------------------------------------------------------------
+// the rules the creator's material sets for the page (how a part behaves, what it must never do), as the agent went through them: the ones not
+// kept, each with why. { rule, kept, why }
+export const rulesOf = (raw) => { let l = raw; if (typeof l === 'string') { try { l = JSON.parse(l); } catch { l = []; } } return (Array.isArray(l) ? l : []).filter((x) => x && typeof x.rule === 'string' && x.rule.trim()).slice(0, 30).map((x) => ({ rule: one(x.rule, 200), kept: x.kept === true || /^(yes|true|kept)$/i.test(String(x.kept)), why: one(x.why, 200) })); };
+// links whose words the material gives no target for, and the page has one: Stardust chose where they lead
+export function chosenLinks(html, { material = null, base = null } = {}) { const given = new Set((material?.links || []).filter((l) => !l.had).map((l) => linkKey(l.href, base))); const seen = new Set();
+  return anchorsOf(html).filter((a) => { if (!a.href || a.href.startsWith('#') || /^(tel|mailto):/i.test(a.href)) return false; const k = linkKey(a.href, base); const s = `${k}|${labelKey(a.label)}`; if (given.has(k) || seen.has(s)) return false; seen.add(s); return true; }).slice(0, 40); }
 const placeholdersIn = (html) => [...new Set([...textOf(html).matchAll(/\[[^\[\]]{2,80}\]/g)].map((m) => m[0]).concat((/lorem ipsum/i.test(html) ? ['lorem ipsum'] : [])))].slice(0, 60);
 // { links: { given, kept, plain: [{ label, href }] }, parts: { total, placed, missing: [] }, placeholders: [], images: { given, unused: [labels] },
 //   cut: [{ file, left }] }: every list whole (capped only against runaway input), for the page to show as lists
-export function resultsOf({ html, material = null, images = [], used = [], base = null, siteOk = () => false } = {}) { const m = material || { text: '', links: [], cut: [] };
+export function resultsOf({ html, material = null, images = [], used = [], base = null, siteOk = () => false, rules = [] } = {}) { const m = material || { text: '', links: [], cut: [] };
   const on = new Set(anchorsOf(html).filter((a) => a.href && a.href !== '#').map((a) => linkKey(a.href, base))); const onTel = [...on].filter((k) => k.startsWith('tel:')).map(digits);
-  const seen = new Set(); const targets = (m.links || []).filter((l) => !l.soft).filter((l) => { const k = linkKey(l.href, base); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  const seen = new Set(); const targets = (m.links || []).filter((l) => !l.soft && !l.had).filter((l) => { const k = linkKey(l.href, base); if (!k || seen.has(k)) return false; seen.add(k); return true; });
   const has = (l) => { const k = linkKey(l.href, base); return on.has(k) || (k.startsWith('tel:') && onTel.some((d) => d.endsWith(digits(k).slice(-8)) || digits(k).endsWith(d.slice(-8)))); };
   const plain = targets.filter((l) => !has(l)).map((l) => ({ label: l.label, href: l.href })); const cov = materialCoverage(m.text, html);
   return { links: { given: targets.length, kept: targets.length - plain.length, plain: plain.slice(0, 300) }, parts: { total: cov.total, placed: cov.placed, missing: cov.missing.slice(0, 300).map((s) => one(s, 300)) },
-    placeholders: placeholdersIn(html), images: { given: images.length, unused: images.filter((im) => !im.parts && !used.includes(im.n)).map((im) => one(im.label, 80)) }, cut: (m.cut || []).slice(0, 20) }; }
+    placeholders: placeholdersIn(html), images: { given: images.length, unused: images.filter((im) => !im.parts && !used.includes(im.n)).map((im) => one(im.label, 80)) }, cut: (m.cut || []).slice(0, 20), rules: rules.filter((r) => !r.kept), chosen: chosenLinks(html, { material: m, base }) }; }
 // the same as the lines the creator reads (the dialog, the thread, a run panel): [{ title, items: [] }], none when nothing was left out
 export function resultLines(r) { if (!r) return []; const out = []; const n = (k, a, b) => `${k} ${k === 1 ? a : b}`;
+  if (r.rules?.length) out.push({ kind: 'rules', title: `${n(r.rules.length, 'thing', 'things')} you asked for ${r.rules.length === 1 ? 'is' : 'are'} not done`, items: r.rules.map((x) => `${x.rule}${x.why ? `: ${x.why}` : ''}`) });
   if (r.cut?.length) out.push({ kind: 'cut', title: `${n(r.cut.length, 'file is', 'files are')} longer than Stardust reads: the end was not read`, items: r.cut.map((c) => `${c.file}: its last ${c.left.toLocaleString('en')} characters`) });
   if (r.parts?.missing?.length) out.push({ kind: 'parts', title: `Not on the page: ${n(r.parts.missing.length, 'part', 'parts')} of what you gave (${r.parts.placed} of ${r.parts.total} are on it)`, items: r.parts.missing });
   if (r.links?.plain?.length) out.push({ kind: 'links', title: `${n(r.links.plain.length, 'link', 'links')} you gave ${r.links.plain.length === 1 ? 'is' : 'are'} not a link on the page (${r.links.kept} of ${r.links.given} are)`, items: r.links.plain.map((l) => (l.label ? `${l.label}: ${l.href}` : l.href)) });
   if (r.placeholders?.length) out.push({ kind: 'placeholders', title: `${n(r.placeholders.length, 'placeholder', 'placeholders')} to fill in`, items: r.placeholders });
+  if (r.chosen?.length) out.push({ kind: 'chosen', title: `Stardust chose where ${n(r.chosen.length, 'link leads', 'links lead')}`, items: r.chosen.map((l) => `${l.label || 'A link'}: ${l.href}`) });
   if (r.images?.unused?.length) out.push({ kind: 'images', title: `${n(r.images.unused.length, 'image', 'images')} you attached ${r.images.unused.length === 1 ? 'is' : 'are'} not on the page`, items: r.images.unused });
   return out; }
 // blocks the page uses that another draft made and the site's code does not have yet: the creator is told, and saving the page writes their

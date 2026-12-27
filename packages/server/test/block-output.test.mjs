@@ -20,7 +20,7 @@ import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { fold } from '../src/records.mjs';
 import { viewsByPath, blockPagesOf, blockFriction, BLOCK_PAGES, sameBlock, livePaths } from '../src/block-evidence.mjs';
-import { writeCode, openPullRequest, codeFiles } from '../src/site-write.mjs';
+import { writeCode, openPullRequest, codeFiles, replaySnippet, withReplay } from '../src/site-write.mjs';
 import { usageRecordOf } from '../src/usage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY } from './helpers.mjs';
 
@@ -74,6 +74,14 @@ describe('the block output on its board', () => {
     const w = await post(ctx, 'block/written', { block: 'cards', branch: 'sl-block-cards', pr: 'https://github.com/example/demo/pull/9', looks: ['tap-cards'], via: 'browser' }); assert.equal(w.status, 200);
     const all = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page' }); assert.equal(fold(all).find((x) => x.on === 'look:cards:tap-cards').status, 'saved');
     assert.equal((await post(ctx, 'block/written', { block: 'cards', branch: 'main' })).status, 400, 'never the site\'s own branch'); });
+});
+
+describe('the look selected on a block\'s board', () => {
+  const asked = async (picked) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llm() }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); const engine = fakeEngine(host, []); host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => drain(await post(ctx, 'reply', { threadId: 't_1', text: 'a copy of this as a new block', output: 'block', target: { html: '<div class="cards night"></div>' }, reach: { level: 'block', block: 'cards', canvas: 'cards', own: ['night'], looks: ['night', 'dawn'], ...(picked ? { picked } : {}) } }))); return engine.calls[0].input; };
+  test('"this" is that look, with its own code; nothing selected, nothing said', async () => {
+    const said = await asked({ class: 'night', name: 'Night', note: 'A dark look', css: '.cards.night { background: navy; }', js: '' }); assert.match(said, /Selected on the board: the look "Night" \(\.cards\.night\)\. "This", "it" and "this one" in the request are this look, never another[\s\S]*\.cards\.night \{ background: navy; \}/); assert.doesNotMatch(said, /Its own script/);
+    assert.doesNotMatch(await asked(null), /Selected on the board/); assert.doesNotMatch(await asked({ class: 'a b"' }), /Selected on the board/); });
 });
 
 describe('a block\'s behaviour asked on its board', () => {
@@ -151,6 +159,13 @@ describe('a block\'s code', () => {
     delete files['blocks/cards/cards.js'];
     const ctx = makeCtx({ seed: {} }); const ok = await post(ctx, 'block/replay', { block: 'cards', ops }); assert.match(ok.body.js, /slApply\(b, SL_OPS, "cards"\); b\.setAttribute\('data-sl-replayed', ''\)/);
     assert.equal((await post(ctx, 'block/replay', { block: 'cards', ops: [{ op: 'script', js: 'document.cookie' }] })).status, 400); });
+  test('a behaviour that is for one block of the name keeps that in the saved code and in the replay', () => {
+    const ops = [{ op: 'script', js: 'block.title = 1;', only: '.cards.second' }, { op: 'script', js: 'block.title = 2;' }];
+    for (const js of [replaySnippet('cards', ops), withReplay('export default function decorate(block) {}\n', ops, 'v', 'cards')]) { const list = JSON.parse(/SL_OPS = (\[[\s\S]*?\]);/.exec(js)[1]); assert.deepEqual(list, [{ only: '.cards.second', op: 'script', script: 0 }, { op: 'script', script: 1 }]); } });
+  test('an op on the block itself (`:scope`): the replay finds the block too; for every other op the replay is written as it always was', () => {
+    const plain = replaySnippet('cards', [{ op: 'attr', target: ':scope > .a', set: { title: 'x' } }]); assert.ok(!plain.includes('[block]')); assert.match(plain, /\[\.\.\.block\.querySelectorAll\(s\)\]/);
+    for (const o of [{ op: 'attr', target: ':scope', set: { title: 'x' } }, { op: 'insert', parent: ':scope', position: 'afterbegin', html: '<p>x</p>' }, { op: 'attr', target: ':scope, :scope > .a', set: { title: 'x' } }]) assert.match(replaySnippet('cards', [o]), /\? \[block\] : \[\]\), \.\.\.block\.querySelectorAll\(s\)\]/, JSON.stringify(o));
+    assert.match(withReplay('export default function decorate(block) {}\n', [{ op: 'attr', target: ':scope', set: { title: 'x' } }], 'v', 'cards'), /\? \[block\] : \[\]/); });
 });
 
 describe('the block output in real use (the series\' dry run)', () => {

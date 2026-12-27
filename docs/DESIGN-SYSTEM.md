@@ -11,10 +11,11 @@ Stardust follows the design system a site keeps in its `design/` folder, as the 
 - **Uploaded in Stardust** (the menu's Design system, routes `design/upload`, `design/state`, `design/remove`): a design/ folder uploaded
   from the creator's computer, checked (only a design system's files, JSON that parses, at most 400 files and 4 MB) and kept in Stardust's
   store for the site, so everyone working on it reads it, whatever their access to the site's repository. The site's repository comes
-  first when it has a design/ and can be read.
+  first when it has a design/ and can be read. In the new interface it is under "The design folder" in the panel of the site's board.
 - **A folder on disk**, for local work: `SL_DESIGN_DIRS` maps a site (or a site at a branch) to its `design/` folder.
 - **Neither:** Stardust works as before, without the design system, and the overlay says once per site what a token would give.
-  What the site's own CSS gives every page is still read (below), and a new block is made on it.
+  What the site's own CSS gives every page is still read (below), and a new block is made on it. In the new interface the site's board
+  shows it, each value said to be read from the CSS, and one standing line says there is no design folder.
 
 ## What the site's own CSS gives every page
 
@@ -51,7 +52,7 @@ answer), nothing stops: Stardust follows the design system it has without that t
 The read then says `instead: { code, of }`, and `designNote` puts it in words that say what was checked: the token, never the person's
 account ("GitHub does not accept the GitHub token the extension has (it has expired or was revoked): Stardust follows the design system
 as it was last read from the repository. Replace the token in the extension's options (GitHub: Replace)."). A run's `design` event
-carries that `note`, its thread keeps it, the Design system dialog shows it, and the overlay offers **Use another token**, which opens
+carries that `note`, its thread keeps it, the Design system dialog (in the new interface, the standing line of the site's board) shows it, and the overlay offers **Use another token**, which opens
 the extension's options at their GitHub part. With nothing kept anywhere, what is made is made without the design system and says so.
 Only a run asked to require the design system (`requireDesign`) stops for it.
 
@@ -82,7 +83,9 @@ DESIGN.md. Each part is named as the design system's, so the model can say which
 - **Said before making.** On a new block's board, a design system that was not read is said in the thread before anything is made,
   once: what could not be read and why (no GitHub token, a token refused, no `design/` folder), what the block is made on instead
   (the site's custom properties and its button, or the page's styles alone when its CSS could not be read either), and how to give
-  the design system (the token in the extension's options, or an upload). A toast says it in a line when the run starts.
+  the design system (the token in the extension's options, or an upload). A toast says it in a line when the run starts. In
+  the new interface it is a line that stands on the toolbar while it is true, with the way to give or replace the GitHub token; once the design
+  system is read the line goes.
 
 - **New blocks** (`block.mjs`): named for what they are, never a block or contract the site has; CSS kept to `.<name>`; the module an
   ES module with a default export, importing only the site's own scripts, within the rules for generated scripts; a contract the

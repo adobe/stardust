@@ -51,6 +51,12 @@ function contractOf(raw, name, title) {
   return { contract: { $schema: 'https://stardust/schema/component/1', name, title: clip(c.title || title || name, 120), ...(anatomy.length ? { anatomy } : {}), ...(properties.length ? { properties } : {}), looks: looks.length ? looks : [{ name: 'default' }], ...(uses.length ? { related: { uses } } : {}) }, dropped };
 }
 
+// A block's module runs after the site has made its links into buttons: a link written in <strong> or <em> has its classes by then (button,
+// primary, secondary) and the mark is often gone. A module that looks for the mark to choose the class gives every main button the other look
+export function buttonFindings(js) { const code = String(js || '').replace(/\/\*[\s\S]*?\*\//g, ' '); const mark = /(?:querySelector(?:All)?|closest|matches)\(\s*(['"`])[^'"`]*\b(?:strong|em)\b[^'"`]*\1/.test(code) || /(?:tagName|nodeName|localName)\s*={2,3}\s*['"](?:strong|em)['"]/i.test(code);
+  const dress = /(?:classList\.(?:add|toggle)\([^)]*|className\s*=[^;\n]*|class=[^>\n]*)\b(?:button|btn|primary|secondary)\b/.test(code);
+  return mark && dress ? ['it chooses a button\'s look by <strong> or <em>, which the site has already taken away when a block\'s module runs: each authored button link comes with its classes (button, primary, secondary). Move that link itself into place and leave its classes as they are'] : []; }
+
 // the sample content: the block as an author writes it (a div with the block's class, rows of cells), no script, no handlers, no other page's
 // address in a link's place of a script; its root carries the block's name
 export function sampleOf(html, name) {
@@ -87,6 +93,13 @@ export function directionArgs(args, { seen, of = seen } = {}) { const slug = keb
   if (!slug || slug === of || slug === 'default') return { error: 'The direction needs a name of its own (slug): lowercase words joined by hyphens, for what makes it different.' };
   const name = directionName(of, slug); const sample = renameRoot(args.sample, seen, name);
   return { slug, of, name, args: { name, title: args.title, note: args.note, css: renameBlock(args.css, seen, name), js: renameInJs(args.js, seen, name), contract: args.contract, sample } }; }
+// Two ways of a new block (the new interface): the same words given to two runs at once, each making a block in a comment of its own; the
+// person picks one, the other stays beside it as its alternative. The pair is a key of its own on both comments: { set, n: 1 | 2 }.
+export const twinOf = (raw) => (raw && typeof raw === 'object' && /^w_[a-z0-9]{6,20}$/.test(raw.set || '') && [1, 2].includes(raw.n) ? { set: raw.set, n: raw.n } : null);
+// two runs may well think of the same name: the later one is written under a name of its own, its rules, its module and its content with it
+export function apart(args, others) { const name = kebab(args?.name || ''); if (!others.includes(name) || !BLOCK_NAME.test(name)) return args;
+  let k = 2; while (others.includes(`${name.slice(0, 57)}-${k}`)) k += 1; const own = `${name.slice(0, 57)}-${k}`;
+  return { ...args, name: own, css: renameBlock(args.css, name, own), js: renameInJs(args.js, name, own), sample: renameRoot(args.sample, name, own), contract: typeof args.contract === 'string' ? args.contract.replace(new RegExp(`("name"\\s*:\\s*")${reEsc(name)}"`), `$1${own}"`) : args.contract }; }
 // a direction as the block's own code, for its save: under the block's name again (its rules, its module's selectors, its contract, its
 // reference document); anything else is returned as it is
 export function directionAsBlock(made, day = new Date().toISOString().slice(0, 10)) { const of = made?.direction?.of; if (!of || !BLOCK_NAME.test(of) || !BLOCK_NAME.test(made.name || '') || made.name === of) return made;
@@ -112,7 +125,7 @@ export function madeBlock(args, { taken = [], same = null, prev = null, day = ne
   if (name !== same && taken.includes(name)) return { error: `The site already has a block named "${name}": name the new one for what makes it different, or change that block on its own canvas.` };
   const note = clip(args.note, 800).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
   const css = scopeCss(String(args.css || ''), name); if (/<\/?script|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(css)) return { error: 'That CSS cannot be kept (a script, an expression or a binding in it). Nothing was made.' };
-  const js = String(args.js || '').trim(); const why = js ? moduleFindings(js) : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
+  const js = String(args.js || '').trim(); const why = js ? [...moduleFindings(js), ...buttonFindings(js)] : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
   // on the site's design (F38): the names the site defines, its own button, the weights its fonts have
   if (site || defined) { const names = new Set(defined || Object.keys(site?.vars || {})); for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);
     const off = blockFindings({ name, css: only == null ? css : String(only), js, note }, site, { defined: names });

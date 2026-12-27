@@ -13,7 +13,7 @@
 //   finding  what is observed, where, for whom, how strongly, and from where: { id: 'f_…', source: { kind, id, at }, kind, says, where,
 //            who, numbers: [{ name, value, of, sampled }], strength, quote, measure, about }. Every source gives findings (usage data, a skill,
 //            an attachment, the creator's words, an audit, an outcome); nothing downstream knows which source a finding came from, except to
-//            cite it. An outcome (measures.mjs) says what it is about: the intent, the version, the change, the probe.
+//            cite it. fix: what the source itself says to do about it, one plain request. An outcome (measures.mjs) says what it is about: the intent, the version, the change, the probe.
 //   intent   what a piece of work is for: { id: 'i_…', says, who, reach, where, rests: [finding ids], goal, source, status }.
 // findingOf / intentOf check one and trim it to its shape (else { error }); checkFindings / checkIntent say what is wrong with a set
 // (figures without their sample, an intent resting on findings that are not there). Today's page data converts to findings one to one:
@@ -67,7 +67,7 @@ export function findingOf(x) {
   if (!STRENGTHS.includes(x.strength)) return { error: `A finding is ${STRENGTHS.join(', ')}.` };
   return obj({ id: x.id, source: obj({ kind: s.kind, id: clip(s.id, 160), at: clip(s.at, 40), label: str(s.label, 80), start: str(s.start, 40), end: str(s.end, 40), days: num(s.days) ?? undefined }),
     kind: x.kind, says, where: whereOf(x.where), who: whoOf(x.who), numbers: (Array.isArray(x.numbers) ? x.numbers : []).slice(0, 40).map(numberOf).filter(Boolean),
-    strength: x.strength, quote: str(x.quote, 400), measure: measureOf(x.measure), about: aboutOf(x.about) });
+    strength: x.strength, quote: str(x.quote, 400), fix: str(x.fix, 300), measure: measureOf(x.measure), about: aboutOf(x.about) });
 }
 
 // what is wrong with a set of findings: the figures rule (every figure cited as given, with what it counts and on what sample), shapes
@@ -145,7 +145,9 @@ const flowFinding = (flow, source, where, id, sampled) => (flow?.links?.length ?
 const DEVICE_MIN = 20; const DEVICE_GAP = 0.15;
 // where visitors stop: a block seen by this many more views (of all views) than anything below it, at the least
 export const STOP = 0.25; const DEVICE_LABEL = { mobile: 'phones', desktop: 'desktops' };
-const devicesOf = (x) => Object.entries(DEVICE_LABEL).map(([dv, label]) => { const v = x.devices?.[dv]; return v && num(v.sampled) >= DEVICE_MIN ? { label, saw: share(v.saw), clicked: share(v.clicked) ?? 0, sampled: num(v.sampled) } : null; }).filter(Boolean);
+const devicesOf = (x) => Object.entries(DEVICE_LABEL).map(([dv, label]) => { const v = x.devices?.[dv]; return v && num(v.sampled) >= DEVICE_MIN ? { label, saw: share(v.saw), ...(share(v.most) > share(v.saw) ? { most: share(v.most) } : {}), clicked: share(v.clicked) ?? 0, sampled: num(v.sampled) } : null; }).filter(Boolean);
+// (how far apart two devices are at the least: two ranges that meet are not known to differ)
+const sawApart = (a, b) => (a.saw == null || b.saw == null ? 0 : Math.max(a.saw - (b.most ?? b.saw), b.saw - (a.most ?? a.saw), 0));
 export function dataViewFindings(d) {
   if (!d?.facts) return [];
   const f = d.facts; const s = d.source || {}; const sampled = num(f.sampled);
@@ -160,12 +162,12 @@ export function dataViewFindings(d) {
   // something that could not be placed (most; estimated, not measured). The devices are said inside the finding, where they differ
   const sawSaid = (x) => (x.most == null ? `${pct(x.saw)}%` : x.most >= 1 ? `at least ${pct(x.saw)}%` : `between ${pct(x.saw)}% and ${pct(x.most)}%`);
   const nth = new Map(); const named = (d.sections || []).filter((x) => x.saw != null || x.clicked).map((x) => { const k = (nth.get(x.block) || 0) + 1; nth.set(x.block, k); return { x, k, name: `${x.block}${x.text ? ` ("${x.text}")` : ''}` }; });
-  const reach = named.map(({ x, k, name }) => { const dv = devicesOf(x); const apart = dv.length === 2 && (Math.abs((dv[0].saw ?? 0) - (dv[1].saw ?? 0)) >= DEVICE_GAP || Math.abs(dv[0].clicked - dv[1].clicked) >= DEVICE_GAP);
-    const one = (v) => `${v.saw != null ? `${pct(v.saw)}% saw it, ` : ''}${pct(v.clicked)}% clicked in it`;
+  const reach = named.map(({ x, k, name }) => { const dv = devicesOf(x); const apart = dv.length === 2 && (sawApart(dv[0], dv[1]) >= DEVICE_GAP || Math.abs(dv[0].clicked - dv[1].clicked) >= DEVICE_GAP);
+    const one = (v) => `${v.saw != null ? `${sawSaid(v)} saw it, ` : ''}${pct(v.clicked)}% clicked in it`;
     return { id: id('reach', x.block, ...(k > 1 ? [k] : [])), source, kind: 'reach', where: obj({ ...where, block: x.block, text: str(x.text, 120), selector: str(x.selector, 300) }), strength: x.most != null ? 'estimated' : 'measured',
       says: `${name}: ${x.saw != null ? `${sawSaid(x)} of views saw it, ${pct(x.clicked)}% clicked in it` : `${pct(x.clicked)}% of views clicked in it`}${apart ? `; ${dv.map((v) => `on ${v.label} ${one(v)}`).join(', ')}` : ''}`,
       numbers: [...(x.saw != null ? [{ name: 'saw', value: x.saw, of: 'views', sampled }, ...(x.most != null ? [{ name: 'saw at most', value: x.most, of: 'views', sampled }] : [])] : []), { name: 'clicked', value: x.clicked, of: 'views', sampled },
-        ...dv.flatMap((v) => [...(v.saw != null ? [{ name: 'saw', label: v.label, value: v.saw, of: `views on ${v.label}`, sampled: v.sampled }] : []), { name: 'clicked', label: v.label, value: v.clicked, of: `views on ${v.label}`, sampled: v.sampled }])],
+        ...dv.flatMap((v) => [...(v.saw != null ? [{ name: 'saw', label: v.label, value: v.saw, of: `views on ${v.label}`, sampled: v.sampled }] : []), ...(v.most != null ? [{ name: 'saw at most', label: v.label, value: v.most, of: `views on ${v.label}`, sampled: v.sampled }] : []), { name: 'clicked', label: v.label, value: v.clicked, of: `views on ${v.label}`, sampled: v.sampled }])],
       ...(x.saw != null ? { measure: { kind: 'reach', locate: { block: x.block }, target: `the ${x.block} block`, now: x.saw, sampled: sampled ?? undefined } } : {}) }; });
   // where visitors stop: a block (placed on the page) that far more views see than anything below it, counted at its surest: the fewest
   // that saw the block against the most that may have seen what comes next. Said of the block that is seen, by what is measured; a block

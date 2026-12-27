@@ -146,6 +146,9 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
     // taste, one value per owner: its signals (the last 500) and decisions
     tasteSignals: async () => (await get(tasteKeyOf(ownerOf(person, space)), {})).signals || [],
     async saveSignals(list) { if (!list.length) return; const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); const ids = new Set(list.map((x) => x.id)); v.signals = [...(v.signals || []).filter((x) => !ids.has(x.id)), ...list].slice(-500); await store.put(k, v); },
+    // the signals of one action in the place of the ones it gave before, in one write (a Worker's store takes one a second for a key); none when there is nothing to change
+    async replaceSignals(prefix, list = []) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); const ids = new Set(list.map((x) => x.id)); const left = (v.signals || []).filter((x) => !x.id.startsWith(prefix) && !ids.has(x.id));
+      if (!list.length && left.length === (v.signals || []).length) return; v.signals = [...left, ...list].slice(-500); await store.put(k, v); },
     async dropSignals({ prefix = null, trait = null, block } = {}) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); v.signals = (v.signals || []).filter((x) => !(prefix ? x.id.startsWith(prefix) : trait && x.trait === trait && (x.block || null) === (block || null))); await store.put(k, v); },
     tasteDecisions: async () => (await get(tasteKeyOf(ownerOf(person, space)), {})).decisions || [],
     async decideTaste(d) { const k = tasteKeyOf(ownerOf(person, space)); const v = await get(k, {}); v.decisions = [...(v.decisions || []).filter((x) => x.key !== d.key), d]; await store.put(k, v); },
@@ -267,6 +270,7 @@ export function sqlMemory(db, store, { person = '', space = '', user = null } = 
     async saveSignals(list) { await ready; if (!list.length) return; await db.batch(list.map((x) => q('INSERT INTO taste_signals (owner, id, trait, block, site, page, polarity, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET at = excluded.at, data = excluded.data',
       owner, x.id, x.trait, x.block, x.site, x.page, x.polarity, x.at, JSON.stringify(x)))); },
     // signals taken back: those of one source (an edit undone: its ids' prefix) or of one tendency (trait and block)
+    async replaceSignals(prefix, list = []) { await this.dropSignals({ prefix }); await this.saveSignals(list); },
     async dropSignals({ prefix = null, trait = null, block } = {}) { await ready; if (prefix) return q('DELETE FROM taste_signals WHERE owner = ? AND substr(id, 1, ?) = ?', owner, prefix.length, prefix).run();
       if (trait) return q(`DELETE FROM taste_signals WHERE owner = ? AND trait = ? AND ${block ? 'block = ?' : 'block IS NULL'}`, owner, trait, ...(block ? [block] : [])).run(); return null; },
     async tasteDecisions() { await ready; return dataOf(await rows(q('SELECT data FROM taste WHERE owner = ? ORDER BY at', owner))); },

@@ -22,9 +22,10 @@
 //              assumed and said. Questions and answers are records (records.mjs, action question).
 // The entry points are shortcuts, not gates: where the input came from (scope.where) is where the rules start, never where they stop.
 
-export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'tool'];
+export const OUTPUTS = ['define', 'answer', 'element', 'changed-page', 'variants', 'new-page', 'block', 'design-system', 'tool', 'go', 'bring-data'];
 export const WHERE = ['page', 'board-page', 'board-block', 'board-system', 'comment'];
 const clip = (s, n = 400) => String(s ?? '').slice(0, n);
+const NUMBERS = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
 
 // ---------- reading the input ----------
@@ -34,6 +35,18 @@ const EXPLORE = /\b(try|trying|explore|ideas?|what if|different ways?|play with|
 const NEW_PAGE = /\b(?:new|landing)\s+page\b|\b(?:create|make|build|add|write)\s+(?:me\s+)?an?\s+(?:[a-z-]+\s+){0,3}page\b/i;
 const NEW_BLOCK = /\b(?:new|another)\s+block\b|\b(?:create|make|build|design)\s+an?\s+(?:[a-z-]+\s+){0,3}block\b/i;
 const SYSTEM = /\bdesign system\b|\btokens?\b|\bsite-?wide\b|\b(?:on |across )?(?:every|each) pages?\b|\ball(?: the)? pages\b|\beverywhere on the site\b|\bacross the site\b/i;
+// (the next interface's: "variation" too; and what it is asked to change, from the part of the sentence that asks: "now that you can see the design
+// system, build …" and "in line with the design system" only speak of it)
+const VARIATION = /\bvariations?\b/i;
+const COUNT_NX = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|variations?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+const LEAD_IN = /^(?:and |but |so |ok(?:ay)?,? )?(?:now that|since|because|as|given that|seeing that|if|when|after|once|while)\b[^,;]*[,;]\s*/i;
+const REASON = /[,;]?\s+(?:because|since|now that|so that|as (?:you|we|it|they))\b.*$/i;
+const OF_SYSTEM = /\b(?:follow(?:s|ing)?|match(?:es|ing)?|per|within|according to|in line with|consistent with|respect(?:s|ing)?|with|based on|keep(?:ing)? to|stick(?:ing)? to|us(?:e|ing)|as in|like|see|read|know|from)\s+(?:(?:the|our|my|this|its|your|site's)\s+)*design system\b/gi;
+const systemAsked = (a) => sentencesOf(a).map((s) => s.replace(LEAD_IN, '').replace(REASON, '').replace(/\b(?:git ?hub|access|api|sign-in)\s+tokens?\b/gi, ' '))
+  .some((s) => SYSTEM.test(/\b(?:remove|delete|drop|take)\b[^,;]*\bfrom\b/i.test(s) ? s : s.replace(OF_SYSTEM, ' ')));
+// usage data the words rest on, by name
+const DATA = /\b(?:usage|visitors?'?s?|traffic|analytics|audience)\s+(?:data|numbers|figures|stats|statistics|reports?)\b|\banalytics\b|\b(?:the|this|these|our|my|your)\s+data\b|\bdata (?:i|we)\b/i;
+const AUDIENCES = /\b(?:audiences?|visitor groups?|groups? of visitors|segments?|personas?)\b/i;
 const ASKING = /^(why|what|how|which|who|where|when|is|are|does|do|did|has|have|should|was|were)\b/i;
 const POLITE = /^(can|could|would|will) you\b|^please\b/i;
 const DOING = /\b(make|change|add|remove|delete|move|put|swap|replace|use|turn|set|give|show|hide|shorten|rewrite|reword|bring|drop|cut|redesign|restyle|improve|fix)\b/i;
@@ -53,21 +66,26 @@ const competingOf = (s) => { const m = /^(?:please\s+)?(?:make|let|give|go|have)
 
 // What the creator gave, read: { text, parts: { intent, findings: [], content, constraints }, signals: { n, variants, explore, newPage, path,
 // newBlock, system, question, competing, links, paths, table, files } }. refs: the files given, each { id, as: 'content' | 'evidence' }.
-export function readInput({ text = '', refs = [] } = {}) {
-  const t = clip(text, 4000).trim(); const table = tableOf(t); const body = table ? t.replace(table, ' ').trim() : t;
+// outsideQuotes: what is asked is read from the words outside "…" (what is quoted is content: a heading's new words may well be "Three
+// versions of calm"); paths, links and the content stay read from the whole
+// (a " after a digit is an inch; a single quote is one only where it opens after a space and closes before a space or a stop: don't, visitors')
+const QUOTES = /„[^“”"]*[“”"]|«[^»]*»|(?:(?<!\d)"|“)[^"”]*["”]|(?<=^|[\s(])(?:'(?!\d0s\b)|‘)(?=\S)(?:(?!['’](?=[\s.,;:!?)]|$))[^\n])+['’](?=[\s.,;:!?)]|$)/g;
+const outsideOf = (t) => t.replace(QUOTES, ' ').replace(/\s+/g, ' ').trim() || t;
+export function readInput({ text = '', refs = [], outsideQuotes = false } = {}) {
+  const t = clip(text, 4000).trim(); const table = tableOf(t); const body = table ? t.replace(table, ' ').trim() : t; const a = outsideQuotes ? outsideOf(t) : t;
   const parts = { intent: [], findings: [], content: [], constraints: [] };
   for (const s of sentencesOf(body)) { if (CONSTRAINT.test(s) && !/^(make|change|add)\b/i.test(s)) parts.constraints.push(s); else if (FINDING.test(s) && !DOING.test(s)) parts.findings.push(s); else parts.intent.push(s); }
   const quoted = [...t.matchAll(QUOTED)].map((m) => m[1]); if (quoted.length) parts.content.push(...quoted.map((q) => `"${q}"`)); if (table) parts.content.push(table);
-  const first = sentencesOf(t)[0] || ''; const c = COUNT.exec(t); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
-  const pathFor = NEW_PAGE.test(t) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
-  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(t), explore: EXPLORE.test(t) && !c,
-    newPage: NEW_PAGE.test(t) && !/\bvariants? of (?:this|the) page\b/i.test(t), path: pathFor, newBlock: NEW_BLOCK.test(t), system: SYSTEM.test(t),
-    question: (t.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
-    competing: sentencesOf(body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
-    define: DEFINE.test(t), dataOnly: !parts.intent.length && (parts.findings.length > 0 || !!table || files.filter((r) => r?.as !== 'content').length > 0),
+  const first = sentencesOf(a)[0] || ''; const c = (outsideQuotes ? COUNT_NX : COUNT).exec(a); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
+  const pathFor = NEW_PAGE.test(a) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
+  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(a) || (outsideQuotes && VARIATION.test(a)), explore: EXPLORE.test(a) && !c,
+    newPage: NEW_PAGE.test(a) && !/\bvariants? of (?:this|the) page\b/i.test(a), path: pathFor, newBlock: NEW_BLOCK.test(a), system: outsideQuotes ? systemAsked(a) : SYSTEM.test(a), ...(outsideQuotes ? { data: DATA.test(a), audiences: AUDIENCES.test(a) } : {}),
+    question: (a.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
+    competing: sentencesOf(outsideQuotes ? outsideOf(body) : body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
+    define: DEFINE.test(a), dataOnly: !parts.intent.length && (parts.findings.length > 0 || !!table || files.filter((r) => r?.as !== 'content').length > 0),
     paths: [...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, '')).filter((p) => p && p !== pathFor).slice(0, 6), table: !!table,
     files: { content: files.filter((r) => r?.as === 'content').length, evidence: files.filter((r) => r?.as !== 'content').length } };
-  return { text: t, parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
+  return { text: t, ...(outsideQuotes ? { outside: a } : {}), parts: { intent: parts.intent.join(' '), findings: parts.findings, content: parts.content.join('\n\n'), constraints: parts.constraints.join(' ') }, signals };
 }
 
 // ---------- a request for one of Stardust's own tools ----------
@@ -98,6 +116,28 @@ export function toolAsked(text, tools = []) {
 // the tools this request may name: the caller's (the overlay's add-ons), checked; none given, none
 export const toolsOf = (list) => (Array.isArray(list) ? list : []).filter((x) => x && /^[a-z0-9-]{1,30}$/.test(x.id || '') && /^[A-Za-z0-9][A-Za-z0-9 .+-]{0,29}$/.test(x.name || '')).slice(0, 8).map((x) => ({ id: x.id, name: x.name }));
 
+// ---------- words that only ask to go somewhere (the next interface: outsideQuotes) ----------
+// "open this block in the canvas", "show me the board", "go to the design system", "open /pricing": the place, as a move (moves.mjs) the interface
+// makes at once. The whole request is such a sentence, or it is none: "open the menu by default" and "show the prices on the cards" are
+// changes. where, selected: decide's scope; blocks: the site's block names. { move } a place known here; { block: name } a block the words name
+// that the site's map does not have (the interface looks on the page); { pick: true }: "this block" with none pointed at
+const GO_LEAD = "(?:please\\s+|ok(?:ay)?,?\\s+|now,?\\s+|then\\s+)*(?:(?:can|could|would|will) you\\s+|(?:can|could|may) (?:i|we)\\s+|let me\\s+|let'?s\\s+|i(?:'d| would) like to\\s+|i want to\\s+)?(?:please\\s+)?(?:just\\s+)?";
+const GO_TO = "(?:go|take me|bring me|switch|jump|get me)(?:\\s+back)?\\s+to|back to";
+const GO = new RegExp(`^${GO_LEAD}(${GO_TO}|open(?: up)?|show(?: me)?|see|view|display)\\s+(.{1,80}?)(?:\\s+(?:please|now|again|instead))*[\\s.!?]*$`, 'i');
+export function goAsked(text, { where = 'page', selected = null } = {}, blocks = []) { const m = GO.exec(String(text || '').replace(/\s+/g, ' ').trim()); if (!m) return null;
+  const to = !/^(?:open|show|see|view|display)/i.test(m[1]); let x = m[2].toLowerCase(); const placed = /\s+(?:in|on|to|into)\s+(?:(?:the|its|a|my|your|stardust)\s+)*(?:own\s+)?(?:canvas|board)$/.exec(x); if (placed) x = x.slice(0, placed.index);
+  const full = /\s+(?:at|in) full(?: size| screen)?$/.exec(x); if (full) x = x.slice(0, full.index); const bare = x.replace(/^(?:(?:the|this|that|my|our|its|your)\s+)+/, ''); const view = (v) => ({ move: { move: 'view', view: v } });
+  if (/^(?:page'?s?\s+)?(?:canvas|board)$/.test(bare)) return view('board'); if (/^(?:site'?s?\s+)?design system$|^(?:whole\s+)?site$|^all (?:the )?pages$/.test(bare)) return view('site'); if (/^versions?(?: history)?$|^history$/.test(bare)) return { move: { move: 'versions' } };
+  if (/^page$/.test(bare)) return view(placed ? 'board' : 'full'); if (full && /^(?:it|this|that)$/.test(x)) return view('full');
+  const path = /^(?:(?:the\s+)?page\s+)?(\/[a-z0-9][a-z0-9/_-]*)$/.exec(x); if (path) return { move: { move: 'page', path: path[1].replace(/(.)\/$/, '$1') } };
+  const said = /^(.*?)\s*\bblock$/.exec(bare); const name = (said ? said[1] : bare).trim().replace(/[\s_]+/g, '-');
+  // (its name alone is a block where a place is meant: "go to …", "… on the board", or said on a board; on the page "open the accordion" may be a change)
+  if (name && (blocks || []).includes(name) && (said || placed || to || /^board/.test(where))) return { move: { move: 'block', block: name } };
+  // (what is selected: "this block", or "this …" with the canvas named: a word misheard is still the thing pointed at)
+  if (/^(?:it|this|that)(?:\s+(?:one|\w+))?$/.test(x) && (said || placed)) { if (selected?.kind === 'element') return { selector: selected.selector || null }; if (['look', 'block', 'direction'].includes(selected?.kind) && /^[a-z][a-z0-9-]{0,59}$/.test(selected.name || '')) return { move: { move: 'block', block: selected.name } };
+    return selected ? null : { pick: true }; }
+  return said && /^[a-z][a-z0-9-]{0,59}$/.test(name) && !/^(?:new|another|a-new|an?)(?:-|$)/.test(name) ? { block: name } : null; }
+
 // ---------- the rules ----------
 // a new page's path from the request's words ("a page for the spring campaign" → /spring-campaign), under the page it was asked on
 export const slugOf = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/\b(a|an|the|new|landing|page|for|about|our|of|make|create|build|add|write|me|with|on)\b/g, ' ').replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).slice(0, 5).join('-') || 'new-page';
@@ -110,10 +150,12 @@ const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output
 const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(0, 4).map((o, i) => ({ ...o, id: o.id || `o${i + 1}`, likely: i === 0 })) } });
 
 // The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
-// does not have], base: the page's path }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
+// does not have], base: the page's path, part: what the words name on the page (place.mjs partOf), when the page came with the request }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
   { id: 'tool', says: 'One of Stardust\'s own tools asked for by name (go on in Figma): that tool, opened on the part or pointed to; never left to the model, which has no such tool.',
-    when: (i, s, c) => !!toolAsked(i.text, c.tools), then: (i, s, c) => { const t = toolAsked(i.text, c.tools); return act('tool', i, s, { tool: t.id, name: t.name }); } },
+    when: (i, s, c) => !!toolAsked(i.text, c.tools), then: (i, s, c) => { const t = toolAsked(i.text, c.tools); return act('tool', i, s, { tool: t.id, name: t.name, ...(c.part?.one && !s.selected ? found(c.part.one, c.part) : {}) }); } },
+  { id: 'go', says: 'Words that only ask to go somewhere (a block\'s board, the page\'s, the site, a page): the place, at once; nothing is made.',
+    when: (i, s, c) => i.outside !== undefined && !(c.unread || []).length && !!goAsked(i.text, s, c.blocks), then: (i, s, c) => act('go', i, s, goAsked(i.text, s, c.blocks)) },
   { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
     when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'board-system' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
@@ -130,9 +172,13 @@ export const RULES = [
   { id: 'new-block', says: 'A new block asked for: made on its board.',
     when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
   { id: 'named-block', says: 'One of the site\'s blocks named, with words for every page that uses it: a change of that block, on its board.',
-    when: (i, s, c) => !!namedBlock(i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.text, c.blocks), named: true }) },
+    when: (i, s, c) => !!namedBlock(i.outside ?? i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.outside ?? i.text, c.blocks), named: true }) },
   { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
     when: (i, s) => s.where === 'board-block', then: (i, s) => act('block', i, s, { block: s.selected?.name || null }) },
+  { id: 'no-data', says: 'A request that rests on usage data by name, on a page that has none, with none given: asked once, before the run, whether to guess.',
+    when: (i, s, c) => !!i.signals.data && !!c.noData && !i.signals.table && !i.signals.files.evidence && !i.signals.files.content && s.where !== 'board-block' && s.where !== 'board-system',
+    then: (i) => { const w = i.signals.audiences ? (i.signals.n > 1 ? `${NUMBERS[i.signals.n]} audiences` : 'the audiences') : '';
+      return ask('no-data', w ? `This page has no usage data. Guess ${w}, or bring the data first?` : 'This page has no usage data. Go on without it, or bring the data first?', [{ id: 'guess', title: w ? `Guess ${w}` : 'Go on without it', sub: w ? 'From the page itself; said on the card' : 'From the page itself', again: true, noData: w ? 'no usage data on this page: the audiences are guesses' : 'no usage data on this page: made from the page itself' }, { id: 'bring', title: 'Bring the data first', sub: 'Your words wait in the ask', act: { output: 'bring-data' } }]); } },
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
     when: (i) => !!i.signals.competing,
     then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
@@ -144,13 +190,22 @@ export const RULES = [
   { id: 'element', says: 'A part of the page pointed at (a comment, a selection): the change is for it.',
     when: (i, s) => s.where === 'comment' || s.selected?.kind === 'element', then: (i, s) => act('element', i, s, { selector: s.selected?.selector || null }) },
   { id: 'explore', says: 'Exploring on the page (try, ideas, what if) with no count: variants or one change is the creator\'s call; asked once, then remembered.',
-    when: (i) => i.signals.explore,
+    // (with a part found in the words: a heading's own "Explore …" is its name, not an exploration)
+    when: (i, s, c) => i.signals.explore && (!(c.part?.one || c.part?.many) || EXPLORE.test(String(i.text).replace(/["“][^"”]*["”]/g, ' ').replace(c.part.words || '\u0000', ' '))),
     then: (i, s) => ask('explore', 'Variants of this page to compare, or one change to the page itself?', [{ title: 'Three variants', sub: 'To compare them', act: { output: 'variants', n: 3 } }, { title: 'Change this page', sub: 'One draft', act: { output: 'changed-page' } }]) },
   { id: 'variant', says: 'A change asked of a variant selected on the page\'s board: a variant of it (a changed page is of the page itself).',
     when: (i, s) => s.selected?.kind === 'variant', then: (i, s) => act('variants', i, s, { n: 1, from: s.selected.id }) },
+  { id: 'part', says: 'One part of the page named in the words, with nothing pointed at (the page came with the request): that part, pointed at; two to four that fit: asked which.',
+    when: (i, s, c) => s.where === 'page' && !s.selected && !!(c.part?.one || c.part?.many),
+    then: (i, s, c) => (c.part.one ? act('element', i, s, found(c.part.one, c.part)) : ask('which-part', whichOf(c.part), c.part.many.map((x, k) => ({ title: x.title, sub: x.sub, letter: 'ABCD'[k], ...(x.all ? { all: true } : {}),
+      act: { output: 'element', ...found(x, { ...c.part, others: c.part.many.filter((o) => o !== x && !o.all) }) } })))) },
   { id: 'page', says: 'Otherwise a change to the page: one draft of it (a changed page, on the page\'s board).',
     when: () => true, then: (i, s) => act('changed-page', i, s) },
 ];
+// a part found from words (place.mjs partOf, part.mjs): where it is, the words that named it, what else could be meant, and the move that points at it
+const found = (x, { words = '', others = [] } = {}) => ({ selector: x.selectors[0], ...(x.selectors.length > 1 ? { selectors: x.selectors } : {}), part: { label: x.label, by: 'words', words, others: others.slice(0, 3).map((o) => ({ label: o.label, selectors: o.selectors })) }, moves: [{ move: 'point', selector: x.selectors[0] }] });
+const PIECE_SAYS = { heading: 'title', link: 'link', button: 'button', picture: 'picture' };
+const whichOf = ({ many, plural }) => { const k = many.every((x) => x.kind === many[0].kind) ? PIECE_SAYS[many[0].kind] : null; return k ? `Which ${k}${plural ? 's' : ''}?` : 'Which part?'; };
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : x);
 // an existing block of the site named ("the cards block", "the discover more block") with words for its every use ("everywhere", "on every
 // page", "wherever it is used", "all of them"): that block. ctx.blocks: the site's block names (its map). A new block is the rule above's
@@ -175,9 +230,10 @@ export function decide(input, scope = {}, ctx = {}) {
 export const REMEMBERED = new Set(['explore']);
 function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
   // (a page that could not be read: the one meant put in its place, or none; then the rules again)
-  if (o.again) { const text = o.fix ? input.text.split(o.fix.path).join(o.fix.to) : input.text; const again = decide(o.fix ? readInput({ text }) : input, scope, { ...ctx, unread: [], answer: null });
+  if (o.noData) { const again = decide(input, scope, { ...ctx, noData: false, answer: null }); if (again?.act) again.act.assumed = [...again.act.assumed, o.noData]; return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
+  if (o.again) { const text = o.fix ? input.text.split(o.fix.path).join(o.fix.to) : input.text; const again = decide(o.fix ? readInput({ text, outsideQuotes: input.outside !== undefined }) : input, scope, { ...ctx, unread: [], answer: null });
     return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
   const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
   const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;
-  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
+  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
 }

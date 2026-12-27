@@ -86,7 +86,7 @@ describe('the data view of a copy, said in its own blocks', () => {
     assert.deepEqual(d.sections.map((x) => x.text), ['Home loans', 'Rates that reward you']); assert.ok(d.sections.every((x) => x.selector.startsWith('main > div')));
     assert.doesNotMatch(said(d), /industry-card|container-outer|"h4"|card__link|login__link/, 'never production\'s classes');
     assert.equal(d.sections[0].saw, 1, 'a view that got to the rates saw the hero above them'); assert.equal(d.sections[1].saw, 0.12); assert.equal(d.sections[1].clicked, 0.12);
-    assert.deepEqual(d.sections[1].devices, { mobile: { saw: 0.04, clicked: 0.04, sampled: 56 }, desktop: { saw: 0.23, clicked: 0.23, sampled: 44 } }, 'each device read underneath'); });
+    assert.deepEqual(d.sections[1].devices, { mobile: { saw: 0.04, clicked: 0.04, sampled: 56 }, desktop: { saw: 0.23, most: 0.32, clicked: 0.23, sampled: 44 } }, 'each device read underneath'); });
   test('a block nothing is recorded for is left out, and one that is only clicked says no share of views that saw it', () => {
     assert.ok(!d.sections.some((x) => ['faq', 'legal'].includes(x.block)), 'no reading: not said');
     const clicksOnly = dataView(packFor([...times(20, () => view([['"How long d"', '']])), ...times(20, () => view([]))]), { page: index });
@@ -100,7 +100,7 @@ describe('the data view of a copy, said in its own blocks', () => {
     const fs = findingsOfData({ ...d, source: { domain: 'www.example.com', path: '/loans' } }); assert.deepEqual(checkFindings(fs), []); const reach = fs.filter((f) => f.kind === 'reach');
     assert.equal(reach[0].says, 'hero-loans ("Home loans"): 100% of views saw it, 0% clicked in it');
     // (4 views clicked something that could not be placed: it may lie in the rates, so 12% is a floor, 16% the most, and it is estimated)
-    assert.equal(reach[1].says, 'rate-cards ("Rates that reward you"): between 12% and 16% of views saw it, 12% clicked in it; on phones 4% saw it, 4% clicked in it, on desktops 23% saw it, 23% clicked in it');
+    assert.equal(reach[1].says, 'rate-cards ("Rates that reward you"): between 12% and 16% of views saw it, 12% clicked in it; on phones 4% saw it, 4% clicked in it, on desktops between 23% and 32% saw it, 23% clicked in it');
     assert.deepEqual([reach[0].strength, reach[1].strength], ['measured', 'estimated']); assert.ok(reach[1].numbers.some((x) => x.name === 'saw at most' && x.value === 0.16));
     assert.deepEqual(reach[1].where, { site: 'www.example.com', page: '/loans', block: 'rate-cards', text: 'Rates that reward you', selector: 'main > div:nth-child(2) > .rate-cards-wrapper > .rate-cards' });
     assert.ok(reach[1].numbers.some((x) => x.name === 'saw' && x.label === 'phones' && x.value === 0.04 && x.sampled === 56));

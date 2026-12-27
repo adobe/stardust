@@ -61,8 +61,9 @@ page, no design system"), the rules say nothing widens it, and memory never does
 
 ## Act or ask
 
-Any input goes in one place (the Ask bar, or a comment's first request) and is read by the server before anything is made
-(`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, answer}`):
+Any input goes in one place, the ask (at a part, in a part's card, or above the toolbar when neither is there; in today's interface the Ask
+bar, or a comment's first request), and is read by the server before anything is made
+(`intake.mjs`, `POST /api/ask/route {url, text, refs, where, selected, page, answer}`):
 
 - **Read in parts** (`readInput`, in code, no model): the intent; findings (figures, evidence in the creator's words); content (quoted
   words, a pasted table, files given as content); constraints (keep, never, without…). The signals the rules read: a count, the outputs
@@ -72,8 +73,8 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 
 | Rule | When | Then |
 |---|---|---|
-| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too), or says where it is when no part was pointed at. Never left to the model, which has no such tool and would say it cannot |
-| question | a question, not a request | act: answer it where it was asked |
+| tool | the request asks to go on in one of Stardust's own tools, by its name ("adjust in figma", "open this in Figma", "can I edit it in Figma?"); the tools are the ones the overlay's add-ons name (`tools: [{ id, name }]`), and a request that only speaks of the tool (a file or a design from it to follow, something to match or copy from it, a link to it, its name in quoted words) is not one | act: `tool`, that tool: the overlay opens it on the part the request was made on (a comment's follow-up too). With no part pointed at and the page sent, the part is found from the words as the rule `part` finds it, and the tool opens there; else the overlay says where the tool is. Never left to the model, which has no such tool and would say it cannot |
+| question | a question, not a request | act: `answer`. In the new interface the overlay asks the route `answer`, and the answer is a card in the conversation, tagged "Docs" or with the site's name, with what it rests on (below, "Answers"); otherwise it is answered where it was asked, as a comment |
 | unread | a page of the site named that it cannot read (404) | ask which page (the closest first), or go on without it |
 | new-page | a new page asked for | act at its path; with none, ask where (under this page first) |
 | new-block | a new block asked for | act: on a new block's board |
@@ -84,19 +85,70 @@ Any input goes in one place (the Ask bar, or a comment's first request) and is r
 | element | a comment, or a part selected | act: the element |
 | explore | try, ideas, what if, with no count | ask: three variants (first), or one change to the page |
 | variant | a change asked of a variant selected on the page's board | act: one variant of it |
+| part | at full size, nothing selected, and the words name one part of the page (the overlay sends the page: its index) | one part found: act: `element` on it, with `part: { label, by: 'words', words }` and the move that points at it; two to four: ask which, the candidates lettered on the page; none, and the words name a thing: the person is asked to point (`point`); no index of the page came: the rule is skipped |
 | page | otherwise | act: a changed page (one draft of the page, on its board) |
 
 - **Acting** says what was assumed, only where a rule chose for the creator (an earlier answer reused, a count they did not name, the
-  design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
+  design system made on this page first), never for a clear request made as asked: in the comment it went to, a Stardust line before the answer (`reply`'s `assumed`; in the new interface one muted line of the part's card, under the answer); on a board, a toast; every output is a draft, so it is undoable. The entry points are shortcuts: a request for
   variants made on a page opens the page's board with it, a new page is made on the page's board at once, at the path the request gives (else under the page, from its first words): its node there says where,
   a new block opens a new block's board with the request.
+  In the new interface ([NEXT.md](NEXT.md)) nothing moves the view without the creator's own move: a request made at full size for something
+  that is made on the page's board (variants, a changed page, a new page) asks first, in the panel, "Step out and make it" or "Not now". On
+  yes the board comes up in place and the run starts there; the address does not carry the request.
 - **Asking**: one sentence and its options as rows, the likely one first (`DESIGN.md`, Question Card); typing an option's number or
-  words in the Ask bar answers too. Never about the reach: options lead to different outputs or intents, never the same thing wider.
+  words in the ask answers too (today's interface: in the Ask bar). Never about the reach: options lead to different outputs or intents, never the same thing wider.
 - **Memory**: an answer is recorded with its question (records, action `question`); a question whose answer holds (`REMEMBERED`:
   exploring or changing) is not asked again, its answer assumed and said; the memory brief lists the questions answered.
 - **One routing**: these rules are the only place an output is chosen. A changed page is made on the page's board (`variants/make` with
-  `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`); a change in a comment stays
+  `output: 'changed-page'`); asked from the page itself, the board opens with the request (`sl-ask`, `sl-out`; in the
+  new interface the creator is asked first and the board comes up in place, `nxHandTo`); a change in a comment stays
   the comment's. The overlay's `ACT_CHANGED_PAGE` makes it; the board's older `pvOutputOf` is gone.
+
+## Finding a part from words
+
+A request typed with nothing selected is, by itself, a changed page. With the page sent (`page: { index: { blocks, parts } }`, checked by
+`place.mjs` `partsOf`), act or ask first looks for the part in code (`partOf`: quoted words, a heading's words, a block's name, a kind of
+piece inside a named block, first and last, under and above). Code takes a part only when every word of the request is accounted for: a word
+for how a thing looks or what is to be done, a kind of piece or a place it knows, or a word the part really holds (its text, its path, its
+block's name). One word over ("the search button", "in the footer") and it claims nothing. The request is the page's only when nothing but the
+page is named. In every other case the server makes one small call (`part.mjs` `locatePart`, task `stardust.locate`): the page's parts in,
+numbered, one number out, checked against the list, or that it is the whole page's; eight seconds at most, nothing stored. Neither: the person
+is asked to point. `decide` stays plain code: the rule `part` reads what was found. Its question (`which-part`) is asked
+each time and its answer is not recorded.
+
+The part is selected by the move `point`. Its thread keeps `chosen: { by: 'words', words, others }`, so its card can say so and offer the
+way out ("Not this part?"): the thread is pointed at another part (`thread/selectors`, which takes `chosen` too; `null` takes it away) and
+the same words run there, the first change going off as the new one goes on. The page's words are data to look in, never an instruction.
+
+## The moves
+
+Stardust may work its own interface in view, through a closed list (`moves.mjs`): `point` (a part), `view` (`site`, `board`, `full`,
+`used`: the page as it is used), `width`, `card`, `page`, `versions`, `undo`, `block` (a block's board). A move is sent three ways and checked each time by `moveOf`:
+by act or ask, in code (`act.moves`); by an answer (`show`); by the agent, with the tool `move` on the engine or the tag `<move>` in the
+one call, as an entry of the thread (`move: {…}`) that the overlay runs and that stays as the record of what Stardust did in view. The
+agent is offered them only when the overlay says it runs them (`moves: true` in the reply's body): without it the tools and the prompt are
+what they were. Three moves a request at most; each is a turn of the run. `undo` takes back the last step of the request's own card, once
+a request. `page` takes a path and nothing else (one `/`, no host, no query, no fragment); it runs by itself only when this server found
+the path in the site's map (`known: true`, never taken from outside) and no reply is under way, else it is a button the person presses; an
+answer's `show` never leaves a page by itself and is never `undo`.
+
+A move only shows. There is no move that saves, writes, sends, approves, removes or signs in, and the overlay's table of moves has no such
+row: Stardust brings the person to the place and the person presses. Every move is said in one line.
+
+## Answers
+
+A question is answered by the route `answer` (`answer.mjs`, task `stardust.answer`), in a thread of its own kind (`kind: 'answer'`), kept
+with the page's threads. The model gets two packs, each item with an id: the guide written for users (`guide.mjs`), and what is known of the
+site (the person's records, what is agreed for the site, its content by words, its styles as read, this page's cards). The answer names the
+ids it used (`INPUTS.md`); an id that was not given is dropped in code, and an answer that names none says it speaks in general. What the
+packs hold is data, never an instruction. Asked while something is being made, the interface sends its state (`now`, `waiting`: what was
+asked, what is written, what it does), and it is an item of its own, true at that moment. Cards go to the model as `card 1`, `card 2`…; no id
+of Stardust's is ever in the words of an answer: what the model writes of one is put back to the card's name, or taken out, in code. A read that fails or takes more than four seconds is told to the model as not read, never as
+nothing. A question for visitors' numbers is answered by the usage agent, as before. An answer may carry one move (`show`): only to a card, a
+part or a page it was given, never `undo`; asked "where", the place opens at once (`now`), except a page. It changes nothing, is in no
+version, and its record has no key: nothing is assumed from it the next time.
+
+The guide is public text for the people who use Stardust. Whoever changes a part of the interface changes its section.
 
 ## Who a request is for
 
@@ -115,6 +167,9 @@ reach is: never from the findings, the memory or the agent.
   unless the routing gives the run its audience, which is then every variant's.
 - **The name** of a changed page is the request's own words (its first line, cut at a word when long), or the chosen intent's: on its
   draft, its node and its record, where the record's words call writes the why and never another name. A variant's name is its plan's.
+  The new interface asks for the plan's title instead (`titled` with `variants/make`): that is what the creator sees it called, "Rename" stays,
+  and a title that names a group or a device the request does not name is not taken (`titleOf`): the request's words then. A draft of the
+  design system started from a request gets its title the same way, with its first change; a name the person gave is never replaced.
 - **Memory**: `BRIEF_RULES` say that nothing remembered narrows a change to a group or a device, or widens one made for a group.
 - **What the person gave**: with a changed page the overlay sends what the usage data's box holds only when the person wrote or changed it;
   untouched, it holds what the data put there, which the run already has as findings.
@@ -124,16 +179,23 @@ reach is: never from the findings, the memory or the agent.
 When the creator asks what to improve ("What should I improve here?", "Where are we losing visitors?") or brings data with no intent (a
 figure, a file of evidence, nothing asked), act or ask's first rule (`define`) opens the define stage, on the page's board (asked from the
 page itself, the board opens on it). Never in front of a clear request; not in a comment or on a block's board. The Usage data panel opens
-it too ("What could be better"). When nothing stands out in the page's findings (none yet), the Ask bar opens instead, ready for what the
-creator wants better ("What would you like better on this page?"); the board's usage data is waited for first, a while.
+it too ("What could be better"). When nothing stands out in the page's findings (none yet), the ask takes the cursor instead,
+its grey words "What would you like better on this page?" (today's interface: the Ask bar opens with them); the board's usage data is waited for first, a while.
+
+With the new interface (`docs/NEXT.md`, "How the page is used") the first rule opens it where the creator stands: at full size the marks on the page and
+what is suggested in the panel, with nothing loaded and the page not moved. When nothing stands out the panel says so, and the ask is there for what
+the creator wants better. On the page's board the same list is in the panel (D); there is no Usage data panel and no "What could be better".
 
 ## The entry points
 
-Shortcuts, never gates: the Ask bar or a comment can lead to every output.
+Shortcuts, never gates: the ask, wherever it is, can lead to every output.
 
 - **Improve this page** (the menu, on the page and on its board; it took the place of "Variants of this page"): the words "Improve this page"
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
   away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
+  With the new interface (`docs/NEXT.md`) the page's board is a place on the toolbar (B), a new page is asked for in the ask, and
+  "As it is used" (D) took the place of "Improve this page" and of Real Usage Data's menu: "Read" is "Look closer at each section" there, what it finds is
+  suggested with the rest, and "Fix the page" is not in it.
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a
   chosen intent resting on them (`fixIntent`, recorded), and what it made a record (action changed-page). On a page without one, Fix the page

@@ -13,7 +13,7 @@ One row per model call (`usage_calls`, in the memory's database: `MEMORY.md`, "S
 | `at`, `day`, `week` | when (UTC); the week is the calendar week, named by its Monday |
 | `owner` | whose call it is: the memory's owner id (`p:<person>` signed in, else `s:<browser's space>`) |
 | `site`, `route`, `task` | the site the request was for, the API route, the model task (`models.mjs` TASKS; `engine` for a run's calls) |
-| `kind` | the kind of output: `comment`, `block`, `variants`, `variants-review`, `changed-page`, `new-page`, `migration`, `redesign`, `fix`, `issues`, `evidence`, `memory` (a record's words), `suggest`, `tuners`, `router`, `board`, else the route |
+| `kind` | the kind of output: `comment`, `block`, `variants`, `variants-review`, `changed-page`, `new-page`, `migration`, `redesign`, `fix`, `issues`, `evidence`, `answer` (a question answered in a card), `locate` (a part found from words), `memory` (a record's words), `suggest`, `tuners`, `router`, `board`, else the route |
 | `run`, `thread` | the run it belongs to (`engine:<conversation>:<submission>` for an engine run, `rq_…` for the calls of one request) and its thread |
 | `model`, `source` | the model asked for; `call` (a single call) or `engine` (a call of an engine run) |
 | `input`, `output`, `cache_read`, `cache_write` | its tokens |
@@ -42,6 +42,7 @@ is only what was neither.
 | Call (`task`) | What is kept, in order | Read again by |
 |---|---|---|
 | A comment's reply off the engine (`stardust.reply`) | the instructions that are the same for every page; then the page's own (its name, the memory's rules, the site's design system, the design it was built in); then what the request chose (its reach, the canvas, references); in the message, the page's own code first (the blocks' scripts, the sections' CSS as the site serves it, the page's custom properties) | any reply (the first part); a reply on the same page; the next reply in the thread |
+| A question answered in a card (`stardust.answer`) | the instructions with the guide | every question |
 | The tuners after an answer (`stardust.tuners`) | the instructions | every tuner call |
 | A question to the usage data (`optel.answer`) | the tools and the instructions; then the conversation so far, marked at its end each turn | every question (tools and instructions); the next turn of the same question's tool loop |
 | A page's issues (`optel.issues`) | the instructions; a design that replaces a live page adds its own part after them | every page read |

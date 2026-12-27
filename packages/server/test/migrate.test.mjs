@@ -62,6 +62,31 @@ describe('a page migrated: through the API', () => {
     const { ctx, id } = await setup('unused'); ctx.llm = { messages: { stream() { return (async function* () { for (const part of [`<page>${MIGRATED.slice(0, 40)}`, `${MIGRATED.slice(40)}</page>`]) yield { type: 'content_block_delta', delta: { type: 'text_delta', text: part } }; })(); } } };
     assert.equal((await post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL })).body.page.html, MIGRATED);
   });
+  // (with the version on the board, `base`: what this body asks for)
+  test('of the version on the board, by a request that brings it: another one is refused and nothing is asked of the model', async () => {
+    const { ctx, id, calls } = await setup(`<page>${MIGRATED}</page>`); const mig = (b) => post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL, ...b });
+    const old = await mig({ base: 9 }); assert.deepEqual([old.status, old.body.version, calls.length], [409, 1, 0]); assert.match(old.body.error, /The draft changed since/);
+    assert.equal((await mig({ base: 1 })).body.page.version, 1);
+  });
+  test('approved while it was being drawn again: the approved page stays, by a request that brings the version; `again` takes it', async () => {
+    const { ctx, id } = await setup('unused'); const mig = (b) => post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL, ...b }); const approve = () => post(ctx, 'design/draft/page/approve', { url: URL, id, path: '/' });
+    const kept = async () => (await post(ctx, 'design/draft/page', { url: URL, id, path: '/' })).body.page; let n = 0; let meanwhile = null;
+    ctx.llm = { messages: { async create() { n += 1; await meanwhile?.(); return { content: [{ type: 'text', text: `<page>${MIGRATED.replace('around the world', `round ${n}`)}</page>` }] }; } } };
+    assert.equal((await mig({ base: 1 })).status, 200); meanwhile = approve; const no = await mig({ base: 1 }); meanwhile = null;
+    assert.equal(no.status, 409); assert.equal(no.body.page, undefined); assert.match(no.body.error, /approved/); let k = await kept(); assert.equal(k.status, 'approved'); assert.match(k.html, /round 1/);
+    assert.equal((await mig({ base: 1 })).status, 409); assert.equal(n, 2, 'already approved: the model is not asked'); assert.equal((await mig({ base: 1, again: true })).status, 200); k = await kept(); assert.equal(k.status, 'draft'); assert.match(k.html, /round 3/);
+    meanwhile = approve; assert.equal((await mig({})).status, 200); assert.equal((await kept()).status, 'draft', 'a request of before: as it was');
+  });
+  test('approved as it was seen: a page drawn again since is not, by a request that says when its page was drawn', async () => {
+    const { ctx, id } = await setup(`<page>${MIGRATED}</page>`); const m = (await post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL })).body.page; const call = (b) => post(ctx, 'design/draft/page/approve', { url: URL, id, path: '/', ...b });
+    const no = await call({ at: '2020-01-01T00:00:00.000Z' }); assert.equal(no.status, 409); assert.match(no.body.error, /drawn again/); assert.equal((await post(ctx, 'design/draft/pages', { url: URL, id })).body.pages[0].status, 'draft');
+    assert.equal((await call({ at: m.at })).body.page.status, 'approved'); assert.equal((await call({})).status, 200);
+  });
+  test('a page type whose example ends in a slash: its index is read, and the page is that type\'s, by a request that brings the version', async () => {
+    const { ctx, id } = await setup(`<page>${MIGRATED}</page>`); const key = [...ctx.store.map?.keys?.() || []].find((k) => /^blockusage2:/.test(k)) || 'blockusage2:acme/web'; const rec = await ctx.store.get(key);
+    await ctx.store.put(key, { ...rec, where: { cards: ['/en/'] }, content: [{ path: '/en/', template: 'landing' }] }); const read = []; const was = globalThis.fetch; globalThis.fetch = async (u) => { read.push(String(u)); return /\/en\/index\.plain\.html$/.test(String(u)) ? new Response(ORIGINAL) : new Response('', { status: 404 }); };
+    try { const r = await post(ctx, 'design/draft/migrate', { url: URL, id, path: '/en', base: 1 }); assert.equal(r.status, 200, JSON.stringify([r.body, read])); assert.ok(r.body.page.type, JSON.stringify(r.body.page)); assert.equal(r.body.page.path, '/en'); } finally { globalThis.fetch = was; }
+  });
   test('refused: no model, a page that cannot be read, a path that is none, an answer with no page', async () => {
     const { ctx, id } = await setup('nothing'); assert.equal((await post(ctx, 'design/draft/migrate', { url: URL, id, path: '/', html: ORIGINAL })).status, 502);
     assert.equal((await post(ctx, 'design/draft/migrate', { url: URL, id, path: '../x', html: ORIGINAL })).status, 400);

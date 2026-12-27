@@ -100,6 +100,10 @@ describe('page replies on the engine (phase 2b)', () => {
     assert.match(r.text, /taking the place of 1 earlier change/);
     const st = (await stored(ctx))[0]; const [old, neu] = st.entries.filter((e) => e.proposal).map((e) => e.proposal);
     assert.equal(old.replacedBy, neu.id); assert.equal(old.shown, false); assert.deepEqual(neu.replaces, ['p_old']); assert.equal(st.title, 'Warmer hero'); assert.equal(st.entries.at(-1).text, 'A softer warm.'); });
+  test('what the person\'s own act takes the place of (doc.replaces): once, by the first change of the run', async () => {
+    const t = { ...thread(), entries: [...thread().entries, { id: 'e_s1', author: 'stardust', text: 'Warmer.', at: 'x', proposal: { id: 'p_old', ops: [], shown: true } }] }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store); const patch = '{"ops":[{"op":"style","css":".hero { color: orange; }"}]}';
+    for (const k of ['k1', 'k2']) await host.made({ ...PAGE_DOC, replaces: ['p_old', 'p_no'] }, 'page', { note: 'Warm.', patch }, k); const [old, one, two] = (await stored(ctx))[0].entries.filter((e) => e.proposal).map((e) => e.proposal);
+    assert.deepEqual(one.replaces, ['p_old']); assert.equal(old.replacedBy, one.id); assert.equal(old.shown, false); assert.equal(two.replaces, undefined); });
   test('a patch that is not JSON, or has no ops, changes nothing and says why', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
     assert.match((await host.made(PAGE_DOC, 'page', { note: 'x', patch: '{ops:' }, 'k1')).text, /not valid JSON/);

@@ -179,11 +179,11 @@ export const usageStore = ({ db = null, store }) => (db ? sqlUsage(db) : kvUsage
 // ---------- a request's use ----------
 // The routes a person starts model work with: each counts as one request of theirs, whatever it calls inside. Any other route that reaches
 // the model (the overlay's own helpers: suggestions, routing, names, reads of a saved reference) counts as a light one.
-export const MAIN_ROUTES = new Set(['reply', 'variants/make', 'variants/review', 'page/new', 'fix', 'optel/issues', 'findings/attachments', 'design/draft/migrate', 'design/draft/ask']);
+export const MAIN_ROUTES = new Set(['reply', 'variants/make', 'variants/review', 'page/new', 'page/change', 'page/review', 'fix', 'optel/issues', 'findings/attachments', 'design/draft/migrate', 'design/draft/ask']);
 // the kind of output a call was for: from the route and what the request asks, a task's own where it says more
-const KIND_BY_ROUTE = { 'variants/make': 'variants', 'variants/review': 'variants-review', 'page/new': 'new-page', fix: 'fix', 'fix/list': 'fix', 'optel/issues': 'issues', impact: 'impact',
+const KIND_BY_ROUTE = { 'variants/make': 'variants', 'variants/review': 'variants-review', 'page/new': 'new-page', 'page/change': 'new-page', 'page/review': 'new-page-review', fix: 'fix', 'fix/list': 'fix', 'optel/issues': 'issues', impact: 'impact',
   'findings/attachments': 'evidence', 'design/draft/migrate': 'migration', 'design/draft/ask': 'redesign', suggest: 'suggest', route: 'router', 'proposal/tune': 'tuners' };
-const KIND_BY_TASK = { 'stardust.memory': 'memory', 'stardust.tuners': 'tuners', 'stardust.suggest': 'suggest', router: 'router', 'stardust.board.read': 'board', 'stardust.board.locate': 'board', 'optel.answer': 'data-answer' };
+const KIND_BY_TASK = { 'stardust.memory': 'memory', 'stardust.tuners': 'tuners', 'stardust.suggest': 'suggest', 'stardust.locate': 'locate', 'stardust.answer': 'answer', router: 'router', 'stardust.board.read': 'board', 'stardust.board.locate': 'board', 'optel.answer': 'data-answer' };
 export function kindOf(route, body = {}) { if (route === 'reply') return body.reach?.newBlock || body.reach?.canvas || body.output === 'block' ? 'block' : 'comment'; if (route === 'variants/make' && body.output === 'changed-page') return 'changed-page';
   if (route === 'variants/make' && body.output === 'block') return 'block'; return KIND_BY_ROUTE[route] || (String(route || '').startsWith('board/') ? 'board' : clip(route, 40) || 'other'); }
 

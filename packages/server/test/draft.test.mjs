@@ -43,6 +43,11 @@ describe('a draft design system', () => {
     assert.match(applyChange(f, css, { css: 'blocks/cards/cards.css', text: '.x { background: url(javascript:alert(1)) }' }).error, /runs or loads/); assert.match(applyChange(f, css, { css: 'scripts/x.js', text: 'a' }).error, /stylesheet/);
     assert.equal(applyChange(f, css, { css: 'blocks/cards/cards.css', text: '' }).said, 'blocks/cards/cards.css taken out'); assert.deepEqual(css, {});
   });
+  test('what a token was before is said as CSS writes it, also when the file keeps it as an object', () => {
+    const f = { 'tokens/tokens.json': JSON.stringify({ blue: { $type: 'color', $value: { colorSpace: 'srgb', components: [0.05, 0.42, 0.81], hex: '#0c6cce' } }, gap: { $type: 'dimension', $value: { value: 24, unit: 'px' } } }) };
+    assert.equal(applyChange(f, {}, { token: 'blue', value: '#0a7d4f' }).value.from, '#0c6cce');
+    assert.equal(applyChange(f, {}, { token: 'gap', value: '32px' }).value.from, '24px');
+  });
   test('changes together as one version, all or none; a version brought back; the CSS it drives', async () => {
     const d = await newDraft({ site: 'acme/web', name: 'Warmer', files: FILES, by: 'Ana' });
     assert.match((await changeDraft(d, [{ token: 'color.brand', value: '#a30000' }, { token: 'nope.x', value: '1' }], { by: 'Ben' })).error, /no token nope\.x/);

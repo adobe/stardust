@@ -33,7 +33,7 @@ const FID = /^f_[a-z0-9]{4,40}$/;
 // ---------- the agent's rules, shared by every output ----------
 export const DESIGNER_RULES = `How you work, as a designer does:
 - Start from the intent and its findings (in the request, each finding with its id). Every change answers an intent and cites the findings behind it by their ids; a change that answers none is a design choice, and says so. Never cite a finding that is not in the request, never invent one.
-- Reach for the kinds of change in this order, and only as far as the intent needs: content (words, pictures, items from the site), structure (sections kept, moved, cut, copied from another page), design (a look of one of the site's blocks), behaviour (a look's script), and a new block last, only when no block of the site can carry the change (say why).
+- Reach for the kinds of change in this order, and only as far as the intent needs: content (words, pictures, items from the site), structure (sections kept, moved, cut, copied from another page), design (a look of one of the site's blocks), behaviour (a look's script), and a new block where no block of the site, even with a new look, gives the part the form it needs (say why).
 - The reach is the one the creator asked for: nothing you make changes more than that (no other page, no block's code for every page, no design system), and you never propose a wider one.`;
 
 // ---------- friction's remedies (decided 4) ----------
@@ -111,6 +111,11 @@ export function requestName(says, max = 80) { const line = String(says || '').sp
   const s = line.replace(/[.!?:;,\s]+$/, ''); if (s.length <= max) return s; const cut = s.slice(0, max - 1); const at = cut.lastIndexOf(' ');
   return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[.,;:\s]+$/, '')}…`; }
 
+// The title Stardust gave it in its plan, for the new interface (decided on 25 December 2026): what a changed page is shown by. One that names a group
+// of visitors or a device the request does not name is not taken ('': the request's words then)
+export function titleOf(title, says, { groups = [], audience = '' } = {}) { const t = requestName(title); if (!t) return ''; const has = whoOf(t, { groups }); const asked = whoOf(says, { groups, audience });
+  const people = /\b(visitors|shoppers|customers|users|audiences?|members|buyers)\b/i; return (has.group && !asked.group) || (has.device && !asked.device) || (people.test(t) && !asked.group && !people.test(String(says || ''))) ? '' : t; }
+
 // ---------- the plan ----------
 const MOMENT = (c) => (c.kind === 'block' ? { section: c.section, kind: 'block', block: '', name: c.name, what: c.what, why: c.why || '' }
   : (c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block ? { section: c.section, kind: 'look', block: c.block, name: c.name, what: c.what, why: c.why || '' } : null);
@@ -137,7 +142,7 @@ export function planOf(args, { findings = [], n = null } = {}) {
     const cites = [...new Set([...(Array.isArray(v?.cites) ? v.cites : []).map(String).filter((x) => known.has(x)), ...changes.flatMap((c) => c.cites)])].slice(0, 20);
     const bad = (Array.isArray(v?.cites) ? v.cites : []).map(String).filter((x) => !known.has(x)); if (bad.length) mine.push(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not among the findings: not cited`);
     if (!changes.length) mine.push('no change planned: say what changes, each with its kind');
-    for (const c of changes) { if (c.kind === 'block' && !c.why) mine.push(`the new block ${c.name || ''} says why no block of the site can carry it (a new block is the last resort)`.replace('  ', ' '));
+    for (const c of changes) { if (c.kind === 'block' && !c.why) mine.push(`the new block ${c.name || ''} says why no block of the site can carry it`.replace('  ', ' '));
       if (known.size && !c.cites.length && !c.choice) mine.push(`"${clip(c.what, 50)}" cites no finding: cite the ones behind it, or mark it a design choice (choice: true)`); }
     const intent = clip(v?.intent || v?.what, 600).trim();
     // the goal its intent is judged by, when the plan gives one (a measure of measures.mjs, where); else the measures take one from its findings
@@ -152,5 +157,17 @@ export function planOf(args, { findings = [], n = null } = {}) {
   if (n && items.length !== n) said.push(`the creator asked for ${n}, the plan has ${items.length}`);
   return { items, said: [...said, ...(known.size && items.every((v) => !v.cites.length) ? ['no variant cites a finding: the findings are in the request, each with its id'] : [])] };
 }
+// Several variants asked for as pages of their own, and two of them planned as one page: the same parts in the same order, or the same opening; or
+// one that is the page as it is but for its first part. Said in words for the agent to plan again, once (the host asks once); '' when they
+// differ. parts: the plan's own list of each variant's sections; total: how many sections the page has
+const partKey = (p) => (Number.isInteger(p?.from) ? `the page's section ${p.from}` : p?.page ? `${p.page} ${p.section}` : p?.block ? `the block ${slugOf(p.block, 60)}` : '');
+export function sameSkeleton(args, { total = 0 } = {}) { let list; try { list = typeof args?.variants === 'string' ? JSON.parse(args.variants) : args?.variants; } catch { return ''; } if (!Array.isArray(list) || String(args?.only || '').trim()) return '';
+  const vs = list.slice(0, 6).map((v) => ({ slug: slugOf(v?.slug), parts: (Array.isArray(v?.parts) ? v.parts : []).map((p) => ({ k: partKey(p), look: slugOf(p?.look, 60) })).filter((p) => p.k) })).filter((v) => v.slug && v.parts.length); const out = [];
+  for (const [i, a] of vs.entries()) for (const b of vs.slice(i + 1)) {
+    if (a.parts.map((p) => p.k).join('|') === b.parts.map((p) => p.k).join('|')) out.push(`${a.slug} and ${b.slug} have the same parts in the same order`);
+    else if (a.parts[0].k === b.parts[0].k && a.parts[0].look === b.parts[0].look) out.push(`${a.slug} and ${b.slug} open the same way (${a.parts[0].k}${a.parts[0].look ? `, look ${a.parts[0].look}` : ''})`); }
+  if (vs.length > 1 && total > 2) for (const v of vs) { const own = v.parts.filter((p) => /^the page's/.test(p.k)).map((p) => Number(p.k.split(' ').at(-1))); const rest = Array.from({ length: total }, (_, i) => i).filter((i) => i > 0);
+    if (rest.every((n) => own.includes(n)) && own.filter((n) => n > 0).every((n, i) => n === rest[i]) && v.parts.length <= total + 1 && !v.parts.slice(1).some((p) => p.look)) out.push(`${v.slug} is the page as it is, but for its opening`); }
+  return [...new Set(out)].join('; '); }
 // a plan's change in words, for the creator and the run's log
 export const changeText = (c) => `${KIND_WORDS[c.kind] || c.kind}: ${c.what}${c.choice ? ' (a design choice)' : ''}${c.cites?.length ? ` [${c.cites.join(', ')}]` : ''}`;

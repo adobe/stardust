@@ -34,3 +34,4 @@ export * as designGithub from './design-github.mjs';
 export * as siteWrite from './site-write.mjs';
 export * as changeChecks from './change-checks.mjs';
 export * as blockEvidence from './block-evidence.mjs';
+export * as acts from './acts.mjs';

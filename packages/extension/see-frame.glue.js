@@ -27,17 +27,23 @@ const SELF = (() => { const m = /chrome-extension:\/\/([a-p]{32})\//.exec(String
 const HIDDEN = window !== window.top && !!SELF && ancestors.length > 0 && ancestors[ancestors.length - 1] === SELF; // in the offscreen document's frame, or a frame inside it
 const DIRECT = HIDDEN && ancestors.length === 1; const TAB = window === window.top && window.__slSeeTab === true; const HERE = !HIDDEN && !TAB && window.__slSeeHere === true;
 if (!HIDDEN && !TAB && !HERE) return; if (HERE && window.__slSeePicture) return;
+let NEXT = false; // (the new interface asks for this look: the job says it at its first step)
 // <parts> (build.mjs puts the overlay's shared code here)
 
 // A page nobody looks at draws no frames: what a site's code waits for from the screen never comes (an animation frame, "this is in view",
 // "this was resized"). Here they come at once: a frame is as tall as its page, so everything on it is in view.
 const observers = new Set();
+let PRESSING = false; // (a new block's controls are being used: what is in view is then told as it is, or a row could not know where it stands)
+const inView = (target, root) => { const t = target.getBoundingClientRect(); let l = t.left, r = t.right, p = t.top, b = t.bottom;
+  for (let n = target.parentElement; n && n !== document.body; n = n.parentElement) { if (getComputedStyle(n).overflowX !== 'visible') { const x = n.getBoundingClientRect(); l = Math.max(l, x.left); r = Math.min(r, x.right); p = Math.max(p, x.top); b = Math.min(b, x.bottom); } if (n === root) break; }
+  return t.width && t.height ? Math.max(0, r - l) * Math.max(0, b - p) / (t.width * t.height) : 0; };
 if (HIDDEN || TAB) pvKeepRequests(window);
 if (HIDDEN || TAB) { window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16); window.cancelAnimationFrame = (id) => clearTimeout(id);
   const entry = (target) => { const r = target.getBoundingClientRect(); const size = [{ inlineSize: r.width, blockSize: r.height }]; return { target, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r, intersectionRect: r, rootBounds: null, time: performance.now(), contentRect: r, borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size }; };
   const make = () => class { constructor(cb, opts) { this.cb = cb; this.els = new Set(); this.root = opts?.root || null; this.rootMargin = opts?.rootMargin || '0px'; this.thresholds = [].concat(opts?.threshold ?? 0); observers.add(this); }
     observe(el) { if (!el || this.els.has(el)) return; this.els.add(el); setTimeout(() => this.tell([el]), 30); }
-    tell(els) { const list = els.filter((e) => this.els.has(e) && e.isConnected).map(entry); if (list.length) try { this.cb(list, this); } catch (e) { setTimeout(() => { throw e; }); } }
+    tell(els) { const list = els.filter((e) => this.els.has(e) && e.isConnected).map((e) => { const x = entry(e); if (!PRESSING || this.constructor.resizes) return x; const n = inView(e, this.root); if (n >= Math.max(0.001, Math.min(...this.thresholds))) return { ...x, intersectionRatio: n }; return { ...x, isIntersecting: false, intersectionRatio: n }; });
+      if (PRESSING && !this.constructor.resizes) { const now = list.map((x) => Math.round(x.intersectionRatio * 20)).join(); if (now === this.last) return; this.last = now; } if (list.length) try { this.cb(list, this); } catch (e) { setTimeout(() => { throw e; }); } }
     unobserve(el) { this.els.delete(el); } disconnect() { this.els.clear(); } takeRecords() { return []; } };
   window.IntersectionObserver = make(); const RO = make(); RO.resizes = true; window.ResizeObserver = RO; }
 const resized = () => { for (const o of observers) if (o.constructor.resizes) o.tell([...o.els]); };
@@ -48,10 +54,12 @@ const words = (e) => String(e?.message || e).slice(0, 160);
 // the site's first pass over the page: its sections loaded, no block still loading (or the time is up)
 async function settled(ms = 12000) { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (document.readyState === 'complete' && main() && !document.querySelector('main [data-section-status]:not([data-section-status="loaded"]), main [data-block-status="loading"]')) break; await pause(250); } await pause(300); }
 // what plays out over time is taken at its end (an entrance that fades in is in), and every picture is asked for, a few at a time
-// (asking for all of them at once is what a site's proxy refuses)
+// (asking for all of them at once is what a site's proxy refuses). A picture is in when it has loaded, or failed: its decode() is not waited
+// for, since in a page nobody looks at the browser puts that off, and each few pictures then cost the whole four seconds
+const arrived = (im) => (im.complete ? null : new Promise((ok) => { im.addEventListener('load', ok, { once: true }); im.addEventListener('error', ok, { once: true }); }));
 async function drawnOut() { try { for (const a of document.getAnimations()) { try { a.finish(); } catch {} } } catch {}
   const lazy = [...document.querySelectorAll('img[loading="lazy"]')]; for (let i = 0; i < lazy.length; i += 6) { const some = lazy.slice(i, i + 6); for (const im of some) im.loading = 'eager';
-    await Promise.race([Promise.allSettled(some.map((im) => (im.complete ? null : im.decode()))), pause(4000)]); }
+    await Promise.race([Promise.allSettled(some.map(arrived)), pause(4000)]); }
   await pvPicturesSettled(main() || document.body); await Promise.race([document.fonts?.ready, pause(3000)]); }
 const height = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
 const dressed = (made) => (made?.looks?.length || made?.blocks?.length ? new Promise((ok) => { pvDressDoc(document, { looks: made.looks || [], blocks: made.blocks || [] }, ok); setTimeout(ok, 8000); }) : null);
@@ -63,7 +71,7 @@ async function whole() { for (let again = 0; ; again += 1) { const miss = await 
 
 const API = {
   // is this the site's page (a login, a proxy's refusal and an error page have no main)?
-  async state() { for (let i = 0; i < 40 && document.readyState !== 'complete'; i += 1) await pause(250); return { site: !!main(), title: (document.title || document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80) }; },
+  async state({ next } = {}) { if (next === true) NEXT = true; for (let i = 0; i < 40 && document.readyState !== 'complete'; i += 1) await pause(250); return { site: !!main(), title: (document.title || document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80) }; },
   // a draft drawn on this page as the board draws one: once the site has decorated the page, its main replaced by the draft's sections and
   // decorated again by the site's own code, then the run's new looks and blocks on it
   async draw({ html, made }) { made0 = made; if (!(await pvReady(document))) return { drawn: false, why: main() ? 'the site did not decorate the page in time' : 'the frame shows another page than the site\'s' };
@@ -84,7 +92,10 @@ const API = {
     return pvGateOne(document, v, pvMadeFor(v, made), dev, orig, loads); },
   async pieces({ v, made, dev }) { return pvPieces(document, pvMadeFor(v, made)).map((pc) => { const r = pc.el.getBoundingClientRect();
     return { what: pc.what, findings: pvPieceFindings(pc, v.slug, dev), rect: r.width > 8 && r.height > 8 ? { x: Math.max(0, Math.round(r.left + scrollX)), y: Math.max(0, Math.round(r.top + scrollY - 16)), w: Math.round(Math.min(r.width, innerWidth)), h: Math.round(Math.min(r.height + 32, 1600)) } : null }; }); },
-  async measured({ labels }) { const area = main() || document.body; return Object.fromEntries((labels || []).map((l) => [l, measureArea(area, l)])); },
+  async measured({ labels, joins }) { const area = main() || document.body; return Object.fromEntries((labels || []).map((l) => [l, [...(joins ? [...pvJoins(area, l), ...pvTight(area, l)] : []), ...measureArea(area, l)]])); },
+  // the controls of the draft's new blocks, each used once: last, since it changes what is on the page
+  async pressed({ v, made, dev }) { PRESSING = true; const tell = () => { for (const o of observers) if (!o.constructor.resizes) o.tell([...o.els]); }; tell(); await pause(100);
+    return pvPress(document, pvMadeFor(v, made).blocks.map((b) => b.name), `${v.slug}, the new block {} (${dev})`, tell); },
   async picture({ rects, max }) { return picture(rects || [], max || 1000); },
   // A block's change on this page before its code is saved (the overlay's Save code card): the new looks and the revisions' styles on the
   // page, each look put on the block's instances as an author would, the revisions' behaviour run, then what the pieces show at this width

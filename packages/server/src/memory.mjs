@@ -73,7 +73,7 @@ export function ledger({ threads, decisions = {}, views, current, blocks = null 
   const status = statusOf(views); const mine = threads.find((t) => t.id === current)?.block || decisions[current]?.block || null;
   const holds = (b, p) => GENERAL.test(p) || !b || (current ? b === mine : !blocks || blocks.includes(b));
   const last = (t) => t.entries[t.entries.length - 1]?.at || t.createdAt || '';
-  const worked = threads.filter((t) => t.id !== current && t.entries.some((e) => e.author === 'designer' || e.proposal)).sort((a, b) => last(a).localeCompare(last(b))).slice(-20);
+  const worked = threads.filter((t) => t.id !== current && t.kind !== 'answer' && t.entries.some((e) => e.author === 'designer' || e.proposal)).sort((a, b) => last(a).localeCompare(last(b))).slice(-20);
   const lines = []; const prefs = new Set();
   for (const t of worked) { const rec = decisions[t.id]; const byId = Object.fromEntries((rec?.changes || []).map((c) => [c.proposal, c]));
     const asked = t.entries.filter((e) => e.author === 'designer' && e.text).map((e) => `"${words(e.text, 25)}"`).slice(-2).join(' then ');

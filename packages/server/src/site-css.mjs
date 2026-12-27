@@ -65,11 +65,12 @@ export function siteFromVars(text) { const vars = {}; for (const l of String(tex
 
 // Read from the site: the stylesheets the page's own head links, the ones an Edge Delivery site loads by convention, and what each imports
 // (the site's own origin only, a dozen files at most). get: a fetch (the run's own, which asks the creator's browser where the server is
-// refused). null when no stylesheet could be read.
+// refused). null when no stylesheet could be read. missed: given a list, the paths that could not be read are put in it (one the site has not is
+// no miss).
 const CONVENTION = ['/styles/styles.css', '/styles/fonts.css', '/styles/lazy-styles.css'];
-export async function readSiteCss(get, pageUrl, { max = 12, budget = 1500000 } = {}) {
+export async function readSiteCss(get, pageUrl, { max = 12, budget = 1500000, missed = [] } = {}) {
   let page; try { page = new URL(pageUrl); } catch { return null; } const origin = page.origin; const same = (href, base) => { try { const u = new URL(href, base); return u.origin === origin && /\.css(\?|$)/i.test(u.pathname + u.search) ? `${u.pathname}${u.search}` : null; } catch { return null; } };
-  const text = async (path) => { try { const r = await get(`${origin}${path}`, { signal: AbortSignal.timeout(8000) }); if (!r?.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; return await r.text(); } catch { return null; } };
+  const text = async (path) => { try { const r = await get(`${origin}${path}`, { signal: AbortSignal.timeout(8000) }); if (r?.status === 404) return null; if (!r?.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) throw new Error('not read'); return await r.text(); } catch { missed.push(path); return null; } };
   const queue = []; const add = (p) => { if (p && !queue.includes(p)) queue.push(p); };
   const html = await text(`${page.pathname}`);
   if (html) for (const m of html.matchAll(/<link\b[^>]*>/gi)) { if (!/\brel\s*=\s*["']?[^"'>]*stylesheet/i.test(m[0])) continue; const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]); add(same(href?.[1] ?? href?.[2] ?? href?.[3] ?? '', page.href)); }

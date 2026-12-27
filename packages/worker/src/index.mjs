@@ -60,7 +60,9 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
         const handed = { method: request.method, route, body, query, ...(trusted ? { bearer } : { sessionId: request.headers.get('x-sl-session') }), local: false, from: request.headers.get('origin') || '', ip: request.headers.get('cf-connecting-ip') || '', checked: request.headers.get('x-sl-checked') === '1', ...(await requestExtras(shownRequest, shownEnv)), ...(trusted ? {} : { adobeToken: request.headers.get(ADOBE_TOKEN_HEADER) || undefined }) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
         // A forwarded module uses ctx.user.token. It does not get the raw request, which also carries the page's session header and sls.
-        const r = await handle(handed, { store, db: shownEnv.SL_MEMORY || null, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) });
+        // (the whole answer is held by waitUntil: a caller who has gone, a page reloaded, must not stop it in the middle of a page's turn)
+        const answer = Promise.resolve(handle(handed, { store, db: shownEnv.SL_MEMORY || null, assets, llm, env: shownEnv, ...(trusted ? {} : { request: shownRequest }), origin: url.origin, waitUntil, engine: engineProxy(shownEnv) }));
+        ctx.waitUntil(answer.then(() => {}, () => {})); const r = await answer;
         if (r.job) ctx.waitUntil(r.job);
         if (r.stream) { const { readable, writable } = new TransformStream(); const w = writable.getWriter(); const enc = new TextEncoder();
           // a page gone (reloaded) does not stop the answer: writes to it fail quietly, and the Worker stays up until the answer is kept

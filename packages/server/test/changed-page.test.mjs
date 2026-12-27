@@ -45,6 +45,10 @@ describe('a changed page', () => {
     const t = (await stored(ctx)).at(-1); assert.equal(t.label, 'A changed page'); assert.equal(t.variants.output, 'changed-page');
     const recs = (await records(ctx)).filter((r) => r.step === 'run'); assert.equal(recs[0].action, 'changed-page'); assert.ok(recs[0].changes.some((c) => c.on === 'look:hero:bold-cta' && c.kind === 'design'));
     const plainRun = await run({}); assert.equal(plainRun.set.output, undefined, 'variants stay the default'); assert.equal((await records(plainRun.ctx)).find((r) => r.step === 'run').action, 'variants'); });
+  test('runs started together keep their group on the thread: an id, how many, what is said of them; anything else is left out', async () => {
+    const of = async (group) => { const { ctx } = await run({ output: 'changed-page', group }); return (await stored(ctx)).at(-1).variants; };
+    const v = await of({ id: 'g_a1', n: 2, says: 'x'.repeat(400), more: 1 }); assert.deepEqual(v.group, { id: 'g_a1', n: 2, says: 'x'.repeat(300) }); assert.equal(v.output, 'changed-page');
+    for (const no of [undefined, 'g_a1', { n: 2 }, { id: '<b>', n: 2 }, { id: 'g'.repeat(41) }]) assert.equal('group' in (await of(no)), false, JSON.stringify(no)); });
   test('saved as a version of the page: the set keeps where, the page\'s versions list it, its records say saved, saving over it makes another', async () => {
     const { ctx, set } = await run({ output: 'changed-page' }); const site = { org: 'example', site: 'demo', ref: 'main' };
     const ver = versionOf(site, 'Clearer call', '/attend'); assert.deepEqual(ver, { slug: 'clearer-call', branch: 'sl-clearer-call', path: '/drafts/stardust/attend/versions/clearer-call', url: 'https://sl-clearer-call--demo--example.aem.page/drafts/stardust/attend/versions/clearer-call' });

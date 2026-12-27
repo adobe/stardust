@@ -13,7 +13,7 @@
 // friction's remedies and a site's instruction skill; through a variants run: the plan, the variant that carries it, the records.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { planOf, designBrief, cutForBrief, findingLine, remediesText, FRICTION_REMEDIES, KINDS, DESIGNER_RULES } from '../src/designer.mjs';
+import { planOf, sameSkeleton, designBrief, cutForBrief, findingLine, remediesText, FRICTION_REMEDIES, KINDS, DESIGNER_RULES } from '../src/designer.mjs';
 import { skillOf, installSkill, instructionsOf } from '../src/skills.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { variantsExtension } from '../src/engine.mjs';
@@ -121,6 +121,20 @@ describe('a variants run: the plan, its citations and kinds, carried to the vari
     const all = await memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page', pages: [PID] }); assert.ok(fold(all).filter((c) => c.in === box.on).every((c) => c.status === 'saved')); });
   test('the agent\'s instructions: the designer\'s rules and the remedies; the plan tool; no signature moments', () => {
     const ext = variantsExtension({}); const names = ext.tools.map((t) => t.name); assert.ok(names.includes('plan') && names.includes('plan_look') && !names.includes('plan_variants'));
-    assert.match(DESIGNER_RULES, /content .*, structure .*, design .*, behaviour .*, and a new block last/); assert.match(DESIGNER_RULES, /a design choice, and says so/); assert.match(DESIGNER_RULES, /never propose a wider one/);
+    assert.match(DESIGNER_RULES, /content .*, structure .*, design .*, behaviour .*, and a new block where no block of the site, even with a new look, gives the part the form it needs/); assert.match(DESIGNER_RULES, /a design choice, and says so/); assert.match(DESIGNER_RULES, /never propose a wider one/);
     void URL_ATTEND; });
+});
+
+describe('two variants that would read as one page', () => {
+  const V = (...vs) => ({ variants: JSON.stringify(vs.map(([slug, parts]) => ({ slug, intent: 'x', changes: [{ kind: 'design', what: 'x' }], parts }))) });
+  const own = (...n) => n.map((from) => ({ from }));
+  test('the same parts in the same order, the same opening, or the page as it is but for its opening: said, to be planned again', () => {
+    assert.match(sameSkeleton(V(['a', own(0, 2, 1)], ['b', own(0, 2, 1)]), { total: 3 }), /a and b have the same parts in the same order/);
+    assert.match(sameSkeleton(V(['a', own(0, 2, 1)], ['b', own(0, 1)]), { total: 3 }), /a and b open the same way \(the page's section 0\)/);
+    assert.match(sameSkeleton(V(['a', [{ block: 'strip' }, ...own(1, 2, 3)]], ['b', own(2, 1)]), { total: 4 }), /^a is the page as it is, but for its opening$/); });
+  test('two of their own, a look of its own on the opening, one variant, or one thing asked to vary: nothing said', () => {
+    assert.equal(sameSkeleton(V(['a', [{ block: 'statement' }, ...own(2, 1)]], ['b', own(1, 0, 3)]), { total: 4 }), '');
+    assert.equal(sameSkeleton(V(['a', [{ from: 0, look: 'panel' }, ...own(2)]], ['b', [{ from: 0, look: 'figures' }, ...own(3, 1)]]), { total: 4 }), '');
+    assert.equal(sameSkeleton(V(['a', own(0, 1, 2)]), { total: 3 }), ''); assert.equal(sameSkeleton({ ...V(['a', own(0, 1, 2)], ['b', own(0, 1, 2)]), only: 'the heading' }, { total: 3 }), '');
+    assert.equal(sameSkeleton({ variants: 'nope' }), ''); assert.equal(sameSkeleton(V(['a', []], ['b', []]), { total: 3 }), '', 'no parts told: not held against it'); });
 });

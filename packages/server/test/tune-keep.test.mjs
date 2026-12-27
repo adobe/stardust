@@ -41,12 +41,33 @@ describe('proposal/tune', () => {
   test('without ops only the tuner set is kept', async () => {
     const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ ops: undefined })); assert.equal(r.status, 200);
     const e = star(await stored(ctx)); assert.deepEqual(e.proposal.ops, MODEL_OPS()); assert.equal(e.proposal.base, undefined); assert.equal(e.tuners[0].value, 80); });
-  test('the tuner set goes through tunerList: 12 at most, bad ones out', async () => {
-    const ctx = seeded(); const props = ['font-size', 'line-height', 'letter-spacing', 'gap', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom', 'width', 'max-width', 'height', 'opacity', 'font-weight', 'border-radius'];
-    await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ selector: 'h1', property: 'transform' }, { selector: 'h1 { }', property: 'gap' }, ...props.map((property) => ({ selector: 'h1', property }))] }));
-    const e = star(await stored(ctx)); assert.equal(e.tuners.length, 12); assert.equal(e.tuners[0].property, 'font-size'); });
-  test('tuned lines: 12 at most, 120 characters each', async () => {
-    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuned: Array.from({ length: 20 }, () => 'x'.repeat(300)) })); const e = star(await stored(ctx)); assert.equal(e.tuned.length, 12); assert.equal(e.tuned[0].length, 120); });
+  test('the tuner set goes through tunerList: 24 at most, bad ones out', async () => {
+    const all = (n) => Array.from({ length: n }, (_, i) => ({ selector: `h1.x${i}`, property: 'font-size' }));
+    for (const [n, kept] of [[24, 24], [25, 24]]) { const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ selector: 'h1', property: 'transform' }, { selector: 'h1 { }', property: 'gap' }, ...all(n)] }));
+      const e = star(await stored(ctx)); assert.equal(e.tuners.length, kept, String(n)); assert.equal(e.tuners[0].property, 'font-size'); } });
+  test('a keyword chosen by hand is kept with the set; one off its list is not', async () => {
+    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: [TUNERS()[0], { selector: 'h1', property: 'text-transform', kind: 'choice', value: 'uppercase', from: 'none' }, { selector: 'h1', property: 'display', kind: 'choice', value: 'sideways', from: 'block' }] })); assert.deepEqual(star(await stored(ctx)).tuners.map((x) => [x.property, x.kind, x.value]), [['font-size', undefined, 64], ['text-transform', 'choice', 'uppercase']]); });
+  test('where the hand last moved a tuner is kept: on the page or in the card, nothing else', async () => {
+    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ ...TUNERS()[0], by: 'page' }, { selector: 'h1', property: 'color', value: 'red', by: 'card' }, { selector: 'h1', kind: 'text', value: 'New', by: 'page' }, { selector: 'h2', property: 'gap', by: 'someone' }] }));
+    assert.deepEqual(star(await stored(ctx)).tuners.map((x) => x.by), ['page', 'card', 'page', undefined]); });
+  test('words over a text with a comment or a link that runs: kept, only the start is not; words that hold it are refused, never answered ok and lost', async () => {
+    const set = (over) => tuneBody({ sayLost: true, tuners: [{ selector: 'p', kind: 'text', value: 'New words', from: 'Words <!-- note --> here', ...over }], tuned: ['Words'], ops: [{ op: 'content', target: 'p', html: 'New words' }] });
+    const ctx = seeded(); const r = await post(ctx, 'proposal/tune', set({})); assert.equal(r.status, 200); const [tn] = star(await stored(ctx)).tuners; assert.deepEqual([tn.value, tn.from], ['New words', null]);
+    const link = '<a href="javascript:void(0)">here</a>'; const back = await post(ctx, 'proposal/tune', { ...set({ value: link, from: link }), ops: [] }); assert.equal(back.status, 200, 'put back to what the page had');
+    const no = seeded(); const before = no.store.raw(THREADS_KEY); const bad = await post(no, 'proposal/tune', set({ value: link })); assert.equal(bad.status, 400); assert.match(bad.body.error, /cannot be kept/); untouched(no, before); });
+  test('without sayLost (today\'s interface) the same requests get the old answers: ok, the set taken for one retired', async () => {
+    const link = '<a href="javascript:void(0)">here</a>';
+    for (const over of [{ value: 'New words', from: 'Words <!-- note --> here' }, { value: link, from: link }, { value: link, from: 'Old' }]) { const ctx = seeded(); const r = await post(ctx, 'proposal/tune', tuneBody({ tuners: [{ selector: 'p', kind: 'text', ...over }], ops: [{ op: 'content', target: 'p', html: 'New words' }] }));
+      assert.equal(r.status, 200, JSON.stringify(over)); const e = star(await stored(ctx)); assert.equal(e.tuners, undefined); assert.deepEqual(e.proposal.ops, MODEL_OPS()); } });
+  test('an entry made by hand takes a set, its change stored with it, and the page joins the site\'s pages', async () => {
+    const ctx = seeded({ proposal: false, tuners: false }); const add = await post(ctx, 'thread/add', { threadId: 't_seed1', entries: [{ author: 'stardust', kind: 'hand', text: '' }] }); const e = add.body.thread.entries.at(-1); assert.equal(e.kind, 'hand');
+    assert.deepEqual((await stored(ctx, 'sitepages:main--demo--example.aem.page') || []).map((p) => p.pid), [PID]);
+    const r = await post(ctx, 'proposal/tune', { threadId: 't_seed1', entryId: e.id, tuners: [{ selector: 'h1', kind: 'text', value: 'New words', from: 'Old' }], tuned: ['Words'], ops: [{ op: 'content', target: 'h1', html: 'New words' }], proposalId: 'ptab12cd' }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.entry.proposal.kind, 'tuned'); });
+  test('a tuning notes the page for the site only when it is sent with learn, and with ops', async () => {
+    const pages = async (over) => { const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody(over)); return (await stored(ctx, 'sitepages:main--demo--example.aem.page') || []).map((p) => p.pid); };
+    assert.deepEqual(await pages({ ops: [TUNED_STYLE] }), [], 'as today'); assert.deepEqual(await pages({ ops: undefined, learn: true }), []); assert.deepEqual(await pages({ ops: [TUNED_STYLE], learn: true }), [PID]); });
+  test('tuned lines: one for each slider kept, 24 at most, 120 characters each', async () => {
+    const ctx = seeded(); await post(ctx, 'proposal/tune', tuneBody({ tuned: Array.from({ length: 30 }, () => 'x'.repeat(300)) })); const e = star(await stored(ctx)); assert.equal(e.tuned.length, 24); assert.equal(e.tuned[0].length, 120); });
 
   describe('an empty tuner list retires the set', () => {
     for (const tuners of [[], undefined, [{ selector: 'h1', property: 'transform' }]]) test(`tuners: ${JSON.stringify(tuners)}`, async () => {

@@ -14,27 +14,33 @@
 // (suggestions, tuners, the thread's memory, a version's name) get answers of the right shape. /demo?direct is the demo page as a page whose
 // flow is the redesign from a direction (identify → flow: 'direct'), with no run prepared.
 import { startServer } from '../../packages/node/server.mjs';
+import { nextServers } from './next-files.mjs';
 
-export const REPLY = '<title>Hero heading weight</title>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+export const REPLY = '<title>Hero heading weight</title>\n<did>Made the heading bolder</did>\n<note>Made the hero heading semibold and a touch larger.</note>\n<patch>{"ops":[{"op":"style","css":".hero h1 { font-weight: 600; font-size: 58px; }"}]}</patch>';
+// the same change with a note of 31 words (the prompt asks for 20), in a comment where someone said "with a long note"
+export const LONG_NOTE = 'Made the hero heading semibold and a touch larger. It now leads the page the way the picture beside it does, and the words under it keep their size and colour.';
+export const REPLY_LONG = REPLY.replace(/<note>.*<\/note>/, `<note>${LONG_NOTE}</note>`);
 export const THINKING = 'The heading should carry more weight. A semibold weight and a larger size will do it without new wording for screen readers. I am settling on 58px';
 const usage = { input_tokens: 1, output_tokens: 1 };
 const message = (text) => ({ model: 'fake', role: 'assistant', stop_reason: 'end_turn', usage, content: [{ type: 'text', text }] });
+// the quick edit's sliders (its prompt holds the words of the tuners' too: asked first): one, on the part it was asked for
+const quick = (req) => (JSON.stringify(req.system || '').includes('one part of a web page they have just selected') ? JSON.stringify({ tuners: [{ label: 'Size', selector: /The part \(([^\n]*)\):\n/.exec(req.messages.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join('\n'))).join('\n'))?.[1], property: 'font-size', unit: 'px', min: 10, max: 120, step: 1, why: 'its words' }] }) : null);
 const short = (system) => { const s = JSON.stringify(system || '');
   if (s.includes('hand controls (tuners)')) return '{"tuners":[{"label":"Heading size","selector":".hero h1","property":"font-size","unit":"px","min":24,"max":96,"step":1,"why":"the request was about its size"}]}';
   if (s.includes('empty request box')) return '{"suggest":["Make the title bolder","More air around it","Calmer colour"]}';
   if (/"changes"|ruledOut/.test(s)) return '{"target":"the hero heading","changes":["semibold and larger"],"ruledOut":[],"prefs":[],"open":""}';
   return 'Bolder hero'; };
 export const fake = { providers: { claude: { via: 'fake' } }, messages: {
-  stream: () => ({ async* [Symbol.asyncIterator]() {
+  stream: (req) => { const said = /with a long note/i.test(JSON.stringify(req?.messages || [])) ? REPLY_LONG : REPLY; return { async* [Symbol.asyncIterator]() {
       yield { type: 'message_start', message: { model: 'fake', usage } };
       // its working text first, in pieces cut anywhere (inside words), as a model streams it
       yield { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } };
       for (let i = 0; i < THINKING.length; i += 7) yield { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: THINKING.slice(i, i + 7) } };
       yield { type: 'content_block_stop', index: 0 }; yield { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } };
-      for (let i = 0; i < REPLY.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: REPLY.slice(i, i + 40) } };
+      for (let i = 0; i < said.length; i += 40) yield { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: said.slice(i, i + 40) } };
       yield { type: 'content_block_stop', index: 1 }; yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage }; yield { type: 'message_stop' }; },
-    finalMessage: async () => message(REPLY) }),
-  create: async (req) => message(short(req.system)) } };
+    finalMessage: async () => message(said) }; },
+  create: async (req) => message(quick(req) || short(req.system)) } };
 
 export const DIRECT = { id: 'smoke_demo_direct', name: 'Demo (direct flow)', flow: 'direct', data: {}, match: (u) => /^\/demo\/?$/.test(u.pathname) && u.searchParams.has('direct') };
 
@@ -92,5 +98,23 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
+// The new interface's smoke (next.mjs sets SMOKE_NEXT): each of its files may bring pages and answers of its own (next-files.mjs says how)
+const own = process.env.SMOKE_NEXT ? await nextServers() : { pages: {}, answers: [], problems: [] }; for (const x of own.problems) console.log(`[next.d] ${x}`);
+const answerOf = async (req, how) => { for (const f of own.answers) { const a = await f(req, how); if (a != null) return typeof a === 'string' ? { text: a } : a; } return null; };
+const contentOf = (a) => a.content || [{ type: 'text', text: a.text || '' }];
+const late = async (a) => { if (a.wait) await new Promise((ok) => { setTimeout(ok, a.wait); }); if (a.fail) throw new Error(a.fail); };
+const model = own.answers.length ? { ...fake, messages: {
+  create: async (req) => { const a = await answerOf(req, 'create'); if (!a) return fake.messages.create(req); await late(a); return { ...message(''), content: contentOf(a), stop_reason: a.stop_reason || 'end_turn' }; },
+  stream: (req) => { const asked = answerOf(req, 'stream'); asked.catch(() => {}); const theirs = fake.messages.stream(req);
+    return { async* [Symbol.asyncIterator]() { const a = await asked; if (!a) { yield* theirs; return; }
+        yield { type: 'message_start', message: { model: 'fake', usage } }; const all = [...(a.thinking ? [{ type: 'thinking', thinking: a.thinking }] : []), ...contentOf(a)];
+        for (const [index, b] of all.entries()) { if (b.type !== 'thinking') await late(a);
+          const [start, delta] = b.type === 'thinking' ? [{ ...b, thinking: '' }, { type: 'thinking_delta', thinking: b.thinking }] : b.type === 'text' ? [{ ...b, text: '' }, { type: 'text_delta', text: b.text }] : [{ ...b, input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify(b.input || {}) }];
+          yield { type: 'content_block_start', index, content_block: start }; yield { type: 'content_block_delta', index, delta }; yield { type: 'content_block_stop', index }; }
+        yield { type: 'message_delta', delta: { stop_reason: a.stop_reason || 'end_turn' }, usage }; yield { type: 'message_stop' }; },
+      finalMessage: async () => { const a = await asked; if (!a) return theirs.finalMessage(); if (a.fail) throw new Error(a.fail); return { ...message(''), content: contentOf(a), stop_reason: a.stop_reason || 'end_turn' }; } }; } } } : fake;
+const ownRoutes = async (req, res, url, tools) => { const p = Object.hasOwn(own.pages, url.pathname) ? own.pages[url.pathname] : null; if (p == null) return routes(req, res, url, tools);
+  if (typeof p === 'function') return p(req, res, url, tools); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(p); return true; };
+
 // a skill's files are checked where the browser loads them from: the smoke's made-up skills are there
-await startServer({ llm: fake, profiles: { pages: [DIRECT] }, routes, skillFetch: async () => new Response(null, { status: 200 }) });
+await startServer({ llm: model, profiles: { pages: [DIRECT] }, routes: ownRoutes, skillFetch: async () => new Response(null, { status: 200 }) });

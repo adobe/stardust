@@ -116,7 +116,7 @@ async function readOf(ctx, source) {
   const own = source.own && source.store ? { own: true } : {}; const st = own.own ? source.store : ctx.store;
   const key = `design:${source.id}@${sha}`; const had = await st.get(key); if (had?.v === PACK_V) return { state: 'read', from, sha, key, pack: had, ...own };
   let files; try { files = await source.files(); } catch (e) { return { state: 'error', error: e.message, code: e.code || 'error' }; }
-  const pack = parsePack(files, sha); await st.put(key, pack); return { state: 'read', from, sha, key, pack, ...own };
+  const pack = parsePack(files, sha); await Promise.all([st.put(key, pack), from === 'repo' || from === 'public' ? keepTexts(ctx, key, files) : null]); return { state: 'read', from, sha, key, pack, ...own };
 }
 export async function designOf(ctx, source) {
   if (!source) return { state: 'no-source' };
@@ -135,6 +135,14 @@ export async function sourceFiles(ctx, source) {
   for (const alt of source.instead ? source.instead(fail.code) : []) { try { const sha = await alt.sha(); if (sha) return { sha, files: await alt.files(), instead: { code: fail.code, error: fail.message, of: alt.kind } }; } catch { /* the next one */ } }
   throw fail;
 }
+// The words of the files behind a design system as read (ds: designOf's answer), { file: text }: a view needs them beside the pack, which has
+// them parsed. A repository's are kept under the pack's own key, so an open costs GitHub the one call that resolved the folder; a folder too
+// large to keep is read again. {} when the files cannot be had (the caller then has the pack alone)
+const TEXTS_MAX = 4e6; const textsKey = (key) => `designtexts:${key}`;
+async function keepTexts(ctx, key, files) { const o = Object.fromEntries(files); let n = 0; for (const v of Object.values(o)) n += String(v).length; if (n > TEXTS_MAX) return; await ctx.store.put(textsKey(key), o).catch((e) => console.error('[design texts]', e?.message || e)); }
+export async function textsOf(ctx, source, ds) { if (!ds?.pack || !source) return {}; const br = /^design:br:.*@([^@]+)$/.exec(ds.key || '')?.[1];
+  const had = br ? await ctx.store.get(browserFilesKey(br)).catch(() => null) : ds.own ? null : await ctx.store.get(textsKey(ds.key)).catch(() => null); if (had) return had;
+  const got = await sourceFiles(ctx, source).catch(() => null); if (!got?.files) return {}; if (!got.instead && got.sha === ds.sha && ds.from === 'repo' && !br) await keepTexts(ctx, ds.key, got.files); return Object.fromEntries(got.files); }
 // What a run or a view says when the site's design system was not read from its repository with the token that came: what GitHub
 // answered about that token (never about the person's account), what Stardust follows instead, and where the token is replaced. null when
 // there is nothing to say (read as asked; no design/; no token: the caller's own words)

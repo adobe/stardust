@@ -23,6 +23,21 @@ source again replaces only that source's (`saveFindings`). The brief writes them
 | What the creator types | the run itself | the run's intent |
 | A version's own visits, read with its probe (`measures.mjs`, `MEASURES.md`) | the extension's background; the server without the extension | outcome |
 
+## What an answer may name as its source
+
+An answer in the conversation (`AGENT.md`, Answers) rests on things Stardust was given, and names them. Each has an id the server checks.
+
+| Source | Its id | What the card says |
+|---|---|---|
+| A section of the guide | `g:<section>` | the section's heading |
+| A record of the person's work on the site | `r_…` | what was done, and when |
+| Something agreed for the site | `sm_…` | its words, who agreed it |
+| A page of the site, from its map | `p:<path>` | the page's title |
+| The site's styles as read | `css` | "The site's styles" |
+| The site's map | `map` | how many pages were read |
+| The changes on this page | `mine` | "Your changes here" |
+| The page's usage data | `usage` | the days it covers |
+
 ### A block's evidence: how it is read
 
 - **The site's hourly usage files, newest first** (`block-evidence.mjs` `readHours`), the same read in the extension's background and on
@@ -32,7 +47,8 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   (`SL_BLOCK_READ_MB`). A production site with heavy traffic writes tens of MB an hour: its read ends with the hours it had time for.
 - **Never silent**: what the read covered is kept with the evidence (`window`: hours read, of how many, how it ended) and said in plain
   words ("the usage data was too large to read in time: read 14 of 24 hours"); a read that keeps nothing says why (no key in the browser
-  or on the server, a key refused, the browser's own failure, a block on no page). `block/evidence` gives it as `note`, the block run's
+  or on the server, a key refused, the browser's own failure, a block on no page). `block/evidence` gives it as `note`, and the views page
+  by page; the server's own read is made once a day, or again with `again: true`, sent for a person's own "Read again" (the new interface). The block run's
   brief carries it, and the server and the extension log it. A request that waits for the read says so on its card.
 - **Placed on the site's own blocks** (`place.mjs`, per page: `friction.mjs` `frictionOfPages`): the overlay lists the blocks of the
   block's pages from each page's document as authored (`.plain.html`), and what was clicked on the live site is placed on them, so a block
@@ -66,7 +82,9 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   the server checks and keeps as its own read (`variants/data/keep`: the view trimmed to its shape, its source and follow-up the
   server's, its findings by the same converter, `findings.mjs`); Fix the page gets the read itself (operation `pack`), places it on the
   page and asks the server for the issues (`optel/issues`, the model). Without the extension, or with one that has not these operations,
-  the server reads it as before (`variants/data`, `optel/read`, the same module with the copy shared for the site).
+  the server reads it as before (`variants/data`, `optel/read`, the same module with the copy shared for the site). In the new interface the view is
+  drawn on the page and in the panel (`docs/NEXT.md`, "How the page is used"), and the read itself is asked for there ("Look closer at each section"),
+  as the device most visits use shows the page. There is no Usage data panel there: on a page's board the same view is the panel's signals (D).
 - **Reading the site** is the browser's first: the site's map is crawled in the extension and kept a day for everyone on the site; during
   a run the page's own site is read through the browser first, the server's read the fallback; the design system is read by the
   extension with its own GitHub token, so a server without one still has it.
@@ -79,7 +97,7 @@ source again replaces only that source's (`saveFindings`). The brief writes them
   larger), and kept by the image store as SVG (`svgOnly`: scripts, handlers, script addresses, foreign content and frames taken out) so
   that a new page saved with it keeps the drawing.
 - **Attachments** are evidence or content: a toggle on each file, evidence by default for variants, content for a new page. Evidence is
-  read into findings the creator ticks before the run.
+  read into findings the creator ticks before the run. In the new interface the toggle is on the file's label in the new page's form of the ask.
 
 ## Installing a skill
 
@@ -92,6 +110,7 @@ commit in its own place; a browser module only in the evidence slot. Back to the
 An install also records the digest of each of the skill's files (the ones it names and what they import from their repository), and the
 sandbox runs a file only when what was fetched has it (`docs/security.md`, "Skills run only as installed"). A skill's files import each
 other by relative paths; one that imports from another address does not load.
+In the new interface the same screen is in the panel's signals, on the page and on its board, behind a skill among the sources or "Add a source"; adding or removing one takes the person's own press.
 
 ## Not yet
 

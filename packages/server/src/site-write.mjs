@@ -16,6 +16,7 @@
 // takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
 import { codeFindings, cssRuns } from './change-checks.mjs';
 import { moduleFindings, directionAsBlock } from './block.mjs';
+import { plainLine } from './text.mjs';
 
 export const DA = 'https://admin.da.live'; export const HLX = 'https://admin.hlx.page'; export const GH = 'https://api.github.com';
 // the only hosts the person's Adobe token is sent to (DA's and the admin service's), and the one their GitHub token is sent to
@@ -37,6 +38,12 @@ export function branchOf(site, name, number = null) { const suffix = number == n
 // the block's name cut and a few letters that tell this direction from the block's others
 export function directionBranch(site, block, slug) { const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length); const full = `${block}-${slug}`; if (full.length <= max) return full;
   let h = 0; for (const ch of full) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `${full.slice(0, Math.max(1, max - 5)).replace(/-+$/, '')}-${(h % 0xffff).toString(16).padStart(4, '0')}`; }
+// the name a design is pushed under, and its branch: its own, or, where the branch that makes is another design's, the name cut to leave room for
+// some letters of its id: [{ name, branch }], the first that is free to be taken. Whoever writes makes the branch again from the name alone
+// (writeDesign, the extension's card), so the letters are in the name
+const LETTERS = [0, 4, 6, 8];
+export function designNames(site, name, id) { const max = Math.min(40, 63 - 3 - 4 - site.site.length - site.org.length); const made = (n) => ({ name: n, branch: branchOf(site, `design ${n}`)?.branch });
+  return LETTERS.map((k) => { if (!k) return made(name); const tail = String(id || '').slice(-k); const room = max - 'design-'.length - k - 1; return [`${name} ${tail}`, `${room > 0 ? `${slugify(name, room)} ` : ''}${tail}`].map(made).find((m) => m.branch?.endsWith(`-${tail}`)); }).filter((x) => x?.branch); }
 // the name a new page's code or a set's code is kept under: the page's path, and for a set, the set (its branch is branchOf this)
 export const setBranch = (path, set) => `${String(path || '').split('/').filter(Boolean).join('-') || 'home'}-${/^set-[a-z0-9]{1,12}$/.test(String(set || '')) ? set : 'variants'}`;
 export const pageBranch = (path) => String(path || '').split('/').filter(Boolean).join('-');
@@ -193,17 +200,32 @@ const APPLY = `function slApply(block, ops, name) {
     } catch (e) { /* a change that no longer fits the block is skipped */ }
   });
 }`;
+// (an op on the block itself names it `:scope`, which finds nothing inside it: only the replay of such an op looks there)
+const applyOf = (ops) => (ops.some((o) => [o.target, o.parent].some((s) => /(^|, ):scope(,|$)/.test(s || ''))) ? APPLY.replace('[...block.querySelectorAll(s)]', '[...(/(^|, ):scope(,|$)/.test(s) ? [block] : []), ...block.querySelectorAll(s)]') : APPLY);
 // a behaviour Stardust wrote (an IIFE for the canvas, with PATCH_ID and the canvas's own registries in scope) as a function of the saved code
 export const scriptFn = (js, indent = '  ') => `function (block, PATCH_ID) {\n${indent}var __id = PATCH_ID; window.__smPatches = window.__smPatches || {}; window.__smPatches[__id] = window.__smPatches[__id] || {};\n${js.split('\n').map((l) => indent + l).join('\n')}\n}`;
 export function withReplay(src, ops, label, name) { const m = /export\s+default\s+(async\s+)?function\s*([A-Za-z_$][\w$]*)?\s*\(/.exec(src); if (!m) return null;
   const base = m[2] || 'decorateBase'; const head = src.replace(m[0], `${m[1] || ''}function ${base}(`);
   // scripts become real functions of the module (no eval): the op keeps their index
-  const scripts = []; const plain = ops.map((o) => (o.op === 'script' ? { op: 'script', script: scripts.push(o.js) - 1 } : o));
-  const fns = scripts.length ? `\n/* the version's behaviours, run once after the first block of the name is decorated */\nconst SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')},\n];\n` : '';
-  return `${head.trimEnd()}\n\n/* ${label}: changes made on the decorated block, replayed after it is decorated */\nconst SL_OPS = ${JSON.stringify(plain, null, 2)};\n${fns}${APPLY}\nexport default async function decorateWithChanges(block) {\n  await ${base}(block);\n  slApply(block, SL_OPS, ${JSON.stringify(name)});\n}\n`; }
+  const scripts = []; const plain = ops.map((o) => (o.op === 'script' ? { ...(o.only ? { only: o.only } : {}), op: 'script', script: scripts.push(o.js) - 1 } : o));
+  const fns = scripts.length ? `\n/* the version's behaviours, run once, after the first block of the name (or the one it is for) is decorated */\nconst SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')},\n];\n` : '';
+  return `${head.trimEnd()}\n\n/* ${label}: changes made on the decorated block, replayed after it is decorated */\nconst SL_OPS = ${JSON.stringify(plain, null, 2)};\n${fns}${applyOf(plain)}\nexport default async function decorateWithChanges(block) {\n  await ${base}(block);\n  slApply(block, SL_OPS, ${JSON.stringify(name)});\n}\n`; }
 // the replay as a script for a page's drafts: each instance of the block on the page, decorated already, gets the changes and the behaviours
-export function replaySnippet(block, ops) { const scripts = []; const plain = (ops || []).map((o) => (o.op === 'script' ? { op: 'script', script: scripts.push(o.js) - 1 } : o));
-  return `(function () {\nvar SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')}\n];\n${APPLY}\nvar SL_OPS = ${JSON.stringify(plain)};\ndocument.querySelectorAll(${JSON.stringify(`main .${block}`)}).forEach(function (b) { if (b.classList[0] !== ${JSON.stringify(block)} && b.dataset.blockName !== ${JSON.stringify(block)}) return; slApply(b, SL_OPS, ${JSON.stringify(block)}); b.setAttribute('data-sl-replayed', ''); });\n})();\n`; }
+export function replaySnippet(block, ops) { const scripts = []; const plain = (ops || []).map((o) => (o.op === 'script' ? { ...(o.only ? { only: o.only } : {}), op: 'script', script: scripts.push(o.js) - 1 } : o));
+  return `(function () {\nvar SL_SCRIPTS = [\n${scripts.map((js) => scriptFn(js)).join(',\n')}\n];\n${applyOf(plain)}\nvar SL_OPS = ${JSON.stringify(plain)};\ndocument.querySelectorAll(${JSON.stringify(`main .${block}`)}).forEach(function (b) { if (b.classList[0] !== ${JSON.stringify(block)} && b.dataset.blockName !== ${JSON.stringify(block)}) return; slApply(b, SL_OPS, ${JSON.stringify(block)}); b.setAttribute('data-sl-replayed', ''); });\n})();\n`; }
+
+// ---------- what a save says is in it ----------
+// The page's own words for what a save holds (`says`: each a name and a few words; `left`: what the plan could not write), for the card to draw
+// as text under the counts it makes itself: six lines, the number of the others, no character that hides or turns text. Nothing that is
+// checked, pinned or written depends on them. An empty plan's answer is empty: the card then says what it can from what it trusts
+const SAYS_MAX = 6;
+const sayText = (x, n) => (typeof x === 'string' ? plainLine(x.replace(/[\u115f\u1160\u2800\u3164\uffa0]/g, ' '), n) : '');
+export function saysIn(plan) {
+  const all = (Array.isArray(plan?.says) ? plan.says : []).slice(0, 300).map((x) => ({ name: sayText(x?.name, 60), what: sayText(x?.what, 140) })).filter((x) => x.name || x.what);
+  const left = (Array.isArray(plan?.left) ? plan.left : []).slice(0, 300).map((x) => sayText(x, 140)).filter(Boolean);
+  return { ...(all.length ? { says: all.slice(0, SAYS_MAX) } : {}), ...(all.length > SAYS_MAX ? { more: all.length - SAYS_MAX } : {}),
+    ...(left.length ? { left: left.slice(0, SAYS_MAX), leftN: left.length } : {}) };
+}
 
 // ---------- GitHub: the code on a branch, the pull request ----------
 const fromB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(String(s || '').replace(/\n/g, '')), (c) => c.charCodeAt(0)));

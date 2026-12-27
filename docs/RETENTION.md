@@ -11,6 +11,7 @@ hosts' stores (`packages/node/server.mjs` `fileStore`, `packages/worker/src/engi
 | An uploaded image (`img:<hash>`), a file attached to a message (`ref:<board>:<id>`), an image swapped in Figma | 30 days (`SL_UPLOAD_TTL_S`) | when it was last given: given again, it is kept from then |
 | What holds the content of a **site behind a login**: threads, versions, variant sets and their data, drafts, the changes kept for the site, captures, the site's map, its design files as read, a redesign's drafts and migrated pages | 7 days (`SL_PROTECTED_TTL_S`) | its last write |
 | The same of an open site | kept | |
+| A draft that was taken away (a variant, a new page's draft, a draft of the design system): `removed:<page>:<space>`, `removed:<org>/<site>` | 7 days, thirty at most (`removed.mjs`) | when it was taken away. It can be put back until then (`removed`, `removed/back`, `design/draft/removed`, `design/draft/back`) |
 | A person's memory (records, preferences, taste), what is agreed for a site, skills, usage data keys | kept (the memory until the person deletes it) | |
 | A person's model use (`MODEL-USAGE.md`) | kept; after they delete everything, the week's totals only, until the week is over | |
 
@@ -60,7 +61,7 @@ removed, in counts:
 | | What goes |
 |---|---|
 | `memory`, `browsers` | their records, pages, findings, intents, taste, access as checked; their name and email; the claims of their browsers' spaces |
-| `keys` (`threads`, `versions`, `sets`, `board` among them) | every key written in their browsers' spaces: threads, versions, variant sets and their data, drafts, the changes kept for a site there, their inspiration board and the files on it |
+| `keys` (`threads`, `versions`, `sets`, `board` among them) | every key written in their browsers' spaces: threads, versions, variant sets and their data, drafts and what was taken away in the last week, the changes kept for a site there, their inspiration board and the files on it |
 | `uploads` | their uploads (an image somebody else gave too stays for them) and the account of them |
 | `captures` | captures made in their browsers |
 | `conversations` | the engine's conversations of their threads (below) |

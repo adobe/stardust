@@ -58,7 +58,7 @@ describe('the rule that lets a site into the hidden frames', () => {
 });
 
 // a page's side that answers each step from a script: what a frame or a tab would
-function fakeEnv(pages, log = []) { return { log, progress: (t) => log.push(`say ${t}`), open: async (url, dev) => { const p = pages(url, dev); if (p.blocked) throw new Blocked(p.blocked); let height = p.height || 2000; log.push(`open ${dev} ${url}`);
+function fakeEnv(pages, log = []) { return { log, pause: async () => {}, progress: (t) => log.push(`say ${t}`), open: async (url, dev) => { const p = pages(url, dev); if (p.blocked) throw new Blocked(p.blocked); let height = p.height || 2000; log.push(`open ${dev} ${url}`);
   return { call: async (fn, args) => { log.push(`${fn} ${dev}`); if (fn === 'state') return { site: p.site !== false, title: p.title || '' }; if (fn === 'draw') return p.draw || { drawn: true }; if (fn === 'ready') return { height }; if (fn === 'grown') return { height };
       if (fn === 'gateOrig') return [['spill hero .x'], []]; if (fn === 'gateLoads') return ['/media_1.png']; if (fn === 'gateOne') return { looks: [], blocks: [], sections: args.v.slug === 'bad' ? [1] : [], why: args.v.slug === 'bad' ? [`section 2 on a ${dev}: x spills`] : [], shows: [['hero bold', true]], got: { orig: args.orig, loads: args.loads } };
       if (fn === 'pieces') return (p.pieces ?? 1) ? Array.from({ length: p.pieces ?? 1 }, (_, i) => ({ what: `the new look bold of hero ${i}`, findings: [`${args.v.slug}, bold (${dev}): text set below 13px`], rect: { x: 0, y: 100, w: 400, h: 200 } })) : [];
@@ -115,12 +115,31 @@ describe('the steps of a look', () => {
     const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('a')], review: { pieces: 12, total: 18, each: 4 } }, env);
     assert.deepEqual(r.review.measured, { a: ['a: only on the draft'] }); assert.equal(r.review.pieces.filter((p) => p.data).length, 0); assert.deepEqual(r.review.pages, [{ slug: 'a', pictures: [] }]); assert.equal(r.review.pieces[0].findings.length, 1); });
   test('a block\'s change on its pages: each page at both widths, its findings together; a page that is not the site\'s stops the look', async () => { const log = []; const calls = [];
-    const env = { open: async (url, dev) => { log.push(`open ${dev} ${url}`); return { call: async (fn, args) => { if (fn === 'state') return { site: !url.includes('gone'), title: 'Sign in' }; calls.push([fn, args.dev, args.block, args.label]); return { instances: 2, replayed: dev === 'desktop' ? 1 : 0, findings: [`${args.label}, the new look calm of cards (${dev}): x`, 'the same on both'] }; }, grow: async (h) => { log.push(`grow ${h}`); }, reload: async () => { log.push('reload'); }, close: async () => { log.push('close'); } }; } };
+    const env = { pause: async () => {}, open: async (url, dev) => { log.push(`open ${dev} ${url}`); return { call: async (fn, args) => { if (fn === 'state') return { site: !url.includes('gone'), title: 'Sign in' }; calls.push([fn, args.dev, args.block, args.label]); return { instances: 2, replayed: dev === 'desktop' ? 1 : 0, findings: [`${args.label}, the new look calm of cards (${dev}): x`, 'the same on both'] }; }, grow: async (h) => { log.push(`grow ${h}`); }, reload: async () => { log.push('reload'); }, close: async () => { log.push('close'); } }; } };
     const block = { name: 'cards', pages: [{ url: `${PAGE}a`, label: 'A' }, { url: `${PAGE}b`, label: 'B' }], looks: [{ block: 'cards', class: 'calm', css: '' }], revisions: [], js: '' };
     const r = await runSee({ url: PAGE, made, drafts: [], block }, env); assert.deepEqual(Object.keys(r).sort(), ['block', 'ms']);
     assert.deepEqual(r.block[`${PAGE}a`], { instances: 2, replayed: 1, findings: ['A, the new look calm of cards (desktop): x', 'the same on both', 'A, the new look calm of cards (phone): x'] });
     assert.deepEqual(log.filter((l) => /^open/.test(l)), [`open desktop ${PAGE}a`, `open phone ${PAGE}a`, `open desktop ${PAGE}b`, `open phone ${PAGE}b`]); assert.equal(log.filter((l) => l === 'close').length, 4); assert.deepEqual(calls[1], ['blockCheck', 'phone', 'cards', 'A']);
     await assert.rejects(runSee({ url: PAGE, made, drafts: [], block: { ...block, pages: [{ url: `${PAGE}gone`, label: 'G' }] } }, env), (e) => e.blocked === true && /Sign in/.test(e.message)); });
+  // the same page through a route that holds two at once (the offscreen document): each step takes a moment, as a page's does
+  const twoAtOnce = (pages) => { const env = fakeEnv(pages); const open = env.open; env.parallel = true; env.now = 0; env.most = 0; env.open = async (u, d) => { env.now += 1; env.most = Math.max(env.most, env.now); const f = await open(u, d); const { call, close } = f;
+    return { ...f, call: async (fn, a) => { await new Promise((ok) => setImmediate(ok)); return call(fn, a, env); }, close: async () => { env.now -= 1; return close(); } }; }; return env; };
+  test('the gate and the review in one pass: each draft opened once at each width, both widths at once, and the answer of one after the other', async () => {
+    const job = { url: PAGE, made, base: null, drafts: [draft('good'), draft('bad')], gate: true, review: { pieces: 12, total: 18, each: 4 } }; const pages = () => ({ height: 9000, pieces: 4 });
+    const one = fakeEnv(pages), two = twoAtOnce(pages); const a = await runSee(job, one), b = await runSee(job, two); delete a.ms; delete b.ms; assert.deepEqual(b, a, 'the same answer, whichever way');
+    assert.equal(two.log.filter((l) => /^open/.test(l)).length, 6, 'the page and two drafts, at two widths'); assert.equal(two.most, 2); assert.equal(two.log.filter((l) => l === 'close').length, 6);
+    assert.deepEqual(two.log.filter((l) => /^say/.test(l)), ['say Looking at the drafts on a desktop and a phone…']);
+    assert.equal(b.review.pieces.filter((p) => p.data).length, 12, 'no more pictures than there is room for'); assert.ok(b.review.pieces.slice(0, 8).every((p) => p.dev === 'desktop' && p.data), 'the desktop\'s first'); assert.deepEqual(b.gate.phone.bad.sections, [1]); });
+  test('a site that answers "too many requests" to two pages at once: what did not come whole is looked at again, one page at a time', async () => {
+    // the phone's page is another than the site's while two are open: that width alone again
+    let env = null; env = twoAtOnce((u, d) => ({ get site() { return !(d === 'phone' && env.now > 1); }, title: 'Too Many Requests' })); const job = { url: PAGE, made, base: null, drafts: [draft('good'), draft('bad')], gate: true };
+    const r = await runSee(job, env); assert.equal(r.alone, 1); assert.deepEqual(r.gate.phone.bad.sections, [1]); assert.deepEqual(r.gate.phone.good.sections, []); assert.deepEqual(r.gate.desktop.bad.sections, [1]); assert.ok(env.log.includes('say Checking the drafts on a phone, one page at a time…'));
+    // one draft did not come whole on a phone: that draft alone again
+    let env2 = null; let n = 0; env2 = twoAtOnce((u, d) => ({ get draw() { n += d === 'phone' ? 1 : 0; return d === 'phone' && n === 1 ? { drawn: false, why: 'the hero block came without its code' } : { drawn: true }; } }));
+    const r2 = await runSee(job, env2); assert.equal(r2.alone, 1); assert.deepEqual(r2.gate.phone.good.sections, []); assert.equal(env2.log.filter((l) => l === 'gateOne phone').length, 2); assert.deepEqual(Object.keys(r2.gate.phone).sort(), ['bad', 'good']);
+    // it never comes: said after the second time, not judged; a sign-in stays a sign-in
+    const r3 = await runSee(job, twoAtOnce(() => ({ draw: { drawn: false, why: 'x' } }))); assert.equal(r3.alone, 2); assert.equal(r3.gate.phone.bad.undrawn, true);
+    await assert.rejects(runSee(job, twoAtOnce(() => ({ site: false, title: 'Sign in' }))), (e) => e.blocked === true && /Sign in/.test(e.message)); });
   test('the page as it is, before a run: its pictures only, on a desktop; a base that is a draft is drawn first', async () => { const env = fakeEnv(() => ({ height: 5000 }));
     const r = await runSee({ url: PAGE, made: { looks: [], blocks: [] }, base: { html: '<main><div></div></main>', made }, drafts: [], original: { pictures: 3 } }, env);
     assert.deepEqual(r.original.map((x) => x.part), ['the top', 'further down', 'the bottom']); assert.deepEqual(env.log.filter((l) => /^(open|draw)/.test(l)), [`open desktop ${PAGE}`, 'draw desktop']); });

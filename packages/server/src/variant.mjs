@@ -131,6 +131,9 @@ export async function composeVariant(plan, { original = [], read = async () => n
 // block as the site draws it), a block made in the run removed with its section, a section given back as the original page has it (a section
 // copied from another page, or a made block's, removed). html: the variant's document; plan: its plan (make_variant's sections); original:
 // the page's own sections. The page's metadata, kept in its last section, stays. { html, looks, blocks, done: [what was taken back] }
+// a section in a few words, as a person knows it: its first heading, else its first words, else its block
+export function sectionName(html, n = 0) { const words = (x) => String(x || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\s+/g, ' ').trim(); const cut = (x) => (x.length > 60 ? `${x.slice(0, 60).replace(/\s+\S*$/, '')}…` : x);
+  const h = words(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i.exec(html || '')?.[1]); if (h) return cut(h); const t = words(String(html || '').replace(/<div class="section-metadata[\s\S]*$/, '')); if (t) return cut(t); const b = blocksOfSection(html || '')[0]; return b ? b.split(/\s+/)[0].replace(/-/g, ' ') : `part ${n + 1}`; }
 // where the site links: the page's own links, its pages and the items they list (the site's record, usage.mjs), keyed by path on the
 // site's own addresses (its preview, live and the copy's), the whole address elsewhere; an anchor on the page always
 export function siteLinks(site, { original = [], content = [] } = {}) { let base; try { base = new URL(site); } catch { return () => true; } const e = /^([a-z0-9-]+)--([a-z0-9-]+)--([a-z0-9-]+)\./.exec(base.hostname);

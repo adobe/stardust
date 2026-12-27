@@ -22,6 +22,7 @@ export function figmaModule() {
   return { name: 'figma', features: ['figma'], overlay: ['figma-ui.js'], // the overlay's add-on (it loads figma.js, Figma's capture client)
     open: (route) => route.startsWith('figma/') && FIGMA_PLUGIN.has(route.split('/')[1]),
     reset: (ctx, { url, space }) => figmaReset(ctx, url, space),
+    comments: ['figma/session', 'figma/keep', 'figma/restore'], // these change a comment of the page: they take turns with the server's own
     async route({ route, method, body, query, ctx, pid, needPage, ok, err, clip, mkId, now, loadThreads, saveThreads, scopeOps, reachOf, siteEdit }) {
     // a stretch of Figma work as one thread entry (the net change, updated in place), and that entry kept as a proposal
     if (route === 'figma/session' || route === 'figma/keep') { const bad = needPage(); if (bad) return bad; const en = route === 'figma/session' ? body.entry : body.entry; if (!en?.id || !/^fs[a-z0-9]{4,20}$/.test(en.id)) return err('entry needs an id');

@@ -40,7 +40,7 @@ describe('auth', () => {
 describe('modules', () => {
   test('without modules, identify tells the overlay to hide eds, figma and express (and what SL_OFF names)', async () => {
     const r = await call(handle, makeCtx({ env: { SL_OFF: 'versions' } }), 'identify');
-    assert.deepEqual([...r.body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'split', 'versions']);
+    assert.deepEqual([...r.body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'next', 'split', 'versions']);
   });
   test("a module's routes run, its features are no longer off, its open routes need no person, and reset reaches it", async () => {
     const seen = [];
@@ -51,7 +51,7 @@ describe('modules', () => {
     assert.deepEqual((await call(h, ctx, 'demo/open')).body, { route: 'demo/open', pid: PID });
     assert.equal((await call(h, ctx, 'demo/closed')).status, 401);
     const open = createHandler({ modules: [mod] });
-    assert.deepEqual([...(await call(open, ctx, 'identify')).body.off].sort(), ['eds', 'express', 'gallery', 'split']);
+    assert.deepEqual([...(await call(open, ctx, 'identify')).body.off].sort(), ['eds', 'express', 'gallery', 'next', 'split']);
     await call(open, ctx, 'reset'); assert.deepEqual(seen, [PID]);
   });
 });
@@ -81,8 +81,23 @@ describe('the image store', () => {
 });
 
 test('tools not ready yet (gallery, split) are off unless SL_ON turns them on', async () => {
-  assert.deepEqual([...(await call(handle, makeCtx(), 'identify')).body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'split']);
-  assert.deepEqual([...(await call(handle, makeCtx({ env: { SL_ON: 'gallery,split' } }), 'identify')).body.off].sort(), ['eds', 'express', 'figma']);
+  assert.deepEqual([...(await call(handle, makeCtx(), 'identify')).body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'next', 'split']);
+  assert.deepEqual([...(await call(handle, makeCtx({ env: { SL_ON: 'gallery,split' } }), 'identify')).body.off].sort(), ['eds', 'express', 'figma', 'next']);
+});
+
+describe('the new interface (docs/NEXT.md)', () => {
+  test('is off unless SL_ON names it', async () => {
+    assert.ok((await call(handle, makeCtx(), 'identify')).body.off.includes('next'));
+    assert.deepEqual([...(await call(handle, makeCtx({ env: { SL_ON: 'next' } }), 'identify')).body.off].sort(), ['eds', 'express', 'figma', 'gallery', 'split']);
+  });
+  test("signed out, identify's refusal says what is off too; another route's refusal says only that", async () => {
+    const h = createHandler({ auth: { config: { required: true }, user: async () => null } });
+    const no = await call(h, makeCtx(), 'identify'); assert.equal(no.status, 401); assert.ok(no.body.error); assert.ok(no.body.off.includes('next'));
+    assert.ok(!(await call(h, makeCtx({ env: { SL_ON: 'next' } }), 'identify')).body.off.includes('next'));
+    const denied = createHandler({ auth: { config: { required: true }, user: async () => ({ error: 'Sign in with another account.', status: 403 }) } });
+    const r = await call(denied, makeCtx(), 'identify'); assert.equal(r.status, 403); assert.ok(r.body.off.includes('next'));
+    assert.deepEqual(Object.keys((await call(h, makeCtx(), 'threads')).body), ['error']);
+  });
 });
 
 describe('providers', () => {

@@ -42,6 +42,7 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
       looks: (Array.isArray(d.looks) ? d.looks : []).filter((l) => NAME.test(l?.block || '') && NAME.test(l?.class || '')).slice(0, 40).map((l) => ({ block: l.block, class: l.class })), blocks: (Array.isArray(d.blocks) ? d.blocks : []).filter((b) => NAME.test(b || '')).slice(0, 20) }); }
   let base = null; if (raw.base) { const what = doc(raw.base); if (!what) return null; base = { ...what, made: madeOf(raw.base.made) }; }
   const job = { url: page.href.split('#')[0], made: madeOf(raw.made), base, drafts };
+  if (raw.next === true) job.next = true; // (the new interface asks: its measures)
   if (raw.gate === true && drafts.length) job.gate = true;
   if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4) };
   if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}) };

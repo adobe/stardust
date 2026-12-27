@@ -291,9 +291,11 @@ describe('retention knows a person\'s own keys', () => {
     const ctx = world({ db: true, seed: seeded() }); await arrive(ctx); const me = await personalId('U_BEN');
     await as(ctx, 'ben', 'threads', { space: '', selector: 'main h1', text: 'Ben alone' }); await as(ctx, 'ben', 'elements/save', { space: '', root: 'block:teaser', at: { 'look:teaser:ben': [1, 1] } });
     await as(ctx, 'ben', 'design/draft/new', { name: 'Ben\'s own', empty: true });
-    assert.ok([...ctx.store.map.keys()].some((k) => k.endsWith(`:${me}`))); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM drafts WHERE site LIKE ?').bind(`%~${me}`).first()).n, 1);
+    const gone = (await as(ctx, 'ben', 'design/draft/new', { name: 'Ben\'s other', empty: true })).body.draft; assert.equal((await as(ctx, 'ben', 'design/draft/remove', { id: gone.id })).body.back, gone.id);
+    const kept = () => [...ctx.store.map.keys()].filter((k) => k.startsWith('removed:')); assert.equal(kept().length, 1, kept().join(' ').replaceAll(me, '<me>')); assert.ok(kept()[0].endsWith(`:${me}`), `what he took away is named as his own: ${kept()[0].replace(me, '<me>')}`);
+    assert.ok([...ctx.store.map.keys()].some((k) => k.endsWith(`:${me}`))); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM drafts WHERE removed = 0 AND site LIKE ?').bind(`%~${me}`).first()).n, 1);
     const dropped = await dropSiteContent({ ...ctx, user: PEOPLE.ben, space: 'sp_ben001' }, { url: URL_ATTEND }); assert.ok(dropped.keys >= 2, JSON.stringify(dropped));
-    assert.ok(![...ctx.store.map.keys()].some((k) => k.startsWith('threads:') && k.endsWith(`:${me}`)), 'his own threads of the site are gone'); assert.equal(raw(ctx, `threads:${PID}`).length, 1, 'the site\'s are not his to drop');
+    assert.ok(![...ctx.store.map.keys()].some((k) => k.startsWith('threads:') && k.endsWith(`:${me}`)), 'his own threads of the site are gone'); assert.deepEqual(kept(), [], 'and what he took away'); assert.equal(raw(ctx, `threads:${PID}`).length, 1, 'the site\'s are not his to drop');
     await as(ctx, 'ben', 'elements/save', { space: '', root: 'block:teaser', at: { 'look:teaser:ben': [1, 1] } });
     const r = await forgetEverything({ ...ctx, user: PEOPLE.ben, space: 'sp_ben001', memory: null }, {}); assert.ok(!r.error, JSON.stringify(r));
     assert.ok(![...ctx.store.map.keys()].some((k) => k.endsWith(`:${me}`)), 'nothing named with his own id is left'); assert.equal((await ctx.db.prepare('SELECT COUNT(*) n FROM drafts WHERE site LIKE ?').bind(`%~${me}`).first()).n, 0);

@@ -17,6 +17,8 @@
 //   node packages/extension/build.mjs --test-hosts [edge]      tests only: every site held from the start (<all_urls>), or with "edge" only
 //                                                              Edge Delivery's hosts, for a browser nobody can answer a prompt in (the smoke,
 //                                                              the end-to-end runs); never a build people get
+//   node packages/extension/build.mjs --ui switch              "The new interface" (docs/NEXT.md) on the options page, off until ticked; --ui next:
+//                                                              also the build's default (test runs). Without it the build has no switch: what people get
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
@@ -26,25 +28,29 @@
 import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
+import { withoutTestHooks } from './ship.mjs';
 import { buildSeeFrame } from './see-build.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = '';
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } }
+let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = ''; let UI = null;
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } else if (args[i] === '--ui') UI = String(args[++i] || ''); }
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
+if (UI !== null && !['switch', 'next'].includes(UI)) throw new Error(`--ui is switch or next, got ${UI || 'nothing'}`);
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
 
-const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
-  'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js'];
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'press.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
+  'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js', 'ui.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
+// (a build people get, with the new interface: without what the overlay keeps on the window for the tests: ship.mjs)
+if (UI && !TEST_HOSTS) await writeFile(path.join(OUT, 'overlay.js'), withoutTestHooks(await readFile(OVERLAY[0], 'utf8')));
 for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {
@@ -65,7 +71,7 @@ if (VERSION) manifest.version = VERSION;
 if (API) manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), `${new URL(API).origin}/*`])];
 if (TEST_HOSTS) { const more = TEST_HOSTS === 'edge' ? ['https://*.aem.page/*', 'https://*.aem.live/*', 'https://*.preview.aem.new/*'] : ['<all_urls>'];
   manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), ...more])]; manifest.name = `${manifest.name} (test build: ${TEST_HOSTS === 'edge' ? 'Edge Delivery sites' : 'every site'})`; }
-// the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from)
-if (API || TEST || TEST_HOSTS) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}) })}\n`);
+// the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from); the new interface's switch
+if (API || TEST || TEST_HOSTS || UI) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}), ...(UI ? { ui: UI } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Stardust extension → ${path.relative(ROOT, OUT)} (${(await readdir(OUT)).length} entries)`);
