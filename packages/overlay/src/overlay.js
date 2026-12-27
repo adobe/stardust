@@ -2105,7 +2105,7 @@
   // what is still measured after the last round is said as it is, whatever the answers said was put right (PV_HARD, and what is out of line)
   const nxFirmRe = () => new RegExp(`${PV_HARD.source}|have to be one line|have to be level|needs the same left edge|room under it|covers it`);
   const nxFirm = (findings) => [...new Set((findings || []).filter((f) => nxFirmRe().test(f)))];
-  function nxNotRight(findings, say) { const left = nxFirm(findings); if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).map((f) => f.replace(/^[^:]*: /, '').replace(/, \d+px further.*$/, '')).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
+  function nxNotRight(findings, say) { const left = [...new Set(nxFirm(findings).map((f) => f.replace(/^[^:]*: /, '').replace(/, \d+px further.*$/, '')))]; if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
   // the gate's own look: only the drafts whose answer is not kept are opened again
   async function nxGateSee(job) { if (!job) return null; const kept = () => job.drafts.map((d) => nxGated.get(nxGateKey(job, d))); const left = job.drafts.filter((d, i) => !kept()[i]); let seen = null;
     if (left.length) { seen = await pvSee({ ...job, drafts: left }); if (!seen?.gate) return seen; nxGateKeep(job, seen); }

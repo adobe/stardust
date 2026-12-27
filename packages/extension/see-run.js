@@ -101,7 +101,7 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
         if (slices.length) got.pagePics[d.slug] = slices.map((s, i) => ({ part: s.part, data: data[clips.length + i] })).filter((x) => x.data);
         if (dev === 'desktop') { const m = await fr.f.call('measured', { labels: [d.slug], ...(rv.joins ? { joins: true, news: v.blocks } : {}) }, 30000); const had = new Set(own[d.slug] || []); got.measured[d.slug] = (m[d.slug] || []).filter((x) => !had.has(x));
           if (rv.joins && v.blocks.length && !got.measured[d.slug].some((x) => /needs the same left edge/.test(x))) { await fr.f.grow(fr.height, WIDER); const l = `${d.slug} (on a window ${WIDER}px wide)`; const w = await fr.f.call('edges', { label: l, news: v.blocks }, 30000).catch(() => []); if (Array.isArray(w)) got.measured[d.slug].push(...w); await fr.f.grow(fr.height); } }
-        else if (rv.joins) { const l = `${d.slug} (phone)`; const m = await fr.f.call('measured', { labels: [l], tight: true }, 30000); const had = new Set(own[l] || []); got.measured[d.slug] = (m[l] || []).filter((x) => !had.has(x)); }
+        else if (rv.joins) { const l = `${d.slug} (phone)`; const m = await fr.f.call('measured', { labels: [l], tight: true, news: v.blocks }, 30000); const had = new Set(own[l] || []); got.measured[d.slug] = (m[l] || []).filter((x) => !had.has(x)); }
         // (last: its new blocks' controls, each used once. A page that goes away under it, or takes too long, is only not said)
         if (rv.joins && v.blocks.length) { const bad = await fr.f.call('pressed', { v, made, dev }, 30000).catch(() => []); if (bad?.length) got.pieces.push({ slug: d.slug, dev, what: 'its controls', findings: bad }); } }
       finally { await fr.f.close().catch(() => {}); } }
