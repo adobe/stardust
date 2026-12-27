@@ -14,7 +14,7 @@
 // tested against it; then the runs "Do these" starts, each named by the action's own words.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionsOf, splitOf, runsOf, blockSaid } from '../src/define.mjs';
+import { actionsOf, splitOf, runsOf, blockSaid, sourcesOf } from '../src/define.mjs';
 import { readInput, decide } from '../src/intake.mjs';
 import { requestName } from '../src/designer.mjs';
 import { packOf } from '../src/optel-pack.mjs';
@@ -118,6 +118,24 @@ describe('the routes', () => {
     const kept = await memoryIntents(ctx); assert.deepEqual(kept.filter((i) => i.status === 'chosen').map((i) => i.says).sort(), [stop.does, 'Open with the programme for people coming from the ad.'].sort());
     assert.ok((await post(ctx, 'define/actions', {})).body.actions.filter((x) => x.chosen).length === 2, 'asked for: marked so, still there');
     assert.equal((await post(ctx, 'define/do', { ticked: [] })).status, 400); assert.equal(PID.length > 0, true); });
+});
+describe('where the actions come from, and a block\'s own', () => {
+  const site = 'main--demo--example.aem.page'; const f = (id, block, o = {}) => ({ ...F.dead, id, where: { ...F.dead.where, block }, measure: undefined, ...o }); const put = async (ctx, pid, list) => { const { memoryFor } = await import('../src/memorydb.mjs'); await memoryFor(ctx).saveFindings(pid, { site, replace: ['optel', 'skill', 'attachment'], list }); };
+  test('the sources are named with how many findings each gave', async () => {
+    const list = [{ ...F.traffic, source: { ...src, at: '2026-12-19' } }, { ...F.dead, source: { ...F.dead.source, at: '2026-12-20' } }, { ...F.group, source: { kind: 'skill', id: 'audiences@abc', label: 'audiences', at: '2026-12-18' } }, { ...F.phones, id: 'f_file0001', source: { kind: 'attachment', id: 'brief.docx', at: '2026-12-17' } }, { ...F.phones, id: 'f_file0002', source: { kind: 'attachment', id: 'brief.docx', at: '2026-12-17' } }];
+    const want = [{ kind: 'optel', label: 'Usage data', at: '2026-12-20', n: 2 }, { kind: 'skill', label: 'Audiences, a skill', at: '2026-12-18', n: 1 }, { kind: 'attachment', label: 'brief.docx', at: '2026-12-17', n: 2 }]; assert.deepEqual(sourcesOf(list), want);
+    const ctx = makeCtx(); assert.deepEqual((await post(ctx, 'define/actions', {})).body.sources, []); await put(ctx, PID, list); assert.deepEqual((await post(ctx, 'define/actions', {})).body.sources.sort((a, b) => b.at.localeCompare(a.at)), want); });
+  test('a block\'s findings as actions, each a fix on every page; one run for the ticked ones', async () => {
+    const ctx = makeCtx(); await put(ctx, `block:${site}:cards`, [{ ...F.dead }, f('f_dead0002', 'cards', { where: { ...F.dead.where, part: 'picture' } }), f('f_near0001', 'other')]); await put(ctx, PID, [F.stop]);
+    const r = (await post(ctx, 'define/actions', { block: 'cards' })).body; assert.equal(r.actions.length, 2, 'its own, one a finding; not the page\'s, not another block\'s'); assert.deepEqual(r.sources.map((x) => [x.label, x.n]), [['Usage data', 2]]);
+    for (const x of r.actions) assert.deepEqual([x.output, x.sides, x.side, x.where.block, x.findings.length], ['block', ['block'], 'block', 'cards', 1]); assert.notEqual(r.actions[0].id, r.actions[1].id); assert.equal(new Set(r.actions.map((x) => x.does)).size, 2);
+    const [a, b] = r.actions; const one = (await post(ctx, 'define/do', { block: 'cards', ticked: [{ id: a.id }, { id: 'i_nothere1' }] })).body; assert.deepEqual(Object.keys(one), ['runs']); assert.deepEqual(one.runs, [{ output: 'block', block: 'cards', ids: [a.id], name: a.does, findings: [a.findings[0].id], text: `${a.does} For the cards block on every page that uses it.` }]);
+    const two = (await post(ctx, 'define/do', { block: 'cards', ticked: [{ id: a.id, says: 'Link the rates.' }, { id: b.id }, { id: b.id }] })).body.runs; assert.equal(two.length, 1); assert.deepEqual([two[0].ids, two[0].findings], [[a.id, b.id], [a.findings[0].id, b.findings[0].id]]); assert.match(two[0].text, /^Link the rates; .* For the cards block on every page that uses it\.\n\nAll of these together, in the one block:\n1\. Link the rates\.\n2\. /);
+    assert.equal(route()(two[0].text), 'block', 'the words route to a block'); assert.equal((await post(ctx, 'define/do', { block: 'cards', ticked: [] })).status, 400); assert.equal((await post(ctx, 'define/actions', { block: '../x' })).status, 400); assert.deepEqual((await post(ctx, 'define/actions', { block: 'hero' })).body, { actions: [], traffic: '', declined: 0, sources: [] }); });
+  test('a page whose findings cannot be read says so beside its list; one that has none does not', async () => {
+    assert.equal('failed' in (await post(makeCtx(), 'define/actions', {})).body, false); const ctx = makeCtx(); const get = ctx.store.get; ctx.store.get = async (k) => { if (k.startsWith('findings:')) throw new Error('away'); return get.call(ctx.store, k); }; const { error } = console; console.error = () => {}; try { const r = await post(ctx, 'define/actions', {}); assert.equal(r.status, 200); assert.equal(r.body.failed, true); assert.deepEqual(r.body.sources, []); } finally { console.error = error; } });
+  test('a block whose findings cannot be read is an error, never "nothing stands out"', async () => {
+    const ctx = makeCtx(); const get = ctx.store.get; ctx.store.get = async (k) => { if (k.startsWith('findings:block:')) throw new Error('away'); return get.call(ctx.store, k); }; const { error } = console; console.error = () => {}; try { assert.equal((await post(ctx, 'define/actions', { block: 'cards' })).status, 503); } finally { console.error = error; } });
 });
 describe('a page\'s open issues among its suggested actions', () => {
   test('define/actions lists an open issue with the move it suggests and the block its section holds; a resolved one, or one that is working, is not listed', async () => {

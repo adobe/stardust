@@ -22,6 +22,8 @@
 //   overridesOf(inv, list)       the model's overrides by number, checked: { overrides: [{ file, media, selector, set }], problems }
 //   mergeOverrides(text, list)   a draft's stylesheet for one file with these rules put in (a rule it had is changed in place)
 //   nameProblem(token, value)    a token whose name would stop meaning what it says (black holding purple, a shadow holding a border)
+//   renameOf(path, value)       the path a token would have if its name said its new colour (acme.plum holding a green: acme.green), else null
+//   straysOf(e, set, …)         the colours of a declaration that nobody asked to change and an override would lose
 //   readSiteSheets(get, url, blocks)  the site's stylesheets as it serves them: the shared ones and each block's
 const strip = (css) => String(css || '').replace(/\/\*[\s\S]*?\*\//g, '');
 function declsOf(body) { const out = []; let depth = 0, q = '', cur = '';
@@ -119,14 +121,38 @@ export function nameProblem(token, value) { const name = `${token?.path || ''} $
     if (!blur) return `${token.path} is a shadow and would hold a line (no blur): set it to none, make a border token for the line, and point what should have the line to it with overrides`; }
   return null; }
 
+// ---------- a colour changed where it stands (the new interface) ----------
+// more names people give colours, for the question after a change: does the token's name still say what it holds
+const MORE = { plum: ['purple', 'pink'], maroon: ['red', 'pink'], burgundy: ['red', 'pink'], crimson: ['red', 'pink'], rose: ['pink', 'red'], coral: ['red', 'orange'], amber: ['orange', 'yellow'], olive: ['yellow', 'green'], lime: ['green', 'yellow'], mint: ['green', 'teal'], turquoise: ['teal'], aqua: ['teal'], sky: ['blue', 'teal'], indigo: ['blue', 'purple'], lilac: ['purple', 'pink'], lavender: ['purple', 'blue'], mauve: ['purple', 'pink'], brown: ['orange', 'red'] };
+const namesOf = (w) => (Object.hasOwn(NAMES, w) ? NAMES[w] : Object.hasOwn(MORE, w) ? MORE[w] : null);
+export function renameOf(path, value, taken = []) { const fam = familyOf(value); const said = String(path || '').toLowerCase().split(/[^a-z]+/).find((w) => namesOf(w)); if (!fam || !said || namesOf(said).includes(fam)) return null;
+  const to = String(path).replace(new RegExp(`(^|[^a-z])${said}(?![a-z])`, 'i'), (m, b) => `${b}${fam}`); if (to === path) return null; for (let i = 1; i < 9; i += 1) { const p = i === 1 ? to : `${to}-${i}`; if (!taken.includes(p)) return p; } return null; }
+// (the colours CSS has a word for that sites do write)
+const HUES = { red: 0, crimson: 348, tomato: 9, orange: 39, gold: 51, yellow: 60, lime: 120, green: 120, teal: 180, cyan: 180, aqua: 180, blue: 240, navy: 240, indigo: 275, rebeccapurple: 270, purple: 300, magenta: 300, fuchsia: 300, violet: 300, hotpink: 330, deeppink: 328, maroon: 0 };
+// a colour's hue, 0 to 360; null for one with none to speak of (white, black, a grey, a pale ground) or for what is no plain colour
+export function hueOf(value) { const s = String(value || '').trim().toLowerCase(); let c; const h = /^#([0-9a-f]{3}|[0-9a-f]{6})([0-9a-f]{2})?$/.exec(s);
+  if (h) { const x = h[1].length === 3 ? [...h[1]].map((k) => k + k).join('') : h[1]; c = [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255); } else if (Object.hasOwn(HUES, s)) return HUES[s]; else { const l0 = /^hsla?\(\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/.exec(s); if (l0) { const [H, S, L] = l0.slice(1, 4).map(Number); return S < 20 || L > 88 || L < 8 ? null : ((H % 360) + 360) % 360; }
+    const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(s); if (!m) return null; c = m.slice(1, 4).map((x) => Number(x) / 255); }
+  const [r, g, b] = c; const mx = Math.max(...c), mn = Math.min(...c), d = mx - mn, l = (mx + mn) / 2; if (!d || l > 0.88 || l < 0.08 || d / (1 - Math.abs(2 * l - 1)) < 0.2) return null;
+  const k = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (k * 60 + 360) % 360; }
+// A request changed some colours (from: what they were). Another colour in the same declaration (the red end of a gradient whose other end is the
+// plum) stays, word for word, unless the request names it or the gradient itself. vars: the site's custom properties, to know what var(--x) is
+export function straysOf(e, set, { from = [], text = '', vars = {} } = {}) { const was = from.map(hueOf).filter((h) => h != null); if (!was.length || /\b(gradients?|flat|solid)\b/i.test(text)) return [];
+  const asked = text.replace(/\b(?:in)?to\b[^,.;]*/gi, ''); // (what it is changed into is no colour that may go)
+  const solid = (raw) => { let v = raw; for (let i = 0; i < 4; i += 1) { const m = /^var\(\s*(--[\w-]+)/.exec(v); if (!m) return v; v = String(vars?.[m[1]] || ''); } return ''; };
+  const colours = (v) => String(v).match(new RegExp(`#[0-9a-f]{3,8}\\b|(?:rgb|hsl)a?\\([^)]*\\)|var\\(\\s*--[\\w-]+\\s*\\)|(?<![\\w-])(?:${Object.keys(HUES).join('|')})(?![\\w-])`, 'gi')) || []; const now = Object.values(set).flatMap(colours).map((x) => solid(x).toLowerCase());
+  return [...new Set(colours(e.value))].filter((raw) => { const c = solid(raw).toLowerCase(); const h = hueOf(c); if (h == null || now.includes(c)) return false; const fam = familyOf(c); if (fam && new RegExp(`\\b${fam}\\b`, 'i').test(asked)) return false;
+    return was.every((w) => { const d = Math.abs(w - h); return Math.min(d, 360 - d) > 45; }); }); }
+
 // ---------- the site's stylesheets ----------
 // The shared ones (the page's head, the Edge Delivery conventional files, their imports) and each block's own (blocks/<name>/<name>.css), from
-// the site's own origin: [{ path, css }] with paths as the repository has them (styles/styles.css). get: a fetch.
+// the site's own origin: [{ path, css }] with paths as the repository has them (styles/styles.css). get: a fetch. missed: given a list, the paths
+// that could not be read are put in it (one the site has not is no miss).
 const CONVENTION = ['/styles/styles.css', '/styles/lazy-styles.css'];
-export async function readSiteSheets(get, pageUrl, blocks = [], { max = 90, budget = 3000000 } = {}) {
+export async function readSiteSheets(get, pageUrl, blocks = [], { max = 90, budget = 3000000, missed = [] } = {}) {
   let page; try { page = new URL(pageUrl); } catch { return []; } const origin = page.origin;
   const same = (href, base) => { try { const u = new URL(href, base); return u.origin === origin && /\.css$/i.test(u.pathname) ? u.pathname : null; } catch { return null; } };
-  const text = async (path) => { try { const r = await get(`${origin}${path}`, { signal: AbortSignal.timeout(8000) }); if (!r?.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) return null; const t = await r.text(); return /^\s*<(!doctype|html)/i.test(t) ? null : t; } catch { return null; } };
+  const text = async (path) => { try { const r = await get(`${origin}${path}`, { signal: AbortSignal.timeout(8000) }); if (r?.status === 404) return null; if (!r?.ok || (r.redirected && r.url && new URL(r.url).origin !== origin)) throw new Error('not read'); const t = await r.text(); return /^\s*<(!doctype|html)/i.test(t) ? null : t; } catch { missed.push(path); return null; } };
   const queue = []; const add = (p) => { if (p && !queue.includes(p)) queue.push(p); };
   const html = await text(page.pathname); if (html) for (const m of html.matchAll(/<link\b[^>]*>/gi)) { if (!/\brel\s*=\s*["']?[^"'>]*stylesheet/i.test(m[0])) continue; const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]); add(same(href?.[1] ?? href?.[2] ?? href?.[3] ?? '', page.href)); }
   CONVENTION.forEach(add); for (const b of [...new Set(blocks)].filter((n) => /^[a-z0-9-]{1,60}$/.test(n)).slice(0, 70)) add(`/blocks/${b}/${b}.css`);

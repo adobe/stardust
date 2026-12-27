@@ -30,6 +30,13 @@ export function cleanHtml(html) { if (typeof html !== 'string' || html.length > 
 const CSS_AT = /^(media|supports|keyframes|-webkit-keyframes|container|layer|font-face|property|starting-style|scope)$/;
 export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
 const OP_URL = (v) => /^(https?:\/\/|\/(?!\/)|\.\.?\/)[^\s"'<>`\\\u0000-\u001f]*$/.test(v);
+// A repair of a change that was only CSS presses nothing: a click it adds is there for the check to look at a slide or a tab, and would press
+// again wherever the change is written. A repair that is only clicks keeps them (the click is then the change)
+export function withoutLookClicks(first, ops) {
+  const click = (o) => o?.op === 'click';
+  if (!Array.isArray(ops) || !first?.length || !first.every((o) => o?.op === 'style') || ops.every(click)) return ops;
+  return ops.filter((o) => !click(o));
+}
 export function cleanOps(raw, held = [], max = 200) { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > max) return { error: 'the change has too many parts to keep' }; const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o))); const ops = []; let size = 0;
   for (const o of raw) { if (!o || typeof o !== 'object') return { error: 'the change has a part that is not an op' }; const js = JSON.stringify(o); size += js.length; if (size > 400000) return { error: 'the change is too large to keep' };
     if (have.has(js)) { ops.push(o); continue; }

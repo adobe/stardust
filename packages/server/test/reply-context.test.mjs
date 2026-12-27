@@ -70,6 +70,20 @@ describe('<replaces>: a change that takes the place of earlier ones', () => {
   test('parseParts reads the part', () => { assert.equal(parseParts('<note>x</note><patch>{"ops":[]}</patch><replaces>c1 c2</replaces>').replaces, 'c1 c2'); assert.equal(parseParts('<note>x</note>').replaces, null); });
 });
 
+describe('replaces in the request: what the person\'s own act takes the place of (the reach changed, the words sent again)', () => {
+  test('added to the ones the model names, only those of this comment; kept on the change, so undoing it brings them back', async () => {
+    const llm = stubLlm(answer('<replaces>c1</replaces>')); const { t, last } = await reply(fresh(llm), { active: ['p_bento'], replaces: ['p_spring', 'p_elsewhere', 7] });
+    assert.deepEqual(last.proposal.replaces, ['p_bento', 'p_spring']); assert.equal(pr(t, 'p_spring').replacedBy, last.proposal.id); assert.equal(pr(t, 'p_spring').shown, false); });
+  test('an answer with no change takes the place of nothing', async () => { const { t } = await reply(fresh(stubLlm(answer('', null))), { replaces: ['p_spring'] }); assert.equal(pr(t, 'p_spring').replacedBy, undefined); });
+  test('show sent with back: a change switched on is not replaced any more; done again, it is; without back the marks stay as they are', async () => {
+    const ctx = fresh(stubLlm(answer())); const { last } = await reply(ctx, { replaces: ['p_spring'] }); const id = last.proposal.id; const at = async () => { const t = (await stored(ctx))[0]; return [pr(t, 'p_spring').replacedBy, pr(t, 'p_spring').shown, pr(t, id).shown]; };
+    await post(ctx, 'show', { shown: { [id]: false, p_spring: true } }); assert.deepEqual(await at(), [id, true, false], 'as today');
+    await post(ctx, 'show', { shown: { [id]: true, p_spring: false } });
+    await post(ctx, 'show', { shown: { [id]: false, p_spring: true }, back: true }); assert.deepEqual(await at(), [undefined, true, false]);
+    await post(ctx, 'show', { shown: { [id]: true, p_spring: false }, back: true }); assert.deepEqual(await at(), [id, false, true]);
+    await post(ctx, 'show', { shown: { p_spring: true }, back: true }); assert.deepEqual(await at(), [undefined, true, true]); });
+});
+
 describe('a repair of a change that took the place of others', () => {
   const taken = async (llm) => { const ctx = fresh(llm); const first = await reply(ctx, { active: ['p_bento', 'p_spring'] }); return { ctx, first }; };
   test('the repair\'s change carries them over: they stay off and point at it', async () => {
@@ -78,6 +92,18 @@ describe('a repair of a change that took the place of others', () => {
     const e = t.entries.find((x) => x.id === first.last.id); assert.notEqual(e.proposal.id, from); assert.deepEqual(e.proposal.replaces, ['p_spring']);
     assert.equal(pr(t, 'p_spring').replacedBy, e.proposal.id); assert.equal(pr(t, 'p_spring').shown, false); assert.equal(e.repaired.from, from);
     assert.match(asked(llm, 1), /the transition is not in effect/); assert.doesNotMatch(asked(llm, 1), /c\d: \\"Each card springs up/, 'the replaced change is off the page: not listed again');
+  });
+  test('a click the repair adds only to look is not part of the change; without the new interface\'s word all is as it was', async () => {
+    const css = { op: 'style', css: '.cards { gap: 2px; }' }; const click = { op: 'click', target: '.dots button:nth-child(2)' };
+    const run = async (first, second, more = { noLook: true }) => { const llm = stubLlm(''); let ops = first;
+      llm.messages.stream = (p) => { llm.calls.requests.push(p); const a = `<note>Done.</note><patch>${JSON.stringify({ ops })}</patch>`; return { async* [Symbol.asyncIterator]() { yield { type: 'content_block_delta', delta: { type: 'text_delta', text: a } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', model: 'stub', usage: { input_tokens: 1, output_tokens: 1 } }) }; };
+      const ctx = fresh(llm); const one = await reply(ctx, { active: ['p_bento'] }); ops = second;
+      const { t } = await reply(ctx, { text: undefined, repair: { entryId: one.last.id, findings: ['the second slide is not in sight'], ...more }, active: ['p_bento'] });
+      return { ops: t.entries.find((x) => x.id === one.last.id).proposal.ops.map((o) => o.op), said: asked(llm, 1) }; };
+    const r = await run([css], [css, click]); assert.deepEqual(r.ops, ['style']); assert.match(r.said, /Never add a click only so that the check can see/);
+    assert.deepEqual((await run([css], [click])).ops, ['click'], 'the click is the change');
+    assert.deepEqual((await run([{ op: 'attr', target: '.cards', set: { class: 'cards two' } }], [css, click])).ops, ['style', 'click'], 'the first change already switched something');
+    const old = await run([css], [css, click], {}); assert.deepEqual(old.ops, ['style', 'click']); assert.doesNotMatch(old.said, /Never add a click only/);
   });
   test('the repair makes no change (it asks instead): what was replaced comes back', async () => {
     const llm = stubLlm(answer('<replaces>c2</replaces>')); const { ctx, first } = await taken(llm);

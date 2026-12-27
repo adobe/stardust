@@ -13,8 +13,8 @@
 // overrides by number, names that keep their meaning, the request's readings (design-ask.mjs) and what the drawn pages say of it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { walkCss, inventoryOf, inventoryIndex, inventoryFor, overridesOf, mergeOverrides, nameProblem, familyOf, readSiteSheets } from '../src/design-inventory.mjs';
-import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from '../src/design-ask.mjs';
+import { walkCss, inventoryOf, inventoryIndex, inventoryFor, overridesOf, mergeOverrides, nameProblem, renameOf, straysOf, familyOf, readSiteSheets } from '../src/design-inventory.mjs';
+import { askDraft, blockRules, fixDraft, drawnRead, drawnSays, reachSays } from '../src/design-ask.mjs';
 import { applyChange, newDraft, changeDraft, draftCss } from '../src/draft.mjs';
 import { makeCtx, post, wordsOf, quiet } from './helpers.mjs';
 
@@ -110,6 +110,37 @@ describe('design-ask.mjs: a request\'s readings', () => {
     assert.match(wordsOf(seen2[0][0].content), /left as written are drawn on the pages[\s\S]*\.nav \.nav-bar \| box-shadow: 0 0 6px 0 rgb\(0 0 0 \/ 8%\)   \(3 elements\)/); assert.equal(fx2.changes[0].overrides[0].selector, '.nav .nav-bar'); });
 });
 
+describe('a colour changed where it stands (the new interface)', () => {
+  const VARS = { '--acme-plum': '#61126b', '--acme-red': '#e1163c' };
+  const SHEET = [{ path: 'styles/styles.css', css: 'a { color: var(--acme-plum); } a.button { background: linear-gradient(150deg, #e1163c, #a11453); } a.button:hover { background: linear-gradient(150deg, var(--acme-red), var(--acme-plum)); } .skip { background: #61126b; }' }];
+  test('another colour in the same declaration stays: the red end of a red-to-plum button', () => {
+    const inv = inventoryOf(SHEET); const b = inv.find((e) => e.selector === 'a.button'), h = inv.find((e) => e.selector === 'a.button:hover'), s = inv.find((e) => e.selector === '.skip'); const o = { from: ['#61126b'], text: 'change the general plum into green', vars: VARS };
+    assert.deepEqual(straysOf(b, { background: 'linear-gradient(150deg, var(--acme-plum), #12512f)' }, o), ['#e1163c']); assert.deepEqual(straysOf(b, { background: 'linear-gradient(150deg, #e1163c, #12512f)' }, o), []);
+    assert.deepEqual(straysOf(h, { background: 'linear-gradient(150deg, #e1163c, #12512f)' }, o), [], 'the same red, written another way'); assert.deepEqual(straysOf(h, { background: '#12512f' }, o), ['var(--acme-red)']); assert.deepEqual(straysOf(s, { background: '#12512f' }, o), [], 'the plum itself');
+    assert.deepEqual(straysOf(b, { background: '#12512f' }, { ...o, text: 'plum and red into green' }), [], 'named in the request'); assert.deepEqual(straysOf(b, { background: '#12512f' }, { ...o, text: 'plum into green, buttons flat' }), []); assert.deepEqual(straysOf(b, { background: '#12512f' }, { ...o, from: ['#ffffff'] }), [], 'no colour was changed');
+    const one = (v, t = 'change the plum into green') => straysOf({ value: `linear-gradient(90deg, ${v}, #61126b)` }, { background: '#12512f' }, { ...o, text: t });
+    assert.deepEqual(one('hsl(349 81% 48%)'), ['hsl(349 81% 48%)']); assert.deepEqual(one('crimson'), ['crimson']); assert.deepEqual(one('teal', 'change the plum to teal'), ['teal'], 'what it becomes is no leave to lose a teal that was there'); assert.deepEqual(straysOf({ value: 'var(--red-line) solid' }, { border: '0' }, o), [], 'a word inside a name is no colour'); });
+  test('the name a token would have; none where the name still holds, says a role, or no colour', () => {
+    assert.equal(renameOf('acme.plum', '#1f7a4d'), 'acme.green'); assert.equal(renameOf('acme.plum-deep', '#12512f', ['acme.green-deep']), 'acme.green-deep-2'); assert.equal(renameOf('acme.plum', '#7a2a86'), null); assert.equal(renameOf('acme.primary', '#1f7a4d'), null); assert.equal(renameOf('acme.plumbing', '#1f7a4d'), null); assert.equal(renameOf('acme.plum', 'var(--x)'), null); });
+  test('asked from the new interface: the token itself changes; a lost red goes back once, then is left as the site has it; today\'s request is as it was', async () => {
+    const inv = inventoryOf(SHEET); const n = inv.find((e) => e.selector === 'a.button').at; const d = await newDraft({ site: 'acme/web', name: 'Green', files: { 'DESIGN.md': '# Acme\n', 'tokens/tokens.json': '{}' } }); const seen = [];
+    const all = (bg) => ({ say: 'Green.', changes: [{ token: 'acme.plum', value: '#1f7a4d', type: 'color' }], overrides: [{ at: n, set: { background: bg } }] }); const lost = all('linear-gradient(150deg, #1f7a4d, #12512f)');
+    const r = await askDraft({ llm: llmOf([{ needs: [{ property: 'background' }] }, lost, all('linear-gradient(150deg, #e1163c, #12512f)')], seen), d, text: 'change the general plum into green', inv, at: '', vars: VARS });
+    assert.match(wordsOf(seen[0][0].content), /The custom properties the site's CSS defines:\n--acme-plum: #61126b/); assert.match(seen[2].at(-2).content, /also has #e1163c, which nobody asked to change: keep it exactly as written/); assert.equal(r.changes.at(-1).overrides[0].set.background, 'linear-gradient(150deg, #e1163c, #12512f)');
+    const again = await askDraft({ llm: llmOf([{ needs: [{ property: 'background' }] }, lost, lost]), d, text: 'change the general plum into green', inv, at: '', vars: VARS }); assert.deepEqual(again.changes, [{ token: 'acme.plum', value: '#1f7a4d', type: 'color' }], 'the button is left as it is'); assert.equal(again.dropped.length, 1);
+    const v = await changeDraft(d, r.changes, {}); const dr = drawnRead({ frames: 1, changed: 1, targets: [{ at: n, matched: 2, changed: 0 }] }); const fx = await fixDraft({ llm: llmOf([{ say: 'All green.', overrides: [{ at: n, set: { background: 'linear-gradient(150deg, #1f7a4d, #12512f)' } }] }]), d: v.draft, text: 'change the general plum into green', inv, dr, at: '', vars: VARS }); assert.deepEqual(fx.changes, [], 'nor in the second look');
+    const old = await askDraft({ llm: llmOf([{ needs: [{ property: 'background' }] }, lost], []), d, text: 'change the general plum into green', inv }); assert.equal(old.changes.at(-1).overrides.length, 1); });
+  test('a token renamed: its custom property, what refers to it and the words follow; one that is there already is refused', async () => {
+    const d = await newDraft({ site: 'acme/web', name: 'Green', files: { 'DESIGN.md': '# Acme\n\n## Colors\n\nLinks use acme.plum, never acme.plum-deep.\n', 'tokens/tokens.json': JSON.stringify({ acme: { $type: 'color', plum: { $value: '#1f7a4d' }, 'plum-deep': { $value: '#12512f' }, link: { $value: '{acme.plum}' } } }) } });
+    const v = await changeDraft(d, [{ rename: 'acme.plum', to: 'acme.green' }]); assert.deepEqual(v.said, ['the token acme.plum is called acme.green']); const css = draftCss(v.draft); assert.match(css, /--acme-plum: #1f7a4d;/); assert.match(css, /--acme-link: var\(--acme-plum\);/); assert.doesNotMatch(css, /--acme-green/); assert.match(v.draft.files['DESIGN.md'], /Links use acme\.green, never acme\.plum-deep\./);
+    assert.match((await changeDraft(d, [{ rename: 'acme.plum', to: 'acme.link' }])).error, /already/); assert.match((await changeDraft(d, [{ rename: 'acme.none', to: 'acme.x' }])).error, /no token/); assert.match((await changeDraft(d, [{ rename: 'acme.plum', to: 'a b' }])).error, /named by its path/);
+    for (const p of ['__proto__.x', 'constructor.y', 'acme.prototype']) assert.match((await changeDraft(d, [{ rename: 'acme.plum', to: p }])).error, /named by its path/); assert.match((await changeDraft(d, [{ token: '__proto__.polluted', value: '#fff', type: 'color' }])).error, /named by its path/); assert.equal({}.polluted, undefined); });
+  test('a rule added to a block\'s own stylesheet: what the draft has there already stays', async () => {
+    const css = 'blocks/cards/cards.css'; const d = await newDraft({ site: 'acme/web', name: 'Round', files: { 'DESIGN.md': '# Acme\n', 'tokens/tokens.json': '{}' } }); d.css[css] = 'main .cards-container .cards a {\n  color: #12512f;\n}\n\n.cards img {\n  opacity: 1;\n}\n';
+    const r = await askDraft({ llm: llmOf([{ say: 'Rounder.', changes: [{ css, text: '.cards img { border-radius: 8px; } @media (width >= 900px) { .cards img { border-radius: 12px; } }' }] }]), d, text: 'rounder pictures', inv: inventoryOf(SHEET), at: 'Blocks: cards', vars: VARS, block: 'cards' });
+    const t = r.changes[0].text; assert.match(t, /main \.cards-container \.cards a \{\n  color: #12512f;/); assert.match(t, /\.cards img \{\n  opacity: 1;\n  border-radius: 8px;/); assert.match(t, /@media \(width >= 900px\) \{\n  \.cards img \{\n    border-radius: 12px;/); assert.equal((await changeDraft(d, r.changes)).error, undefined); });
+});
+
 describe('design/draft/ask: the request, then what the overlay measured', () => {
   test('the first answer carries what to measure; a rule that drew no change goes back once (round 1); the last answer says the numbers', async () => {
     const url = 'https://main--flat--acme.aem.page/'; const files = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': STYLES, '/blocks/cards/cards.css': CARDS, '/blocks/nav/nav.css': NAV };
@@ -125,5 +156,26 @@ describe('design/draft/ask: the request, then what the overlay measured', () => 
         const m2 = { frames: 5, changed: 8, targets: [{ at: a, matched: 2, changed: 2 }, { at: c, matched: 6, changed: 6 }, { at: narrow, matched: 0, changed: 0, off: true }], elsewhere: { n: 0, by: [] } };
         const last = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows', checked: m2, round: 2 })).body; assert.deepEqual([last.changed, last.final, last.draft.version, calls.length], [false, true, 3, 3]); assert.equal(last.say, '8 elements look different on the 5 pages and blocks drawn here; 2 of the 2 overridden rules found there changed what they draw.');
         const none = (await post(ctx, 'design/draft/ask', { url, id, text: 'no shadows', checked: { frames: 5, changed: 0, targets: [] }, round: 1 })).body; assert.match(none.say, /^Nothing visible changed on the 5 pages and blocks drawn here/); assert.equal(calls.length, 3, 'no model call for it'); });
+    } finally { globalThis.fetch = real; } });
+  test('at a block of a draft: what needs the block\'s own code changes nothing and says so; today\'s interface is not told', async () => {
+    const url = 'https://main--flat--acme.aem.page/'; const files = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': STYLES }; const real = globalThis.fetch;
+    globalThis.fetch = async (u) => { const x = new URL(String(u)); return x.hostname === 'main--flat--acme.aem.page' && x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
+    try { const calls = []; const llm = { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: '{"say":"A badge is an element of its own.","changes":[],"code":true}' }] }; } } }; const ctx = makeCtx({ llm });
+      await quiet(async () => { await post(ctx, 'design/upload', { url, files: DS }); const id = (await post(ctx, 'design/draft/new', { url, name: 'Badges' })).body.draft.id; const on = { group: 'Blocks', name: 'cards' };
+        const r = (await post(ctx, 'design/draft/ask', { url, id, text: 'add a badge to each card', on })).body; assert.deepEqual([r.changed, r.code, r.say, r.draft.version], [false, true, 'A badge is an element of its own.', 1]); assert.match(JSON.stringify(calls[0]), /Asked at Blocks: cards\./); assert.match(JSON.stringify(calls[0].system), /What needs other markup/);
+        const old = (await post(ctx, 'design/draft/ask', { url, id, text: 'add a badge to each card' })).body; assert.equal('code' in old, false); assert.doesNotMatch(JSON.stringify(calls.at(-1).system), /What needs other markup/); });
+    } finally { globalThis.fetch = real; } });
+  test('rules of the block\'s own: only those that begin at the block, nothing that loads or shouts', () => {
+    assert.ok(blockRules('/* x */ .cards img { border-radius: 8px; } @media (width >= 900px) { main .cards .card, .cards p { gap: 1px; } }', 'cards'));
+    for (const bad of ['img { border-radius: 8px; }', '.cards-wide img { gap: 0; }', '.cards img, .hero { gap: 0; }', '.cards img { gap: 0 !important; }', '@import url(x.css); .cards {}', '']) assert.equal(blockRules(bad, 'cards'), false, bad); });
+  test('from the new interface: a colour that was only in the site\'s CSS says what it was there, and the name it would have; asked once', async () => {
+    const url = 'https://main--plums--acme.aem.page/'; const files = { '/': '<link rel="stylesheet" href="/styles/styles.css">', '/styles/styles.css': ':root { --acme-plum: #61126b; --acme-red: #e1163c; } a { color: var(--acme-plum); } a.button { color: var(--acme-red); }' };
+    const real = globalThis.fetch; globalThis.fetch = async (u) => { const x = new URL(String(u)); return x.hostname === 'main--plums--acme.aem.page' && x.pathname in files ? new Response(files[x.pathname]) : new Response('', { status: 404 }); };
+    try { const calls = []; const llm = { messages: { async create(o) { calls.push(o); return { content: [{ type: 'text', text: JSON.stringify({ say: 'Plum is green.', title: 'Green instead of plum', changes: [{ token: 'acme.plum', value: '#1f7a4d', type: 'color' }] }) }] }; } } }; const ctx = makeCtx({ llm });
+      await quiet(async () => { await post(ctx, 'design/upload', { url, files: DS }); const id = (await post(ctx, 'design/draft/new', { url, name: 'change the general plum into green' })).body.draft.id;
+        const r = (await post(ctx, 'design/draft/ask', { url, id, text: 'change the general plum into green', on: null })).body; assert.deepEqual(r.values, [{ token: 'acme.plum', name: 'plum', from: '#61126b', to: '#1f7a4d', rename: 'acme.green' }]); assert.equal(r.draft.name, 'Green instead of plum', 'named by Stardust, not by the request\'s first words'); assert.match(JSON.stringify(calls[0].system), /change that token's value where it stands/); assert.doesNotMatch(JSON.stringify(calls[0].system), /never holds another colour/);
+        await post(ctx, 'design/draft/named', { url, id, n: [2] }); await post(ctx, 'design/draft/ask', { url, id, text: 'x', on: null, checked: { n: 2, frames: 1, changed: 1, targets: [] }, round: 2 }); const says = (await post(ctx, 'design/draft/says', { url, id })).body.says; assert.equal(says[0].named, true, 'kept, also with the measure that comes after it'); assert.ok(says[0].drawn);
+        const n = (await post(ctx, 'design/draft/change', { url, id, on: null, note: 'Call it green', changes: [{ rename: 'acme.plum', to: 'acme.green' }] })).body; assert.match(n.cssText, /--acme-plum: #1f7a4d/); assert.deepEqual(n.values, []);
+        await post(ctx, 'design/draft/ask', { url, id, text: 'change the general plum into green' }); assert.match(JSON.stringify(calls.at(-1).system), /never holds another colour/, 'today\'s interface as it was'); });
     } finally { globalThis.fetch = real; } });
 });

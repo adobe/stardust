@@ -115,6 +115,9 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
 for (const pl of plugins) pl.options?.($('plugins'));
+// "The new interface" (docs/NEXT.md): only in a build made with its switch (build.mjs --ui); the choice is kept as soon as it is ticked
+built.then(async (cfg) => { if (!cfg.ui) return; $('ui').checked = (await chrome.storage.sync.get('ui')).ui === 'next'; $('uiRow').style.display = 'flex'; });
+$('ui').onchange = () => ($('ui').checked ? chrome.storage.sync.set({ ui: 'next' }) : chrome.storage.sync.remove('ui'));
 // Site access (access.js): what is granted beyond the hosts the extension holds from the start, each with Remove; Edge Delivery sites given
 // with one button when they are not; any other site by its address. Chrome is asked in the click itself
 const access = createAccess({ fixed: chrome.runtime.getManifest().host_permissions || [] });

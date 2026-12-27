@@ -21,3 +21,9 @@ export const previewOrigin = (url) => { const e = edsOf(url); return e ? `https:
 // .aem.live and its login proxy), any other page by its origin; null for an address that is not a web page's. What a person turns on, or a
 // tab may ask about, is a site in this sense
 export const siteKey = (url) => { const e = edsOf(url); if (e) return `eds:${e.org}/${e.site}`; try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+// A page's path on its own site and nothing else, else '': one / at its start and never two in a row, no \, no query, no fragment, nothing that
+// is not seen (a row of an index, a file or a client may hold any string, and `${origin}${path}` of .host/x is another host)
+const PATH = /^\/(?!\/)[^\s?#\\<>"'\p{C}]{0,299}$/u; const HERE = 'https://site.invalid';
+export const sitePath = (v) => { const p = typeof v === 'string' ? v.trim() : ''; if (!PATH.test(p) || p.includes('//')) return ''; try { const u = new URL(HERE + p); return u.origin === HERE && !u.pathname.startsWith('//') ? p : ''; } catch { return ''; } };
+// one page, however its path is written: /about, /about/, /about.html
+export const pathKey = (p) => String(p || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1');

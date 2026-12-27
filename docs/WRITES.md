@@ -12,9 +12,9 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 
 | Operation | Writes | Sent to |
 |---|---|---|
-| `confirmWrites` | nothing: shows the person what will be written where, as whom, in the extension's own card; a yes gives a grant (these targets, this tab, ten minutes) | — |
+| `confirmWrites` | nothing: shows the person what will be written where, as whom, in the extension's own card; a yes gives a grant (these targets, this tab, ten minutes; with the new interface the plan hands over what each document holds, `html`, and the yes is for that content) | — |
 | `writeImages` | the page's attached images, into the site's DA media folder (`media/stardust-live/`, named by their content), read from the Stardust server or the page's own site only | `admin.da.live` |
-| `writeDocument` | one document at a path the grant names (a new page's only where no page is) | `admin.da.live` |
+| `writeDocument` | one document at a path the grant names (a new page's only where no page is); where the grant holds its digest, that content only, once, its images where `writeImages` put them | `admin.da.live` |
 | `preview` | the documents' preview, never published | `admin.hlx.page` |
 | `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
@@ -30,7 +30,7 @@ variant's path, there or (a set from before) beside its page.
 
 A changed page saved as a version uses kind `version` (`docs/VERSIONS.md`); a block's own code (Save code on its board) uses kind `block`:
 its new looks and revisions on `sl-block-<name>` with a pull request, no document written (a new look is for authors to apply), the server
-told after (`block/written`). Before that card, the overlay draws the change as drafts on the pages it changes most (the most viewed that
+told after (`block/written`; `made`: the name of a direction or a new block whose code this was, so its own record says that it is saved; `ago`: how long ago, in ms, the code was read, so that a change made since is not taken for saved; with it a second save is recorded too and `saved` counts what is on record; `asked: false` with it: no pull request, so it is written and not saved. `page/written` and `variants/written` with a version take `preview: false`: written, and its preview did not come). Before that card, the overlay draws the change as drafts on the pages it changes most (the most viewed that
 use the block, from its evidence) and checks it there on a desktop and a phone.
 
 The composition is the server's own (`packages/server/src/site-write.mjs`: branch names, the files of new blocks and looks, the looks declared
@@ -68,6 +68,14 @@ site has what is added to it, and whether it is a script), made from the very bl
 can so flag every script the save adds or changes, new ones told from changed ones, and let the person read what will be written before
 they say yes: a script runs in the browser of everyone who opens a page that uses it.
 
+What a card says, and in which order (the new interface, `NEXT.md`, December 2026). The plan may carry `says`: up to six lines, each a name and
+a few words, that say what is in the save as the person knows it ("Heading: Size 40 → 52 px"), and `left`: what could not be written, one
+sentence for each change. They come from the page, like the name of a version, and a card draws them as text, under the count it made itself;
+characters that hide or turn text are taken out. A card built for the new interface asks first who the save reaches, then shows what is in it,
+then as whom; where it goes exactly (each path, the branch, the repository, the files, what each file gets) stands behind one fold, "Details",
+word for word as before. The scripts a save adds or changes are flagged outside the fold. What the background checks, pins and writes does not
+depend on `says`. The new card is drawn only by a build whose `config.json` has the switch, and only such a build hands `says` on.
+
 ## Nothing merges itself
 
 A write to a site's repository is a commit on a branch of Stardust's own (`sl-…`, made, or moved only when Stardust made it) and, for a
@@ -80,7 +88,9 @@ The overlay asks the server to write (`pages/write`, `pages/code`, in a deployme
 page off an Edge Delivery site) or `no_confirm` (no card in this build), and when there is no extension or one without these operations.
 A no in the card ends the save quietly. `no_token` (no Adobe token kept: the browser was restarted since the sign-in, and the token is in
 memory only) is not the server's to help with, since it keeps none: from the background or from the server's own answer, the overlay says
-to sign in again and offers the way. A server asked to write with a session alone (a page without the extension) answers `no_token` too.
+to sign in again and offers the way. In the new interface it says so as a line that stands on the toolbar, with the sign-in's button, until the
+person is signed in again; any other refusal is said beside the control that was pressed, or in the card of what was being saved. The codes are
+what the overlay acts on: a sentence may be reworded, a code may not. A server asked to write with a session alone (a page without the extension) answers `no_token` too.
 
 After a write from the browser the overlay records it on the server, as after the server's own: `variants/written` (the drafts written and
 where they open; a set's branch and pull request) and `page/written` (where the new page opens, its branch), each with `via: 'browser'` or

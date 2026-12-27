@@ -102,6 +102,11 @@ describe('a comment\'s reply (the one call)', () => {
     const other = system({ pageName: 'Pricing', audience: null }); assert.equal(other[0].text, s[0].text, 'the first part does not change with the page'); assert.equal(other.length, 2); assert.equal(marked(other).length, 2);
     assert.notEqual(system({ pageName: 'Home', tools: true })[0].text, s[0].text); // (the engine's: the answer is a tool call)
   });
+  test('the moves: only for a request that runs them, after the page\'s own; without them the instructions are what they always were', async () => { const llm = replyStub(); const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm });
+    await reply(ctx, { text: 'more room' }); await reply(ctx, { text: 'rounder', moves: true }); await reply(ctx, { text: 'rounder still', moves: true, reach: { level: 'block', block: 'cards', blockCss: CSS } }); const [a, b, c] = replies(llm);
+    assert.ok(!systemText(a.system).includes('Showing instead of telling')); assert.deepEqual(b.system.slice(0, a.system.length), a.system, 'the same bytes, then the moves'); assert.equal(b.system.length, a.system.length + 1); assert.match(b.system.at(-1).text, /^Showing instead of telling/);
+    assert.deepEqual(kept(b).slice(0, 2), kept(a).slice(0, 2)); assert.equal(marks(b), 4); assert.equal(marks(c), 4); assert.match(c.system.at(-1).text, /^How far this change reaches/); assert.deepEqual(kept(c).slice(0, 2), kept(a).slice(0, 2));
+    for (const tools of [false, true]) { const o = { pageName: 'Home', tools, reach: { level: 'style' } }; assert.deepEqual(system({ ...o, moves: false }), system(o)); } });
   test('the engine\'s message is one text, in the order it had', () => { const o = { thread: { entries: [] }, reply: 'x', target: { selector: '.cards', html: '<ul></ul>', css: '.a{}', vars: VARS }, map: MAP() };
     const one = userMessage(o); assert.equal(typeof one, 'string'); assert.match(one, /^Thread so far:[\s\S]*custom properties[\s\S]*The whole page, top to bottom[\s\S]*as rendered now[\s\S]*CSS for those sections[\s\S]*The scripts of the blocks[\s\S]*What you were given:/);
     const two = userMessage({ ...o, code: true }); assert.equal(typeof two.code, 'string'); for (const piece of [CSS, SCRIPT, VARS]) { assert.ok(two.code.includes(piece)); assert.ok(!two.rest.includes(piece)); assert.ok(one.includes(piece)); }

@@ -10,14 +10,27 @@ Versions are named snapshots of the page, like tags in Git. The designer opens o
   names a new version from what its changes did ("Warmer hero, tighter tracking"); the designer can rename it (click the open version's
   name, Enter saves, Escape leaves it).
 - **Edited since…:** once the page differs from the version it came from (Original when none), the versions icon gets a dot and the menu
-  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**.
+  starts with *Edited since ‹name›*, **Save** (over that version) and **Save as new**. With the new interface (`docs/NEXT.md`) the dot is on
+  *Versions* on the toolbar, the toolbar's line of words counts the parts that are changed, and the tooltip of *Versions* names the version
+  that is shown.
 - **Unsaved:** opening another version with edits not saved keeps them, automatically, as one *Unsaved* entry; opening it brings them back,
   and while it is open the menu starts with *Unsaved changes since ‹version›*, **Save** (over that version) and **Save as new**; any save
   clears it.
+- **A point on the line** (the new interface): the page has one line of undo (`TUNERS.md`, "One line of undo"). Saving a version puts a mark
+  on it; opening a version is a step on it, so ⌘Z puts back what was on the page before, unsaved work included. A version opens as it was
+  saved: it keeps its changes' ops and where their tuners stood (`sliders`), so undo and later tuning change the page, never a saved version.
+  In today's interface a version is which changes are on, with their values of now.
 - **Link:** each version copies a link that opens the page in this comment space at that version (`#space=…&sl-version=…`).
 - Redesigns ("Redesign 1") are versions in the same list.
 - The menu stays open through every action, so the designer sees what happens: the row acted on lights up softly and fades, Save / Save as
   new read *Saving…* until the row appears.
+
+The new interface (behind its switch, December 2026). Versions is a card above the toolbar with the same rows. Its head says what is not saved
+yet and in how many parts, and holds Save and Save as new; after a save it reads "Saved as a version, named from what changed". The open
+version's row has Rename and Copy link (the link the list above names). "Saved" means kept in Stardust: saving a version writes nothing to the
+site. A deployment's add-on may offer one more act on the row, "Save to the site", which is asked in the extension's card; it writes the version
+as it was saved, and the row says so when the page has changed since. A save that got no answer is neither saved nor failed: "Look again" asks
+the server what it has.
 
 A version records which changes are on, not a copy of the page: deleting a comment removes its changes from every version.
 
@@ -49,7 +62,8 @@ the change is switched off, since it would land on every page.
 
 A plain change asked of a page on its board (no number, no variants named) makes **a changed page**: one draft of the page answering the
 request, made by the variants agent with its brief and plan (`variants/make` with `output: 'changed-page'`), drawn under the page on the
-board and looked at and gated like variants. Saved, it becomes a version of the page, the page itself untouched until it is promoted:
+board and looked at and gated like variants. Saved, it becomes a version of the page, the page itself untouched until it is promoted (the new
+interface calls this act "Keep as the page"; it does what is written here and no more, and its card says so before the person agrees):
 
 - its document among the page's versions in the site's drafts (`/drafts/stardust/<page path>/versions/<slug>`, below), and the branch
   `sl-<slug>` of the site's code with the draft's new looks and blocks, or, with none, one commit of the page's code as it is, so the

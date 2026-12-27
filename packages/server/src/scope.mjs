@@ -50,6 +50,21 @@ export function scopeSelector(sel, block, classes = []) { const want = [block, .
     let k = 0; while (k < p.length - 1 && LEAD.test(p[k])) k += 2; const rest = p.slice(k).join('');
     if (!rest || LEAD.test(rest)) return tag; return `${tag} ${rest}`; }).join(', '); }
 
+// A selector held to one part of a page (the quick edit, llm.mjs quickTuners): `part` is the part's own selector, `html` the part as it is.
+// What the selector says of the part itself or of what is around it becomes the part's selector; what it says inside stays under it. null when
+// what it selects is not in the part. (".hero .card h3" on a card → "<the card> h3"; a state, ":hover", stays)
+const tagsIn = (html) => [...String(html || '').matchAll(/<([a-z][a-z0-9-]*)((?:\s+[^\s=>]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]*))?)*)\s*\/?>/gi)].map((m) => ({ tag: m[1].toLowerCase(), attrs: m[2], classes: new Set((/\sclass=(?:"([^"]*)"|'([^']*)')/i.exec(m[2])?.slice(1).find((x) => x != null) || '').split(/\s+/).filter(Boolean)), id: /\sid=["']?([^"'\s>]+)/i.exec(m[2])?.[1] || '' }));
+const bare = (compound) => compound.replace(/:{1,2}[\w-]+(\((?:[^()]|\([^()]*\))*\))?/g, '').replace(/\[[^\]]*\]/g, '');
+const isIt = (compound, el) => { const c = bare(compound); const tag = /^[a-z][a-z0-9-]*/i.exec(c)?.[0]?.toLowerCase(); const names = [...c.matchAll(/([.#])((?:\\.|[\w-])+)/g)]; if (!el || (!tag && !names.length) || c.startsWith('*')) return false;
+  return (!tag || tag === el.tag) && names.every(([, k, n]) => (k === '.' ? el.classes.has(n) : el.id === n)); };
+export function partSelector(sel, part, html) { const [root, ...inside] = tagsIn(html); if (!root || !part) return null; const own = splitTop(part, (ch) => ch === ',').length > 1 ? `:is(${part})` : part; const out = [];
+  for (const one of splitTop(String(sel || ''), (ch) => ch === ',')) { const s = one.trim(); if (!s) continue; if (s === part || (s.startsWith(`${part} `) && !/^\s*[+~]/.test(s.slice(part.length))) || (s.startsWith(part) && /^:/.test(s.slice(part.length)))) { out.push(s); continue; }
+    // (from its end: how far up it names things in the part, and the first of them that is the part itself)
+    const p = parts(s); let from = p.length + 1; let at = -1; for (let k = p.length - 1; k >= 0; k -= 2) { if (isIt(p[k], root)) at = k; if (!inside.some((el) => isIt(p[k], el))) break; from = k; }
+    if (at >= 0 && /[+~]/.test(p[at + 1] || '')) return null; // (what is beside the part is not in it)
+    if (at >= 0) { const state = /:{1,2}[\w-].*$/.exec(p[at].replace(/\[[^\]]*\]/g, ''))?.[0] || ''; out.push(`${own}${state}${p.slice(at + 1).join('')}`); } else if (from < p.length) out.push(`${own} ${p.slice(from).join('')}`); else return null; }
+  return out.length ? out.join(', ') : null; }
+
 // the rules of a stylesheet's text, rewritten; at-rules with rules inside are opened
 export function scopeCss(css, block, classes = []) { if (!block || typeof css !== 'string') return css; let out = '', i = 0;
   const skipWs = () => { while (i < css.length) { if (/\s/.test(css[i])) { out += css[i]; i += 1; } else if (css.startsWith('/*', i)) { const e = css.indexOf('*/', i + 2); const j = e < 0 ? css.length : e + 2; out += css.slice(i, j); i = j; } else break; } };

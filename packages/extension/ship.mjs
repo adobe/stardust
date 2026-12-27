@@ -1,0 +1,36 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// What the overlay keeps on the window for the tests and can save, change the draft or start a model's work, left out of a build people get.
+// The overlay runs in the page's own world, where a script of the site can put a setter on window.__slPvSave before Stardust comes, or say
+// that this is an automated browser (navigator.webdriver): taken off afterwards (nxTestsOnly) is too late for the first, and is not done for
+// the second. So a build with the new interface and no --test-hosts never puts them there. What the page can do otherwise with the overlay
+// it is drawn beside is held by the press (press.js). Each cut must fit exactly once: a build that finds one changed fails and says which.
+const NAMES = ['__slPvSave', '__slPvSaveCode', '__slPvSaveVersion', '__slVariantsWritten', '__slNpSave', '__slSaveDirection', '__slCvSaveCode', '__slGateRead', '__slAsk', '__slReply', '__slTextEdit', '__slActOrAsk', '__slDrafts'];
+const CUTS = [
+  ...NAMES.map((name) => [`window.${name} = `, `;({}).${name} = `]),
+  ['window.__slSystem = { migrate: (path) => sysMigrate(path), ask: (text, on) => sysAsk(text, on), edit: (changes, note) => sysEdit(changes, note), ', 'window.__slSystem = { '],
+  ["change: async (changes, note = '') => { const r = await api('design/draft/change'", "change: async (changes, note = '') => { return null; const r = await api('design/draft/change'"],
+  ['pages: { state: PV, gate: async (setId) => { const said = [];', 'pages: { state: PV, gate: async (setId) => { return null; const said = [];'],
+  ['Object.assign(window.__slNext, { undo: () => nxUndo(), redo: () => nxRedo() });', ''],
+  // nothing left to take off
+  ['  function nxTestsOnly() {\n    if (navigator.webdriver) return;\n', '  function nxTestsOnly() {\n    if (window) return;\n'],
+];
+export function withoutTestHooks(source) {
+  let out = source;
+  for (const [from, to] of CUTS) {
+    const n = out.split(from).length - 1;
+    if (n !== 1) throw new Error(`the overlay's "${from.trim().slice(0, 70)}" is there ${n} times, not once: packages/extension/ship.mjs names what a build leaves out`);
+    out = out.replace(from, () => to);
+  }
+  return out;
+}
+export const TEST_HOOKS = NAMES;

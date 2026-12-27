@@ -33,7 +33,7 @@ describe('taste: traits read from what the person did', () => {
     assert.deepEqual(traitsOfChange('border', '1px solid #ccc', 'none'), ['borders:off']); assert.deepEqual(traitsOfChange('border width', '0px', '2px'), ['borders:on']);
     assert.deepEqual(traitsOfChange('box-shadow', '0 2px 4px #000', 'none'), ['shadows:off']); assert.deepEqual(traitsOfChange('font weight', 'normal', '700'), ['weight:bolder']);
     assert.deepEqual(traitsOfChange('font size', '16px', '1.5rem'), ['type:larger']); assert.deepEqual(traitsOfChange('gap', '24px', '8px'), ['space:less']);
-    assert.deepEqual(traitsOfChange('text transform', 'uppercase', 'none'), ['case:plain']); assert.deepEqual(traitsOfChange('color', 'red', 'blue'), []); assert.deepEqual(traitsOfChange('border color', 'red', 'blue'), []);
+    assert.deepEqual(traitsOfChange('text transform', 'uppercase', 'none'), ['case:plain']); assert.deepEqual(traitsOfChange('color', 'red', 'blue'), []); assert.deepEqual(traitsOfChange('border color', 'red', 'blue'), []); assert.deepEqual(traitsOfChange('outline-offset', 0, 4), []); assert.deepEqual(traitsOfChange('outline-width', 0, 2), ['borders:on']);
   });
   test('the overlay\'s edit lines, sides and corners alike', () => {
     assert.deepEqual(traitsOfLines(['Card: border width 1px → 0px, padding top, bottom 8px → 16px', 'Title: words → “Hello”, font size 16px → 24px']), ['borders:off', 'space:more', 'type:larger']);
@@ -124,6 +124,21 @@ describe('taste and what Stardust remembers, through the API', () => {
     await as(ctx, 'ana', 'memory/taste/decide', { key: 'borders:off@cards', decision: 'delete' }); assert.deepEqual((await as(ctx, 'ana', 'memory/taste')).body.tendencies, []);
     assert.equal((await as(ctx, 'ana', 'memory/taste/decide', { key: 'nope', decision: 'confirm' })).status, 404);
   });
+
+  test('a tuning by hand, kept with learn, says what the same edit says; without learn nothing; a value put back takes its signal back', async () => {
+    const SET = (value, more = {}) => [{ label: 'Border', selector: '.cards .card', property: 'border-width', unit: 'px', value, from: 1 }, { label: 'Size', selector: '.cards h3', property: 'font-size', unit: 'px', value: 24, from: 16, ...more }];
+    for (const db of [true, false]) { const ctx = db ? withDb() : makeCtx({}); const mem = memoryWith({ db: ctx.db || null, store: ctx.store, person: 'U_ANA', space: 'sp_ana1' }); const said = async () => (await mem.tasteSignals()).map((x) => [x.trait, x.block, x.page, x.source]).sort();
+      await edit(ctx, 'ana', '/edited', ['Card: border width 1px → 0px, font size 16px → 24px']); const byEdit = (await said()).map(([t, b, , s]) => [t, b, s]); await mem.dropSignals({ prefix: 'edit:' });
+      const t = seedThread({ id: 't_hand' }); t.block = 'cards'; await ctx.store.put(`threads:${pidOf('/hand')}:sp_ana1`, [t]); const tune = (tuners, more = {}) => as(ctx, 'ana', 'proposal/tune', { url: pageUrl('/hand'), threadId: 't_hand', entryId: 'e_star1', tuners, tuned: [], ...more });
+      assert.equal((await tune(SET(0))).status, 200); assert.deepEqual(await said(), [], 'without learn, as today');
+      await tune(SET(0), { learn: true }); assert.deepEqual((await said()).map(([tr, b, , s]) => [tr, b, s]), byEdit); assert.equal(byEdit.length, 2);
+      await tune(SET(1), { learn: true }); assert.deepEqual((await said()).map((x) => x[0]), ['type:larger'], 'the border back at its start');
+      await tune(SET(1, { off: true }), { learn: true }); assert.deepEqual(await said(), [], 'a tuner the page did not take says nothing');
+      await tune(SET(0), { learn: true }); await tune([], { learn: true }); assert.deepEqual(await said(), [], 'a set retired'); }
+  });
+  test('without a database a keep writes the taste once, and not at all when it says nothing', async () => {
+    const ctx = makeCtx({}); const t = seedThread({ id: 't_hand' }); await ctx.store.put(`threads:${pidOf('/hand')}:sp_ana1`, [t]); const puts = () => ctx.store.puts.filter((k) => k.startsWith('taste:')).length; const tune = (value) => as(ctx, 'ana', 'proposal/tune', { url: pageUrl('/hand'), threadId: 't_hand', entryId: 'e_star1', learn: true, tuners: [{ selector: 'h1', property: 'font-size', value, from: 16 }] });
+    await tune(16); assert.equal(puts(), 0); await tune(20); await tune(24); assert.equal(puts(), 2); });
 
   test('a choice between variants, and a discard said "not my taste", tell taste; a discard alone says nothing', async () => {
     const ctx = withDb(); const look = { block: 'cards', class: 'flat', css: '.cards.flat .card { border: none; border-radius: 20px }', note: 'flat cards' };

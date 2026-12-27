@@ -85,6 +85,7 @@ forwarded script leaves it as it is, does not mount, and warns once in the conso
 | `board` | string | The inspiration board's id (default: this browser's space). |
 | `pageUrl` | string | The page's identity when it is served from elsewhere (a hosted copy, a dev server). |
 | `off` | string[] | Tools to hide, added to the ones the server switches off (`identify` → `off`). |
+| `ui` | `'next'` \| `'off'` | `next`: the interface being built, behind a switch ([docs/NEXT.md](../../docs/NEXT.md)). Also the script's `data-ui`, or `?sl-ui=next` in the address for one tab. Not drawn where the server keeps it off (`identify` → `off` holds `next`). `off`: never, whatever the address says. |
 | `auth` | `false` \| `'forwarded'` \| `{ signIn, required, label }` | The sign-in, instead of asking the server (`GET /api/auth/config`). |
 
 ## Sign-in
@@ -151,7 +152,8 @@ An app may also include an add-on's script itself, before or after the overlay.
 | Hook | Called | Returns |
 |---|---|---|
 | `tools(thread)` | building a comment card's tool row | HTML for the add-on's buttons |
-| `card(el, thread)` | after a card is built | (wire the buttons and the add-on's entries) |
+| `partTools(el, thread)` | building the ask's tool row for a part: `el` is the part, `thread` its comment when it has one (today's interface calls it with no argument, for the ask card of a part with no comment yet) | HTML for the add-on's buttons, each `button[data-tool="<id>"]`: a press opens the add-on's `handoff()` of that id on the part, which becomes a comment first |
+| `card(el, thread)` | after a card is built (written, in the new interface) | (wire the buttons and the add-on's entries) |
 | `entry(thread, entry, acts)` | rendering an entry | HTML for an entry of the add-on's own (`acts`: the entry's switches), or `null` |
 | `entryKey(entry)` | deciding whether a card needs rebuilding | a short string that changes when the add-on's entry does |
 | `toggle(thread, entry)` | the folded card's switches, for an entry with no change | HTML for a switch, or `''` |
@@ -167,7 +169,18 @@ An app may also include an add-on's script itself, before or after the overlay.
 | `reset()` | Reset this page | |
 | `relay(message)` | a message from another frame (a split, a wall) | `true` when it was the add-on's own |
 
+With the new interface on (`kit.next`) the hooks are called at the same moments by its pieces. `partTools(el, thread)` fills the ask's line, also for
+a part with a card (`tools` is today's card's). `card(el, thread)` gets the new card's element (`.nx-card`; the open one is `.nx-card.open`) each
+time what it shows was written again, so wire with `onclick`. `entry` returns the body of the entry only: the card has the part's name, its Undo
+and its Compare, and shows no face, no name and no time. `toggle` fills the folded card's line.
+
+- `kit.say(threadId, { work } | { note } | { did, lines, note } | { failed: { what, why, now, again } })` puts a line of work, a result or a failure in the
+  comment's card (`again`: what its Send again runs); about no comment it is a toast. An add-on that must run in both interfaces keeps its toast for when `kit.next` is false.
+- `kit.openCard(threadId)` opens the panel at that card (a mark of the add-on's on the page).
+- `kit.note(at, words, { ms })`, `kit.line(html, ms)`: words beside a control, and a passing line; toasts until their pieces are in.
+
 `kit` is what an add-on may use of the overlay: `api(route, body, method, headers)`, `apiBase`, `assets`, `bridged`, `space`, `mode`,
+`next` (true while the new interface is on: [docs/NEXT.md](../../docs/NEXT.md)),
 `load(script)` (another script, the same way), `bridge(message)`, `net` (with the extension `{ json, stream }`; in forwarded mode
 `{ fetch, out, json, stream, socket }`; otherwise `null`), `touch()`,
 `state` (threads, views, `off`…), `patches`, `root` (the overlay's shadow root), `host`, `$(selector)`, `esc`, `ago`, `avatar`, `nameOf`,

@@ -188,7 +188,8 @@ export function briefText({ scope = {}, records = [], since = null, ledger = '',
   if (prefs.length && !since) parts.push(`Preferences they stated that hold here (each where it was said; none holds wider than that):\n${prefs.map((x) => `- ${x.line}`).join('\n')}`);
   const declined = all.filter((r) => r.action === 'intent' && r.step === 'declined' && r.says).slice(0, 6);
   if (declined.length && !since) parts.push(`Intents they declined (not to be proposed again):\n${declined.map((r) => `- ${r.says}${r.why ? ` (why: ${r.why})` : ''}`).join('\n')}`);
-  const answered = all.filter((r) => r.action === 'question' && r.answer?.title).slice(0, 5);
+  // (a question of act or ask has its key; one asked of Stardust, answered in a card, is no choice)
+  const answered = all.filter((r) => r.action === 'question' && r.key && r.answer?.title).slice(0, 5);
   if (answered.length && !since) parts.push(`Questions they answered (not asked again):\n${answered.map((r) => `- ${r.says} They chose: ${r.answer.title}.`).join('\n')}`);
   if (taste.length) parts.push(`Their confirmed taste, on every site (defaults, never rules):\n${taste.map((x) => (x.startsWith('- ') ? x : `- ${x}`)).join('\n')}`);
   if (outcomes.length) parts.push(`Outcomes measured:\n${outcomes.slice(0, 5).map((f) => `- ${clip(f.says, 300)}${f.about?.change ? ` The change: ${clip(f.about.change, 200)}.` : ''}`).join('\n')}`);
@@ -200,15 +201,20 @@ const terms = (s) => [...new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+
 const textOf = (r) => [r.target, r.says, r.why, r.scope?.page, r.scope?.path, r.scope?.block, ...(r.changes || []).flatMap((c) => [c.what, c.why, c.block, c.on]), ...(r.ruledOut || []), ...(r.prefs || []), r.open].filter(Boolean).join(' ').toLowerCase();
 // Older and wider history for the agent (its recall tool) and memory/recall: this person's records on the site, filtered by page and block
 // when given, ranked by the words asked about, newest first among equals; each with what happened and where it stands now.
-export function recallText(records, { about = '', page = '', block = '', max = 15 } = {}) {
+// recallLines: each record that matches with its own words ([{ record, text }]), for a caller that names them one by one (answer.mjs)
+export function recallLines(records, { about = '', page = '', block = '', max = 15 } = {}) {
   const all = (records || []).map(norm).filter(Boolean); const w = terms(about); const now = new Map(fold(all).filter((c) => c.on).map((c) => [c.on, c]));
   const p = String(page || '').trim(); const b = String(block || '').trim().toLowerCase();
   const hits = all.filter((r) => (!p || r.scope?.page === p || r.scope?.path === p || r.scope?.from === p) && (!b || r.scope?.block === b || (r.changes || []).some((c) => c.block === b)))
     .map((r) => ({ r, score: w.length ? w.filter((x) => textOf(r).includes(x)).length : 1 })).filter((x) => x.score > 0)
     .sort((a, b2) => b2.score - a.score || String(b2.r.at).localeCompare(String(a.r.at))).slice(0, max);
-  if (!hits.length) return { text: `Nothing remembered${about ? ` about "${clip(about, 80)}"` : ''}${p ? ` on ${p}` : ''}${b ? ` for the ${b} block` : ''}.`, records: [] };
-  const line = ({ r }) => { const where = r.scope?.path || r.scope?.page || ''; const head = r.action === 'comment' ? `a comment${r.target ? ` on ${r.target}` : ''}` : r.action === 'intent' ? `an intent ${r.step || 'chosen'}: "${clip(r.says, 200)}"${r.why ? ` (why: ${clip(r.why, 160)})` : ''}` : r.action === 'question' ? `a question: "${clip(r.says, 200)}", they chose "${clip(r.answer?.title, 120)}"` : `${ACTION_WORDS[r.action] || r.action}${r.step && r.step !== 'run' ? ` (${r.step})` : ''}`;
+  const line = ({ r }) => { const where = r.scope?.path || r.scope?.page || ''; const head = r.action === 'comment' ? `a comment${r.target ? ` on ${r.target}` : ''}` : r.action === 'intent' ? `an intent ${r.step || 'chosen'}: "${clip(r.says, 200)}"${r.why ? ` (why: ${clip(r.why, 160)})` : ''}` : r.action === 'question' ? (r.key ? `a question: "${clip(r.says, 200)}", they chose "${clip(r.answer?.title, 120)}"` : `asked: "${clip(r.says, 200)}", answered: "${clip(r.answer?.title, 160)}"`) : `${ACTION_WORDS[r.action] || r.action}${r.step && r.step !== 'run' ? ` (${r.step})` : ''}`;
     const ch = (r.changes || []).slice(0, 6).map((c) => { const st = c.on && now.get(c.on); return `  · ${c.what}${c.status ? `: ${STATUS_WORDS[c.status] || c.status}${c.why && c.status !== 'made' ? ` (${c.why})` : ''}` : ''}${st && st.status !== c.status ? `; now ${STATUS_WORDS[st.status] || st.status}` : ''}${c.status === 'made' && c.why ? `; why: ${c.why}` : r.action === 'comment' && c.why ? `; why: ${c.why}` : ''}`; });
     return [`- ${dateOf(r.at)}, ${head}${where ? `, ${where}` : ''}${r.scope?.block ? ` (block ${r.scope.block})` : ''}`, ...ch, ...(r.ruledOut || []).map((x) => `  · ruled out: ${x}`), ...(r.prefs || []).map((x) => `  · preference: ${x}`), ...(r.open ? [`  · still wants: ${r.open}`] : [])].join('\n'); };
-  return { text: `What is remembered (newest first among equals; precedents, never rules that widen a change):\n${hits.map(line).join('\n')}`, records: hits.map((x) => x.r) };
+  return hits.map((x) => ({ record: x.r, text: line(x) }));
+}
+export function recallText(records, { about = '', page = '', block = '', max = 15 } = {}) {
+  const hits = recallLines(records, { about, page, block, max }); const p = String(page || '').trim(); const b = String(block || '').trim().toLowerCase();
+  if (!hits.length) return { text: `Nothing remembered${about ? ` about "${clip(about, 80)}"` : ''}${p ? ` on ${p}` : ''}${b ? ` for the ${b} block` : ''}.`, records: [] };
+  return { text: `What is remembered (newest first among equals; precedents, never rules that widen a change):\n${hits.map((x) => x.text).join('\n')}`, records: hits.map((x) => x.record) };
 }

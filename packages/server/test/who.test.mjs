@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { engineHost } from '../src/handlers.mjs';
 import { memoryFor } from '../src/memorydb.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { whoOf, requestName } from '../src/designer.mjs';
+import { whoOf, requestName, titleOf } from '../src/designer.mjs';
 import { BRIEF_RULES } from '../src/records.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID } from './helpers.mjs';
 
@@ -42,6 +42,10 @@ describe('who a request is for, read from its words', () => {
   test('the name of what one request makes: its own words, the first line without its last full stop, cut at a word when long', () => {
     assert.equal(requestName(`${ASK}.`), ASK); assert.equal(requestName('  try a   bolder hero!\n\nFrom the data: …'), 'try a bolder hero'); assert.equal(requestName(''), '');
     const long = requestName('A very long request that goes on and on about the hero and its heading and its button and everything else on the page.'); assert.ok(long.length <= 80 && long.endsWith('…') && !/\s…$/.test(long), long); assert.match(long, /^A very long request that goes on and on about the hero and its heading and its/); });
+  test('in the new interface it is shown by the title Stardust gave it, never one that names a group or a device nobody asked for', () => {
+    assert.equal(titleOf('The event, said plainly.', ASK, { groups: GROUPS }), 'The event, said plainly');
+    for (const t of ['For phone visitors from Facebook ads', 'A calmer page for members', 'The hero on phones', '']) assert.equal(titleOf(t, ASK, { groups: GROUPS }), '', t);
+    assert.equal(titleOf('Plainer for phone visitors from Facebook ads', 'Make the heading plainer for phone visitors from Facebook ads', { groups: GROUPS }), 'Plainer for phone visitors from Facebook ads'); });
   test('memory\'s rules say it: nothing remembered decides who a request is for', () => { assert.match(BRIEF_RULES, /Who a request is for is the request's to say\. Nothing in memory narrows a change to a group of visitors or to one device/); });
 });
 
@@ -82,6 +86,8 @@ describe('a plain change asked for everyone, on a page whose data names a group 
   test('its name is the request\'s words: on the draft, in the set; the agent\'s title stays the page\'s title', async () => {
     const r = await run({ followUp: `${ASK}.`, context: GIVEN, output: 'changed-page' });
     assert.equal(r.variant.name, ASK); assert.equal(r.set.variants[0].name, ASK); assert.equal(r.variant.title, 'Attend'); assert.equal(r.calls[0].doc.name, ASK); assert.equal(r.record.changes[0].what, ASK, 'without a words call too'); });
+  test('asked from the new interface, its name is the plan\'s title', async () => { const r = await run({ followUp: `${ASK}.`, context: GIVEN, output: 'changed-page', titled: true });
+    assert.equal(r.variant.name, 'The event, said plainly'); assert.equal(r.set.variants[0].name, 'The event, said plainly'); assert.match(r.calls[0].input, /The plan's title is what the creator will see it called/); });
   test('a look for one device is refused, and said why; the same look for every device is made', async () => {
     const r = await run({ followUp: ASK, context: GIVEN, output: 'changed-page' });
     assert.match(r.said.phone, /This request is for every visitor of the page, on any device[\s\S]*Make the look for every device \(leave device out\)[\s\S]*Nothing was made\./);

@@ -44,6 +44,24 @@ The site's memory comes with each section: what the designer meant, how the near
 - Every number must still be one given here (the memory's numbers count).
 - Prefer issues that compare where a part sits today with where the design puts it (who saw it today vs who gets that far in the design).`;
 const pct = (x) => `${Math.round(x * 100)}%`;
+// A page whose visits were recorded on another markup (a copy of a live page): what a visit saw there may not be found here. Then a
+// section's reach is a range (reach the fewest, most the most it can be), or not known (null): never 0. Said in the message, asked for in
+// the instructions, and checked in what comes back (surer)
+const PARTLY = `
+
+Part of what the visits saw could not be found on this page. So some reaches are a range ("between 6% and 90%") and some are not known.
+- Not known is not zero. Never say that nobody, or 0%, gets to, sees or stops before a section whose reach is a range or not known.
+- Never give one end of a range as the reach. Say both ends, or leave the number out.
+- Never raise an issue about how many visitors get to a section, or where they stop, from a range or from what is not known. Judge those sections by their clicks, their place on the page and their content, or leave them out.
+- Clicks that could not be placed are not missing clicks: where the message says so, never say that nobody clicks in a section.
+- Fewer than 4 issues is right when little is known.`;
+const wide = (s) => s.most != null && s.most > s.reach; const unsure = (s) => s.reach == null || wide(s);
+const between = (least, most) => (most >= 1 ? `at least ${pct(least)}` : `between ${pct(least)} and ${pct(most)}`);
+const partly = (input) => !input.facts.source && (input.sections.some(unsure) || input.facts.unplaced > 0);
+// Whether an issue says more of how far visitors get than is known of its section. It is not shown: its number would be the least it can be
+const REACHES = /\b(reach(es|ed|ing)?|gets? (to|as far|there)|got (to|as far|there)|sees?|saw|seen|stop(s|ped)?|scroll(s|ed)?|leaves? before|arrives?)\b/i; const NOBODY = /\b(nobody|no one|no-one|none|no (visitors?|views?|visits?))\b|(?<![\d.])0 ?%/i;
+export function surer(issue, sec) { if (!sec || !unsure(sec)) return true; if (issue.probe?.kind === 'reach' && issue.status !== 'green') return false;
+  return ![issue.title, issue.text, issue.why].some((t) => String(t || '').split(/(?<=[.!?;])\s+/).some((s) => REACHES.test(s) && (NOBODY.test(s) || (wide(sec) && new RegExp(`(?<![\\d.])${Math.round(sec.reach * 100)} ?%`).test(s) && !s.includes(pct(sec.most)) && !/at least/i.test(s))))); }
 function userMessage({ facts, sections, curve, viewport, memory }) {
   const f = facts; const mem = (n) => (memory || []).find((m) => m.section === n);
   const memLines = (m) => (m ? [`memory: intent: ${m.intent}`, m.abstain ? `memory abstains: ${m.abstain}` : `memory, nearest on the site (${m.precedent} precedent, ${m.nearest}): ${m.behaved}`, ...m.lessons.map((l) => `lesson: ${l}`)] : []);
@@ -51,12 +69,12 @@ function userMessage({ facts, sections, curve, viewport, memory }) {
   return [
     ...(f.source ? [`# Today's page\n${f.source.url}, ${f.source.height}px long on ${f.device}. Visits measured there. Parts of today's page this design drops: ${(f.source.dropped || []).join('; ') || 'none'}.`] : []),
     `# The page\n${f.title || ''} (${f.path}). ${f.days} days of real visits on ${f.domain}: ${f.estViews.toLocaleString('en-US')} views (${f.bundles} sampled), ${pct(f.deviceShare)} on ${f.device}. Visits from: ${f.channels.map((c) => `${c.key} ${pct(c.share)}`).join(', ')}. Bounce ${pct(f.bounce)}. Cookie banner shown to ${pct(f.consentShown)}. Core Web Vitals p75 on ${f.device}${f.source ? ' (today\'s page)' : ''}: LCP ${f.cwv.lcp ? `${(f.cwv.lcp.p75 / 1000).toFixed(1)} s` : 'n/a'}, INP ${f.cwv.inp ? `${f.cwv.inp.p75} ms` : 'n/a'}, CLS ${f.cwv.cls ? f.cwv.cls.p75.toFixed(2) : 'n/a'}.`,
-    `# Where visitors stop${f.source ? ' on today\'s page' : ''} (${f.device}, first screen = ${viewport}px)\n${curve.map(([y, r]) => `${y}px ${pct(r)}`).join(' · ')}`,
+    `# Where visitors stop${f.source ? ' on today\'s page' : ''} (${f.device}, first screen = ${viewport}px)\n${curve.map(([y, r, most]) => `${y}px ${most > r ? between(r, most) : pct(r)}`).join(' · ')}${curve.length < 2 && partly({ facts: f, sections }) ? '\nHow far down they get is not known: what they saw could not be found on this page.' : ''}`,
     `# Sections, top to bottom (y = where it starts on ${f.device}; reach = share of visitors who get there)\n${sections.map((s) => [
       `## section ${s.n}: ${s.heading || '(no heading)'}${s.block ? ` [block: ${s.block}]` : ''}`,
-      `y ${s.y}px, height ${s.h}px, reach ${s.reach == null ? 'not measured (deeper than today\'s page goes)' : pct(s.reach)}${s.seen != null ? `, images seen by ${pct(s.seen)}` : ''}`,
+      `y ${s.y}px, height ${s.h}px, reach ${s.reach == null ? (f.source ? 'not measured (deeper than today\'s page goes)' : 'not known (what the visits saw could not be found on this page)') : wide(s) ? between(s.reach, s.most) : pct(s.reach)}${s.seen != null ? `, images seen by ${pct(s.seen)}` : ''}`,
       today(s),
-      s.clicks ? `clicks${s.today ? ' (on today\'s part)' : ''}: ${pct(s.clicks.share)} of views click here${s.clicks.top.length ? ` (${s.clicks.top.map((c) => `"${c.label}" ${c.n}`).join(', ')})` : ''}` : s.novel ? 'clicks: not measured (new)' : 'clicks: none',
+      s.clicks ? `clicks${s.today ? ' (on today\'s part)' : ''}: ${pct(s.clicks.share)} of views click here${s.clicks.top.length ? ` (${s.clicks.top.map((c) => `"${c.label}" ${c.n}`).join(', ')})` : ''}` : s.novel ? 'clicks: not measured (new)' : f.unplaced > 0 ? `clicks: none found here (${pct(f.unplaced)} of the clicks on the page could not be placed on a section)` : 'clicks: none',
       s.form ? `form: seen by ${pct(s.form.seen)}, ${s.form.submits} submitted of ${s.form.n} who saw it` : '',
       s.ctas?.length ? `links: ${s.ctas.map((c) => `"${c.text}" → ${c.href}`).join('; ')}` : '',
       `text: ${s.text}`,
@@ -103,13 +121,13 @@ export function issuesRun(ctx, input) {
   return { stream: (async function* () {
     const t0 = Date.now(); let out = '';
     try {
-      const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.issues'), system: input.facts.source ? [stable(SYSTEM), stable(REPLACES)] : [stable(SYSTEM)], messages: [{ role: 'user', content: userMessage(input) }] }, { restart: true });
+      const stream = ctx.llm.messages.stream({ ...params(ctx, 'optel.issues'), system: input.facts.source ? [stable(SYSTEM), stable(REPLACES)] : partly(input) ? [stable(SYSTEM), stable(PARTLY)] : [stable(SYSTEM)], messages: [{ role: 'user', content: userMessage(input) }] }, { restart: true });
       for await (const e of stream) { if (e.type === 'restart') out = ''; if (e.type !== 'content_block_delta') continue; if (e.delta.type === 'thinking_delta') yield { type: 'thinking', text: e.delta.thinking }; else if (e.delta.type === 'text_delta') out += e.delta.text; }
     } catch (e) { yield { type: 'error', message: String(e?.message || e).slice(0, 300) }; return; }
     const parsed = parseIssues(out);
     if (!parsed) { await ctx.store.put('debug:issues-raw', { at: new Date().toISOString(), out }); yield { type: 'error', message: 'Real Usage Data answered in a shape I cannot read.' }; return; }
     const allowed = allowedNumbers(input); const n = new Set(input.sections.map((s) => s.n));
-    const issues = (parsed.issues || []).filter((i) => n.has(i.section) && ['red', 'yellow', 'green', 'grey'].includes(i.status)).slice(0, 10).map((i, k) => ({ ...i, id: `i${k + 1}`, unchecked: checkFigures(i, allowed) }));
+    const issues = (parsed.issues || []).filter((i) => n.has(i.section) && ['red', 'yellow', 'green', 'grey'].includes(i.status) && (input.facts.source || surer(i, input.sections.find((s) => s.n === i.section)))).slice(0, 10).map((i, k) => ({ ...i, id: `i${k + 1}`, unchecked: checkFigures(i, allowed) }));
     yield { type: 'issues', summary: parsed.summary || '', issues, ms: Date.now() - t0 };
   })() };
 }

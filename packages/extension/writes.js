@@ -52,7 +52,9 @@ const list = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
 const baseOf = (p) => { const s = typeof p === 'string' ? p : ''; if (/^\/?$/.test(s)) return ''; return W.pathOk(s) ? s : null; };
 const shaOf = async (x) => W.sha1(new TextEncoder().encode(JSON.stringify(x)));
 
-export function createWrites({ apiBase, session, confirm = null, fetch: get = (...a) => fetch(...a), now = () => Date.now() }) {
+// (hasUi: whether this build has the new interface's switch, ui.js: only its card says what the page says is in a save)
+// (pins: whether a plan must hand over what its documents hold, as the new interface does: a yes is then for that content alone)
+export function createWrites({ apiBase, session, confirm = null, hasUi = async () => false, pins = async () => false, fetch: get = (...a) => fetch(...a), now = () => Date.now() }) {
   // ---------- the tokens ----------
   // the Adobe token, while the session it was kept with is the one signed in (the same server, not about to end)
   async function adobeToken() { const a = await session(); if (!a) return null; const { [ADOBE_KEY]: t } = await chrome.storage.session.get(ADOBE_KEY);
@@ -100,6 +102,10 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     // (a set's drafts: variants only, among the site's drafts or, from before, beside their page: site-write.mjs draftOf)
     if (kind === 'drafts' && !docs.every((d) => W.draftOf(d)?.kind === 'variant')) return refuse('bad_plan', 'Those are not variants of this page.');
     if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
+    // what each document holds, handed over with the plan: a yes is for this content, and each is written once (writeDocument)
+    const html = list(p.html, 6); const held = docs.length > 0 && html.length === docs.length && html.every((x) => typeof x === 'string' && x);
+    if (docs.length && !held && await pins()) return refuse('bad_plan', 'The save did not say what it writes: load the page again, then save.');
+    const sums = held ? Object.fromEntries(await Promise.all(docs.map(async (d, i) => [d, await shaOf(html[i])]))) : null;
     const wantsCode = kind === 'code' || kind === 'version' || kind === 'block' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
     // (a direction of the block, FEEDBACK F40: the block's own code rewritten, on a branch named for the block and the direction)
     const dir = kind === 'block' && p.direction?.direction?.of === blockName && typeof p.direction.name === 'string' && p.direction.name.startsWith(`${blockName}-`) ? p.direction : null;
@@ -117,10 +123,10 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: Math.max(0, Math.min(20, Number(p.images) | 0)), preview,
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)
-        parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null };
+        parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null, ...(await hasUi() ? W.saysIn(p) : {}) };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
-    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, fresh: shown.fresh, images: shown.images, preview, pages,
+    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, ...(sums ? { sums } : {}), fresh: shown.fresh, images: shown.images, preview, pages,
       code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code' || kind === 'block', ...(blockName ? { block: blockName } : {}), ...(ver ? { version: { ...ver, page: p.page || '/' } } : {}), exp: now() + GRANT_MS };
     const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
     await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}), ...(ver ? { version: { slug: ver.slug, path: ver.path, url: ver.url } } : {}) }; }
@@ -162,17 +168,26 @@ export function createWrites({ apiBase, session, confirm = null, fetch: get = (.
       const bytes = new Uint8Array(await r.arrayBuffer()); const p = W.mediaPath(folder, await W.sha1(bytes), type); const fd = new FormData(); fd.append('data', new Blob([bytes], { type }));
       const w = await adobe(`${W.DA}/source${p}`, { method: 'PUT', body: fd }); if (!w.ok) throw new Error(`DA answered ${w.status}`); placed[n] = W.mediaUrl(p); }
       catch (e) { if (e.code === 'no_token') return refuse('no_token', e.message); left.push(`the image ${String(im?.label || n).slice(0, 80)}: ${String(e?.message || e)}`); placed[n] = null; } }
+    // (where they are is the grant's to know too: a document pinned by its content takes these places, not ones the page names)
+    if (g.sums) await chrome.storage.session.set({ [grantKey(g.id)]: { ...g, placed: { ...(g.placed || {}), ...placed } } });
     return { placed, left }; }
-  // one document, at a path the grant names; its attached images at their place (placed, from writeImages). A new page's only where no page is
+  // one document, at a path the grant names; its attached images at their place (placed, from writeImages). A new page's only where no page is.
+  // Where the plan handed over its content: that content only, and once
+  const writing = new Set(); // (being written, or written, while this worker lives: a second call may hold the grant as it was before)
   async function writeDocument({ grant, path, html, placed }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted();
     if (!g.docs.includes(path)) return refuse('not_confirmed', `${String(path).slice(0, 200)} was not confirmed.`);
-    const doc = W.placeImages(html, placed && typeof placed === 'object' ? placed : {}); if (!W.docOk(doc)) return refuse('bad_doc', 'That is not a page Stardust made.');
+    if (g.sums && g.sums[path] !== await shaOf(html)) return refuse('not_confirmed', 'This is not what was confirmed: save again.');
+    const once = `${g.id} ${path}`; if (g.sums && (g.written?.includes(path) || writing.has(once))) return refuse('not_confirmed', 'It was written already: save again to write it once more.');
+    const at = g.sums ? g.placed || {} : placed; const doc = W.placeImages(html, at && typeof at === 'object' ? at : {}); if (!W.docOk(doc)) return refuse('bad_doc', 'That is not a page Stardust made.');
     const where = `${W.DA}/source/${g.site.org}/${g.site.site}${path}.html`;
+    let ok = false; writing.add(once);
     try { if (g.fresh) { const there = await adobe(where); if (there.ok) return refuse('taken', `A page is already at ${path}: choose another path.`); }
       const fd = new FormData(); fd.append('data', new Blob([doc], { type: 'text/html' })); const r = await adobe(where, { method: 'PUT', body: fd });
       if (r.status === 401) return refuse('no_token', 'Your Adobe sign-in has expired: sign in again, then save.'); if (r.status === 403) return refuse('forbidden', `Your Adobe account cannot edit ${g.site.org}/${g.site.site} in DA.`);
-      if (!r.ok) return refuse('da', `DA answered ${r.status} for ${path}.`); return { path, written: true }; }
-    catch (e) { return refuse(e.code || 'da', String(e?.message || e)); } }
+      if (!r.ok) return refuse('da', `DA answered ${r.status} for ${path}.`);
+      if (g.sums) { const k = grantKey(g.id); const { [k]: now1 } = await chrome.storage.session.get(k); if (now1) await chrome.storage.session.set({ [k]: { ...now1, written: [...(now1.written || []), path] } }); }
+      ok = true; return { path, written: true }; }
+    catch (e) { return refuse(e.code || 'da', String(e?.message || e)); } finally { if (!ok || !g.sums) writing.delete(once); } }
   // the documents' preview, never published; where each opens (a set's on the page's own address, a new page's on its code's branch)
   async function preview({ grant, paths, branch }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted(); const ps = list(paths, 6);
     if (!ps.every((x) => g.preview.includes(x))) return refuse('not_confirmed', 'A preview that was not confirmed.'); if (branch != null && branch !== g.code?.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');

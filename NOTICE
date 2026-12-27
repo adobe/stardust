@@ -7,3 +7,6 @@ It includes third-party software:
 
 - optel-client.js (packages/server/src/vendor/optel-client.js), from https://github.com/keepthebyte/aem-optel-clients,
   licensed under the Apache License, Version 2.0.
+- Hanken Grotesk (in packages/overlay/src/overlay.js, as "Stardust Names"; Latin, weights 400 to 700), from
+  https://github.com/marcologous/hanken-grotesk, Copyright 2021 The Hanken Grotesk Project Authors,
+  licensed under the SIL Open Font License, Version 1.1 (packages/overlay/fonts/OFL.txt).

@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { createHandler } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { designFiles, designPrompt, designBody, exampleFile, DEFAULT_SETUP } from '../src/push.mjs';
-import { writeDesign, designFilesOk } from '../src/site-write.mjs';
+import { writeDesign, designFilesOk, designNames, branchOf } from '../src/site-write.mjs';
 import { makeCtx } from './helpers.mjs';
 
 const TOKENS = { color: { $type: 'color', brand: { $value: '#c00000', $extensions: { 'com.stardust': { cssName: '--brand-red' } } } } };
@@ -103,6 +103,9 @@ describe('pushed: through the API, with GitHub access only', () => {
   test('the plan with access (the files, the examples, the branch); without it, refused in plain words; the push kept, then named by the prompt', async () => {
     const { h, ctx, id } = await setup();
     const no = await as(h, ctx, 'ben', 'design/draft/push/plan', { id }); assert.equal(no.status, 403); assert.match(no.body.error, /needs push access to example\/demo/);
+    // (made from the version the person saw: one that slipped in between is not saved unseen)
+    const old = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: 999 }); assert.equal(old.status, 409); assert.equal(old.body.files, undefined); assert.ok(old.body.version >= 1);
+    const seen = await as(h, ctx, 'ana', 'design/draft/push/plan', { id, base: old.body.version }); assert.equal(seen.status, 200); assert.equal(seen.body.version, old.body.version);
     const plan = (await as(h, ctx, 'ana', 'design/draft/push/plan', { id })).body;
     assert.deepEqual([plan.name, plan.branch, plan.version, plan.title], ['Warmer', 'sl-design-warmer', 1, 'Design system: Warmer']); assert.deepEqual(plan.examples, [{ type: 'Home', path: '/', file: 'design/examples/home.html' }]);
     assert.ok(plan.files.some((f) => f.path === 'design/examples/home.html' && f.content.startsWith('<body>'))); assert.ok(plan.files.some((f) => f.path === 'styles/styles.css' && f.append)); assert.ok(designFilesOk(plan.files));
@@ -114,6 +117,31 @@ describe('pushed: through the API, with GitHub access only', () => {
     assert.deepEqual([k.branch, k.pr, k.version, k.via, k.examples], ['sl-design-warmer', 'https://github.com/example/demo/pull/9', 1, 'browser', ['/']]);
     p = (await as(h, ctx, 'ben', 'design/draft/prompt', { id })).body; assert.equal(p.pushed.pr, 'https://github.com/example/demo/pull/9'); assert.ok(p.prompt.includes(DEFAULT_SETUP));
   });
+  test('saved with what the plan held, by a request that names it: a page approved between the two is not in it, and the list says so', async () => {
+    const { h, ctx, id } = await setup(); const { draftStore } = await import('../src/draft.mjs'); const plan = (await as(h, ctx, 'ana', 'design/draft/push/plan', { id })).body;
+    await draftStore(ctx).savePage('example/demo', id, { path: '/x', version: 1, at: new Date().toISOString(), by: 'Ana', status: 'approved', type: 'Other', html: PAGE, notes: [], checks: [], drawn: [] });
+    const told = (more) => as(h, ctx, 'ana', 'design/draft/pushed', { id, branch: plan.branch, version: 1, ...more }).then((r) => r.body.pushed.examples);
+    assert.deepEqual(await told({ examples: [...plan.examples.map((x) => x.path), '<b>', 7] }), ['/']); assert.deepEqual((await as(h, ctx, 'ana', 'design/drafts', { pushes: true })).body.drafts.find((d) => d.id === id).pushed.examples, ['/']);
+    assert.deepEqual(await told({}), ['/', '/x'], 'a request of before: as it was');
+  });
+  // (GitHub as the writer sees it: the branches and what each holds)
+  const hub = () => { const refs = { main: 'c0' }; const commits = { c0: { message: 'start', tree: { sha: 't0' } } }; let n = 0; const prs = {}; const gh = async (m, p, b) => { const ref = /\/git\/ref\/heads\/([^?]+)$/.exec(p)?.[1]; const no = (status) => { throw Object.assign(new Error('no'), { status }); };
+    if (ref) return refs[ref] ? { object: { sha: refs[ref] } } : no(404); if (m === 'GET' && /\/git\/commits\//.test(p)) return commits[p.split('/').pop()]; if (p.includes('/contents/')) return no(404); if (m === 'POST' && p.endsWith('/git/trees')) return { sha: 't1' };
+    if (m === 'POST' && p.endsWith('/git/commits')) { n += 1; commits[`c${n}`] = b; return { sha: `c${n}` }; } if (m === 'POST' && p.endsWith('/git/refs')) { refs[b.ref.replace('refs/heads/', '')] = b.sha; return {}; } if (m === 'PATCH') { refs[p.split('/heads/')[1]] = b.sha; return {}; }
+    if (m === 'POST' && p.endsWith('/pulls')) { if (prs[b.head]) return no(422); prs[b.head] = `https://github.com/example/demo/pull/${Object.keys(prs).length + 1}`; return { html_url: prs[b.head] }; } if (p.includes('/pulls?')) return [{ html_url: prs[decodeURIComponent(p.split(':')[1].split('&')[0])] }]; return {}; }; return { gh, prs, on: (b) => commits[refs[b]]?.message.split('\n')[0] }; };
+  for (const db of [true, false]) test(`two designs with like names are two branches, each its own; said saved only while its branch holds it (${db ? 'with' : 'without'} a database)`, async () => {
+    const { h, ctx } = await setup(); const c = db ? ctx : { ...ctx, db: null }; const g = hub(); const make = async (name) => (await as(h, c, 'ana', 'design/draft/new', { name })).body.draft.id; const call = (route, body, gh) => as(h, c, 'ana', route, body, gh); if (!db) await call('memory/site/access', {}, TOK.ana);
+    const push = async (x) => { const p = await call('design/draft/push/plan', { id: x }); assert.equal(p.status, 200, JSON.stringify(p.body)); const r = await writeDesign({ site, name: p.body.name, files: p.body.files, title: p.body.title, body: p.body.body, gh: g.gh }); assert.equal(r.branch, p.body.branch, 'the plan and the write make one name'); assert.equal((await call('design/draft/pushed', { id: x, branch: r.branch, pr: r.pr, version: p.body.version })).status, 200); return r; };
+    const a = await make('Quiet editorial'); const one = await push(a); assert.equal(one.branch, 'sl-design-quiet-editorial'); const b = await make('Quiet, editorial!'); const two = await push(b); assert.equal(two.branch, `sl-design-quiet-editorial-${b.slice(-4)}`); assert.notEqual(two.pr, one.pr);
+    assert.equal(g.on(one.branch), 'Design system: Quiet editorial'); assert.equal(g.on(two.branch), 'Design system: Quiet, editorial!'); assert.equal((await push(a)).branch, one.branch, 'again: its own, though another design has its name now'); assert.equal((await push(b)).pr, two.pr); assert.match((await call('design/draft/prompt', { id: b })).body.prompt, new RegExp(`branch ${two.branch} of`));
+    // (the first removed: its branch is still not another's)
+    await call('design/draft/remove', { id: a }); const d = await make('quiet editorial'); assert.equal((await push(d)).branch, `sl-design-quiet-editorial-${d.slice(-4)}`); assert.equal(g.on(one.branch), 'Design system: Quiet editorial');
+    // (two saved on one branch before this: only the later one is said saved, and the other is given a branch of its own)
+    const { draftStore } = await import('../src/draft.mjs'); const st = draftStore(c); await st.savePush('example/demo', d, { at: '2999-01-01T00:00:00Z', branch: two.branch, version: 1 }); const list = (await call('design/drafts', { pushes: true })).body.drafts; assert.deepEqual([b, d].map((x) => !!list.find((y) => y.id === x).pushed), [false, true]); assert.equal((await call('design/draft/push/plan', { id: b })).body.branch, `sl-design-quiet-editorial-${b.slice(-6)}`); });
+  test('where the site\'s names are long the letters still fit; where they do not, it is refused and says whose the branch is', async () => {
+    const long = { org: 'acme-international', site: 'acme-corporate-website' }; const names = designNames(long, 'Warm paper and serif titles', 'ds_mabcdef1234'); assert.deepEqual(names.slice(0, 2).map((x) => x.branch), ['sl-design-warm', 'sl-design-warm-1234']); for (const x of names) assert.equal(branchOf(long, `design ${x.name}`).branch, x.branch); assert.equal(designNames({ org: 'example', site: 'demo' }, 'Warm paper', 'ds_mabcdef1234')[1].name, 'Warm paper 1234');
+    const url = 'https://main--a-really-long-site-name-here--a-really-long-organisation.aem.page/'; const { h, ctx } = await setup(); ctx.ghFetch = async () => Response.json({ permissions: { push: true, pull: true } }); const call = (route, body, gh) => as(h, ctx, 'ana', route, { ...body, url }, gh); await call('memory/site/access', {}, TOK.ana); const [a, b] = [(await call('design/draft/new', { name: 'Calm', empty: true })).body.draft.id, (await call('design/draft/new', { name: 'Loud', empty: true })).body.draft.id];
+    const p = (await call('design/draft/push/plan', { id: a })).body; assert.ok(p.branch, JSON.stringify(p)); await call('design/draft/pushed', { id: a, branch: p.branch, version: 1 }); const no = await call('design/draft/push/plan', { id: b }); assert.equal(no.status, 409); assert.match(no.body.error, /holds another design, "Calm"/); assert.equal((await call('design/draft/push/plan', { id: a })).status, 200); });
   test('the setup lines a deployment\'s module names', async () => {
     const { h, ctx, id } = await setup([{ name: 'ours', promptSetup: 'Setup, once: our own lines.' }]);
     assert.match((await as(h, ctx, 'ana', 'design/draft/prompt', { id })).body.prompt, /\n\nSetup, once: our own lines\.\n\n/);

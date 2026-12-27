@@ -10,6 +10,7 @@
  * governing permissions and limitations under the License.
  */
 // A new page (GENERATION.md use case 1): newpage.mjs's checks of the document, the host writing it into its thread, and the route.
+import { closing } from '../src/text.mjs';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageDocOf, pagePathOf, cleanMarkup, sitePictures, siteBlockList, blockListText, consideredOf, outlineBands } from '../src/newpage.mjs';
@@ -29,6 +30,9 @@ describe('newpage.mjs: the document checked in code', () => {
     assert.doesNotMatch(d.html, /onclick|script|elsewhere|javascript/); assert.deepEqual(d.left, ['an image that was not attached was left out']);
     assert.match(pageDocOf({ title: '', html: '<div></div>' }).error, /title/); assert.match(pageDocOf({ title: 'x', html: 'no sections' }).error, /no sections/);
     assert.equal(cleanMarkup('<div style="color:red">a</div>'), '<div>a</div>'); });
+  test('a new page may show the site\'s own pictures, by the address the site gives them; any other picture is left out and said', () => {
+    const d = pageDocOf({ title: 'x', html: '<div><img src="/media_0a1b2c.jpg?width=1600" alt="A hold"><img src="https://elsewhere.example/media_0a1b2c.jpg"><img src="attachment:2"></div>' }, { known: KNOWN, images: IMAGES, site: 'https://main--site--org.aem.page/home' });
+    assert.match(d.html, /<img src="https:\/\/main--site--org\.aem\.page\/media_0a1b2c\.jpg\?width=1600" alt="A hold">/); assert.match(d.html, /attachment:2/); assert.doesNotMatch(d.html, /elsewhere/); assert.deepEqual(d.left, ['an image that is neither attached nor the site\'s own was left out']); });
   test('the site\'s pictures in one form, however written: the site\'s preview address and the picture\'s path, its query kept; others as they are', () => {
     const site = 'https://main--site--org.aem.page/home';
     const out = sitePictures('<img src="./media_0a1b.jpg?width=750" alt="a"><img alt="b" src="media_0c0d.png"><img src="https://main--site--org.aem.page/media_0e0f.jpg"><img src="https://elsewhere.example/media_0a1b.jpg"><img src="./logo.svg">', site);
@@ -64,6 +68,12 @@ describe('newpage.mjs: the blocks a new page may use, listed by the server', () 
     assert.match(text, /^The site's blocks \(5;/); assert.match(text, /- hero-wide: Hero, wide · holds panel, headline, actions · looks dark · 8 uses, e\.g\. on \/products\n/);
     assert.match(text, /- jump-nav · looks sticky · 5 uses, e\.g\. on \/products\n/); assert.match(text, /- quote · holds words, by · in the design system, on no page read\n/); assert.match(text, /- teaser · on the page the request was started from\n/);
     assert.match(text, /Made in Stardust before, not in the site's code yet[^\n]*: made-here \("Made here"\)\.$/); assert.equal(blockListText([]), "The site's blocks: none known."); });
+  test('a block made in Stardust is listed with the content it was made with, the one made last first while there is room; the rest are read when asked for', () => {
+    const sample = '<div class="made-here"><div><div><h3>Ends soon?</h3></div></div><div><div>1</div><div>Check</div></div></div>';
+    const text = blockListText(siteBlockList({ page: ['teaser'], made: [{ name: 'made-here', title: 'Made here', sample }] }));
+    assert.ok(text.includes(`made-here:\n${sample}`), 'its rows, whole'); assert.match(text, /goes on the page as it is, never made again/); assert.match(text, /same rows and cells in the same order/);
+    const big = blockListText(siteBlockList({ made: [{ name: 'first', sample: `<div class="first">${'a'.repeat(20000)}</div>` }, { name: 'last', sample: `<div class="last">${'b'.repeat(20000)}</div>` }] }));
+    assert.match(big, /class="last"/); assert.doesNotMatch(big, /class="first"/); assert.match(big, /The content of first: read_block_examples\./); });
   test('a new block says which of the site\'s blocks were considered: by name on a site that has blocks, kept after its note', () => {
     const c = consideredOf('jump-nav holds links only; this part needs a search field too.', ['hero-wide', 'jump-nav']); assert.deepEqual(c.named, ['jump-nav']);
     assert.equal(c.note('Links with a search field'), 'Links with a search field. Site blocks considered: jump-nav holds links only; this part needs a search field too.');
@@ -104,6 +114,66 @@ describe('the route', () => {
     const off = makeCtx(); assert.equal((await quiet(() => post(off, 'page/new', { intent: 'x', path: '/a' }))).status, 409); });
 });
 
+describe('a block made in Stardust stays the one that was made', () => {
+  const RATE = '<div class="rate-end"><div><div><h2>Ends soon?</h2></div></div><div><div>1</div><div>Check</div></div></div>';
+  const seed = () => ({ [THREADS_KEY]: [thread()], 'sitechanges:example/demo': [{ proposalId: 'p_r', threadId: 't_x', shown: true, at: '2026-01-02', ops: [{ op: 'style', css: '.rate-end { display: grid; }' }], block: { name: 'rate-end', title: 'Rate end', spun: { from: 'cards' }, sample: RATE } }] });
+  test('a page\'s run never makes a block under its name: it is told to use the one there is, whose content it can read; another name is made', async () => {
+    const ctx = makeCtx({ seed: seed() }); const host = engineHost(ctx.store); const doc = { ...DOC, made: [{ name: 'rate-end', title: 'Rate end', sample: RATE }] };
+    const no = await host.made(doc, 'block', { ...BLOCK, name: 'rate-end', sample: '<div class="rate-end"></div>' }, 'c1'); assert.match(no.text, /"rate-end" is a block made in Stardust before.*as it is.*under another name.*Nothing was made/);
+    assert.equal((await stored(ctx))[0].entries.length, 1); assert.equal((await ctx.store.get('sitechanges:example/demo')).length, 1);
+    assert.ok((await host.examples(doc, 'rate-end')).endsWith(RATE));
+    assert.doesNotMatch((await host.made(doc, 'block', BLOCK, 'c2')).text, /Nothing was made/); await host.made(doc, 'block', { ...BLOCK, note: 'Again.' }, 'c3');
+    assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal?.block && !e.proposal.replacedBy).length, 1, 'its own block it may make again');
+    const r = await host.made(doc, 'newpage', { title: 'Team', html: `<div>${RATE}</div>` }, 'c4'); assert.match(r.text, /It uses rate-end, made in another draft/); assert.ok((await stored(ctx))[0].entries.at(-1).newPage.html.includes(RATE)); });
+  test('on a new block\'s canvas too: a name that is taken by a block of another comment is refused, a revision of the canvas\'s own block is not', async () => {
+    const ctx = makeCtx({ seed: { ...seed(), [THREADS_KEY]: [{ ...thread(), newPage: undefined }] } }); const host = engineHost(ctx.store); const doc = { kind: 'canvas', threadId: 't_n', pageId: PID, url: URL_ATTEND, space: '', newBlock: { name: null }, blocks: ['cards'], made: null, packKey: null };
+    assert.match((await host.made(doc, 'block', { ...BLOCK, name: 'rate-end', sample: '<div class="rate-end"></div>' }, 'c1')).text, /another name/);
+    const own = { ...doc, made: { id: 'p_r', name: 'rate-end', css: '.rate-end { display: grid; }', contract: {}, sample: RATE } }; assert.doesNotMatch((await host.made(own, 'block', { ...BLOCK, name: 'rate-end', css: '.rate-end { display: flex; }', sample: RATE }, 'c2')).text, /Nothing was made/); });
+});
+
+describe('closing words', () => {
+  const long = Array.from({ length: 80 }, (_, i) => `w${i}`).join(' ');
+  test('what was asked and not done is kept whole, the rest is cut; without it they are cut as before', () => {
+    assert.equal(closing(`${long}\n\nNot done: the rates in plain words. A look keeps the block's words: ask for a new block.\n\nMore.`), `${long.split(' ').slice(0, 60).join(' ')}… Not done: the rates in plain words. A look keeps the block's words: ask for a new block.`);
+    assert.equal(closing(long), `${long.split(' ').slice(0, 60).join(' ')}…`); assert.equal(closing('Made it.'), 'Made it.'); assert.equal(closing('Not done: the photo.'), 'Not done: the photo.'); });
+});
+describe('a new page looked at as it is drawn', () => {
+  const PIC = { data: 'iVBORw0KGgo'.padEnd(400, 'A'), label: 'The page on a desktop: the top' };
+  const page = (more = {}) => ({ id: 't_np', kind: 'designer', selector: 'main', newPage: { path: '/about/team' }, engine: { conv: 4, sub: 1, done: true }, entries: [{ id: 'e_0', author: 'designer', text: 'a page for our team', at: '2026-01-01T10:00:00Z' },
+    { id: 'e_1', author: 'stardust', text: 'The page Team.', at: '2026-01-01T10:01:00Z', newPage: { path: '/about/team', title: 'Team', html: '<body><main><div><h1>Team</h1></div></main></body>', blocks: [], images: [], callId: 'c1', ...more } }] });
+  const up = (t, run) => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); await run?.(host, o); host.started(o.doc, { conv: 4, sub: 2 }); return { convId: 4, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'The opening\'s words stand on a dark ground now.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; return { ctx, calls, ask: (body) => quiet(async () => { const r = await post(ctx, 'page/review', body); if (!r.stream) return r; const out = []; for await (const x of r.stream) out.push(x); return out; }) }; };
+  test('its own conversation goes on with what it knew, the pictures and the measures; the page made again takes the place of the one before', async () => {
+    const x = up(page(), (host, o) => host.made({ ...o.doc, path: '/about/team', blocks: [], images: [], made: [] }, 'newpage', { title: 'Team', html: '<div><h1>Our team</h1></div>' }, 'c2'));
+    const ev = await x.ask({ threadId: 't_np', review: { images: [PIC], findings: ['the opening (phone): text over a busy picture'] } });
+    assert.equal(x.calls[0].convId, 4); assert.equal(x.calls[0].kind, 'newpage'); assert.equal(x.calls[0].doc.same, true, 'what the first request brought stays'); assert.match(x.calls[0].input[0].text, /This is the page you made, as it is drawn[\s\S]*text over a busy picture/); assert.equal(x.calls[0].input.at(-1).type, 'image');
+    const rv = ev.find((e) => e.type === 'revised'); assert.deepEqual([rv.page, rv.blocks], [true, []]); const pages = (await stored(x.ctx))[0].entries.filter((e) => e.newPage); assert.equal(pages[0].newPage.replacedBy, pages[1].id); assert.match(pages[1].newPage.html, /Our team/);
+    assert.ok((await stored(x.ctx))[0].entries.some((e) => e.review)); });
+  test('nothing to mend: said, the page as it was; nothing to look at, a page already saved, a page that is gone: refused', async () => {
+    const x = up(page()); const ev = await x.ask({ threadId: 't_np', review: { images: [PIC] } }); assert.deepEqual((({ page: p, blocks }) => [p, blocks])(ev.find((e) => e.type === 'revised')), [false, []]);
+    assert.equal((await up(page()).ask({ threadId: 't_np', review: {} })).status, 400); assert.equal((await up(page({ written: { url: 'https://x/' } })).ask({ threadId: 't_np', review: { images: [PIC] } })).status, 409); assert.equal((await up(page()).ask({ threadId: 't_no', review: { images: [PIC] } })).status, 404); });
+});
+
+describe('a new page\'s draft is changed by asking', () => {
+  const page = (more = {}, engine = { conv: 4, sub: 1, done: true }) => ({ id: 't_np', kind: 'designer', selector: 'main', newPage: { path: '/about/team' }, engine, entries: [{ id: 'e_0', author: 'designer', text: 'a page for our team', at: '2026-01-01T10:00:00Z', refs: [{ id: 'f1' }, { id: 'f2' }] },
+    { id: 'e_b', author: 'stardust', text: 'x', at: '2026-01-01T10:00:30Z', proposal: { id: 'p_b', shown: true, ops: [], block: { name: 'own-one', title: 'Own' } } },
+    { id: 'e_1', author: 'stardust', text: 'The page Team.', at: '2026-01-01T10:01:00Z', newPage: { path: '/about/team', title: 'Team', html: '<body><header></header><main><div><h1>Team</h1><p><a href="https://jobs.example/open">Jobs</a></p></div></main><footer></footer></body>', blocks: ['own-one'], images: [{ n: 2, label: 'b', url: 'https://x/b.jpg' }], callId: 'c1', ...more } }] });
+  const up = (t, run) => { const ctx = makeCtx({ seed: { [THREADS_KEY]: [t] } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); await run?.(host, o); host.started(o.doc, { conv: 4, sub: 2 }); return { convId: 4, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'The heading says our team now.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {}; return { ctx, calls, ask: (body) => quiet(async () => { const r = await post(ctx, 'page/change', body); if (!r.stream) return r; const out = []; for await (const x of r.stream) out.push(x); return out; }) }; };
+  test('its conversation goes on with the words, the page as it is and the blocks there are now; the page made again takes the first one\'s place', async () => {
+    const x = up(page(), (host, o) => host.made({ ...o.doc, blocks: ['cards'] }, 'newpage', { title: 'Team', html: '<div><h1>Our team</h1><p><a href="https://jobs.example/open">Jobs</a> <a href="https://more.example/x">More</a></p></div>' }, 'c2'));
+    const ev = await x.ask({ threadId: 't_np', text: 'Say "Our team", and link More to https://more.example/x', blocks: ['cards', 'own-one'], made: [{ name: 'own-one', title: 'Own', sample: '<div class="own-one"></div>' }, { name: 'made-here', title: 'Made', sample: '<div class="made-here"></div>' }] });
+    const c = x.calls[0]; assert.deepEqual([c.convId, c.kind, c.doc.same, c.doc.path], [4, 'newpage', true, '/about/team']); assert.match(c.input[0].text, /still a draft[\s\S]*Say "Our team"[\s\S]*The page as it is now \(\/about\/team\):\n<div><h1>Team<\/h1>/);
+    assert.deepEqual(c.doc.made.map((m) => m.name), ['made-here'], 'the page\'s own blocks are not among the ones made before'); assert.deepEqual(c.doc.images.map((i) => i.n), [2]);
+    assert.equal(ev[0].type, 'asked'); assert.match(ev[0].entry.text, /Our team/); assert.equal(ev.find((e) => e.type === 'revised').page, true);
+    const pages = (await stored(x.ctx))[0].entries.filter((e) => e.newPage); assert.equal(pages.length, 2); assert.equal(pages[0].newPage.replacedBy, pages[1].id); assert.match(pages[1].newPage.html, /href="https:\/\/jobs\.example\/open"[\s\S]*href="https:\/\/more\.example\/x"/, 'the link it had and the one just given'); });
+  test('no words, a page that is gone, saved or still being made: refused, nothing written', async () => {
+    assert.equal((await up(page()).ask({ threadId: 't_np', text: ' ' })).status, 400); assert.equal((await up(page()).ask({ threadId: 't_no', text: 'x' })).status, 404); assert.equal((await up(page({ written: { url: 'https://x/' } })).ask({ threadId: 't_np', text: 'x' })).status, 409);
+    const y = up(page({}, { conv: 4, sub: 1, at: new Date().toISOString() })); assert.equal((await y.ask({ threadId: 't_np', text: 'x' })).status, 409); assert.equal((await stored(y.ctx))[0].entries.length, 3); });
+});
+
 describe('the route lists the site\'s blocks itself', () => {
   test('the dialog\'s page blocks, the uploaded design system\'s components and the site\'s map reach the run as one list; a block made in Stardust apart', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [], 'blockusage2:example/demo': { pages: 3, usage: { 'hero-wide': { total: 8, combos: { '': 8 }, examples: {} }, 'jump-nav': { total: 5, combos: { '': 5 }, examples: {} } }, content: [], where: { 'hero-wide': ['/products'], 'jump-nav': ['/products'] }, at: new Date().toISOString() } } });
@@ -122,6 +192,16 @@ describe('the route lists the site\'s blocks itself', () => {
     for (const name of ['quote', 'jump-nav', 'cards']) { const no = await host.made({ ...d, threadId: t.id }, 'block', { ...BLOCK, name, sample: `<div class="${name}"><div><div>x</div></div></div>`, considered: 'cards does not hold this.' }, `cb-${name}`);
       assert.match(no.text, new RegExp(`The site already has a block named "${name}"`), `${name} is taken`); }
     assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal?.block).length, 0); });
+});
+
+describe('a block made here reaches a new page from the site\'s record', () => {
+  test('the browser sent no list of made blocks (its page had not read it yet): the last shown version is offered with its content; a hidden one and a variant\'s twin are not', async () => {
+    const at = (n) => `2026-01-0${n}T00:00:00Z`; const c = (n, name, sample, more = {}) => ({ proposalId: `p_${n}`, threadId: `t_${name}`, shown: true, at: at(n), ops: [], block: { name, title: name, sample, ...(more.twin ? { twin: more.twin } : {}) }, ...(more.shown === false ? { shown: false } : {}) });
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [], 'sitechanges:example/demo': [c(1, 'rate-end', '<div class="rate-end">old</div>'), c(2, 'rate-end', '<div class="rate-end">new</div>'), c(3, 'taken-back', '<div class="taken-back"></div>', { shown: false }), c(4, 'hero-twin', '<div class="hero-twin"></div>', { twin: { set: 's1' } })] } });
+    const host = engineHost(ctx.store); const calls = []; const engine = { async start(o) { calls.push(o); host.started(o.doc, { conv: 5, sub: 2 }); return { convId: 5, subId: 2 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'A page.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    await quiet(async () => { const r = await post(ctx, 'page/new', { intent: 'use the new block "Rate end"', path: '/products/rate', blocks: ['cards'], made: [] }); for await (const x of r.stream) void x; });
+    assert.deepEqual(calls[0].doc.made, [{ name: 'rate-end', title: 'rate-end', sample: '<div class="rate-end">new</div>' }]); assert.ok(blockListText(calls[0].doc.blockList).includes('rate-end:\n<div class="rate-end">new</div>'), 'its rows are in the list the run is told'); });
 });
 
 describe('a new page as it is written', () => {

@@ -713,7 +713,13 @@ describe('the Worker host forwards identity only when asked', () => {
   test('the handler waitUntil uses the Worker execution context', async () => {
     const jobs = []; const worker = makeWorker({ wrap: () => async (_req, ctx) => { ctx.waitUntil(Promise.resolve('kept')); return { status: 200, body: { ok: true } }; } });
     const r = await worker.fetch(new Request('https://worker.example/api/probe'), workerEnv(), { waitUntil: (p) => jobs.push(p) });
-    assert.equal(r.status, 200); assert.equal(jobs.length, 1); assert.equal(await jobs[0], 'kept');
+    assert.equal(r.status, 200); assert.deepEqual(await Promise.all(jobs), ['kept', undefined], 'its own job, and the answer itself');
+  });
+  test('the whole answer is held, so a caller who has gone does not stop it half way; one that fails fails as before', async () => {
+    const jobs = []; let go; const slow = new Promise((ok) => { go = ok; }); let written = false; const worker = makeWorker({ wrap: () => async (req) => { if (req.route === 'bad') throw new Error('broken'); await slow; written = true; return { status: 200, body: {} }; } });
+    const call = (route) => worker.fetch(new Request(`https://worker.example/api/${route}`), workerEnv(), { waitUntil: (p) => jobs.push(p) }); const r = call('probe'); await new Promise((ok) => { setTimeout(ok, 10); });
+    assert.equal(jobs.length, 1); let over = false; jobs[0].then(() => { over = true; }); await new Promise((ok) => { setTimeout(ok, 10); }); assert.equal(over, false, 'held while it works'); go(); await jobs[0]; assert.equal(written, true); assert.equal((await r).status, 200);
+    await assert.rejects(call('bad'), /broken/); assert.equal(await jobs[1], undefined, 'its failure is told once, by the answer');
   });
 });
 
@@ -1142,10 +1148,10 @@ describe('forwardedAuth with imsAuth through each host', () => {
     const request = () => new Request('https://worker.example/api/who', { method: 'POST',
       headers: { authorization: `Bearer ${forwardedToken}`, 'x-sl-forwarded': SECRET, 'content-type': 'application/json' }, body: '{}' });
     const responses = [worker.fetch(request(), forwardedEnv(), { waitUntil: (p) => jobs.push(p) }), worker.fetch(request(), forwardedEnv(), { waitUntil: (p) => jobs.push(p) })];
-    await both; assert.equal(users, 2); assert.equal(lookups, 1); assert.equal(jobs.length, 1); answer(Response.json(profiles[forwardedToken]));
-    const replies = await Promise.all(responses); assert.deepEqual(replies.map((r) => r.status), [200, 200]); await jobs[0];
+    await both; assert.equal(users, 2); assert.equal(lookups, 1); assert.equal(jobs.length, 3, 'the lookup once, and each of the two answers'); answer(Response.json(profiles[forwardedToken]));
+    const replies = await Promise.all(responses); assert.deepEqual(replies.map((r) => r.status), [200, 200]); await Promise.all(jobs);
     assert.deepEqual(await Promise.all(replies.map((r) => r.json())), [{ email: 'forwarded@example.com', via: 'forwarded' }, { email: 'forwarded@example.com', via: 'forwarded' }]);
-    assert.equal(users, 2); assert.equal(lookups, 1); assert.equal(jobs.length, 1);
+    assert.equal(users, 2); assert.equal(lookups, 1); assert.equal(jobs.length, 3);
   });
 });
 

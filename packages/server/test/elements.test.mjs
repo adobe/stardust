@@ -86,4 +86,39 @@ describe('lineage on what is made', () => {
     assert.equal((await post(ctx, 'elements/duplicate', { node: 'look:teaser:airy' })).body.node, 'look:teaser:airy-copy-2', 'a second copy takes the next name');
     assert.equal((await ctx.store.get(SITE_KEY)).length, 3); assert.equal((await post(ctx, 'elements/duplicate', { node: 'look:teaser:none' })).status, 404); assert.equal((await post(ctx, 'elements/duplicate', { node: 'block:teaser' })).status, 400);
   });
+  test('a correction of the look the request is about stays that look, also from a card of its own; asked for another one, it is another', async () => {
+    const a = { ...thread(), selector: '#sl-cv-0 .teaser' }, b = { ...thread('t_2'), selector: '#sl-cv-look-black .teaser' }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [a, b] } }); const host = engineHost(ctx.store);
+    const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: 'teaser', own: ['wide'], looks: ['wide'], reach: null, packKey: null, kind: 'canvas' };
+    await host.made(doc, 'look', { class: 'black', note: 'Black.', css: '.teaser.black img { filter: invert(1); }' }, 'c1');
+    const first = (await stored(ctx))[0].entries.at(-1).proposal; const on = { ...doc, threadId: 't_2', own: ['wide', 'black'], looks: ['wide', 'black'], reach: { level: 'variant', block: 'teaser', classes: ['black'], look: first.reach.look }, from: 'look:teaser:black' };
+    await host.made(on, 'look', { class: 'black', note: 'Black, the icons on a disc.', css: '.teaser.black img { background: #fff; }' }, 'c2');
+    let [t1, t2] = await stored(ctx); const e = t2.entries.at(-1); assert.equal(e.proposal.reach.look.class, 'black', 'no black-2'); assert.deepEqual(e.proposal.reach.look.from, ['wide']); assert.equal(e.node, 'look:teaser:black'); assert.equal(e.from, 'block:teaser');
+    assert.deepEqual(e.proposal.replaces, [first.id]); const was = t1.entries.at(-1).proposal; assert.equal(was.replacedBy, e.proposal.id); assert.equal(was.shown, false);
+    assert.deepEqual((await ctx.store.get(SITE_KEY)).filter((c) => c.shown !== false).map((c) => c.proposalId), [e.proposal.id]);
+    await host.made(on, 'look', { class: 'black-warm', note: 'Warmer.', css: '.teaser.black-warm { color: tan; }' }, 'c3');
+    [t1, t2] = await stored(ctx); const n = t2.entries.at(-1); assert.equal(n.proposal.reach.look.class, 'black-warm'); assert.equal(n.proposal.replaces, undefined); assert.equal(n.from, 'look:teaser:black');
+  });
+  test('Replace: a look takes the place of the one it was made from, drawn as it was; one change replaces both', async () => {
+    const a = { ...thread(), selector: '#sl-cv-0 .teaser' }, b = { ...thread('t_2'), selector: '#sl-cv-look-black .teaser' }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [a, b] } }); const host = engineHost(ctx.store);
+    const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: 'teaser', own: ['wide'], looks: ['wide'], reach: null, packKey: null, kind: 'canvas' };
+    await host.made(doc, 'look', { class: 'black', note: 'Black.', css: '.teaser.black { background: #000; }' }, 'c1'); await host.made(doc, 'look', { class: 'grey', note: 'Grey.', css: '.teaser.grey { background: #eee; }' }, 'c2');
+    await host.made({ ...doc, threadId: 't_2', own: ['wide', 'black'], looks: ['wide', 'black'], from: 'look:teaser:black' }, 'look', { class: 'black-2', note: 'On a disc.', css: '.teaser.black-2 img { background: #fff; } .teaser.black-20 { color: red; }', js: "(() => { document.querySelectorAll('.teaser.black-2').forEach((x) => { x.dataset.on = '1'; }); })()" }, 'c3');
+    const ids = (await stored(ctx)).flatMap((t) => t.entries).filter((e) => e.proposal).map((e) => e.proposal.id);
+    const r = await post(ctx, 'elements/replace', { node: 'look:teaser:black', by: 'look:teaser:black-2', names: { node: 'Black tiles', by: 'Black tiles 2' } }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    const e = (await stored(ctx))[0].entries.at(-1); assert.equal(e.text, '"Black tiles 2" took the place of "Black tiles".'); assert.equal(e.node, 'look:teaser:black'); assert.equal(e.from, 'block:teaser');
+    assert.deepEqual(e.proposal.reach.look, { class: 'black', note: 'On a disc.', from: ['wide'] }); assert.deepEqual([...e.proposal.replaces].sort(), [ids[0], ids[2]].sort());
+    const css = e.proposal.ops.filter((o) => o.op === 'style').map((o) => o.css).join('\n'); assert.match(css, /background: #000/, 'what it was drawn over is in it'); assert.match(css, /\.teaser\.black img/); assert.doesNotMatch(css, /black-2(?!0)/); assert.match(e.proposal.ops.find((o) => o.op === 'script').js, /'\.teaser\.black'/);
+    assert.deepEqual((await ctx.store.get(SITE_KEY)).filter((c) => c.shown !== false).map((c) => c.look.class).sort(), ['black', 'grey'], 'the third look stays as it is');
+    assert.equal(r.body.threads.length, 2); assert.equal((await post(ctx, 'elements/replace', { node: 'look:teaser:black', by: 'look:teaser:black-2' })).status, 404, 'it is gone');
+    // taken back: both are there again
+    const back = await post(ctx, 'show', { shown: { [e.proposal.id]: false, [ids[0]]: true, [ids[2]]: true }, back: true }); assert.equal(back.status, 200);
+    assert.deepEqual((await ctx.store.get(SITE_KEY)).filter((c) => c.shown !== false).map((c) => c.look.class).sort(), ['black', 'black-2', 'grey']);
+    assert.equal((await post(ctx, 'elements/replace', { node: 'look:teaser:black', by: 'look:cards:black' })).status, 400); assert.equal((await post(ctx, 'elements/replace', { node: 'look:teaser:black', by: 'look:teaser:none' })).status, 404);
+  });
+  test('Replace is refused where another look is made from the one that would go', async () => {
+    const a = { ...thread(), selector: '#sl-cv-0 .teaser' }; const ctx = makeCtx({ seed: { [THREADS_KEY]: [a] } }); const host = engineHost(ctx.store);
+    const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: 'teaser', own: [], looks: [], reach: null, packKey: null, kind: 'canvas' }; const look = (cls, own) => host.made({ ...doc, own, looks: own }, 'look', { class: cls, note: cls, css: `.teaser.${cls} { margin: 0; }` }, `c_${cls}`);
+    await look('one', []); await look('two', ['one']); await look('three', ['one', 'two']);
+    const r = await post(ctx, 'elements/replace', { node: 'look:teaser:one', by: 'look:teaser:two' }); assert.equal(r.status, 409); assert.match(r.body.error, /Another look is made from it/);
+  });
 });

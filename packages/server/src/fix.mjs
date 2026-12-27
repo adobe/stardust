@@ -99,8 +99,9 @@ export async function contextPack(ctx, page, read, { threads = [], decisions = {
   const chosen = issues.filter((i) => i.fix && open(i));
   const keep = issues.filter((i) => i.status === 'green');
   const left = issues.filter((i) => !i.fix && open(i) && i.kind !== 'comment' && i.state !== 'done');
-  const curve = (read.curve || []).filter((c, i, a) => i === 0 || i === a.length - 1 || i % 2 === 0).map(([y, r]) => `${y}px ${pct(r)}`).join(' · ');
-  const secs = (read.sections || []).map((s) => `- section ${s.doc || s.n} "${s.heading || s.text?.slice(0, 50) || ''}": starts at ${s.y}px, ${pct(s.reach)} of visitors get there${s.clicks ? `, ${pct(s.clicks.share)} click in it` : ''}`).join('\n');
+  const upTo = (r, most) => (most > r ? `${pct(r)} to ${pct(most)}` : pct(r)); // (a range where part of what the visits saw is not on this page)
+  const curve = (read.curve || []).filter((c, i, a) => i === 0 || i === a.length - 1 || i % 2 === 0).map(([y, r, most]) => `${y}px ${upTo(r, most)}`).join(' · ');
+  const secs = (read.sections || []).map((s) => `- section ${s.doc || s.n} "${s.heading || s.text?.slice(0, 50) || ''}": starts at ${s.y}px, ${s.reach == null ? 'how many visitors get there is not known' : `${upTo(s.reach, s.most)} of visitors get there`}${s.clicks ? `, ${pct(s.clicks.share)} click in it` : ''}`).join('\n');
   // a picture as its image alone (its sources repeat the same URL): less to read, less to copy; kept units are saved as authored
   const lean = (h) => (units ? h.replace(/<picture>(?:\s*<source\b[^>]*>)*\s*(<img\b[^>]*>)\s*<\/picture>/g, '<picture>$1</picture>') : h);
   const used = (b) => !units || b.uses > 0;
@@ -186,7 +187,7 @@ export async function fixList(ctx, { threads, decisions = {}, views, cache = {} 
   const issue = (t) => t.kind === 'issue' && (t.status === 'red' || t.status === 'yellow');
   const talked = (t) => t.entries.some((e) => e.author === 'designer' || e.proposal);
   const keyOf = (t) => `${t.entries.length}:${t.entries.filter((e) => e.proposal && shownOf(e.proposal)).map((e) => e.proposal.id).join(',')}`;
-  const rows = threads.filter((t) => !t.resolved && t.kind !== 'redesign' && (issue(t) || (t.kind !== 'issue' && talked(t))));
+  const rows = threads.filter((t) => !t.resolved && t.kind !== 'redesign' && t.kind !== 'answer' && (issue(t) || (t.kind !== 'issue' && talked(t))));
   const ask = rows.filter((t) => talked(t) && cache[t.id]?.key !== keyOf(t));
   if (ask.length && ctx.llm) {
     const used = usedIds(views);

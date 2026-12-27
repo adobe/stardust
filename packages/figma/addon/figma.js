@@ -385,9 +385,9 @@
   function onEvent(ev, reply) { if (ev.type === 'edits' && MAPS[ev.cap]) window.postMessage({ __sl: 'wall-out', data: { type: 'wall-figma', cap: ev.cap, map: MAPS[ev.cap], edits: ev.edits } }, '*');
     if (ev.type === 'edits') { const n = apply(ev.cap, ev.edits); if (n) window.dispatchEvent(new CustomEvent('sl-figma-edit', { detail: { cap: ev.cap, n } })); }
     if (ev.type === 'reset') reset();
-    if (ev.type === 'closed' && MAPS[ev.cap] && !TILE()) { keep(ev.cap); window.dispatchEvent(new CustomEvent('sl-figma-closed', { detail: ev })); }
+    if (ev.type === 'closed' && MAPS[ev.cap] && !TILE()) { keep(ev.cap); window.dispatchEvent(new CustomEvent('sl-figma-closed', { detail: { ...ev, threadId: BIND[ev.cap] } })); }
     if (ev.type === 'probe' && NODES[ev.cap] && !TILE()) reply({ id: ev.id, result: answer(ev) });
-    if (ev.type === 'linked' && MAPS[ev.cap] && !TILE()) window.dispatchEvent(new CustomEvent('sl-figma-linked', { detail: ev })); }
+    if (ev.type === 'linked' && MAPS[ev.cap] && !TILE()) window.dispatchEvent(new CustomEvent('sl-figma-linked', { detail: { ...ev, threadId: BIND[ev.cap] } })); }
   async function listen() { if (es || ws) return; if (relay === undefined) { try { relay = (await get('figma/info', {})).relay || null; } catch { relay = null; } }
     const again = () => { es = ws = null; wait = Math.min(30000, (wait || 1500) * 2); setTimeout(listen, wait); };
     if (relay) { ws = socket(`${relay}/ws?${new URLSearchParams({ key: `${space()}|${pageUrl()}` })}`); if (!ws) return; ws.onopen = () => { wait = 0; };

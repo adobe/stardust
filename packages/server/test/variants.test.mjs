@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant, siteLinks, drawnOf } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, siteLinks, drawnOf, sectionName } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern, usageRecordOf, usageRecordCheck } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -111,6 +111,9 @@ describe('variants made from what the creator knows', () => {
     assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1);
     assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', what: 'Parents find life insurance basics first.', cites: [], changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2, cites: [], choice: true }], moments: [] }], 'no findings: a design choice');
     assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
+    // (two that would read as one page: sent back once and nothing is shown; asked for as they are, they are taken)
+    const twins = { variants: JSON.stringify(['a', 'b'].map((slug) => ({ slug, intent: 'x', changes: [{ kind: 'content', what: 'x' }], parts: [{ from: 0 }, { from: 1 }] }))) }; const n = (await stored(ctx))[0].entries.length;
+    assert.match((await host.made(DOC, 'plans', twins, 'p3')).text, /^Not shown yet: a and b have the same parts in the same order\./); assert.equal((await stored(ctx))[0].entries.length, n); assert.match((await host.made(DOC, 'plans', twins, 'p4')).text, /^Shown/);
     const ctx2 = makeCtx({ seed: { [THREADS_KEY]: [] } }); const host2 = engineHost(ctx2.store); const calls = [];
     const engine = { async start(o) { calls.push(o); host2.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'None.', progress: (k, s) => host2.progress(k, s) };
     host2.attach(engine); ctx2.engine = engine; ctx2.waitUntil = () => {};
@@ -220,10 +223,12 @@ describe('a review that fixes a look', () => {
     const t = { ...thread(), engine: { conv: 7, sub: 1, done: true }, entries: [...thread().entries, lookEntry('.hero.member-welcome{display:grid}', 'e_1', 'c1'), variant] };
     const set = { id: 'vs_1', threadId: 't_v', doc: { ...DOC, rendered: DRAWN }, at: 'x', variants: [{ path: variant.variant.path, slug: 'members', looks: variant.variant.looks, blocks: [] }], made: { looks: [{ block: 'hero', class: 'member-welcome', css: '.hero.member-welcome{display:grid}' }], blocks: [] } };
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [t], [`variants:${PID}`]: [set] } }); const host = engineHost(ctx.store, {}, { fetch: plainFetch });
-    const engine = { async start(o) { await host.made(o.doc, 'look', { block: 'hero', class: 'member-welcome', note: 'fixed', css: '.hero.member-welcome .x{color:red}' }, 'c9'); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; },
+    const asked = []; const engine = { async start(o) { asked.push(o.input); await host.made(o.doc, 'look', { block: 'hero', class: 'member-welcome', note: 'fixed', css: '.hero.member-welcome .x{color:red}' }, 'c9'); host.started(o.doc, { conv: 7, sub: 2 }); return { convId: 7, subId: 2 }; },
       tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Fixed the look.', progress: (k, s) => host.progress(k, s) };
     host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
     const ev = await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members: the hero spills'] } }); const out = []; for await (const x of r.stream) out.push(x); return out; });
+    const said = JSON.stringify(asked); assert.doesNotMatch(said, /25 words in all/, 'only where the interface asks for it');
+    await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members: the hero spills'], brief: true } }); for await (const _ of r.stream); }); assert.match(JSON.stringify(asked.at(-1)), /25 words in all/);
     const rv = ev.find((x) => x.type === 'revised'); assert.deepEqual(rv.pages, [], 'no page changed'); assert.match(rv.made.looks[0].css, /\.hero\.member-welcome \.x/);
     assert.match((await ctx.store.get(`variants:${PID}`))[0].made.looks[0].css, /\.hero\.member-welcome \.x/); });
 });
@@ -547,4 +552,10 @@ describe('variants on the board', () => {
     await quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one', n: 1, blocks: ['hero'], rendered: DRAWN, from: 'variant:/attend/variants/set-sh/sh' }); for await (const _ of r.stream); });
     assert.match(calls[0].doc.ownPlain, /Shared words\./); assert.equal(calls[0].doc.from, 'variant:/attend/variants/set-sh/sh');
   });
+});
+
+describe('what a variant leaves out, named for a person', () => {
+  test('a part by its first heading, else its first words, else its block', () => {
+    assert.equal(sectionName('<div class="cards"><div><div><h3>Where <em>we</em> fly</h3><p>x</p></div></div></div>'), 'Where we fly'); assert.equal(sectionName('<p>Track your shipment here.</p><div class="section-metadata"><div><div>Style</div><div>dark</div></div></div>'), 'Track your shipment here.');
+    assert.equal(sectionName('<div class="route-finder wide"><div><div><img src="/media_1.png"></div></div></div>'), 'route finder'); assert.equal(sectionName('', 3), 'part 4'); });
 });

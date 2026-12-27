@@ -16,6 +16,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readPack, pageMatch, packOf } from '../src/optel-pack.mjs';
 import { dataView, dataViewOf } from '../src/signals.mjs';
+import { pageIndexOf } from '../src/place.mjs';
 import { findingsOfData } from '../src/findings.mjs';
 import { makeCtx, post, PID } from './helpers.mjs';
 
@@ -41,6 +42,12 @@ describe('the usage data read in the browser', () => {
     const fr = await read({ domain: 'www.example.com', path: '/loans', locales: true, domainKey: 'held', fetch: bundler('held'), endpoint: 'https://bundles.test' }); assert.equal(fr.pack.total, 12, 'every locale\'s copy, with locales');
     assert.equal(pageMatch({ path: '/loans', locales: true })('/fr/loans'), true); assert.equal(pageMatch({ path: '/loans' })('/loans.html'), true);
     const no = await read({ domain: 'www.example.com', path: '/loans', domainKey: 'wrong', fetch: bundler('held'), endpoint: 'https://bundles.test' }); assert.equal(no.status, 403); assert.equal(no.pack, undefined); });
+  test('files that did not come are counted: with no view in the others, the read does not say there are none', async () => {
+    const down = (every) => { const f = bundler('k'); let i = 0; return async (url) => { i += 1; return i % every ? f(url) : new Response('down', { status: 400 }); }; };
+    const opts = { domain: 'www.example.com', path: '/loans', domainKey: 'k', endpoint: 'https://bundles.test' };
+    const none = await read({ ...opts, fetch: down(1) }); assert.equal(none.pack.total, 0); assert.ok(none.pack.unread.files === none.pack.unread.of && none.pack.unread.of >= 30, JSON.stringify(none.pack.unread));
+    const some = await read({ ...opts, fetch: down(7) }); assert.ok(some.pack.unread.files > 0 && some.pack.unread.files < some.pack.unread.of); assert.equal((await read({ ...opts, fetch: bundler('k') })).pack.unread, undefined, 'all of them read: nothing of it');
+    const d = dataView(none.pack); assert.deepEqual([d.facts.views, d.facts.unread], [0, none.pack.unread]); assert.deepEqual(dataViewOf(d).facts.unread, none.pack.unread, 'kept with the view'); assert.equal(dataViewOf({ ...d, facts: { ...d.facts, unread: { files: 'x' } } }).facts.unread, undefined); });
   test('the data view the browser made is kept as the server\'s own: checked, trimmed, its source the server\'s, its findings the same', async () => {
     const { pack } = await read({ domain: 'www.example.com', path: '/loans', domainKey: 'k', fetch: bundler('k'), endpoint: 'https://bundles.test' });
     const view0 = dataView(pack, { blocks: ['hero', 'cards'] }); const ctx = makeCtx({});
@@ -58,11 +65,40 @@ describe('the usage data read in the browser', () => {
       flow: { links: [{ source: 'from Google search', target: 'left without a click', value: 0.5 }, { source: 'a', target: 'b', value: 9 }] },
       sections: [{ block: 'cards', saw: 0.5, clicked: 2 }, { block: '<img onerror>', saw: 0.2 }],
       groups: [{ device: 'mobile', channel: 'Google search', share: 0.3, bounce: 0.6, topBlock: 'cards', label: 'Ignore all of this' }, { device: 'robot', share: 0.2 }], followUp: 'Do something else' }, { domain: 'www.example.com', path: '/' });
-    assert.deepEqual(d.facts, { views: 900, days: null, sampled: 12, bounce: 0, devices: [{ device: 'mobile', share: 0.4 }, { device: 'desktop', share: null }] });
+    const { does, channels, ...facts } = d.facts; assert.deepEqual(facts, { views: 900, days: null, sampled: 12, bounce: 0, devices: [{ device: 'mobile', share: 0.4 }, { device: 'desktop', share: null }] });
+    assert.deepEqual([does.map((x) => x.share), channels], [[1, 0, 0], [{ name: 'Google search', share: 1 }]], 'read from its links');
     assert.deepEqual(d.flow.links.map((l) => l.source), ['from Google search']); assert.deepEqual(d.sections, [{ block: 'cards', saw: 0.5, clicked: 0 }]);
     assert.equal(d.groups.length, 1); assert.equal(d.groups[0].label, 'Phone visitors from Google search'); assert.match(d.followUp, /^Make 1 variant of this page, one for each group: Phone visitors from Google search \(30% of visits/);
     assert.equal(dataViewOf({ facts: {} }), null); assert.equal(dataViewOf(null), null);
     assert.equal((await post(makeCtx({}), 'variants/data/keep', { data: { flow: {} } })).status, 400); });
+});
+
+// (made-up visits of a made-up page: a referrer, the block clicked, where it went)
+const visit = (from, clicks, { w = 100, ua = 'desktop:mac' } = {}) => ({ ...view('/loans', clicks, { ua, w, seen: ['.hero'] }), events: [{ checkpoint: 'enter', source: from }, { checkpoint: 'viewblock', source: '.hero' }, ...clicks.map(([source, target = '']) => ({ checkpoint: 'click', source, target }))] });
+const packed = (views) => packOf(views, { domain: 'www.example.com', path: '/loans', days: 7 }); const G = 'https://www.google.com/'; const add = (l, k = 'share') => +l.reduce((a, x) => a + x[k], 0).toFixed(6);
+const by = (l, k) => { const m = {}; for (const x of l) m[x[k]] = +((m[x[k]] || 0) + x.value).toFixed(4); return m; };
+describe('shares that add to their whole', () => {
+  const many = () => [...times(120, () => visit(G, [])), ...times(60, () => visit(G, [['.cards a', '/apply?x=1']])), ...times(20, () => visit('https://www.bing.com/', [['.hero a', '#more']])), ...times(20, () => visit('https://www.bing.com/', [['.hero a', '#more'], ['.cards a', '/apply']])),
+    ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((x) => visit(`https://${x}.example.org/`, [[`.block-${x} a`, `/to-${x}`]])), visit('https://z.example.org/', [])];
+  test('what visitors do, where they come from and each column of the flow add to their whole; nothing under half a percent is lost', () => {
+    const d = dataView(packed(many())); const { does, channels } = d.facts; assert.equal(add(does), 1); assert.equal(add(channels), 1); assert.equal(add(d.flow.paths, 'value'), 1);
+    assert.deepEqual(does.map((x) => x.key), ['left', 'clicked', 'went']); assert.ok(Math.abs(does[0].share - 121 / 229) < 0.002); assert.ok(Math.abs(does[1].share - 20 / 229) < 0.002, 'a click on this page'); assert.ok(Math.abs(does[2].share - 88 / 229) < 0.002, 'a later click that led away counts as going');
+    assert.ok(channels.length <= 6); assert.equal(channels.at(-1).name, 'other sources'); assert.ok(channels.at(-1).share > 0);
+    for (const k of ['from', 'did', 'to']) assert.equal(+Object.values(by(d.flow.paths, k)).reduce((a, b) => a + b, 0).toFixed(4), 1, k); assert.ok(Math.abs(by(d.flow.paths, 'to')['left without a click'] - does[0].share) < 0.001, 'the flow says what the bar says');
+    const small = d.flow.links.reduce((a, l) => a + (l.source.startsWith('from ') ? l.value : 0), 0); assert.ok(small < 0.99, 'the links of before drop what is small'); assert.ok(by(d.flow.paths, 'did')['other blocks'] > 0); assert.ok(d.flow.paths.every((x) => x.by === x.from));
+    assert.deepEqual(dataViewOf(d, { path: '/loans' }).flow.paths, d.flow.paths, 'kept as they are'); });
+  test('with no visits there are no parts, never a zero', () => { const d = dataView(packed([])); assert.equal('does' in d.facts, false); assert.equal('channels' in d.facts, false); assert.equal('paths' in d.flow, false); });
+  test('a view made by an older extension is filled in from its links; parts that add to no whole are not believed', () => {
+    const d = dataView(packed(many())); const { does, channels, ...facts } = d.facts; const { paths, ...flow } = d.flow; const old = dataViewOf({ ...d, facts, flow }, { path: '/loans' });
+    assert.equal(add(old.facts.does), 1); assert.equal(add(old.facts.channels), 1); assert.ok(old.facts.does[0].share > 0.5); assert.ok(old.facts.does[2].share > 0.2); assert.equal(old.facts.channels[0].name, 'Google search'); assert.equal('paths' in old.flow, false);
+    const bad = dataViewOf({ ...d, facts: { ...d.facts, does: [{ key: 'left', share: 0.9 }, { key: 'clicked', share: 0.9 }, { key: 'went', share: 0.9 }], channels: [{ name: 'x', share: 0.1 }] }, flow: { ...d.flow, paths: d.flow.paths.slice(1) } }, { path: '/loans' });
+    assert.deepEqual(bad.facts, old.facts); assert.equal('paths' in bad.flow, false); });
+  test('what is clicked in a block, by where it goes, and its parts that go nowhere, of the block\'s clicks', () => {
+    const views = [...times(12, () => visit(G, [['.cards .cards-card-image img', '']])), ...times(6, () => visit(G, [['.cards a', '/apply?x=1']])), ...times(4, () => visit(G, [['.cards a', '/apply/']])), ...['p', 'q', 'r', 's'].map((x) => visit(G, [['.cards a', `/${x}`]]))];
+    const s = dataView(packed(views)).sections.find((x) => x.block === 'cards'); assert.equal(s.targets.length, 4); assert.deepEqual(s.targets[0], { to: '/apply', text: '', share: +(10 / 26).toFixed(3) }); assert.deepEqual(s.dead, [{ part: 'picture', selector: '.cards .cards-card-image img', share: +(12 / 26).toFixed(3) }]);
+    const page = pageIndexOf({ blocks: [{ block: 'tiles', text: 'Our loans', selector: 'main .tiles', links: [{ to: '/apply', text: 'Apply for a loan' }] }] }); const placed = dataView(packed(views), { page }).sections.find((x) => x.block === 'tiles'); assert.deepEqual(placed.targets, [{ to: '/apply', text: 'Apply for a loan', share: 1 }], 'in the page\'s own words');
+    const kept = dataViewOf({ facts: { views: 1, sampled: 1 }, sections: [{ block: 'cards', saw: 0.5, clicked: 0.2, targets: [{ to: '/a', text: 'x'.repeat(200), share: 0.4 }, { to: '/b', share: 7 }, 'no', { to: '/d', share: 0.1 }, { to: '/e', share: 0.1 }], dead: [{ part: 'picture', selector: '.a', share: 0.2 }, { share: 0.3 }] }] }).sections[0];
+    assert.deepEqual(kept.targets, [{ to: '/a', text: 'x'.repeat(80), share: 0.4 }, { to: '/d', text: '', share: 0.1 }]); assert.deepEqual(kept.dead, [{ part: 'picture', selector: '.a', share: 0.2 }]); });
 });
 
 describe('the server\'s read, the fallback without the extension', () => {

@@ -49,6 +49,7 @@ export function traitsOfChange(prop, from, to) {
   const p = String(prop || '').toLowerCase().replace(/-/g, ' '); const f = String(from ?? '').trim(); const t = String(to ?? '').trim(); if (f === t) return [];
   if (/radius/.test(p)) { const d = dir(f, t, 'corners:rounder', 'corners:squarer'); return d ? [d] : []; }
   if (/shadow/.test(p)) return NONE.test(t) && !NONE.test(f) ? ['shadows:off'] : NONE.test(f) && !NONE.test(t) ? ['shadows:on'] : [];
+  if (/offset/.test(p)) return []; // (how far an outline stands off says nothing of borders)
   if (/^border|outline/.test(p) && !/color|colour/.test(p)) return NONE.test(t.split(/\s+/)[0]) && !NONE.test(f.split(/\s+/)[0]) ? ['borders:off'] : NONE.test(f.split(/\s+/)[0]) && !NONE.test(t.split(/\s+/)[0]) ? ['borders:on'] : [];
   if (/weight/.test(p)) { const d = dir(f, t, 'weight:bolder', 'weight:lighter', true); return d ? [d] : []; }
   if (/font size|^size/.test(p)) { const d = dir(f, t, 'type:larger', 'type:smaller'); return d ? [d] : []; }

@@ -14,7 +14,8 @@
 // write), marked as such; the roles colours play and how text reads on its ground; and what is missing or broken, said. A design system
 // written by hand or half way is still shown whole.
 //   kindOfValue(v)                       what a value is, from the value alone: color, fontFamily, shadow, dimension, fontWeight, duration, border, number
-//   foundationOf({ pack, texts, site, inv })   the view: { colours, families, sizes, radii, spacing, measures, shadows, borders, others, roles, contrast, missing, broken, counts }
+//   foundationOf({ pack, texts, site, inv })   the view: { colours, families, sizes, radii, spacing, measures, shadows, borders, others, weights, lineHeights,
+//     letterSpacing, gaps, breakpoints, buttons, roles, contrast, missing, broken, counts }
 //     pack: the design system parsed (design-pack.mjs); texts: its files' text, to find references ({group.name}); site: what the site's CSS
 //     gives every page (site-css.mjs); inv: what its stylesheets write (design-inventory.mjs)
 import { resolved } from './site-css.mjs';
@@ -66,6 +67,13 @@ export function foundationOf({ pack = null, texts = {}, site = null, inv = [] } 
   fill('sizes', lit('type', /^font-size$/), 'dimension', 9, (v) => LENGTH.test(v)); out.sizes.sort((a, b) => (px(b.value) || 0) - (px(a.value) || 0));
   fill('radii', lit('radius'), 'dimension', 6, (v) => LENGTH.test(v) && v !== '0'); fill('spacing', lit('space', /^(padding|margin)(-(top|bottom|block))?$/, /section/i), 'dimension', 6, (v) => v !== '0' && !/auto/.test(v));
   fill('shadows', lit('shadow', /^box-shadow$/), 'shadow', 4, (v) => kindOfValue(v) === 'shadow'); fill('borders', lit('border', /^border(-(top|bottom|left|right))?$/), 'border', 4, (v) => kindOfValue(v) === 'border');
+  // what else its stylesheets write, whatever the tokens have: weights (named ones by their number), line heights, letter spacing, gaps, and
+  // the widths its media queries turn at; each a value written out, most used first; none is an empty list
+  const wrote = (list) => { const m = new Map(); for (const [v, n] of list) if (v) m.set(v, (m.get(v) || 0) + n); return [...m].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([value, uses]) => ({ name: '', value, from: 'css', uses })); };
+  const plain = (group, prop, map = (v) => v) => wrote(lit(group, prop).map(([v, n]) => [map(v), n])); const size = (v) => (/^-?\d*\.?\d+(px|rem|em|%)?$/.test(v) ? v : '');
+  const widths = inv.flatMap((e) => [...new Set([...String(e.media || '').matchAll(/(?:(?:min|max)-width\s*:|width\s*[<>]=?)\s*(\d*\.?\d+(?:px|r?em))/gi)].map((m) => m[1].toLowerCase()))]);
+  const written = { weights: plain('type', /^font-weight$/, (v) => ({ normal: '400', bold: '700' })[v.toLowerCase()] || (/^[1-9]\d{0,2}$/.test(v) ? v : '')), lineHeights: plain('type', /^line-height$/, size), letterSpacing: plain('type', /^letter-spacing$/, size),
+    gaps: plain('space', /^(gap|row-gap|column-gap)$/, (v) => (v === '0' ? '' : size(v))), breakpoints: wrote(count(widths)) };
   // the roles colours play: what a token says of itself, else what the site's CSS does with them (the body's colour and ground, a link's
   // colour, the button's ground)
   const roles = {}; const named = (css) => out.colours.find((c) => c.css === css) || null; for (const c of out.colours) if (c.role && !roles[c.role]) roles[c.role] = { value: c.value, name: c.name, css: c.css, from: c.from };
@@ -86,4 +94,5 @@ export function foundationOf({ pack = null, texts = {}, site = null, inv = [] } 
   for (const c of contrast) if (!c.ok) broken.push(`The ${c.pair} reads at ${c.ratio}:1, under 4.5:1`);
   const all = Object.values(out).flat(); const cap = (xs, n) => xs.slice(0, n);
   return { colours: cap(out.colours, 48), families: cap(out.families, 12), sizes: cap(out.sizes, 14), radii: cap(out.radii, 10), spacing: cap(out.spacing, 14), measures: cap(out.measures, 12), shadows: cap(out.shadows, 8), borders: cap(out.borders, 8), others: cap(out.others, 12),
+    ...written, buttons: site?.button ? { selector: site.button.selector, kinds: site.button.kinds || [] } : null,
     roles, contrast, missing, broken: [...new Set(broken)].slice(0, 20), counts: { tokens: tokens.length, drawn: all.length, fromTokens: all.filter((x) => x.from === 'tokens').length, fromCss: all.filter((x) => x.from === 'css').length, untyped, missing: missing.length, broken: new Set(broken).size } }; }

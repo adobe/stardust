@@ -24,12 +24,13 @@ export const pageMatch = ({ path, locales }) => (p) => { const s = samePath(p); 
 const base = (u) => { try { return decodeURIComponent(String(u || '').replace(/[?#].*$/, '').split('/').pop()); } catch { return String(u || ''); } };
 
 // one pull, streamed: a progress event as each file arrives; the page's bundles land in `into`; returns the failure, if any
+// (a file that did not come is passed over, and counted in `missed`: with no view in the others, the read has not found that there are none)
 // (an hourly pull counts the views read so far as they stand for all the page's views, not the ones kept)
-async function* pull(opts, into, ev) {
+async function* pull(opts, into, ev, missed) {
   const q = []; let wake = null; let finished = false; let fail = null;
   const p = O.loadBundles({ ...opts, checkpoints: CPS, keep: false,
     onChunk: (kept, { done, total }) => { into.push(...kept); q.push({ type: 'progress', ...ev, ...(ev.unit === 'hour' && { views: Math.round(O.viewsOf(into)) }), done, total, kept: into.length }); wake?.(); } })
-    .catch((e) => { fail = e; }).finally(() => { finished = true; wake?.(); });
+    .then((r) => { missed.files += r.failed.length; missed.of += r.files; }, (e) => { fail = e; }).finally(() => { finished = true; wake?.(); });
   while (!finished || q.length) { if (!q.length) await new Promise((r) => { wake = r; }); wake = null; while (q.length) yield q.shift(); }
   await p; return fail;
 }
@@ -42,20 +43,20 @@ const thin = (views) => { const w = views.map((b) => b.weight).sort((a, b) => a 
 export async function* readPack({ domain, path, locales = false, hourly = false, minDays = 0, domainKey, fetch, endpoint }) {
   const here = pageMatch({ path, locales });
   const src = { domain, domainKey, filter: (b) => here(O.pathOf(b)), ...(fetch ? { fetch } : {}), ...(endpoint ? { endpoint } : {}) };
-  const bundles = []; let days = 30; let fail = null;
+  const bundles = []; let days = 30; let fail = null; const missed = { files: 0, of: 0 };
   if (!hourly) for (const range of [{ days: 30, last: '30d' }, { days: 90, start: new Date(Date.now() - 90 * 86400e3), end: new Date(Date.now() - 30 * 86400e3) }]) {
     if (range.days === 90 && (O.realViews(bundles).length >= 120 || thin(O.realViews(bundles)))) break; // enough views in 30 days (or a thinned site: hourly below)
     if (range.days === 90) yield { type: 'widen', days: 90, views: O.realViews(bundles).length };
-    days = range.days; fail = yield* pull({ ...src, last: range.last, start: range.start, end: range.end, granularity: 'day' }, bundles, { days: range.days }); if (fail) break;
+    days = range.days; fail = yield* pull({ ...src, last: range.last, start: range.start, end: range.end, granularity: 'day' }, bundles, { days: range.days }, missed); if (fail) break;
   }
   // hour by hour, a day at a time back from now, until the page has enough views (two weeks at most)
   const byHour = !fail && (hourly || thin(O.realViews(bundles)));
-  if (byHour) { bundles.length = 0; days = 0;
+  if (byHour) { bundles.length = 0; days = 0; Object.assign(missed, { files: 0, of: 0 });
     // (a page read on one device wants more than 120 views in total: minDays asks for at least that many days)
     for (let d = 0; d < 14 && (d < minDays || O.realViews(bundles).length < 120); d += 1) { const end = new Date(Date.now() - 3600e3 - d * 86400e3);
-      fail = yield* pull({ ...src, start: new Date(end - 23 * 3600e3), end, granularity: 'hour' }, bundles, { days: d + 1, unit: 'hour' }); if (fail) break; days = d + 1; } }
+      fail = yield* pull({ ...src, start: new Date(end - 23 * 3600e3), end, granularity: 'hour' }, bundles, { days: d + 1, unit: 'hour' }, missed); if (fail) break; days = d + 1; } }
   if (fail) return { error: String(fail.message || fail).slice(0, 200), status: fail.status || 0 };
-  return { pack: packOf(O.realViews(bundles), { domain, path, days, hourly: byHour, locales }) };
+  return { pack: { ...packOf(O.realViews(bundles), { domain, path, days, hourly: byHour, locales }), ...(missed.files ? { unread: missed } : {}) } };
 }
 
 // the page's views as a pack: one part per device, what each device's views saw and clicked, and that device's facts

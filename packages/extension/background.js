@@ -39,10 +39,21 @@ import * as shared from './shared/shared.mjs';
 import { createOps } from './ops.js';
 import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
+import { createPress, NOT_PRESSED } from './press.js';
+import { uiFor } from './ui.js';
 import { pass as paneMessage, wallType, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
 // where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
 const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
+// a press of the person's before a page's request takes a draft away, starts a run or saves (press.js). In a build that has the new
+// interface's switch; one without it (today's interface alone) goes as it went. A test build driven by a program needs none, unless a test
+// asks for it (press:strict): its drivers call the overlay's own hooks
+const press = createPress({ storage: chrome.storage.session, digest: async (w) => shared.siteWrite.sha1(new TextEncoder().encode(w)) });
+chrome.tabs.onRemoved.addListener((id) => { press.forget(id).catch(() => {}); }); const automated = new Set();
+async function mayAct(tab, a) { const c = await built; if (!a || !c.ui) return true; if (tab == null) return false;
+  if (c.testHosts && automated.has(tab) && !(await chrome.storage.session.get('press:strict'))['press:strict']) return true;
+  return press.admit(tab, a, { named: (await chrome.storage.sync.get('ui')).ui === 'next' || c.ui === 'next' }); }
+const notPressed = () => ({ status: 409, ct: 'application/json', text: JSON.stringify({ error: NOT_PRESSED, code: 'not_pressed' }) });
 // the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');
@@ -173,7 +184,9 @@ async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(page
     if (r && typeof r.shared === 'boolean') await chrome.storage.session.set({ [k]: { session: a.session, at: Date.now(), shared: r.shared } }); })().finally(() => proving.delete(k));
   proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
-for (const pl of plugins) pl.setup?.({ apiBase, hex });
+// (ui: which interface this extension opens, ui.js: for a plugin's page of its own, when no overlay told it)
+const ui = async () => uiFor(await built, (await chrome.storage.sync.get('ui')).ui);
+for (const pl of plugins) pl.setup?.({ apiBase, hex, ui });
 // the plugins' site renderers (packages/overlay/README.md, "Site renderers"): loaded with the overlay, before it decorates anything (the
 // build put the same files into see-frame.js, for the hidden frames)
 const RENDERERS = [...new Set(plugins.flatMap((pl) => pl.renderers || []))];
@@ -203,12 +216,12 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   if (opts.restore) { const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: () => !!window.__stardustLive }); if (there) return;
     // a split pane reloaded can come back at normal zoom: it takes its partner's again (a reference pane, its own 50%)
     const pt = !opts.frameId && zoomed.has(tabId) && (await partnerOf(tabId)); if (pt != null && pt !== false) { const [a, b] = await Promise.all([chrome.tabs.getZoom(tabId), ownZoom.has(tabId) ? ownZoom.get(tabId) : chrome.tabs.getZoom(pt)]).catch(() => [1, 1]); if (a !== b) await chrome.tabs.setZoom(tabId, b).catch(() => {}); } }
-  const { code = '', model = '', effort = '' } = await chrome.storage.sync.get(['code', 'model', 'effort']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
+  const { code = '', model = '', effort = '', ui } = await chrome.storage.sync.get(['code', 'model', 'effort', 'ui']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
   await chrome.scripting.executeScript({ target, files: ['bridge.js'] });
   const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
   // one inspiration board and one name across every site (a page's own storage is per origin)
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
-  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl) => { window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null] });
+  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl, nx) => { window.__SL_UI = nx; window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null, uiFor(await built, ui)] });
   await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
   if (RENDERERS.length) await chrome.scripting.executeScript({ target, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
@@ -412,28 +425,35 @@ async function openCanvas(from, url) { let u; try { u = new URL(url); } catch { 
   if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(u.searchParams.has('sl-component') || u.pathname.startsWith('/system/components'))) throw new Error('Not a canvas of this site.');
   await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
   const { cvRuleNext: base = 1 } = await chrome.storage.session.get('cvRuleNext'); await chrome.storage.session.set({ cvRuleNext: base + 10 });
-  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true }); await press.handOn(from.id, t.id).catch(() => {});
   try { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: cmpIds(base), addRules: cmpRules(t.id, base) });
     await gate.mark(t.id, gate.siteOf(u.href)); await chrome.storage.session.set({ [canvasKey(t.id)]: { opener: from.id, base } });
     await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
 // A variant of a page, opened from the page's variants canvas: in a new tab right after the canvas's, the overlay on it when it has loaded
 // (as the on:<tab> flag does for a reload), so its new looks and blocks are drawn there at once. Only a variant page of the sender's own site.
-async function openVariant(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
+async function openVariant(from, url, hide = false) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const f = new URL(from?.url || 'about:blank');
   // (a variant's page, or a draft: the site's own page drawing a variant not written yet, ?sl-draft)
   if (!/^https?:$/.test(u.protocol) || u.origin !== f.origin || !(/\/variants\/[a-z0-9-]+(\/[a-z0-9-]+)?\/?$/.test(u.pathname) || u.searchParams.has('sl-draft'))) throw new Error('Not a variant of this site.');
   await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
-  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
-  try { await gate.mark(t.id, gate.siteOf(u.href)); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true }); await press.handOn(from.id, t.id).catch(() => {});
+  try { await gate.mark(t.id, gate.siteOf(u.href)); if (hide) veil(t.id, u.href); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
 // Any other page of the sender's own site the overlay opens to go on working there (a block's board, a new page's draft, a saved version on
 // its branch): in a new tab right after the page's, the overlay on it when it has loaded. Only the same site (gate.js): a page cannot open
 // another site with the overlay this way
-async function openSame(from, url) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const site = gate.siteOf(u.href);
+// (the new interface's: `veil` with the request) A page that will be drawn as something else (a draft, a new page) is not shown as it is first: its content is hidden from
+// the moment the tab gets it until the overlay says it is drawn (veil: 0), nine seconds at most. The overlay's own words show meanwhile
+const VEIL = 'body{visibility:hidden!important}#stardust-host{visibility:visible!important}'; const veiled = new Map();
+const unveil = (tabId) => { const v = veiled.get(tabId); if (!v) return; veiled.delete(tabId); clearTimeout(v.t); chrome.tabs.onUpdated.removeListener(v.on); chrome.scripting.removeCSS({ target: { tabId }, css: VEIL }).catch(() => {}); };
+function veil(tabId, href) { let q; try { q = new URL(href).searchParams; } catch { return; } if (!['sl-mig', 'sl-draft', 'sl-np'].some((k) => q.has(k))) return; const on = (id, info) => { if (id === tabId && info.status === 'loading' && veiled.has(tabId)) chrome.scripting.insertCSS({ target: { tabId }, css: VEIL }).catch(() => {}); };
+  veiled.set(tabId, { on, t: setTimeout(() => unveil(tabId), 9000) }); chrome.tabs.onUpdated.addListener(on); }
+chrome.tabs.onRemoved.addListener((id) => unveil(id));
+async function openSame(from, url, hide = false) { let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); } const site = gate.siteOf(u.href);
   if (!site || site !== gate.siteOf(from?.url || '')) throw new Error('Not a page of this site.');
   await ensure(from, u.href, { why: 'Stardust opens this page for you and goes on working there.' });
-  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true });
-  try { await gate.mark(t.id, site); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
+  const t = await chrome.tabs.create({ url: 'about:blank', openerTabId: from.id, index: from.index + 1, windowId: from.windowId, active: true }); await press.handOn(from.id, t.id).catch(() => {});
+  try { await gate.mark(t.id, site); if (hide) veil(t.id, u.href); await chrome.tabs.update(t.id, { url: u.href }); } catch (e) { chrome.tabs.remove(t.id).catch(() => {}); throw e; }
   return { tabId: t.id }; }
 async function canvasBack(me) { const k = canvasKey(me?.id); const { [k]: cv } = await chrome.storage.session.get(k); const opener = cv?.opener; if (opener == null) return { ok: false };
   const o = await chrome.tabs.get(opener).catch(() => null); if (!o) return { ok: false };
@@ -447,6 +467,9 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
   port.onMessage.addListener(async (m) => { if (m.ping) return; const { id, url, init, stream, binary } = m;
     // (a tab on a site Stardust was not given shows no address once the click's leave is gone: the page's own, as its top frame sent it)
     const tab0 = port.sender?.tab; const me = tab0 && !tab0.url && !port.sender.frameId && port.sender.url ? { ...tab0, url: port.sender.url } : tab0;
+    // (from the bridge's own world: a page's message cannot carry it)
+    if (m.pressed) { if (me) { if (m.automated) automated.add(me.id); press.pressed(me.id, m.pressed).catch(() => {}); } return; }
+    if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold).slice(0, 20000)).catch(() => false) : false }); return; }
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
     // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
     // (for the site the tab shows now: a page of another site loading in it later does not get the overlay)
@@ -501,14 +524,20 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // the first-run tour, seen once for every site
     if (m.canvas) { try { port.postMessage({ id, done: true, ...(await openCanvas(me, String(m.canvas))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.canvasBack) { port.postMessage({ id, done: true, ...(await canvasBack(me)) }); return; }
-    if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
-    if (m.openSame) { try { port.postMessage({ id, done: true, ...(await openSame(me, String(m.openSame))) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.openVariant) { try { port.postMessage({ id, done: true, ...(await openVariant(me, String(m.openVariant), m.veil === 1)) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    if (m.veil === 0) { unveil(me?.id); port.postMessage({ id, done: true }); return; }
+    if (m.openSame) { try { port.postMessage({ id, done: true, ...(await openSame(me, String(m.openSame), m.veil === 1)) }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     // a page's usage data key is given in the extension's own window, never in the page
     if (m.optelKey) { try { await keyPage(me); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
+    // the new interface's first-time card, seen once for every site
+    if (m.first) { if (m.first === 'done') await chrome.storage.local.set({ firstSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('firstSeen')).firstSeen }); return; }
     // a named operation (ops.js), for this tab's own site
-    if (m.op) { ops.handle(port, m, me); return; }
+    if (m.op) { const a = m.op?.name === 'confirmWrites' ? { act: 'save' } : null;
+      if (a && !(await mayAct(me?.id, a))) { port.postMessage({ id, done: true, result: { error: NOT_PRESSED, code: 'not_pressed' } }); return; }
+      Promise.resolve(ops.handle(port, m, me)).finally(() => { if (a) press.done(me.id, a).catch(() => {}); }); return; }
     if (m.auth) { if (m.auth === 'signin') await signIn(me?.id); else if (m.auth === 'signout') await signOut(); port.postMessage({ id, done: true, me: pub(await signedIn()) }); return; }
+    let acted = null; let out = false; // the request left here: from then on an error is the connection's, not a no of the server's or ours (lost)
     try {
       const api = await apiBase(); let u; try { u = new URL(url); } catch { throw new Error('Not an address.'); }
       const toApi = u.origin === new URL(api).origin; let req;
@@ -517,10 +546,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
+        let said = {}; try { said = JSON.parse(init?.body || '{}'); } catch {} const a2 = shared.acts.actOf(decodeURIComponent(rt), said);
+        if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed() }); return; } acted = a2; }
         if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
-      const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
+      out = true; const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
       // another site: a stylesheet or an image, nothing else
       if (!toApi && !(binary ? /^image\//.test(ct) : /^text\/css\b/.test(ct))) { port.postMessage({ id, done: true, status: 415, ct, text: '' }); return; }
       // the API no longer knows the session (ended, or the sign-in expired): signed out everywhere
@@ -530,5 +561,5 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
         for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2); if (line.startsWith('data: ')) port.postMessage({ id, ev: line.slice(6) }); } }
         port.postMessage({ id, done: true, status: r.status }); }
       else { const text = await r.text(); port.postMessage({ id, done: true, status: r.status, ct, text }); }
-    } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } });
+    } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e), ...(out && stream ? { lost: true } : {}) }); } finally { if (acted) press.done(me.id, acted).catch(() => {}); } });
 });

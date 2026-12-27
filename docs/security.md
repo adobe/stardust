@@ -370,12 +370,23 @@ trusted service that has signed the person in already:
 ## The extension
 
 The overlay runs in the page's own JavaScript world (its changes must see the page's scripts), so **any script on the page can drive the
-overlay**. The extension is built so that this gives a page nothing it did not already have:
+overlay**. What it can then do is held in the background:
 
 - **A page never starts the overlay** (`packages/extension/gate.js`). It comes on the person's click on the toolbar icon (or its shortcut),
   on a site they turned on, or in a tab the background itself opened or sent on. Nothing a page says and nothing in its address brings it:
   a content script that asks for it (a deployment's own, for a site that installs the overlay itself) gets the gate's answer, and a no is
   said back to the page (`stardust:extension-declined`), where the site's own copy then mounts.
+- **Taking a draft away, starting a run and saving need a press of the person's** (`packages/extension/press.js`; which requests these are:
+  `packages/server/src/acts.mjs`). The bridge, in its isolated world, sees real presses (`isTrusted`) on Stardust's own controls and tells
+  the background, which lets one act through for each: a removal within 10 seconds and only of the draft the control named, a run within 60,
+  a save within 120. Otherwise it answers `409 not_pressed`, whether the request came from the overlay or straight from the page. In a build
+  with the new interface's switch; one without it is as it was.
+  - It proves a press, not what the person believed they pressed: the page can draw over the control. So a removed draft is kept a week
+    (`removed.mjs`; not a plain comment, nor a page drawn for a redesign, which can be drawn again), a save ends in the extension's own card, and its yes is for the content it was asked with, each document once.
+  - A script can use a press meant for one run for another, within the minute. Reading threads and changing them needs none.
+  - Only the extension has this witness. Where a site mounts the overlay itself (its own loader, a forwarded host), a script of that page
+    can do what the person can there: the site vouches for its scripts.
+- **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`).
   - **"Always on this site"** is the person's own switch, in the icon's menu (right-click the icon) and in the options page ("Always on
     these sites", with Remove), kept in `chrome.storage.local`. Neither place can be reached by a page.
   - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site

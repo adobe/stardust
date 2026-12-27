@@ -13,7 +13,7 @@
 // a request on a new block's canvas going to the engine.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { madeBlock, moduleFindings, sampleOf, referenceOf, looksKept } from '../src/block.mjs';
+import { madeBlock, moduleFindings, sampleOf, referenceOf, looksKept, twinOf, apart } from '../src/block.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND, SITE_KEY } from './helpers.mjs';
 
@@ -158,4 +158,36 @@ describe('a block keeps its looks through a revision', () => {
     const r = await host.made(DOC, 'block', { ...ALL, css: '.recipe-strip ul { display: grid; gap: 8px; }', note: 'Fixed the default.' }, 'c2');
     assert.match(r.text, /no rules for the plum look and the cards look[\s\S]*send the block's whole CSS[\s\S]*Nothing was made/); assert.equal((await stored(ctx))[0].entries.filter((e) => e.proposal).length, 1);
     assert.match((await host.made(DOC, 'block', { ...ALL, css: `${ALL.css} .recipe-strip ul { gap: 8px; }`, note: 'Fixed the default.' }, 'c3')).text, /revised/); });
+});
+
+// two ways of a new block: the same words to two runs at once, each in a comment of its own (the new interface)
+describe('two ways of a new block', () => {
+  const TW = (n) => ({ set: 'w_abc12345', n }); const two = () => [{ ...thread(), twin: TW(1) }, { ...thread(), id: 't_2', twin: TW(2) }]; const D = (id, n) => ({ ...DOC, threadId: id, twin: TW(n) });
+  test('the pair is a key of its own, and nothing else of the request\'s', () => {
+    assert.deepEqual(twinOf({ ...TW(2), x: 1 }), TW(2)); for (const bad of [null, 'w_abc12345', { set: 'abc', n: 1 }, { set: 'w_abc12345', n: 3 }, { set: 'w_<b>12345', n: 1 }]) assert.equal(twinOf(bad), null); });
+  test('a name both think of: the later one is written under its own, all of it', () => {
+    const a = apart({ ...ARGS, contract: '{"name": "recipe-strip", "title": "Recipe strip"}', js: "export default function d(b) { b.closest('.recipe-strip'); }" }, ['recipe-strip', 'recipe-strip-2']);
+    assert.equal(a.name, 'recipe-strip-3'); assert.match(a.css, /^\.recipe-strip-3 ul/); assert.match(a.js, /closest\('\.recipe-strip-3'\)/); assert.match(a.sample, /^<div class="recipe-strip-3">/); assert.equal(JSON.parse(a.contract).name, 'recipe-strip-3');
+    assert.equal(apart(ARGS, ['cards']), ARGS); assert.equal(apart({ ...ARGS, name: 'Recipe Strip' }, ['recipe-strip']).name, 'recipe-strip-2'); });
+  test('a comment keeps its pair; both are made, neither takes the other\'s place, and a later version stays the block it is', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: two() } }); const host = engineHost(ctx.store);
+    const made = await quiet(() => post(ctx, 'threads', { selector: '#sl-cv-new', twin: TW(1) })); assert.deepEqual(made.body?.thread?.twin || made.thread?.twin || (await stored(ctx)).at(-1).twin, TW(1));
+    await host.made(D('t_1', 1), 'block', ARGS, 'c1'); await host.made(D('t_2', 2), 'block', ARGS, 'c2');
+    const blocks = async () => (await stored(ctx)).flatMap((t) => t.entries).filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal);
+    assert.deepEqual((await blocks()).map((p) => [p.block.name, p.shown, p.block.twin.n]), [['recipe-strip', true, 1], ['recipe-strip-2', true, 2]]); assert.match((await blocks())[1].ops[0].css, /\.recipe-strip-2 ul/);
+    // the second says the name it thought of again: its own block, revised, never the first one's
+    const r = await host.made(D('t_2', 2), 'block', { ...ARGS, note: 'Four now.' }, 'c3'); assert.match(r.text, /Block "recipe-strip-2" revised/); assert.deepEqual((await blocks()).map((p) => p.block.name), ['recipe-strip', 'recipe-strip-2']); });
+  test('one is picked: said on both, here and in the site\'s list, both still there; the other can be picked later, and a version keeps it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: two() } }); const host = engineHost(ctx.store); await host.made(D('t_1', 1), 'block', ARGS, 'c1'); await host.made(D('t_2', 2), 'block', { ...ARGS, name: 'top-recipes', css: '.top-recipes { color: red; }' }, 'c2');
+    const picks = async () => [...(await stored(ctx)).flatMap((t) => t.entries).filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal), ...(await ctx.store.get(SITE_KEY)).filter((c) => c.shown)].map((x) => [x.shown, x.block.twin.pick]);
+    for (const name of ['top-recipes', 'recipe-strip']) { await quiet(() => post(ctx, 'block/pick', { url: URL_ATTEND, name })); assert.deepEqual(await picks(), Array(4).fill([true, name])); }
+    await host.made(D('t_1', 1), 'block', { ...ARGS, note: 'Four now.' }, 'c3'); assert.ok((await picks()).every(([, p]) => p === 'recipe-strip'));
+    const no = await quiet(() => post(ctx, 'block/pick', { url: URL_ATTEND, name: 'hero' })); assert.equal(no.status, 404); });
+  test('each run is told there is another, the second to go another way; a later request in it is not', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: two().map((t) => ({ ...t, entries: [] })) } }); const host = engineHost(ctx.store); const calls = [];
+    const engine = { async start(o) { calls.push(o); await host.made(o.doc, 'block', ARGS, `c${calls.length}`); host.started(o.doc, { conv: 3, sub: calls.length }); return { convId: 3, subId: calls.length }; }, tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Done.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    const ask = (threadId, name = null) => quiet(async () => { const r = await post(ctx, 'reply', { threadId, text: 'a strip', target: { html: '' }, reach: { level: 'new-block', newBlock: { blocks: ['cards'], ...(name ? { name } : {}) } } }); for await (const x of r.stream) void x; });
+    await ask('t_1'); await ask('t_2'); await ask('t_2', 'recipe-strip-2');
+    assert.match(calls[0].input, /make the way you find best/); assert.match(calls[1].input, /make a truly different way/); assert.doesNotMatch(calls[2].input, /Another run/); assert.deepEqual(calls.map((c) => c.doc.twin?.n), [1, 2, undefined]); });
 });
