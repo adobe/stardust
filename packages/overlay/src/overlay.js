@@ -11023,7 +11023,7 @@ ${FD_CSS}
     nxEach('draw'); // (what is over by now ends first, or the cards would still show it)
     if (NX.prog.on) nxProgress();
     if (cardsL.firstChild) cardsL.replaceChildren();
-    if (S.edit && !(S.comments || S.select)) edClose();
+    if (S.edit && (!(S.comments || S.select) || nxUnder())) edClose();
     for (const id of [...S.exp]) if (id !== S.open && id !== dockId()) S.exp.delete(id);
     // a compare lasts while something that ends it is on the screen: its card, or the row over the ask at its part
     if (NX.cmp && !(S.visible && S.open === NX.cmp && S.exp.has(NX.cmp) && (NX.panel.open ? !NX.panel.face : !XR.card) && S.threads.some((t) => t.id === NX.cmp && !t.resolved))) nxCompare(null);
@@ -11067,9 +11067,11 @@ ${FD_CSS}
       if (NX.panel.menu) { NX.panel.menu = false; render(); return true; }
       return undefined;
     });
-    // no handles while a change is off to compare, nor on a page where Stardust is put away
-    nxOn('tnBox', () => { if (!NX.cmp && S.visible) return undefined; if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return null; });
-    nxOn('tnhSync', () => { if (!NX.cmp && S.visible) return undefined; TNH.layer?.remove(); TNH.layer = null; TNH.key = ''; TNH.items = []; return null; });
+    // no handles while a change is off to compare, on a page where Stardust is put away, nor over a board: the page's parts lie hidden under
+    // it. They come back with the page
+    const hands = () => !NX.cmp && S.visible && !CV.on && !nxUnder();
+    nxOn('tnBox', () => { if (hands()) return undefined; if (S.tnBox) { S.tnBox.on = false; S.tnBox = null; } return null; });
+    nxOn('tnhSync', () => { if (hands()) return undefined; TNH.layer?.remove(); TNH.layer = null; TNH.key = ''; TNH.items = []; return null; });
     nxOn('bdRoom', (m) => { const r = NX.panel.open && NX.panel.el?.getBoundingClientRect(); if (!r?.width) return undefined; return { ...m, r: Math.max(m.r, CV.stage.getBoundingClientRect().right - r.left + 12) }; });
     nxOn('applyView:start', () => nxCompare(null));
     nxOn('versionsMenu', () => { nxCompare(null); });
