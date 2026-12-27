@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant, siteLinks, drawnOf, sectionName } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, revertVariant, siteLinks, drawnOf, sectionName } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern, usageRecordOf, usageRecordCheck } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -558,4 +558,17 @@ describe('what a variant leaves out, named for a person', () => {
   test('a part by its first heading, else its first words, else its block', () => {
     assert.equal(sectionName('<div class="cards"><div><div><h3>Where <em>we</em> fly</h3><p>x</p></div></div></div>'), 'Where we fly'); assert.equal(sectionName('<p>Track your shipment here.</p><div class="section-metadata"><div><div>Style</div><div>dark</div></div></div>'), 'Track your shipment here.');
     assert.equal(sectionName('<div class="route-finder wide"><div><div><img src="/media_1.png"></div></div></div>'), 'route finder'); assert.equal(sectionName('', 3), 'part 4'); });
+});
+
+describe('the page\'s own menu goes with its parts', () => {
+  const page = sectionsOf('<div><h1>Rooms</h1><p><a href="#prices">See prices</a></p></div><div><div class="menu"><div><div><ul><li><a href="#prices">Prices</a></li><li><p><a href="#rooms">Rooms</a></p></li><li><a href="#dialog-help">Help</a></li></ul></div></div></div></div><div class="wide" id="prices"><p>From here.</p></div><div><h2>Rooms</h2></div>');
+  test('a part cut takes its item out of the menu, and the section counts as changed; the others, and what never was on the page, stay', async () => {
+    const v = await composeVariant([{ from: 1 }, { from: 3 }], { original: page }); assert.equal(v.error, undefined); assert.deepEqual(v.unlinked, ['Prices']); assert.ok(!v.html.includes('#prices')); assert.ok(v.html.includes('#rooms') && v.html.includes('#dialog-help')); assert.deepEqual(v.changed, [true, false]);
+    const all = await composeVariant([0, 1, 2, 3].map((n) => ({ from: n })), { original: page }); assert.deepEqual(all.unlinked, []); assert.deepEqual(all.changed, [false, false, false, false]); });
+  test('a link in a sentence or a button to a part that is cut is refused, with its words; so is a menu that would be left empty', async () => {
+    assert.match((await composeVariant([{ from: 0 }, { from: 1 }], { original: page })).error, /links to parts of the page it leaves out: "See prices" \(#prices\)/);
+    assert.match((await composeVariant([{ from: 1 }], { original: sectionsOf('<div><p>x</p></div><div><ul><li><a href="#a">A</a></li></ul></div><div id="a"><p>y</p></div>') })).error, /"A" \(#a\)/); });
+  test('a new block\'s section taken back takes its menu item with it', () => {
+    const r = revertVariant('<body><main><div><ul><li><a href="#new">New</a></li><li><a href="/x">X</a></li></ul></div><div><div class="fresh"><div><div><h2>New</h2></div></div></div></div></main></body>', { blocks: ['fresh'] });
+    assert.ok(!r.html.includes('#new')); assert.ok(r.done.some((d) => d === 'its menu without "New"')); });
 });

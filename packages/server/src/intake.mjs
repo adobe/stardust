@@ -29,8 +29,14 @@ const NUMBERS = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
 
 // ---------- reading the input ----------
-const VARIANTS = /\b(variants?|versions?|alternatives?|options|takes|explorations?|a\/b(?: test)?)\b/i;
-const COUNT = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+// ("take" is a word for a variant only as a noun, by its count: "three takes", "another take"; in "these three cards take too much room" and "the
+// title takes two lines" it is what they do)
+const TAKES = String.raw`(?:(?<=\b(?:an?|one|another|1)\s+(?:[a-z-]+\s+){0,2})take|(?<=\b(?:[2-9]|two|three|four|five|six|some|few|several|different|more|new|fresh)\s+(?:[a-z-]+\s+){0,2})takes)\b(?!\s+(?:\d|an?|the|this|that|its?|too|so|up|off|out|over|away|all|more|less|most|much|long|one|two|three|half|place|you|us|me|them|people|visitors)\b)`;
+const VARIANTS = new RegExp(String.raw`\b(?:variants?|versions?|alternatives?|options|${TAKES}|explorations?|a\/b(?: test)?)\b`, 'i');
+const COUNTED = (more = '') => new RegExp(String.raw`\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|${more}versions?|alternatives?|options|${TAKES}|explorations?)\b`, 'i');
+const COUNT = COUNTED();
+// the ones that are there already ("these three options are too close together"): with a part pointed at, words about it, not a request for some
+const THERE = new RegExp(String.raw`\b(?:the|these|those|this|that|both|all|its|their)\s+(?:(?:\d|one|two|three|four|five|six)\s+)?(?:[a-z-]+\s+)?(?:variants?|variations?|versions?|alternatives?|options|takes?|explorations?)\b`, 'gi');
 const EXPLORE = /\b(try|trying|explore|ideas?|what if|different ways?|play with|experiment|options for)\b/i;
 const NEW_PAGE = /\b(?:new|landing)\s+page\b|\b(?:create|make|build|add|write)\s+(?:me\s+)?an?\s+(?:[a-z-]+\s+){0,3}page\b/i;
 const NEW_BLOCK = /\b(?:new|another)\s+block\b|\b(?:create|make|build|design)\s+an?\s+(?:[a-z-]+\s+){0,3}block\b/i;
@@ -38,7 +44,7 @@ const SYSTEM = /\bdesign system\b|\btokens?\b|\bsite-?wide\b|\b(?:on |across )?(
 // (the next interface's: "variation" too; and what it is asked to change, from the part of the sentence that asks: "now that you can see the design
 // system, build …" and "in line with the design system" only speak of it)
 const VARIATION = /\bvariations?\b/i;
-const COUNT_NX = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|variations?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+const COUNT_NX = COUNTED('variations?|');
 const LEAD_IN = /^(?:and |but |so |ok(?:ay)?,? )?(?:now that|since|because|as|given that|seeing that|if|when|after|once|while)\b[^,;]*[,;]\s*/i;
 const REASON = /[,;]?\s+(?:because|since|now that|so that|as (?:you|we|it|they))\b.*$/i;
 const OF_SYSTEM = /\b(?:follow(?:s|ing)?|match(?:es|ing)?|per|within|according to|in line with|consistent with|respect(?:s|ing)?|with|based on|keep(?:ing)? to|stick(?:ing)? to|us(?:e|ing)|as in|like|see|read|know|from)\s+(?:(?:the|our|my|this|its|your|site's)\s+)*design system\b/gi;
@@ -78,7 +84,8 @@ export function readInput({ text = '', refs = [], outsideQuotes = false } = {}) 
   const quoted = [...t.matchAll(QUOTED)].map((m) => m[1]); if (quoted.length) parts.content.push(...quoted.map((q) => `"${q}"`)); if (table) parts.content.push(table);
   const first = sentencesOf(a)[0] || ''; const c = (outsideQuotes ? COUNT_NX : COUNT).exec(a); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
   const pathFor = NEW_PAGE.test(a) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
-  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(a) || (outsideQuotes && VARIATION.test(a)), explore: EXPLORE.test(a) && !c,
+  const some = a.replace(THERE, ' '); const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(a) || (outsideQuotes && VARIATION.test(a)), explore: EXPLORE.test(a) && !c,
+    fresh: VARIANTS.test(some) || (outsideQuotes && VARIATION.test(some)) || (outsideQuotes ? COUNT_NX : COUNT).test(some),
     newPage: NEW_PAGE.test(a) && !/\bvariants? of (?:this|the) page\b/i.test(a), path: pathFor, newBlock: NEW_BLOCK.test(a), system: outsideQuotes ? systemAsked(a) : SYSTEM.test(a), ...(outsideQuotes ? { data: DATA.test(a), audiences: AUDIENCES.test(a) } : {}),
     question: (a.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
     competing: sentencesOf(outsideQuotes ? outsideOf(body) : body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
@@ -183,7 +190,8 @@ export const RULES = [
     when: (i) => !!i.signals.competing,
     then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
   { id: 'variants', says: 'Variants asked for (a count, or the word): made as drafts of the page (or of the variant selected).',
-    when: (i) => i.signals.variants || i.signals.n != null, then: (i, s) => act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null }, [i.signals.n ? '' : 'one variant for each intent in what you gave']) },
+    // (with a part pointed at: only where new ones are asked for, never where the words speak of the ones it has)
+    when: (i, s) => (s.where === 'comment' || s.selected?.kind === 'element' ? i.signals.fresh : i.signals.variants || i.signals.n != null), then: (i, s) => act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null }, [i.signals.n ? '' : 'one variant for each intent in what you gave']) },
   { id: 'system', says: 'The site\'s design system named (tokens, every page): for the redesign project open, written into its draft; else made for every page, in the site\'s shared styles, this page first.',
     when: (i) => i.signals.system, then: (i, s) => (s.project ? act('design-system', i, s, { draft: s.project }, ['for the redesign you have open: written into its draft design system, the site untouched'])
       : act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project'])) },

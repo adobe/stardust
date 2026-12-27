@@ -1402,7 +1402,7 @@
       img.loading = img.loading || 'lazy'; img.replaceWith(pic); pic.append(img); }
     for (const sec of main.querySelectorAll(':scope > div')) for (const meta of [...sec.querySelectorAll(':scope > .section-metadata')]) {
       for (const row of meta.querySelectorAll(':scope > div')) { const [k, v] = [...row.children].map((x) => x.textContent.trim()); if (!k) continue;
-        if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
+        if (NEXT && /^id$/i.test(k) && v) sec.id = v; else if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
       meta.remove(); } }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
     src.querySelectorAll('.metadata').forEach((m) => m.remove());
@@ -1686,9 +1686,9 @@
   // how many a request asks for ("3 variants", "two takes"); a request for variants with no number: one for each audience; a change: one
   const PV_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
   // (whether the request itself says how many: the nodes drawn at once are that many, else one, the rest added as the plan names them)
-  const BD_COUNT = /\b(\d|one|two|three|four|five|six)\s+(?:[a-z-]+\s+){0,2}(?:variants?|looks?|directions?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+  const BD_COUNT = /\b(\d|one|two|three|four|five|six)\s+(?:[a-z-]+\s+){0,2}(?:variants?|looks?|directions?|versions?|alternatives?|options|takes?\b(?!\s+(?:\d|too|so|up|off|out|over|away|all|more|less|most|much|long|half|place|a lot|the whole)\b)|explorations?)\b/i;
   const pvCountSaid = (text) => BD_COUNT.test(text || ''); const bdCountOf = (text) => { const m = BD_COUNT.exec(text || ''); return m ? Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1)) : null; };
-  const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
+  const pvCountOf = (text) => { const m = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?\b(?!\s+(?:\d|too|so|up|off|out|over|away|all|more|less|most|much|long|half|place|a lot|the whole)\b)|explorations?)\b/i.exec(text || ''); if (m) return Math.min(6, Math.max(1, Number(m[1]) || PV_NUM[m[1].toLowerCase()] || 1));
     return BD_GEN.test(text || '') ? 0 : 1; };
   // A request on the page's board (the Ask bar, a page or a variant selected): variants of what is selected, made by the engine as drafts. Their
   // nodes come at once (one while Stardust plans, then one per variant it names, each drawn on the page as its plan comes); The run panel tells
@@ -1798,10 +1798,97 @@
       const last = [...sec.querySelectorAll('a, button, p, li, h1, h2, h3, h4')].filter((el) => el.textContent.trim() && shown(el) && el.offsetHeight > 8).map((el) => ({ el, r: el.getBoundingClientRect() })).filter((x) => x.r.bottom <= sb.bottom + 2).sort((x, y) => x.r.bottom - y.r.bottom).at(-1);
       if (!last) continue;
       const gap = Math.round(sb.bottom - last.r.bottom);
-      const under = gap < 16 ? d.elementFromPoint(Math.min(last.r.left + 4, win.innerWidth - 2), sb.bottom + 4) : null;
+      const floats = (el) => { for (let n = el; n && n !== d.body; n = n.parentElement) if (/^(fixed|sticky)$/.test(win.getComputedStyle(n).position)) return true; return false; };
+      const under = gap < 16 ? d.elementsFromPoint(Math.max(2, Math.min(last.r.left + 4, win.innerWidth - 2)), sb.bottom + 4).find((x) => !floats(x) || x.closest('footer')) : null;
       if (under && !sec.contains(under) && groundOf(under) !== groundOf(last.el.closest('a, button')?.parentElement || last.el)) out.push(`${at}: ${quote(last.el)} stands ${gap < 1 ? 'right against' : `${gap}px from`} the end of its part, where ${under.closest('footer') ? 'the footer' : 'another ground'} begins: it needs about 48px of room under it`);
     }
     return out;
+  }
+  // a button or a link partly past the edge of the screen, its words cut: not one of a carousel (what clips it shows it in its turn), nor one
+  // kept wholly outside until it is asked for
+  function pvCut(area) {
+    const win = area.ownerDocument.defaultView;
+    const W = area.ownerDocument.documentElement.clientWidth;
+    const out = [];
+    for (const el of area.querySelectorAll('a, button, input:not([type="hidden"]), select, [role="button"]')) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 24 || r.height < 12 || r.width > W * 1.5 || r.right < 8 || r.left > W - 8 || (r.left >= -2 && r.right <= W + 2)) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || el.closest('[aria-hidden="true"], [inert]') || pvClipped(el) || pvOffSlide(el)) continue;
+      const past = Math.round(r.left < -2 ? -r.left : r.right - W);
+      out.push({ el, text: `"${(el.textContent.trim() || el.getAttribute('aria-label') || el.value || el.localName).replace(/\s+/g, ' ').slice(0, 40)}" is cut off at the ${r.left < -2 ? 'left' : 'right'} edge of the screen, ${past}px of it outside` });
+    }
+    return out;
+  }
+  // What is out of line inside a piece by a little, which reads as a slip: boxes one under the other that begin at the same left edge and end a
+  // few pixels apart, and a tag (a word on a ground of its own) not level with the words beside it. Measured in the piece's own pixels,
+  // whatever scale it is drawn at
+  function pvLined(el, at) {
+    const win = el.ownerDocument.defaultView;
+    const whole = el.getBoundingClientRect();
+    const k = el.offsetWidth ? whole.width / el.offsetWidth : 1;
+    const out = [];
+    if (!k || whole.width < 200 * k) return out;
+    const box = (x) => { const r = x.getBoundingClientRect(); return { l: (r.left - whole.left) / k, r: (r.right - whole.left) / k, t: (r.top - whole.top) / k, b: (r.bottom - whole.top) / k, w: r.width / k, h: r.height / k }; };
+    const clear = (c) => /^(transparent|rgba\(.*,\s*0\))$/.test(c);
+    const line = (cs, side) => parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== 'none' && !clear(cs[`border${side}Color`]);
+    // (hidden inside the piece: a board's own frame is all kept from assistive technology, and its piece is still looked at)
+    const hidden = (x) => { const by = x.closest('[aria-hidden="true"]'); return !!by && by !== el && el.contains(by); };
+    // (folded away: words in a closed step, past the edge of the box that closes over them)
+    const folded = (x) => { const r = x.getBoundingClientRect(); for (let a = x.parentElement; a && a !== el.parentElement; a = a.parentElement) { const cs = win.getComputedStyle(a); if (!/hidden|clip/.test(cs.overflowY) || cs.display === 'contents') continue; const w = a.getBoundingClientRect(); if (r.top >= w.bottom - 2 * k || r.bottom <= w.top + 2 * k) return true; } return false; };
+    const seen = (x) => x.offsetParent !== null && win.getComputedStyle(x).visibility !== 'hidden' && !hidden(x) && !folded(x) && !pvOffSlide(x);
+    const all = [...el.querySelectorAll('*')].slice(0, 600);
+    // (a box is seen by its ground, or by a line above or under it)
+    const boxes = all.filter((x) => !x.matches('a, button, span, strong, em, img, picture, svg, svg *, input, select, textarea, video, iframe') && seen(x)).map((x) => ({ x, cs: win.getComputedStyle(x), ...box(x) }))
+      .filter((b) => b.w >= 160 && b.w > (whole.width / k) * 0.28 && b.h >= 16 && !/^inline/.test(b.cs.display) && (!clear(b.cs.backgroundColor) || line(b.cs, 'Top') || line(b.cs, 'Bottom')));
+    let worst = null;
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) {
+      if (a.x.contains(b.x) || b.x.contains(a.x) || Math.abs(a.l - b.l) > 2 || Math.min(a.b, b.b) - Math.max(a.t, b.t) > 4) continue;
+      const by = Math.abs(a.r - b.r);
+      if (by >= 3 && by <= 48 && (!worst || by > worst.by)) worst = { by, a, b };
+    }
+    if (worst) out.push(`${at}: ${pvName(worst.a.x)} and ${pvName(worst.b.x)}, one above the other, begin at the same left edge and end ${Math.round(worst.by)}px apart (${Math.round(worst.a.w)} and ${Math.round(worst.b.w)}px wide): their right edges have to be one line`);
+    // the first line of an element's words
+    const first = (x) => { const r = el.ownerDocument.createRange(); r.selectNodeContents(x); const [l] = [...r.getClientRects()].filter((y) => y.width > 1 && y.height > 1).sort((p, q) => p.top - q.top); return l ? (l.top + l.bottom) / 2 / k : null; };
+    const tags = all.filter((x) => x.textContent.trim() && x.textContent.trim().length <= 24 && !x.matches('a, button, a *, button *') && !x.querySelector('p, li') && !clear(win.getComputedStyle(x).backgroundColor) && seen(x)).map((x) => ({ x, ...box(x) })).filter((b) => b.h >= 14 && b.h <= 44 && b.w <= 220);
+    // (the words beside a tag are the nearest in its row as drawn, wherever they stand in the markup)
+    const said = all.filter((x) => [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && seen(x) && !tags.some((y) => y.x.contains(x))).map((x) => ({ x, ...box(x) })).filter((b) => b.w > 1 && b.h > 1);
+    const off = [];
+    for (const t of tags) {
+      const gap = (b) => Math.max(b.l - t.r, t.l - b.r);
+      const [w] = said.filter((b) => gap(b) >= -2 && gap(b) <= 40 && Math.min(b.b, t.b) - Math.max(b.t, t.t) > 4).sort((p, q) => gap(p) - gap(q));
+      if (!w) continue;
+      const words = w.x;
+      const [ct, cw] = [(t.t + t.b) / 2 + whole.top / k, first(words)];
+      if (cw == null || Math.min(Math.abs(ct - cw), Math.abs((t.t + t.b) / 2 - (w.t + w.b) / 2), Math.abs(t.t - w.t) + 4) < 5 || Math.abs(ct - cw) > 24) continue;
+      off.push({ t, words, by: Math.round(ct - cw) });
+    }
+    if (off.length) out.push(`${at}: ${off.length === 1 ? `the tag "${off[0].t.x.textContent.trim()}" stands` : `${off.length} tags stand`} ${Math.abs(off[0].by)}px ${off[0].by < 0 ? 'above' : 'below'} the middle of the words beside ${off.length === 1 ? 'it' : 'them'} ("${off[0].words.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}"): they have to be level`);
+    return out;
+  }
+  // a new block's heading that begins a little beside the line the page's other headings begin on (news: the names of the new blocks). A heading
+  // set in a panel of its own ground, in the middle, or far from that line, is meant
+  function pvEdges(area, at, news = []) {
+    const win = area.ownerDocument.defaultView;
+    const clear = (c) => /^(transparent|rgba\(.*,\s*0\))$/.test(c);
+    const heads = [];
+    for (const sec of area.children) {
+      const h = [...sec.querySelectorAll('h1, h2')].find((x) => x.offsetParent !== null && x.textContent.trim() && !pvOffSlide(x));
+      if (!h || !/^(left|start|-webkit-auto)$/.test(win.getComputedStyle(h).textAlign)) continue;
+      const blk = h.closest('[data-block-name]')?.dataset.blockName || '';
+      let panel = false;
+      for (let n = h; n && n !== sec; n = n.parentElement) if (!clear(win.getComputedStyle(n).backgroundColor) && n.getBoundingClientRect().width < win.innerWidth * 0.95) panel = true;
+      const r = area.ownerDocument.createRange();
+      r.selectNodeContents(h);
+      const l = Math.min(...[...r.getClientRects()].filter((x) => x.width > 1).map((x) => x.left));
+      if (!panel && Number.isFinite(l)) heads.push({ h, l, own: news.includes(blk) });
+    }
+    const rest = heads.filter((x) => !x.own);
+    const same = (l) => rest.filter((x) => Math.abs(x.l - l) <= 2).length;
+    const [line] = [...rest].sort((a, b) => same(b.l) - same(a.l));
+    if (!line || same(line.l) < 2 || same(line.l) <= rest.length / 2) return [];
+    const off = heads.filter((x) => x.own && Math.abs(x.l - line.l) >= 4 && Math.abs(x.l - line.l) <= 60);
+    return off.slice(0, 3).map((x) => `${at}: the heading "${x.h.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}" of a new block begins at ${Math.round(x.l)}px, where the page's other headings begin at ${Math.round(line.l)}px: its block needs the same left edge (the same width and side room as the other sections)`);
   }
   // The controls of the run's new blocks, each used once as a visitor would: the arrows to the last item and back, then the others, then the
   // arrow keys of a row of tabs. Said: what does nothing, what fails, what can never be reached. Only where nobody looks (a hidden frame):
@@ -1915,6 +2002,7 @@
   }
   window.__slPress = pvPress; /* (for tests) */
   window.__slTight = pvTight; /* (for tests) */
+  Object.assign(window, { __slCut: pvCut, __slLined: pvLined, __slEdges: pvEdges }); /* (for tests) */
   function pvPieceFindings({ el, what }, label, dev, alone = false) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
@@ -1956,6 +2044,7 @@
     const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
     const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
     if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
+    if (NEXT && !alone) out.push(...pvLined(el, at));
     return alone ? out : [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // </see-frame>
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
@@ -2010,7 +2099,11 @@
   // after a fix: only what the fix changed is opened again, at once (drafts are read from Stardust, so the board's own frames need not settle first).
   // null: not seen this way, so the look goes as it always did
   async function nxSeeAgain(st, say) { const vs = st.variants.filter(pvShown); if (!BR || SERVER_ONLY || SEE_OFF || vs.some((v) => !v.draft)) return null; const all = await pvSeeJob(st, vs, { review: { pieces: 12, total: 12, each: 0, joins: true }, gate: true }).catch(() => null); if (!all) return null;
-    const drafts = all.drafts.filter((d) => !nxGated.has(nxGateKey(all, d))); if (!drafts.length) return { images: [], findings: [] }; const job = { ...all, drafts }; const seen = await pvSee(job, say); if (!seen?.review) return null; nxGateKeep(job, seen); return pvSeeReviewOf({ review: { pieces: seen.review.pieces } }, vs); }
+    const drafts = all.drafts.filter((d) => !nxGated.has(nxGateKey(all, d))); if (!drafts.length) return { images: [], findings: [] }; const job = { ...all, drafts }; const seen = await pvSee(job, say); if (!seen?.review) return null; nxGateKeep(job, seen); return pvSeeReviewOf({ review: { pieces: seen.review.pieces, measured: seen.review.measured } }, vs); }
+  // what is still measured after the last round is said as it is, whatever the answers said was put right (PV_HARD, and what is out of line)
+  const nxFirmRe = () => new RegExp(`${PV_HARD.source}|have to be one line|have to be level|needs the same left edge|room under it|covers it`);
+  const nxFirm = (findings) => [...new Set((findings || []).filter((f) => nxFirmRe().test(f)))];
+  function nxNotRight(findings, say) { const left = nxFirm(findings); if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).map((f) => f.replace(/^[^:]*: /, '')).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
   // the gate's own look: only the drafts whose answer is not kept are opened again
   async function nxGateSee(job) { if (!job) return null; const kept = () => job.drafts.map((d) => nxGated.get(nxGateKey(job, d))); const left = job.drafts.filter((d, i) => !kept()[i]); let seen = null;
     if (left.length) { seen = await pvSee({ ...job, drafts: left }); if (!seen?.gate) return seen; nxGateKeep(job, seen); }
@@ -2025,7 +2118,7 @@
     const bd = it?.draft ? await pvDraftDoc(it.set.id, it.v.slug).catch(() => null) : null; const seen = it && (it.draft ? !bd?.html : !it.v?.url) ? null : await pvSee({ original: { pictures: 3 }, made: { looks: [], blocks: [] }, drafts: [], base: it ? { ...(it.draft ? { html: bd.html } : { url: it.v.url }), made: it.set?.made || { looks: [], blocks: [] } } : null });
     if (seen?.original?.length) { say('Looking at the page as it is drawn…'); return seen.original.map((x) => ({ data: x.data, label: `${label}: ${x.part}` })); }
     if (document.hidden) return []; const el = PV.els?.get(key); if (!el) return [];
-    say('Looking at the page as it is drawn…'); const images = []; if (NEXT) { const st = CV.stage; await pvPageShots(el, null, label, 3, images); return CV.stage === st ? images : []; } await pvPageShots(el, null, label, 3, images); return images; }
+    say('Looking at the page as it is drawn…'); const images = []; if (NEXT) { const st = CV.stage; await nxFrameBare(() => pvPageShots(el, null, label, 3, images)); return CV.stage === st ? images : []; } await pvPageShots(el, null, label, 3, images); return images; }
   async function pvReview(setId, base, folder, branch, say) { const st = PV.sets.find((x) => x.id === setId); if (!st || forwardedOut) return '';
     // on a branch of their own (new blocks), the variants are right only once its code reaches its preview: looked at then, not before
     // (a set kept on the page's own address draws its new pieces live: nothing to wait for)
@@ -2069,7 +2162,7 @@
   // section's settings shown as text, a section spilling sideways. What fails is taken back (variants/revert): the look removed (the block as
   // the site draws it), a new block removed, a section given back as the page has it. The worst a creator sees is a milder variant.
   // <see-frame>
-  const PV_HARD = /text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
+  const PV_HARD = /is cut off at the (?:left|right) edge of the screen|text drawn over other text|is covered by .* drawn over it|cannot be seen|spills \d+px out sideways|was not decorated/;
   // </see-frame>
   // (gate: the frames are measured at the widths the hidden frames use, 1440 and 390 px, so what the gate says does not depend on how wide
   // the person's window is; the board's own desktop frames are as wide as the window)
@@ -2087,11 +2180,13 @@
   // with the section of the original it came from (the variant's from), a section the variant made new with nothing.
   const pvPart = (el) => { const b = el.closest('[data-block-name]'); const c = [...el.classList].find((x) => !/^sl-/.test(x) && !/\d{3,}|^sc-|^css-/.test(x)); return `${b?.dataset.blockName || 'default'} ${c ? `.${c}` : el.localName}`; };
   const pvNorm = (f) => f.replace(/^[^:]*: /, '').replace(/\[aria-label="[^"]*"\]/g, '').replace(/"[^"]*"/g, '"…"').replace(/\d+(\.\d+)?/g, '#');
+  // does this element cut what goes past its edge? (one with no box of its own, display: contents, cuts nothing whatever its overflow says)
+  const pvClips = (cs) => /hidden|clip|auto|scroll/.test(cs.overflowX) && cs.display !== 'contents';
   // something clips it: an ancestor that hides or scrolls what goes past its edge (a carousel's track in its window)
-  const pvClipped = (el) => { const win = el.ownerDocument.defaultView; for (let a = el.parentElement; a && a !== el.ownerDocument.body; a = a.parentElement) if (/hidden|clip|auto|scroll/.test(win.getComputedStyle(a).overflowX)) return true; return false; };
+  const pvClipped = (el) => { const win = el.ownerDocument.defaultView; for (let a = el.parentElement; a && a !== el.ownerDocument.body; a = a.parentElement) if (pvClips(win.getComputedStyle(a))) return true; return false; };
   // two elements in sibling slides of one carousel: the same kind of child of one parent, one of them hidden or outside the window it shows in
   const pvOffSlide = (x) => { if (x.getAttribute('aria-hidden') === 'true' || x.inert) return true; const win = x.ownerDocument.defaultView; const r = x.getBoundingClientRect(); if (Number(win.getComputedStyle(x).opacity) === 0 || win.getComputedStyle(x).visibility === 'hidden') return true;
-    for (let a = x.parentElement; a && a !== x.ownerDocument.body; a = a.parentElement) if (/hidden|clip|auto|scroll/.test(win.getComputedStyle(a).overflowX)) { const w = a.getBoundingClientRect(); return r.right <= w.left + 2 || r.left >= w.right - 2; } return false; };
+    for (let a = x.parentElement; a && a !== x.ownerDocument.body; a = a.parentElement) if (pvClips(win.getComputedStyle(a))) { const w = a.getBoundingClientRect(); return r.right <= w.left + 2 || r.left >= w.right - 2; } return false; };
   const pvSlides = (a, b) => { let p = a.parentElement; while (p && !p.contains(b)) p = p.parentElement; if (!p || p.children.length < 2) return false; const ka = [...p.children].find((c) => c.contains(a)), kb = [...p.children].find((c) => c.contains(b)); if (!ka || !kb || ka === kb) return false;
     const sig = (x) => `${x.localName}.${x.classList[0] || ''}`; return sig(ka) === sig(kb) && (pvOffSlide(ka) || pvOffSlide(kb)); };
   // an area's findings for the gate: key → { text, el }. A spill counts only where it reaches past the page's edge and nothing clips it;
@@ -2101,6 +2196,7 @@
     for (const el of [area, ...area.querySelectorAll('*')]) { if (el.scrollWidth <= el.clientWidth + 4 || el.clientWidth <= 40 || win.getComputedStyle(el).overflowX !== 'visible') continue;
       const r = el.getBoundingClientRect(); const past = Math.max(r.left + el.scrollWidth - W, -r.left); if (past <= 2 || pvClipped(el)) continue;
       add(`spill ${pvPart(el)}`, `${pvPart(el).split(' ')[1]} spills ${Math.round(el.scrollWidth - el.clientWidth)}px out sideways`, el); }
+    if (NEXT) for (const c of pvCut(area)) add(`cut ${pvPart(c.el)}`, c.text, c.el);
     for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) {
       if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || k.closest('[aria-hidden="true"], [inert]')) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
       const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > W) continue;
@@ -2172,7 +2268,7 @@
     return doc(); }
   // why a draft could not be checked, in a few words (the gate says it)
   const pvUndrawnWhy = (v, doc) => (!PV.root?.querySelector(`.sl-pv-frame[data-key="${CSS.escape(v.path)}"]`) ? 'no frame on the board' : !doc ? 'its frame could not be read' : !doc.querySelector('main') ? `its frame shows another page than the site's${v._framePage ? ` ("${v._framePage}")` : ''}, loaded again and still so` : v._undrawnWhy ? `drawing it failed: ${v._undrawnWhy}` : doc.__slUnstyled ? doc.__slUnstyled : 'its frame shows the page without the draft');
-  async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const od = pvWin(base)?.document; const orig = pvGateOrig(od);
+  async function pvGateAt(dev, vs, made, bad, shows, base = 'original') { const od = pvWin(base)?.document; const orig = NEXT ? nxFrameBare(() => pvGateOrig(od)) : pvGateOrig(od);
     await pvPicturesSettled(od?.querySelector('main')); await pvGrown(base); const loads = pvGateLoads(od);
     for (const v of vs) { const doc = await pvDrawnDoc(v);
       if (!doc || (v.draft && (!doc.querySelector('main > [data-sl-sec]') || !doc.__slDrawn)) || (!v.draft && doc.__slUnstyled)) { pvGateMerge(bad, shows, v, made, { undrawn: true, undrawnWhy: pvUndrawnWhy(v, doc) }); continue; }
@@ -2210,6 +2306,7 @@
     if (got) { images.push(...got.images); findings.push(...got.findings); } else for (const dev of ['desktop', 'phone']) await pvPiecesAt(dev, vs, st.made, null, { images, findings, pictures: pics }); if (NEXT && !got && nxLookLeft()) { say(NX_UNSEEN.again, nxMissed()); return first; }
     if (!findings.length) { say('Looked again after the fix: the new looks hold.'); return `${first}; looked again, they hold`; }
     say('Looked again after the fix: the new looks still have something off, one more round…'); const second = await pvReviewRun(setId, base, folder, branch, say, { images, findings: findings.slice(0, 20) });
+    if (NEXT) { const left = await nxSeeAgain(st, say).catch(() => null); if (left) nxNotRight(left.findings, say); }
     return `${first}; looked again, ${String(second || 'stopped').replace(/^looked at, /, '')}`; }
   // a set's new code written again (its looks or blocks revised): the set's branch, from the page's ref, and its pull request
   // (Save code: with the extension, its background writes the branch and opens the pull request once the person says yes in its card; after a
@@ -2469,7 +2566,7 @@
       : `<p class="npl"><a href="${esc(npDraftHref(t.id))}" target="_blank" rel="noopener">Open the draft of ${esc(np.path)} ↗</a> <button type="button" data-npsave="${esc(t.id)}">${NEXT ? NX_SAVE.site.verb : 'Save to DA'}</button></p>`}`; };
   // what a new page's checks left out (links not kept, parts not placed, placeholders, images not used, files cut), as the server lists it
   // (newpage-checks.mjs resultLines): each list whole under its title; folded behind its title in a thread, open in the dialog
-  const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
+  const npChecksHtml = (ck, open = false) => (ck?.lines || []).filter((l) => l?.items?.length).map((l) => (open && l.kind !== 'notes' ? `<div class="np-ck"><div class="np-ck-t">${esc(l.title)}</div><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : `<details class="np-ck"><summary>${esc(l.title)}</summary><ul>${l.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`)).join('');
   // A new page is asked for in the Ask bar's composer and made on the page's board (FEEDBACK F41; the New page window is gone): the words,
   // the files (each content or evidence), the path; on sending, the board opens with the page's node at once, connected to the page it was
   // started from; the node draws each section as it is written, the places of the ones to come held by grey bands; what is done is told in
@@ -2487,20 +2584,29 @@
     // (not looked at is said as such, with its reason: never as a page with nothing to put right)
     const not = (why) => { const x = String(why).replace(/[.\s]+$/, ''); nxRunHears({ type: 'unlooked', why: x }); say(`${NX_UNLOOKED}: ${esc(nxUncap(x))}.`, nxMissed()); };
     PV.npDone = tid; PV.np = null; PV.planned = []; PV.running = false; PV.checking = true; pvFrames(); xrAskBarScope(); say('The page is on the board. Looking at it as it is drawn…');
-    const x = await npDraftOf(tid); if (!x?.html) return not('its draft could not be read'); let html = x.html; const lost = [];
-    for (const im of x.images || []) { const data = await nxPicData(im.url); if (data && html.length + data.length < 1400000) html = html.split(`attachment:${im.n}`).join(data); else { lost.push(im.n); html = html.replace(new RegExp(`<img[^>]*attachment:${im.n}"[^>]*>`, 'g'), ''); } }
-    const blocks = (x.blocks || []).map((b) => ({ name: b.name, css: b.css || '', js: b.js || '' })); const draft = { slug: 'new-page', draft: true, html, from: null, looks: [], blocks: blocks.map((b) => b.name) };
-    const seen = await pvSee({ made: { looks: [], blocks }, base: null, drafts: [draft], gate: true, review: { pieces: 10, total: 16, each: 4, ...(NEXT ? { joins: true } : {}) } }, say); if (forwardedOut) return; if (!seen?.review) return not('it could not be drawn out of sight');
-    const got = pvSeeReviewOf(seen, [{ slug: 'new-page', title: x.title || '', intent: 'the page as made' }]); for (const im of got.images) im.label = im.label.replace(/^new-page \([^)]*\), for [^:]*/, 'The page on a desktop').replace(/^new-page: /, '');
-    // (what the check would hold against a draft is said here to be mended, never taken back: a new page has no page of before to go back to)
-    const findings = [...new Set([...['desktop', 'phone'].flatMap((d) => seen.gate?.[d]?.['new-page']?.why || []), ...got.findings])].slice(0, 20); if (!got.images.length && !findings.length) return not('no picture of it came'); nxRunHears({ type: 'seen', findings });
-    if (lost.length) findings.push(`${lost.length} attached picture${lost.length === 1 ? ' is' : 's are'} not in these pictures: ${lost.length === 1 ? 'it was' : 'they were'} too large to draw here. The page has ${lost.length === 1 ? 'it' : 'them'}.`);
-    let revised = null, failed = ''; const said = [];
-    await stream('page/review', { threadId: tid, review: { images: got.images, findings } }, (ev) => { nxRunHears(ev, true); const tt = nxPageThreads().find((y) => y.id === tid);
-      if (ev.type === 'tool') say(esc(nxToolWords(ev.label))); else if (ev.type === 'result') { if (tt && !tt.entries.some((y) => y.id === ev.entry.id)) tt.entries.push(ev.entry); if (ev.entry.author === 'stardust' && !ev.entry.newPage && !ev.entry.proposal) said.push(ev.entry.text); } else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') failed = ev.message; });
-    if (failed) { not(failed); return; }
-    if (revised?.page || revised?.blocks?.length) { npDrafts.delete(tid); const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((y) => y._it?.np?.threadId === tid); if (el) await npDrawFrame(el); }
-    say(said.length ? esc(said.at(-1)) : revised?.page || revised?.blocks?.length ? 'Looked at, and mended.' : 'Looked at: nothing to mend.', 'nx-own'); }
+    const lost = [];
+    // the page as it is now, drawn out of sight: { images, findings }, or { why } when it could not be
+    const see = async () => { const x = await npDraftOf(tid); if (!x?.html) return { why: 'its draft could not be read' }; let html = x.html; lost.length = 0;
+      for (const im of x.images || []) { const data = await nxPicData(im.url); if (data && html.length + data.length < 1400000) html = html.split(`attachment:${im.n}`).join(data); else { lost.push(im.n); html = html.replace(new RegExp(`<img[^>]*attachment:${im.n}"[^>]*>`, 'g'), ''); } }
+      const blocks = (x.blocks || []).map((b) => ({ name: b.name, css: b.css || '', js: b.js || '' })); const draft = { slug: 'new-page', draft: true, html, from: null, looks: [], blocks: blocks.map((b) => b.name) };
+      const seen = await pvSee({ made: { looks: [], blocks }, base: null, drafts: [draft], gate: true, review: { pieces: 10, total: 16, each: 4, ...(NEXT ? { joins: true } : {}) } }, say); if (forwardedOut) return null; if (!seen?.review) return { why: 'it could not be drawn out of sight' };
+      const got = pvSeeReviewOf(seen, [{ slug: 'new-page', title: x.title || '', intent: 'the page as made' }]); for (const im of got.images) im.label = im.label.replace(/^new-page \([^)]*\), for [^:]*/, 'The page on a desktop').replace(/^new-page: /, '');
+      // (what the check would hold against a draft is said here to be mended, never taken back: a new page has no page of before to go back to)
+      return { images: got.images, findings: [...new Set([...['desktop', 'phone'].flatMap((d) => seen.gate?.[d]?.['new-page']?.why || []), ...got.findings])].slice(0, 20) }; };
+    const said = []; let mended = false;
+    let now = await see(); if (!now) return; if (now.why) return not(now.why); if (!now.images.length && !now.findings.length) return not('no picture of it came'); nxRunHears({ type: 'seen', findings: now.findings });
+    // looked at, mended, and measured again: once more when something measured is still there, and what stays after that is said as it is
+    for (let round = 1; round <= 2; round += 1) { const findings = [...now.findings]; let revised = null, failed = '';
+      if (lost.length) findings.push(`${lost.length} attached picture${lost.length === 1 ? ' is' : 's are'} not in these pictures: ${lost.length === 1 ? 'it was' : 'they were'} too large to draw here. The page has ${lost.length === 1 ? 'it' : 'them'}.`);
+      await stream('page/review', { threadId: tid, review: { images: now.images, findings } }, (ev) => { nxRunHears(ev, true); const tt = nxPageThreads().find((y) => y.id === tid);
+        if (ev.type === 'tool') say(esc(nxToolWords(ev.label))); else if (ev.type === 'result') { if (tt && !tt.entries.some((y) => y.id === ev.entry.id)) tt.entries.push(ev.entry); if (ev.entry.author === 'stardust' && !ev.entry.newPage && !ev.entry.proposal) said.push(ev.entry.text); } else if (ev.type === 'revised') revised = ev; else if (ev.type === 'error') failed = ev.message; });
+      if (failed) { if (round === 1) { not(failed); return; } break; }
+      const did = !!(revised?.page || revised?.blocks?.length); mended ||= did;
+      if (did) { npDrafts.delete(tid); const el = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((y) => y._it?.np?.threadId === tid); if (el) await npDrawFrame(el); }
+      if (!did && !nxFirm(now.findings).length) break;
+      if (did) { say('Measuring it again…'); const next = await see(); if (!next) return; if (next.why) { say(`Not measured again after it was mended: ${esc(next.why)}.`, nxMissed()); now = { images: [], findings: [] }; break; } now = next; }
+      if (!nxFirm(now.findings).length) break; }
+    say(said.length ? esc(said.at(-1)) : mended ? 'Looked at, and mended.' : 'Looked at: nothing to mend.', 'nx-own'); nxNotRight(now.findings, say); }
   // an attached picture as the hidden frames can draw it: in the page itself, no wider than they show it
   async function nxPicData(url) { try { const b = await (await fetch(await imgUrl(url))).blob(); const bm = await createImageBitmap(b); const k = Math.min(1, 1200 / bm.width); const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); return c.toDataURL('image/webp', 0.8); } catch { return null; } }
   // a node at once for something asked for, until its run draws its own (the board's pending card, named)
@@ -6157,6 +6263,7 @@ ${FD_CSS}
       if (it.v.newPage) { const tick = setInterval(() => { if (!el.isConnected || el._npDrawn || el._it?.kind !== 'plan') return clearInterval(tick); if (pvDoc(el)?.querySelector('main')) { clearInterval(tick); npBuild(el); } }, 300); setTimeout(() => clearInterval(tick), 30000); } } return el; }
     // (the page a frame holds is kept under its own name: the board writes the node's id on data-id at every drawing, and a frame that took
     // that for another page loaded its page again each time, twice as the board opened: FEEDBACK F45, a host asked for much at once)
+    if (NEXT && it.original) nxFrameSoon();
     const src = pvSrc(it); if (el.dataset.src === src) return el;
     if (!fresh && box.querySelector('iframe')) { el.dataset.src = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.src = src; delete PV.h[it.key]; box.innerHTML = `<iframe title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`; // (its address when its turn comes: pvTurn)
@@ -7064,7 +7171,7 @@ ${FD_CSS}
   const bdClsOf = (n) => { const x = n && n.i != null ? CV.b?.instances[n.i] : null; const d = CV.b?.dims?.[0]; return x && d ? (cvVal(d, x.values.variant)?.classes || []).filter((c) => c !== CV.id) : []; };
   const bdNodeOf = (t) => targetOf(t)?.closest?.('.sl-bd-node')?.dataset.id || null;
   // a request for new things (variants, looks, directions, a block): its node is set at once, a skeleton, until the plan names what it makes
-  const BD_GEN = /\b(variants?|looks?|directions?|versions?|alternatives?|options|takes?|explorations?)\b|\bnew block\b|\banother\b/i;
+  const BD_GEN = /\b(variants?|looks?|directions?|versions?|alternatives?|options|takes?\b(?!\s+(?:\d|too|so|up|off|out|over|away|all|more|less|most|much|long|half|place|a lot|the whole)\b)|explorations?)\b|\bnew block\b|\banother\b/i;
   function cvBar() { bdBar(); }
   // The docs under the canvas: the name and its facts; Description, Usage, Voice; the content it takes; Options (every value, what it does,
   // which pages use it); Parts; Motion; Alternatives. From the block's manifest, and only what it has
@@ -7314,7 +7421,7 @@ ${FD_CSS}
   async function hereShot(el, max = 1200) { if (!BR || SERVER_ONLY || SEE_OFF || !el || el.querySelector?.('iframe')) return null;
     if (!window.__slSeePicture) { const r = await Promise.race([extReq({ seeHere: true }), pause(8000).then(() => null)]).catch(() => null); if (!r || r.error || !window.__slSeePicture) return null; }
     try { return await Promise.race([window.__slSeePicture(el, max), pause(20000).then(() => null)]); } catch { return null; } }
-  async function cvReview(t, made, at) { if (NEXT) { await nxSquared(); if (!nxWorkHere(t.id)) { nxLookLater(t, made); return; } at = CV.sw || 0; } if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const rev = made.includes('~');
+  async function cvReview(t, made, at, round = 1) { if (NEXT) { await nxSquared(); if (!nxWorkHere(t.id)) { nxLookLater(t, made); return; } at = CV.sw || 0; } if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const rev = made.includes('~');
     // (a revision: the block itself, as its node draws it, then on the other pages that use it)
     // (a direction or a block spun off: its own node, drawn by its own code: FEEDBACK F40, looked at as a new block is)
     const own = (CV.shown || []).filter((f) => f.made && made.includes(`@${f.made}`)); if (made.some((x) => x.startsWith('@')) && !own.length) { await pause(2500); own.push(...BD.model.map((n) => n.frame).filter((f) => f?.made && made.includes(`@${f.made}`))); }
@@ -7326,7 +7433,7 @@ ${FD_CSS}
         BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
       // (a revision: of what its node shows, only what a change of layout brings: a row that spills, a label broken inside a word; how the
       // block read before is not the revision's)
-      if (data) images.push({ data, label: `${label}, as drawn` }); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
+      if (data) images.push({ data, label: `${label}, as drawn` }); if (NEXT && (!rev || I[f.i]?.look)) findings.push(...pvLined(f.area, label)); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
     // a revision changes every page that uses the block (FEEDBACK F46): it is also drawn on the pages that use it most, on a desktop and a
     // phone, in the extension's hidden frames, and what is off there is sent back with the rest
     if (rev) { try { const block = CV.id; const code = cvCodeOf(block); const here = location.pathname.replace(/\.html$/, ''); const pages = [...new Set(CV.where?.[block] || [])].filter((p) => p !== here).slice(0, 2);
@@ -7334,7 +7441,7 @@ ${FD_CSS}
         const seen = pages.length && code.revisions.length ? await pvSee({ block: { name: block, pages: pages.map((p) => ({ url: abs(p), label: cvPageName(p) })), looks: [], revisions: code.revisions.map((r) => ({ css: r.css })), js: replay?.js || '' }, made: { looks: [], blocks: [] }, drafts: [], base: null }).catch(() => null) : null;
         for (const p of pages) findings.push(...(seen?.block?.[abs(p)]?.findings || [])); via.push(seen?.block ? `pages:${pages.length}` : 'pages:none'); } catch (e) { console.warn('[stardust live] a revision on its pages', e); } }
     if (NEXT ? moved && at === (CV.sw || 0) : moved) { BD.view = moved.view; BD.fit = moved.fit; bdApply(); if (moved.sel) bdSelect(moved.sel); } window.__slCvReviewed = { via, images: images.length, findings: findings.length, pictures: images.map((x) => x.data) }; // for tests
-    if (NEXT && at !== (CV.sw || 0)) { nxLookLater(t, made); return; } if (!images.length) return; track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); }
+    if (NEXT && at !== (CV.sw || 0)) { nxLookLater(t, made); return; } if (!images.length) return; if (round > 1) { const left = nxFirm(findings); if (!left.length) return; if (round > 2) { nxTell(t, { note: `Measured again, and still not right: ${left[0].replace(/^[^:]*: /, '')}` }); return; } } track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); if (NEXT && nxFirm(findings).length && !forwardedOut) { await pause(600); await cvReview(t, made, CV.sw || 0, round + 1); } }
   // a made block's canvas opens on all its looks at once
   const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
   // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
@@ -8070,12 +8177,20 @@ ${FD_CSS}
   function nxTitlesIn(text) {
     const said = /^[\W_]*(?:page name|page title|name of the page|title of the page|title)[\W_]*:[\W_]*(.{3,120}?)[\s*_"”|]*$/im.exec(text)?.[1] || '';
     const head = [...String(text).matchAll(/^#{1,2}[ \t]+(.{3,120})$/gm)].map((m) => m[1].trim()).find((x) => !/\b(brief|notes?|instructions?|guidelines?|rules|checklist|read ?me)\b/i.test(x)) || '';
-    return { said, head };
+    return { said, head, at: nxPathIn(text) };
+  }
+  // the address a brief gives its page, on a line of its own ("Page: /home/rooms", "URL: https://www.example.com/home/rooms")
+  function nxPathIn(text) {
+    const to = /^[\W_]*(?:(?:page|target|new|final)[ \t]+)?(?:page|url|path|address|slug)[\W_]*:[\s*_"“`<]*((?:https?:\/\/[^\s/]+)?\/[^\s*_"”`>|)]*)[\s*_"”`>|).,;]*$/im.exec(String(text || ''))?.[1] || '';
+    const p = to.replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/[.,;/]+$/, '').toLowerCase();
+    return PAGE_PATH.test(p) ? p : '';
   }
   const NX_MAKES_PAGE = /^\s*(?:please\s+)?(?:(?:can|could) you\s+)?(?:(?:make|create|build|write|draft|design|generate|add|give|start|prepare)\s+(?:me\s+|us\s+)?|(?:i|we)\s+(?:want|need)\s+)?(?:an?|the|one|another|our)\s+(?:(?:complete|full|whole|simple|short|brand.new|new|landing|web|single)\s+){0,4}page\b[\s,:]*(?:(?:about|for|on|of|that has|that|which|from|with|using|based on|to)\b\s*)?/i;
   const NX_THE_FILES = /^(?:(?:this|these|the|my|our|all|attached)\s+){0,3}(?:brief|files?|documents?|attachments?|copy|texts?|words|draft|material)\b/i;
   function nxPathOf(words) {
     const files = nxAskRefs().map((id) => ({ ...nxAskFile(id), id })).filter((f) => f.label && fileAs(f.id, 'newpage') === 'content');
+    const at = nxPathIn(words) || files.find((f) => f.at)?.at;
+    if (at) return at;
     const own = /\b(?:called|named|titled)\s+["“']?([^"”'\n.,;]{3,80})/i.exec(words)?.[1] || files.find((f) => f.said)?.said || files.find((f) => f.head)?.head;
     const left = (String(words || '').split('\n').find((x) => x.trim()) || '').replace(NX_MAKES_PAGE, '');
     return `${CV.system ? '' : npBase()}/${npSlug(own || (NX_THE_FILES.test(left) ? '' : left))}`;
@@ -8388,8 +8503,12 @@ ${FD_CSS}
   }
 
   // Words that ask for new ones ("make 2 variants", "another look"), not for a change to those there are ("make the two variants darker")
-  const NX_NEW_ONES = /(?<!\b(?:the|these|those|both|all|my|your|its|this|that)\s)\b(?:\d+|two|three|four|five|six|several|some|more|new|other|another|extra|different)\s+(?:[\w-]+\s+){0,2}?(?:variants?|variations?|looks|directions?|alternatives?|takes)\b|\b(?:a|an)\s+(?:new|extra|additional|other)\s+look\b|\banother\s+look\b/i;
+  const NX_NEW_ONES = /(?<!\b(?:the|these|those|both|all|my|your|its|this|that)\s)\b(?:\d+|two|three|four|five|six|several|some|more|new|other|another|extra|different)\s+(?:[\w-]+\s+){0,2}?(?:variants?|variations?|looks|directions?|alternatives?|takes\b(?!\s+(?:\d|too|so|up|off|out|over|away|all|more|less|most|much|long|half|place|a lot|the whole)\b))\b|\b(?:a|an)\s+(?:new|extra|additional|other)\s+look\b|\banother\s+look\b/i;
   const nxAsksNew = (v) => NX_NEW_ONES.test(v);
+  // An answer to a question a part's request led to ("This makes a draft of the whole page"), in words that hold on to that part ("No, just
+  // these cards, here"): not one that asks something, wants new ones, or speaks of the page
+  const NX_HOLDS = /^\W*(?:no|nope|not|just|only)\b|\b(?:just|only)\s+(?:this|these|it|the|here)\b|\b(?:this|these|that|those)\s+(?:\w+\s+)?(?:part|block|section|cards?|here)\b|\bhere,? on (?:the|this) page\b/i;
+  const nxOfPart = (q, v) => !!q.part?.length && !!q.text && !!v && !CV.on && !NX.draft && NX_HOLDS.test(v) && !/\?\s*$/.test(v) && !nxAsksNew(v) && !/\b(?:whole|entire|new)\s+page\b/i.test(v) && q.part.some((s) => tnEl(s));
   const NX_USE_FILES = 'Use the attached files on this page.';
   // on a block's board, a card that is a plain change to that block: no look or block was made in it, and it is not one of two ways
   const nxPlainHere = (t) => nxOnBlock() && !!CV.b && !CV.b.made && t.kind !== 'answer' && !t.twin && !lookOf(t) && !nxMadeBy(t) && reachBlock(t) === CV.id && t.entries.some((e) => e.proposal) && !t.entries.some((e) => e.proposal?.reach?.look || e.proposal?.block);
@@ -8404,7 +8523,18 @@ ${FD_CSS}
     if (refs.some((id) => S.files?.[id]?.pending)) { nxAskNote('A file is still being read.'); return; }
     if (nxAskAsked()) { // an answer in words, or another request: then the words the question was about come back in the ask
       nxTaken(A.t, v, []);
+      const of = NX.q;
       if (v && askTyped(v)) return;
+      if (of && !A.t && nxOfPart(of, v)) { // (said of the part that was pointed at: the request goes there, with what was just said)
+        const text = `${of.text}\n${v}`;
+        const all = [...new Set([...of.refs, ...refs])];
+        of.text = '';
+        of.refs = [];
+        xrQuestionClose();
+        nxTaken(null, v, refs);
+        await nxFoundAt({ text, selectors: of.part }, { refs: all });
+        return;
+      }
       xrQuestionClose();
     }
     if (A.about === 'page' && CV.page && !A.form && PV.know?.().pending) { nxAskNote('The files under “What you know” are still being read.'); return; }
@@ -10840,7 +10970,7 @@ ${FD_CSS}
     const from = taste ? null : NX.routed;
     if (!taste) NX.routed = null;
     xrQuestionClose(); // one at a time: the words of the one before go back
-    const r = { key: t ? t.id : taste ? 'taste' : 'page', q, pick, t, text: from?.text || '', refs: from?.refs || [], at: Date.now(), seen: false, say: '' };
+    const r = { key: t ? t.id : taste ? 'taste' : 'page', q, pick, t, text: from?.text || '', refs: from?.refs || [], part: from?.part || null, at: Date.now(), seen: false, say: '' };
     r.remove = () => {
       if (NX.q !== r) return;
       NX.q = null;
@@ -10861,7 +10991,7 @@ ${FD_CSS}
     XR.q = null;
     XR.qPick = null;
     NX.picked = r;
-    const mine = { text: r.text, refs: r.refs };
+    const mine = { text: r.text, refs: r.refs, ...(r.part ? { part: r.part } : {}) };
     NX.routed = mine;
     track('ask', { answered: r.q.key });
     const { t } = r;
@@ -10926,7 +11056,7 @@ ${FD_CSS}
     nxOn('openThread', (t) => { if (isDock(t)) return undefined; nxOpen(t); return null; });
     nxOn('dropDrafts', (t) => (nxHolds(t) ? true : undefined));
     nxOn('xrQuestion', (q, pick, anchor) => { nxQuestion(q, pick, anchor); return null; });
-    nxOn('reply:routed', (t, text, refs) => { NX.routed = { text, refs }; });
+    nxOn('reply:routed', (t, text, refs) => { NX.routed = { text, refs, ...(t.selector && !isDock(t) ? { part: selsOf(t) } : {}) }; });
     nxOn('reply:applied', (t) => { delete NX.fail[t.id]; });
     nxOn('key', (k) => { if (k !== 'c') return undefined; nxPanelToggle('key'); return null; });
     nxOn('esc', () => {
@@ -11044,6 +11174,7 @@ ${FD_CSS}
   }
 
   // the parts that are not built yet say null; the piece that builds one puts its own over it
+  if (NEXT) Object.assign(window.__slNext, { bare: (fn) => nxFrameBare(() => fn(nxFrameDoc())), off: (id) => removePatch(id), look: (tid, say) => nxPageLook(tid, say), seeJob: (job) => pvSee(job), pageDraft: (tid) => npDraftOf(tid) }); /* (for tests) */
   if (NEXT) for (const k of ['bar', 'first', 'line', 'signals', 'move', 'site', 'nav', 'system', 'setup']) window.__slNext[k] = () => null;
 
   /* ---------- next: the toolbar ---------- (piece 3a) */
@@ -11398,11 +11529,11 @@ ${FD_CSS}
   }
   // how many parts of the page have a change that is on, each once, and when the newest was made: whatever became of the comment (resolved,
   // one of usage data, with no card of its own), since its change is on the page
-  function nxChanged() {
+  function nxChanged(before = '') {
     const parts = new Set();
     let last = '';
     for (const t of S.threads) {
-      const ons = t.newPage ? [] : nxOns(t); // (a new page's own blocks are no change of this one)
+      const ons = (t.newPage ? [] : nxOns(t)).filter((e) => !before || String(e.at || '') < before); // (a new page's own blocks are no change of this one)
       if (!ons.length) continue;
       const els = nxPartsOf(t);
       for (const x of els.length ? els : [t]) parts.add(x); // (a part that is not on the page now is one)
@@ -12332,6 +12463,7 @@ ${FD_CSS}
     NX.o.moves.splice(NX.o.moves.indexOf(m), 1);
     try { nxPutSettle(m); } finally { if (m.keep) { NX.o.keep = null; nxGiveBack(m.keep); } }
     if (!NX.o.moves.length) nxShownNow();
+    if (CV.on && CV.page) nxFrameSoon();
   }
   // what the page showed: for each set of changes that was on, the order they lay in and what each did, each time that was another one. A
   // version saved then is planned by it, also when the page has moved on
@@ -14828,7 +14960,7 @@ ${FD_CSS}
   NX.look0 = null; // the board a look or a check on the screen began on
   NX.these = null; // "Do these": { runs, group }, until all have ended
   const NX_UNSEEN = { look: 'Stardust did not look at the drafts: their board was left first.', again: 'Stardust did not look again after the fix: the board was left first.', check: 'The drafts were not checked on a desktop and a phone: their board was left first.' };
-  const nxPageRead = () => ({ know: PV.know?.() || null, outline: pvOutline(), blocks: cvSiteBlocks(), rendered: pvRendered() });
+  const nxPageRead = () => nxFrameBare(() => ({ know: PV.know?.() || null, outline: pvOutline(), blocks: cvSiteBlocks(), rendered: pvRendered() }));
   function nxPageNow() {
     if (!nxAway() || !NX.pageWas) return nxPageRead();
     const { know } = NX.pageWas;
@@ -14848,6 +14980,133 @@ ${FD_CSS}
   }
   const nxFrameThere = (id) => !!bdNode(id) || (nxAway() && !!nxFrameIt(id.slice(8)));
   const nxBaseKey = (st) => { const k = st?.from?.startsWith('variant:') ? st.from.slice(8) : ''; return k && nxFrameIt(k) ? k : 'original'; };
+
+  /* The page's frame on its board loads the page as it is saved; the page's own changes are put on it there, as they are on the page: what the
+     frame's name counts is what it shows. Only what is seen: a change's script and its presses are not run in the frame. They come off, all at
+     once, while a run or the check reads the page its drafts are made from (nxFrameBare), and go on again */
+  const FC = (NX.onFrame = { bare: 0, t: 0 });
+  function nxFrameSoon(ms = 60) {
+    clearTimeout(FC.t);
+    FC.t = setTimeout(nxFrameChanges, ms);
+  }
+  const nxFrameDoc = () => { const el = CV.on && CV.page && PV.els?.get('original'); return (el && pvDoc(el)) || null; };
+  // (its sections and blocks have loaded: a block still to come would write over what is put in it)
+  const nxFrameUp = (doc) => doc.readyState === 'complete' && !!doc.querySelector('main > div') && !doc.querySelector('main [data-block-status]:not([data-block-status="loaded"]), main > [data-section-status]:not([data-section-status="loaded"])');
+  function nxFrameChanges() {
+    const doc = nxFrameDoc();
+    if (!doc || FC.bare || forwardedOut) return;
+    if (FC.doc !== doc) Object.assign(FC, { doc, key: '[]', undo: [], missed: 0, tries: 0, at: Date.now() });
+    const list = nxPile().filter((r) => !/^(chk|plan)_/.test(r.id)).map((r) => r.patch);
+    const key = JSON.stringify(list.map((x) => [x.id, x.ops]));
+    if (FC.key === key && !(FC.missed && FC.tries < 6)) return;
+    if (list.length && !nxFrameUp(doc) && Date.now() - FC.at < 15000) { nxFrameSoon(300); return; }
+    if (FC.key !== key) FC.tries = 0;
+    nxFrameBack();
+    for (const patch of list) for (const o of patch.ops || []) try { if (nxFrameOp(doc, patch, o) === false) FC.missed += 1; } catch (e) { console.warn('[stardust] a change was not drawn in the frame', o.op, e); }
+    FC.key = key;
+    if (FC.missed && (FC.tries += 1) < 6) nxFrameSoon(1500);
+    PV.els?.get('original')?._measure?.();
+  }
+  function nxFrameBack() {
+    for (const undo of (FC.undo || []).reverse()) try { undo(); } catch {}
+    Object.assign(FC, { undo: [], missed: 0, key: '[]' });
+  }
+  // fn reads the frame as the page is saved. It may be waited for
+  function nxFrameBare(fn) {
+    if (FC.doc && FC.doc === nxFrameDoc()) nxFrameBack();
+    FC.bare += 1;
+    const end = () => { FC.bare -= 1; nxFrameSoon(); };
+    let r;
+    try { r = fn(); } catch (e) { end(); throw e; }
+    if (typeof r?.then === 'function') return r.finally(end);
+    end();
+    return r;
+  }
+  // one op of a change, on the frame's page (applyPatch does it on this one). false: what it is for is not there
+  function nxFrameOp(doc, patch, o) {
+    const win = doc.defaultView;
+    const undo = (f) => FC.undo.push(f);
+    const made = (html) => { const tpl = doc.createElement('template'); pvHtml(win, tpl, String(html || '').trim()); return [...tpl.content.childNodes]; };
+    const put = (nodes, ref, pos) => { if (pos === 'afterbegin') ref.prepend(...nodes); else if (pos === 'beforebegin') ref.before(...nodes); else if (pos === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
+    const take = (el) => { const { parentNode, nextSibling } = el; undo(() => parentNode.insertBefore(el, nextSibling?.parentNode === parentNode ? nextSibling : null)); };
+    if (o.op === 'style') {
+      const sh = new win.CSSStyleSheet();
+      sh.replaceSync(o.css || '');
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sh];
+      undo(() => { doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== sh); });
+      return true;
+    }
+    if (o.op === 'insert') {
+      const at = doc.querySelector(o.parent);
+      if (!at) return false;
+      const nodes = made(o.html);
+      put(nodes, at, o.position);
+      undo(() => nodes.forEach((n) => n.remove()));
+      return true;
+    }
+    if (o.op === 'attr') {
+      const els = [...doc.querySelectorAll(o.target)];
+      for (const el of els) {
+        const was = [...Object.keys(o.set || {}), ...(o.remove || [])].map((k) => [k, el.getAttribute(k)]);
+        undo(() => { for (const [k, v] of was) if (v == null) el.removeAttribute(k); else el.setAttribute(k, v); });
+        for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v);
+        for (const k of o.remove || []) el.removeAttribute(k);
+      }
+      return els.length > 0;
+    }
+    if (o.op === 'move' || o.op === 'wrap') {
+      const els = [...doc.querySelectorAll(o.target)];
+      const at = o.op === 'move' ? doc.querySelector(o.parent) : els[0];
+      if (!els.length || !at) return false;
+      if (o.op === 'move') { els.forEach(take); put(els, at, o.position); return true; }
+      const [w] = made(o.html || '<div></div>').filter((n) => n.nodeType === 1);
+      if (!w) return true;
+      at.before(w);
+      undo(() => w.remove());
+      els.forEach(take);
+      ((o.into && w.querySelector(o.into)) || w).append(...els);
+      return true;
+    }
+    if (o.op === 'content') {
+      const el = doc.querySelector(o.target);
+      const tn = el && o.index != null ? el.childNodes[o.index] : null;
+      if (!el || (o.index != null && tn?.nodeType !== 3)) return false;
+      if (tn) {
+        const was = tn.nodeValue;
+        const added = o.html != null ? made(o.html) : [];
+        undo(() => { added.forEach((n) => n.remove()); tn.nodeValue = was; });
+        tn.after(...added);
+        tn.nodeValue = o.html != null ? '' : o.text ?? '';
+        return true;
+      }
+      // (its own nodes are kept, not written again: what an earlier change did to them is taken back on them)
+      const had = [...el.childNodes];
+      const box = el.getAttribute('viewBox');
+      undo(() => { el.replaceChildren(...had); if (box == null) el.removeAttribute('viewBox'); else el.setAttribute('viewBox', box); });
+      if (o.viewBox) el.setAttribute('viewBox', o.viewBox);
+      pvHtml(win, el, o.html ?? '');
+      return true;
+    }
+    if (o.op === 'block') {
+      const at = doc.querySelector(o.target);
+      const sec = at && [...doc.querySelectorAll('main > div')].find((x) => x.contains(at));
+      const [blk] = made(o.html).filter((n) => n.nodeType === 1);
+      if (!sec || !blk) return !!sec;
+      const wrap = doc.createElement('div');
+      const sc = doc.createElement('div');
+      const [name] = blk.classList;
+      wrap.style.display = 'contents';
+      sc.append(blk);
+      wrap.append(sc);
+      put([wrap], sec, o.position === 'beforebegin' ? 'beforebegin' : 'afterend');
+      undo(() => { wrap.remove(); sc.remove(); });
+      const own = cvMadeOf(name);
+      siteRenderer(win).then((r) => r?.render(wrap, { block: name })).then(() => (own ? pvMadeBlocks(doc, { looks: [], blocks: [own.block] }) : null))
+        .then(() => { if (wrap.isConnected && sc.parentElement === wrap) wrap.replaceWith(sc); PV.els?.get('original')?._measure?.(); }, (e) => console.warn('[stardust] a placed block in the frame', e));
+      return true;
+    }
+    return true;
+  }
 
   /* what is written, kept with its plan: a frame drawn again takes it from there, and nothing is said twice */
   function nxPlanKeep(pl, plan, final) {
@@ -16183,6 +16442,14 @@ ${FD_CSS}
     if (c && probes.every((x) => x.label === c.label && x.now === c.now)) return `Measured by ${esc(c.label)}: ${c.now == null ? 'no number yet' : `${pctOf1(c.now)} today`}${s.one && c.outcome?.after != null ? `; ${pvOutcomeWords(c.outcome)}` : ''}`;
     return s.group?.says ? esc(s.group.says) : '';
   }
+  // drafts are made from the page as it is saved: a change of it made before them, on now, is not in them, and that is said
+  function nxRunWithout(s) {
+    const set = s.parts.find((p) => p.set)?.set;
+    if (s.page || !set || set.fromOthers || String(set.from || '').startsWith('variant:')) return '';
+    const at = s.c?.createdAt || set.at;
+    const { n } = at ? nxChanged(String(at)) : { n: 0 };
+    return n ? `Made from the page as it is saved: your ${n === 1 ? 'change is' : `${n} changes are`} not in ${s.made.length > 1 ? 'them' : 'it'}.` : '';
+  }
   // what a draft rests on: the findings its plan cites, else its own words with their numbers
   function nxRests(v, set) {
     const by = new Map((set?.findings || v.findings || []).map((x) => [x.id, x]));
@@ -16361,11 +16628,12 @@ ${FD_CSS}
     const rows = s.made.length > 1 || (s.made.length && s.missing.length) ? `${s.made.map((m) => `<button type="button" class="nx-fr${m.id === BD.sel && CV.on ? ' on' : ''}" data-k="run-frame" data-i="${esc(m.id)}">${bdSvg('check')}<span><b>${esc(m.name)}</b>${m.says ? ` · ${esc(m.says)}` : ''}${m.saved ? ' <small>saved</small>' : ''}</span></button>`).join('')}${s.missing.map((p) => `<p class="nx-fr no">${bdSvg('alert')}<span><b>${esc(p.title || p.slug)}</b> · not made${s.stopped ? ': it was stopped' : s.why ? `: ${esc(s.why)}` : ''}</span></p>`).join('')}` : '';
     const note = !rows && s.one?.says ? `<p class="nx-note">${esc(s.one.says)}</p>` : '';
     const grey = nxRunGrey(s);
+    const without = under || !s.made.length ? '' : nxRunWithout(s);
     const lines = nxRunAll(s);
     const miss = [...new Set(lines.filter((l) => l.cls === 'nx-miss').map((l) => l.html))].map((x) => `<p class="nx-grey nx-sorry">${bdSvg('alert')}<span>${x}</span></p>`).join('');
     const rests = !under && s.one?.v ? nxRests(s.one.v, s.one.set) : { lines: [] };
     const changes = !under && s.one?.v ? nxChanges(s.one.v, s.one.set) : '';
-    nxWrite(q('ans'), `${!s.nothing && first && (!under || s.made.length) ? `<p class="nx-did">${esc(first)}</p>` : ''}${note}${rows}${under ? '' : `${nxLookSaid(s)}${nxPageSaid(s)}`}${grey ? `<p class="nx-grey">${grey}</p>` : ''}${under ? '' : [...new Set(s.parts.map((p) => nxUndoneHtml(p.t)))].join('')}${miss}${under ? '' : nxLookNow(s)}${rests.lines.length ? nxFoldHtml(c.id, 'rests', rests.cited ? `Rests on ${rests.lines.length} finding${rests.lines.length === 1 ? '' : 's'}` : 'What it rests on', `<div class="nx-rests">${rests.lines.map((x) => nxFindingHtml(x, rests.cited)).join('')}${rests.from ? `<p class="nx-src">${esc(rests.from)}</p>` : ''}</div>`) : ''}${changes ? nxFoldHtml(c.id, 'changes', 'What it changes', `<div class="nx-chs">${changes}</div>`) : ''}`);
+    nxWrite(q('ans'), `${!s.nothing && first && (!under || s.made.length) ? `<p class="nx-did">${esc(first)}</p>` : ''}${note}${rows}${under ? '' : `${nxLookSaid(s)}${nxPageSaid(s)}`}${without ? `<p class="nx-grey nx-without">${esc(without)}</p>` : ''}${grey ? `<p class="nx-grey">${grey}</p>` : ''}${under ? '' : [...new Set(s.parts.map((p) => nxUndoneHtml(p.t)))].join('')}${miss}${under ? '' : nxLookNow(s)}${rests.lines.length ? nxFoldHtml(c.id, 'rests', rests.cited ? `Rests on ${rests.lines.length} finding${rests.lines.length === 1 ? '' : 's'}` : 'What it rests on', `<div class="nx-rests">${rests.lines.map((x) => nxFindingHtml(x, rests.cited)).join('')}${rests.from ? `<p class="nx-src">${esc(rests.from)}</p>` : ''}</div>`) : ''}${changes ? nxFoldHtml(c.id, 'changes', 'What it changes', `<div class="nx-chs">${changes}</div>`) : ''}`);
     nxWrite(q('need'), under ? '' : nxRunNeed(s, said));
     const ends = s.parts.map((p) => (p.rec ? p.rec.t1 - p.rec.t0 : p.t ? Date.parse(p.t.entries.at(-1)?.at) - Date.parse(p.t.createdAt) : 0)).filter((x) => x > 0);
     const ms = ends.reduce((a, b) => a + b, 0);

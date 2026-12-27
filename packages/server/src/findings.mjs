@@ -39,6 +39,19 @@ const pct = (x) => Math.round(x * 100);
 // an id from what a finding is (its source, kind, place and group): the same data read again gives the same ids, so an intent's rests hold
 const hash = (s) => { let a = 0x811c9dc5, b = 0x01000193; for (let i = 0; i < s.length; i += 1) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = Math.imul(b ^ c, 0x5bd1e995) >>> 0; }
   return `${a.toString(36)}${b.toString(36)}`.slice(0, 14); };
+// Words a person reads never carry a finding's id: the run cites findings by id beside its words (cites), and an id that slipped into them is
+// taken out. With words after it ("Answers finding f_…: most visits leave"), those say it; alone, what the finding says takes its place.
+// known: the findings ({ id, says }), or none
+const IDS = /[ \t]*[([]?\b(?:(?:the\s+)?findings?\s+)?\bf_[a-z0-9]{4,40}\b(?:\s*(?:,|&|and|,\s*and)\s*(?:findings?\s+)?f_[a-z0-9]{4,40}\b)*[)\]]?/gi;
+export function withoutIds(text, known = []) { const t = String(text ?? ''); if (!/\bf_[a-z0-9]{4,40}\b/i.test(t)) return t;
+  const says = new Map((known || []).filter((f) => f?.id && f.says).map((f) => [f.id, String(f.says).replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')]));
+  const short = (s) => (s.length > 110 ? `${s.slice(0, 110).replace(/\s+\S*$/, '')}…` : s);
+  return t.replace(IDS, (all, at) => { const ids = all.match(/f_[a-z0-9]{4,40}/gi); const after = t.slice(at + all.length); const n = ids.length;
+    if (/^\s*[([]/.test(all)) return ''; // (a reference beside words that say it)
+    const said = [...new Set(ids.map((id) => says.get(id)).filter(Boolean))];
+    if (/^\s*[:\u2013\u2014-]\s*\S/.test(after) || !said.length) return n === 1 ? ' a finding' : ` ${n} findings`;
+    return ` ${said.map((s) => `“${short(s)}”`).join(' and ')}`; })
+    .replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([.,;:!?])/g, '$1').trim(); }
 export const findingId = (...parts) => `f_${hash(parts.map((p) => String(p ?? '')).join('\u0000'))}`;
 export const intentId = (...parts) => `i_${hash(parts.map((p) => String(p ?? '')).join('\u0000'))}`;
 

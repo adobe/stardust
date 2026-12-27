@@ -13,7 +13,7 @@
 // one and written for the agent as before, kept in the memory's store (memorydb.mjs), and read by a variants run's brief and its card.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { findingOf, checkFindings, intentOf, checkIntent, cutFindings, findingId, intentId, findingsOfData, findingsText, findingsCard, audienceFindings } from '../src/findings.mjs';
+import { findingOf, checkFindings, intentOf, checkIntent, cutFindings, findingId, intentId, findingsOfData, findingsText, findingsCard, audienceFindings, withoutIds } from '../src/findings.mjs';
 import { dataView, signalsText } from '../src/signals.mjs';
 import { audiencesOf } from '../src/skills.mjs';
 import { engineHost } from '../src/handlers.mjs';
@@ -132,4 +132,11 @@ describe('findings in the memory\'s store, read by a run', () => {
     assert.equal(call.doc.findings.length, 6); assert.match(call.input, /hero: 100% of views saw it, 8% clicked in it/); assert.equal(set.findings.length, 6); assert.equal(set.data.facts.views, VIEW.facts.views);
     const none = await run(makeCtx({ seed: { [`${THREADS_KEY}:sp_one`]: [] } })); assert.deepEqual(none.call.doc.findings, []); assert.match(none.call.input, /The findings it rests on: none \(there is no usage data or evidence for this page\)/); assert.deepEqual(none.set.findings, []);
   });
+});
+
+describe('a finding\'s id is never among the words a person reads', () => {
+  const known = [{ id: 'f_aaaa1', says: '98% of visits come from ads.' }, { id: 'f_bbbb2', says: 'Most leave without a click' }];
+  test('with words after it, those say it; alone, what the finding says; beside words that say it, nothing', () => {
+    assert.equal(withoutIds('Answers findings f_aaaa1 and f_bbbb2: most visits leave at once.', known), 'Answers 2 findings: most visits leave at once.'); assert.equal(withoutIds('Answers finding f_bbbb2.', known), 'Answers “Most leave without a click”.');
+    assert.equal(withoutIds('Most leave (f_aaaa1, f_bbbb2). It opens with the rate.', known), 'Most leave. It opens with the rate.'); assert.equal(withoutIds('Answers finding f_cccc3', known), 'Answers a finding'); assert.equal(withoutIds('No id here.\nAt all.'), 'No id here.\nAt all.'); });
 });

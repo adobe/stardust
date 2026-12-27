@@ -144,6 +144,10 @@ One address and one state, said the same in a board's top bar, in the chip at fu
 - **`state`** starts with one of `Live page`, `Draft`, `Saved`; then the changes on the page and what the board holds, each kind by its name
   ("Live page · 2 changes · 1 changed page · 2 variants, 1 saved").
 - **`on`**: the id of the frame this is on the board, or null.
+- **The page's frame shows what its name counts.** The frame loads the page as it is saved; the page's changes that are on are put on it there
+  (`nxFrameChanges`: what is seen of them, not their scripts or presses), and come off, all at once, while a run or the check reads the page its
+  drafts are made from (`nxFrameBare`). Drafts are made from the page as it is saved, and their card says which of its changes are not in them
+  (`nxRunWithout`).
 - **The page's name** is one function too, `nxPageName()`: the frame, the address, the panel and the tag say the same.
 - **The chip** stands at the left of the window on the toolbar's line and follows it when it is dragged; at the right when the toolbar stands
   at the left; over the toolbar and the ask when there is no room beside them. Under 720 px, or with too little room, the state alone.
@@ -290,6 +294,19 @@ What is typed with nothing pointed at may name a part, or be a question. The ser
   press (`pressed`). At a draft only the board and the site can be shown. Several of one answer are said in one line; each is listed in the card's folded work; one that comes
   when the person is no longer where they asked is not made (`nxStillAt`), and is a button on an answer's card; none is made twice
   (`NX.ran`, kept over a reload). What Stardust presses goes through `nxOurPress`.
+
+**What was asked of a part stays with it.** A part's request that led to a question keeps its part (`NX.q.part`): an answer in words that hold on to
+it ("No, just these, here") goes there with both the words (`nxOfPart`). "Take" as what something does ("these cards take too much room") asks for
+no variants (`intake.mjs`, `TAKES`), and at a part only new ones asked for do (`signals.fresh`).
+
+**What is made is measured, and measured again.** Beside a picture, a look sends what the hidden frames measure: a button cut off at the edge of the
+screen (`pvCut`), boxes and tags a little out of line (`pvLined`), a new block's heading beside the line the page's other headings begin on, at two
+desktop widths (`pvEdges`, `WIDER`), and a last button against the footer, on a phone too (`pvTight`). After a fix the page is measured again, once
+more mended when something measured is still so, and what stays then is said as it is, whatever the answer said (`nxFirm`, `nxNotRight`).
+
+**A brief speaks to two readers.** Its words for the page's readers go on the page; its lines to who makes it (who it is for, its tone, what a part
+is for) are named in `make_page`'s `notes`, stay off the page, and are listed apart, folded. Its own `Page: /address` line names the new page
+(`nxPathIn`).
 
 ## Out to the board and in again
 

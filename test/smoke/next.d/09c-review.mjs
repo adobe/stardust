@@ -265,7 +265,7 @@ export default async (h) => {
 
   await step('a run that ends when another block is on the board is not looked at there, and says so; it is once its own board is open again', async () => {
     const tweak = (s) => {
-      const a = 'async function cvReview(t, made, at) {';
+      const a = 'async function cvReview(t, made, at, round = 1) {';
       const b = 'if (!BR || forwardedOut) return;\n    NX.later[t.id] = made;';
       if (!s.includes(a) || !s.includes(b)) throw new Error('the lines this step watches are not there');
       return s.replace(a, `${a} (window.t_looks ||= []).push([made, at, CV.sw || 0]);`).replace(b, 'NX.later[t.id] = made;').replace('if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances;', 'if (!CV.on || !CV.b || forwardedOut) return; (window.t_really ||= []).push(CV.id); const I = CV.b.instances;');

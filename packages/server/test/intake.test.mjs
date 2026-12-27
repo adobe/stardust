@@ -199,3 +199,11 @@ describe('the next interface: where to go, what only speaks of a thing, and what
     assert.equal(nx(t, { where: 'board-page' }).act.output, 'variants', 'data known: no question'); assert.equal(nx('build 3 variants of this page', { where: 'board-page' }, { noData: true }).act.output, 'variants'); assert.equal(nx('3 variants, bolder each time', { where: 'board-page' }, { noData: true }).act.output, 'variants');
     assert.equal(decide(readInput({ text: t, outsideQuotes: true, refs: [{ id: 'f1', as: 'evidence' }] }), { where: 'board-page' }, { noData: true }).act.output, 'variants', 'a file of it is given'); });
 });
+
+describe('"take" as what something does, and the ones a part has already', () => {
+  const run = (text, scope) => { const i = readInput({ text, outsideQuotes: true }); return RULES.find((r) => r.when(i, scope, {}))?.id; }; const part = { where: 'comment', selected: { kind: 'element', selector: '#a' } }; const page = { where: 'page' };
+  test('a change of the part pointed at is that, never drafts of the page', () => { for (const t of ['These three cards take too much room. Put each icon to the left of its words', 'The title takes two lines', 'These three options are too close together', 'The options need more room', 'Two of the cards take up the whole first screen']) assert.equal(run(t, part), 'element', t);
+    assert.notEqual(run('These three cards take too much room', page), 'variants'); });
+  test('new ones asked for are still variants, at a part and on the page', () => { for (const t of ['three takes on this title', 'make 3 versions of these cards', 'another take', 'two calmer takes', 'three variations of this part']) assert.equal(run(t, part), 'variants', t);
+    for (const t of ['Three takes on the opening', 'a fresh take on the hero', 'the two versions darker', '3 variants for members']) assert.equal(run(t, page), 'variants', t); });
+});

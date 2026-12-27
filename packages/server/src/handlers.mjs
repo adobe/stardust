@@ -41,7 +41,7 @@ import { planOf, sameSkeleton, designBrief, remediesText, whoOf, requestName, ti
 import { readInput, decide, WHERE, toolsOf } from './intake.mjs';
 import { opportunitiesOf, decideOf, opportunityId, actionsOf, splitOf, runsOf, blockActionsOf, blockRunOf, sourcesOf, siteActionsOf, siteSplitOf, siteRunsOf } from './define.mjs';
 import { cutForBrief } from './designer.mjs';
-import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent } from './findings.mjs';
+import { findingsOfData, findingsCard, findingOf, checkFindings, intentOf, intentId, checkIntent, withoutIds } from './findings.mjs';
 import { SOURCE_ID as FRICTION, frictionFindings, frictionOfPack } from './friction.mjs';
 import { partsOf, partOf, pageIndexOf } from './place.mjs';
 import { BLOCK_PAGES, livePaths, blockRead, pathOfView, readHours, windowOf, windowDays } from './block-evidence.mjs';
@@ -78,7 +78,7 @@ import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
 import { SAYS, onOf, askedAt, sayOf, reachesOf } from './says.mjs';
 import { siteBlockList, madeAsText, consideredOf, pageDocOf, pageLookOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
-import { materialOf, withMaterial, checkLinks, rulesOf, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
+import { materialOf, withMaterial, checkLinks, rulesOf, notesOf, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, mapKey, listKey, keepMap, indexCheck, pagesKnown, findPages } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf, sectionName } from './variant.mjs';
@@ -592,7 +592,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (kind === 'move') { if (doc.moves !== true) return { text: 'Moves are not available here.' }; const m = moveEntry(t, args, { callId, list: had.list || null }); if (m.no) return { text: m.no };
       t.entries.push(m.entry); await saveThreads(ctx, doc.pageId, threads); wrote(doc, m.entry, t); return { text: m.entry.move.move === 'page' && !m.entry.move.known ? 'Offered as a button: the person goes there if they want. Go on.' : 'Asked for. Go on.' }; }
     // the variants it is about to write, all at once (the page canvas sets a frame for each)
-    if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id })), n: doc.n || null }); if (pl.error) return { text: pl.error };
+    if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id, says: doc.says?.[id] || '' })), n: doc.n || null }); if (pl.error) return { text: pl.error };
       // (variants that would read as one page are planned again, once; asked for as they are, they are taken the second time)
       const one = doc.output === 'changed-page' || t.variants?.planAsked ? '' : sameSkeleton(args, { total: had.total || 0 });
       if (one) { t.variants = { ...t.variants, planAsked: true }; await saveThreads(ctx, doc.pageId, threads); return { text: `Not shown yet: ${one}. Seen small beside each other they would look like one page. Give each its own opening, order and form for its intent, then call plan again with all of them (as they are, if the creator asked for exactly this).` }; }
@@ -638,10 +638,10 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const d = pageDocOf(args, { known, images: doc.images || [], site: doc.url, usage: had.usage, declared: declaredLooks(p), meta: doc.look || {} }); if (d.error) return { text: `${d.error} Nothing was written.` };
       // what the material says and the page does not: sent back once (the page is written either way; a second make_page takes its place),
       // then listed to the creator with the rest of what was left out (links left as plain text, placeholders, images not used)
-      const checks = resultsOf({ html: d.html, material, images: doc.images || [], used: d.images, base: doc.url, rules: rulesOf(args.rules) }); checks.lines = resultLines(checks);
+      const checks = resultsOf({ html: d.html, material, images: doc.images || [], used: d.images, base: doc.url, rules: rulesOf(args.rules), notes: notesOf(args.notes) }); checks.lines = resultLines(checks);
       // the blocks it uses that another draft made and the site's code does not have yet: the creator is told, a save writes their code too
       const earlier = d.blocks.filter((b) => !madeHere.includes(b) && (doc.made || []).some((m) => m.name === b)); if (earlier.length) { checks.earlier = earlier; checks.lines.unshift(earlierLine(earlier.map((b) => ({ name: b, title: (doc.made || []).find((m) => m.name === b)?.title || '' })))); }
-      const cov = materialCoverage(material.text, d.html); const ask = cov.total > 0 && cov.share < COVERAGE_ASK && !t.newPage?.coverageAsked; if (ask) t.newPage = { ...t.newPage, coverageAsked: true };
+      const cov = materialCoverage(material.text, d.html, notesOf(args.notes)); const ask = cov.total > 0 && cov.share < COVERAGE_ASK && !t.newPage?.coverageAsked; if (ask) t.newPage = { ...t.newPage, coverageAsked: true };
       const e = { id: mkId('e'), author: 'stardust', text: words(note || `The page ${d.title}.`, 40), at: now(), newPage: { path: doc.path, title: d.title, description: d.description, html: d.html, blocks: d.blocks.filter((b) => madeHere.includes(b)), ...(earlier.length ? { earlier } : {}), images: (doc.images || []).filter((im) => d.images.includes(im.n)), checks, ...(doc.look && Object.keys(doc.look).length ? { look: doc.look } : {}), callId }, node: nodeId(`page:${String(doc.path || '').toLowerCase()}`), from: lineage(null, { page: doc.url }) };
       for (const x of t.entries) if (x.newPage && !x.newPage.replacedBy) x.newPage.replacedBy = e.id;
       t.entries.push(e); await saveThreads(ctx, doc.pageId, threads); wrote(doc, e, t);
@@ -653,6 +653,8 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const known = new Set([...(doc.blocks || []), ...(doc.made || []).map((m) => m.name), ...Object.keys(p?.components || {}), ...madeHere]); const path = `${doc.variantsBase}/${slug}`;
       // made from the page itself (variant.mjs): its sections, others copied whole, words and items replaced; then checked as any page is
       const original = had.own; if (!original?.length) return { text: 'The page\'s own sections could not be read: nothing was written.' };
+      // (its words are read by a person: no finding's id in them)
+      { const said = Object.entries(doc.says || {}).map(([id, says]) => ({ id, says })); args = { ...args, ...Object.fromEntries(['title', 'description', 'intent', 'signals', 'bends'].filter((k) => typeof args[k] === 'string').map((k) => [k, args[k].split('\n').map((l) => withoutIds(l, said)).join('\n')])) }; }
       const looks = runLooks(t.entries).map(({ block, class: cls }) => ({ block, class: cls }));
       const linkOk = siteLinks(doc.url, { original, content: had.record?.content || [] });
       const plan = await composeVariant(args.sections, { original, read: async (pth) => had.pages.get(pth) || null, made: madeHere, looks, linkOk }); if (plan.error) return { text: `${plan.error} Nothing was written.` };
@@ -668,7 +670,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       const made = [...plan.looked.map((x) => `the look ${x.class} on ${x.block} (section ${x.section})`), ...v.blocks.map((b) => `the new block ${b}`)];
       // what its plan said it would make and it does not show (a look or a new block)
       const missing = (planned?.changes || []).filter((c) => (c.kind === 'block' && c.name && !v.blocks.includes(c.name)) || ((c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block && !plan.looked.some((x) => x.class === c.name && x.block === c.block))).map((c) => (c.kind === 'block' ? `the new block ${c.name}` : `the look ${c.name} on ${c.block}`));
-      return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), blocks: ${d.blocks.join(', ') || 'none'}.${made.length ? ` Made in this run and shown in it: ${made.join('; ')}.` : ''}${planned ? '' : ' It is not in the plan: call plan with it first, or write it with a planned slug.'}${missing.length ? ` Its plan has ${missing.join(', ')}, which it does not show: put ${missing.length === 1 ? 'it' : 'them'} in its sections, or say why not.` : ''}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
+      return { text: `Variant "${slug}" written for ${path}: ${d.sections} sections (the page's ${plan.kept.join(', ') || 'none'}${plan.copied.length ? `; copied: ${plan.copied.join(', ')}` : ''}${plan.cut.length ? `; cut: ${plan.cut.join(', ')}` : ''}), ${plan.unlinked.length ? `its menu without ${plan.unlinked.map((x) => `"${x}"`).join(', ')} (the parts they went to are cut), ` : ''}blocks: ${d.blocks.join(', ') || 'none'}.${made.length ? ` Made in this run and shown in it: ${made.join('; ')}.` : ''}${planned ? '' : ' It is not in the plan: call plan with it first, or write it with a planned slug.'}${missing.length ? ` Its plan has ${missing.join(', ')}, which it does not show: put ${missing.length === 1 ? 'it' : 'them'} in its sections, or say why not.` : ''}${d.left.length ? ` Check: ${d.left.join('; ')}.` : ''}` }; }
     // (what a new version takes the place of: on a block's canvas, the block made there before, under whatever name; a direction or a
     // spun-off block only an earlier version of itself, and a revision of the canvas's block leaves the directions made from it as they are)
     // (one of two ways of a new block: never the other's name)
@@ -822,7 +824,7 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
     // on a page, a request that made a change (or handed over to a new block's canvas) has said what it did in that entry: the closing words would only repeat it (a question,
     // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
     const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId || x.handoff?.callId);
-    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(said || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
     if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
   const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;
@@ -1049,7 +1051,7 @@ async function variantsMake(ctx, page, body) {
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
   async function* run() { yield { type: 'thread', thread: t }; const ds = await dsP; yield designEvent(ds);
-    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), ...packOf(ctx, ds), target: { selector: 'main' } };
+    const url = clip(body.url, 400); const doc = { kind: 'variants', threadId: t.id, pageId: page.id, url, space: ctx.space || '', ...relayOf(body), path: new URL(url).pathname, variantsBase: `${varsBase(url)}/${setPath(setId)}`, n, setId, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), findings: findings.map((f) => f.id), says: Object.fromEntries(findings.map((f) => [f.id, clip(f.says, 160)])), pageMeta: pageMetaOf(body.pageMeta), rendered: renderedOf(body.rendered), ...pageBlocks(body), ...packOf(ctx, ds), target: { selector: 'main' } };
     // the creator's request is the run's intent (stated, chosen), resting on the findings: kept with the person's memory, named in the set
     // (an intent chosen in the define stage is the run's own, as kept; else the creator's request is, stated)
     const site = siteOf(url, ctx.profiles); const kept0 = Array.isArray(body.intents) && body.intents.length === 1 ? (await mem.intents(page.id).catch(() => [])).find((x) => x.id === String(body.intents[0]) && x.status === 'chosen') : null;

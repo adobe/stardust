@@ -13,11 +13,13 @@
 // measures, the new pieces close up, the pages in pictures. It asks the page's side (see-frame.js: the overlay's own drawing and measuring
 // code) through an env that opens one page at a time, so two routes run the same steps: the offscreen document's hidden frames (see-host.js)
 // and, when a page cannot be seen there, a background tab under Chrome's screenshot command (see.js). Nothing here knows which.
-//   env.open(url, dev) → { call(fn, args, ms), grow(height), picture(rects, max), reload(), close() }, or throws Blocked; env.parallel: it can hold
+//   env.open(url, dev) → { call(fn, args, ms), grow(height, width: the device's own when not given), picture(rects, max), reload(), close() }, or throws Blocked; env.parallel: it can hold
 //     two pages at once; env.pause: how it waits (tests)
 //   job: { url, made, base, drafts: [{ slug, draft, html | url, from, looks, blocks }], gate, review: { pieces, total, each }, original: { pictures, phone },
 //          block: { name, pages: [{ url, label }], looks, revisions, js } }
 export const WIDTHS = { desktop: 1440, phone: 390 }; export const HEIGHTS = { desktop: 900, phone: 844 };
+// a second desktop width, where two sections that begin at the same edge at the first by chance do not (their side rooms grow apart)
+export const WIDER = 1680;
 // the most a page's frame grows to (a page longer than this is measured and pictured to here)
 export const TALLEST = 16000;
 // how much of a page one picture holds, at each width: more than a screen, still readable once scaled for the model
@@ -81,6 +83,7 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
     try { if (base.error) throw new Blocked(`the page these were made from could not be drawn in a hidden frame (${base.error})`);
       if (job.gate) { orig = await base.f.call('gateOrig', {}, 30000); loads = await base.f.call('gateLoads', {}, 10000); }
       if (rv && dev === 'desktop' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => d.slug), ...(rv.joins ? { joins: true } : {}) }, 30000);
+      if (rv?.joins && dev === 'phone' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => `${d.slug} (phone)`), tight: true }, 30000);
       // the page itself in pictures: on a desktop, and on a phone too when asked
       if (job.original && (dev === 'desktop' || job.original.phone)) { const sl = slicesOf(base.height, dev, job.original.pictures || 3); const data = await base.f.picture(sl.map((s) => s.rect), 1000); got.original = sl.map((s, i) => ({ part: s.part, data: data[i] })).filter((x) => x.data); } }
     finally { await base.f.close().catch(() => {}); }
@@ -96,7 +99,9 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
         const data = clips.length || slices.length ? await fr.f.picture([...clips.map((c) => c.rect), ...slices.map((s) => s.rect)], 1000) : [];
         clips.forEach((c, i) => { if (data[i]) c.rec.data = data[i]; else pics -= 1; });
         if (slices.length) got.pagePics[d.slug] = slices.map((s, i) => ({ part: s.part, data: data[clips.length + i] })).filter((x) => x.data);
-        if (dev === 'desktop') { const m = await fr.f.call('measured', { labels: [d.slug], ...(rv.joins ? { joins: true } : {}) }, 30000); const had = new Set(own[d.slug] || []); got.measured[d.slug] = (m[d.slug] || []).filter((x) => !had.has(x)); }
+        if (dev === 'desktop') { const m = await fr.f.call('measured', { labels: [d.slug], ...(rv.joins ? { joins: true, news: v.blocks } : {}) }, 30000); const had = new Set(own[d.slug] || []); got.measured[d.slug] = (m[d.slug] || []).filter((x) => !had.has(x));
+          if (rv.joins && v.blocks.length && !got.measured[d.slug].some((x) => /needs the same left edge/.test(x))) { await fr.f.grow(fr.height, WIDER); const l = `${d.slug} (on a window ${WIDER}px wide)`; const w = await fr.f.call('edges', { label: l, news: v.blocks }, 30000).catch(() => []); if (Array.isArray(w)) got.measured[d.slug].push(...w); await fr.f.grow(fr.height); } }
+        else if (rv.joins) { const l = `${d.slug} (phone)`; const m = await fr.f.call('measured', { labels: [l], tight: true }, 30000); const had = new Set(own[l] || []); got.measured[d.slug] = (m[l] || []).filter((x) => !had.has(x)); }
         // (last: its new blocks' controls, each used once. A page that goes away under it, or takes too long, is only not said)
         if (rv.joins && v.blocks.length) { const bad = await fr.f.call('pressed', { v, made, dev }, 30000).catch(() => []); if (bad?.length) got.pieces.push({ slug: d.slug, dev, what: 'its controls', findings: bad }); } }
       finally { await fr.f.close().catch(() => {}); } }
@@ -112,7 +117,7 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
   if (job.gate) out.gate = Object.fromEntries(devs.map((dev) => [dev, at[dev].gate]));
   if (job.original) { if (at.desktop?.original) out.original = at.desktop.original; if (at.phone?.original) out.originalPhone = at.phone.original; }
   // the pieces' pictures: the desktop's first, no more than there is room for (two widths at once may each have taken as many)
-  if (rv) { out.review = { pieces: devs.flatMap((dev) => at[dev].pieces), pages: [], measured: at.desktop.measured }; let n = 0; for (const p of out.review.pieces) if (p.data && (n += 1) > most) delete p.data; }
+  if (rv) { out.review = { pieces: devs.flatMap((dev) => at[dev].pieces), pages: [], measured: rv.joins && at.phone ? Object.fromEntries(all.map((d) => [d.slug, [...(at.desktop.measured[d.slug] || []), ...(at.phone.measured[d.slug] || [])]])) : at.desktop.measured }; let n = 0; for (const p of out.review.pieces) if (p.data && (n += 1) > most) delete p.data; }
   // each page's pictures, as many as there is room for beside the pieces'
   if (rv?.each) { const used = out.review.pieces.filter((p) => p.data).length; const per = Math.max(1, Math.min(rv.each, Math.floor((rv.total - used) / Math.max(1, all.length))));
     out.review.pages = all.map((d) => { const got = pick(at.desktop.pagePics[d.slug] || [], per); return { slug: d.slug, pictures: got.map((x, i) => ({ data: x.data, part: got.length === 1 ? x.part : i === 0 ? 'the top' : i === got.length - 1 ? 'the bottom' : 'further down' })) }; }); }
