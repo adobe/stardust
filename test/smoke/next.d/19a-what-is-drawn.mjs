@@ -105,6 +105,7 @@ export default async (h) => {
     must(!r.lined.length, 'words folded away are not beside it', r.lined);
     const parts = (l) => [150, 150, 150].map((n) => `<div><h2 style="margin:0 0 0 ${n}px">A part</h2></div>`).join('') + `<div><div data-block-name="fresh" style="padding-left:${l}px"><h2 style="margin:0">Fresh</h2></div></div>`;
     r = await see(parts(125));
+    must(/25px further right \(the column of the page's other headings: .*; this block's: /.test(r.edges[0]), 'how far, and how each gets its edge', r.edges);
     must(r.edges.length === 1 && /the heading "Fresh" of a new block begins at 125px, where the page's other headings begin at 150px/.test(r.edges[0]), 'beside the line', r.edges);
     must(!(await see(parts(150))).edges.length && !(await see(parts(420))).edges.length, 'on it, or far from it');
     // a bar fixed over the page does not hide that the last button stands against the footer

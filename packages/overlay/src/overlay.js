@@ -1888,7 +1888,9 @@
     const [line] = [...rest].sort((a, b) => same(b.l) - same(a.l));
     if (!line || same(line.l) < 2 || same(line.l) <= rest.length / 2) return [];
     const off = heads.filter((x) => x.own && Math.abs(x.l - line.l) >= 4 && Math.abs(x.l - line.l) <= 60);
-    return off.slice(0, 3).map((x) => `${at}: the heading "${x.h.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}" of a new block begins at ${Math.round(x.l)}px, where the page's other headings begin at ${Math.round(line.l)}px: its block needs the same left edge (the same width and side room as the other sections)`);
+    // (how each gets its edge, in numbers a stylesheet takes: the nearest box around the heading that is held to a width or has room at its sides)
+    const held = (h) => { const got = []; for (let n = h.parentElement; n && n !== area; n = n.parentElement) { const cs = win.getComputedStyle(n); const pad = Math.round(parseFloat(cs.paddingLeft) || 0); if (cs.maxWidth === 'none' && !pad) continue; const wide = n.getBoundingClientRect().width >= win.innerWidth * 0.6; if (wide) got.push(`${cs.maxWidth === 'none' ? '' : `max-width ${cs.maxWidth}, `}padding-left ${pad}px, ${cs.boxSizing}`); } return got.slice(0, 2).join(', inside ') || 'no width of its own'; };
+    return off.slice(0, 3).map((x) => `${at}: the heading "${x.h.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}" of a new block begins at ${Math.round(x.l)}px, where the page's other headings begin at ${Math.round(line.l)}px: its block needs the same left edge, ${Math.abs(Math.round(line.l - x.l))}px further ${line.l > x.l ? 'right' : 'left'} (the column of the page's other headings: ${held(line.h)}; this block's: ${held(x.h)})`);
   }
   // The controls of the run's new blocks, each used once as a visitor would: the arrows to the last item and back, then the others, then the
   // arrow keys of a row of tabs. Said: what does nothing, what fails, what can never be reached. Only where nobody looks (a hidden frame):
@@ -2103,7 +2105,7 @@
   // what is still measured after the last round is said as it is, whatever the answers said was put right (PV_HARD, and what is out of line)
   const nxFirmRe = () => new RegExp(`${PV_HARD.source}|have to be one line|have to be level|needs the same left edge|room under it|covers it`);
   const nxFirm = (findings) => [...new Set((findings || []).filter((f) => nxFirmRe().test(f)))];
-  function nxNotRight(findings, say) { const left = nxFirm(findings); if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).map((f) => f.replace(/^[^:]*: /, '')).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
+  function nxNotRight(findings, say) { const left = nxFirm(findings); if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).map((f) => f.replace(/^[^:]*: /, '').replace(/, \d+px further.*$/, '')).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
   // the gate's own look: only the drafts whose answer is not kept are opened again
   async function nxGateSee(job) { if (!job) return null; const kept = () => job.drafts.map((d) => nxGated.get(nxGateKey(job, d))); const left = job.drafts.filter((d, i) => !kept()[i]); let seen = null;
     if (left.length) { seen = await pvSee({ ...job, drafts: left }); if (!seen?.gate) return seen; nxGateKeep(job, seen); }
