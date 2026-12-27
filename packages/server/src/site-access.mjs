@@ -73,7 +73,7 @@ export const PERSONAL_ID = /^me~[0-9a-f]{32}$/;
 export const GLOBAL = /^(authsess|img|board|ref|figma|figma-page|figma-img|figma-file|usage|access|taste|engine|siteguard):|^figma-selftest$/;
 // a browser's space as the overlay names one (sp_…): only such a space's keys are taken as the request's own. A space given any other
 // name gets no exception, since a name chosen to equal a page's id or a block's name would make a shared key look like one of its own
-const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
+export const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
 // spaces: the person's other browsers' spaces (the memory's claims, where there is a database): their keys are theirs as well, so what the
 // memory reads from the browser a thread was made in is still found
 export function personalStore(store, { me, space = '', spaces = [] } = {}) { if (!store || !PERSONAL_ID.test(me || '')) return store; if (store.personal === me) return store;

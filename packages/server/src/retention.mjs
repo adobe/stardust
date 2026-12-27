@@ -23,7 +23,7 @@ import { versionPlaceOk } from './site-write.mjs';
 import { personOf, ownerOf, memoryFor, dropPerson } from './memorydb.mjs';
 import { usageStore, hashOwner } from './model-usage.mjs';
 import { sweepDrafts, draftSitesLike, dropDraftsLike } from './draft.mjs';
-import { personalId, personalSiteLike } from './site-access.mjs';
+import { personalId, personalSiteLike, OWN_SPACE, PERSONAL_ID } from './site-access.mjs';
 
 const DAY = 86400;
 const secs = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
@@ -94,13 +94,25 @@ export function sweepSoon(ctx) { if (!ctx.db) return null; const now = Date.now(
   const job = sweepRetention(ctx).then((n) => { if (n.drafts || n.uploads) console.log(`[retention] deleted: ${n.drafts} draft rows of sites behind a login, ${n.uploads} uploads past their time`); }, () => {}); try { ctx.waitUntil?.(job); } catch {} return job; }
 
 // ---------- whose a key is ----------
-// A key names the browser's space it was written in as its last part (threads:<page>:<space>, views:…, variants:…), or as its second for
-// the board and what is on it (board:<id>, ref:<id>:<ref>, figma-file:<space>). A host whose store names its keys without their separators
-// (store.lossy: the Node host's files) is matched by how the name ends or starts.
-function spaceOfKey(name, ids, lossy, boards = ids) {
-  if (!lossy) { const seg = name.split(':'); if (seg.length > 1 && ids.has(seg[seg.length - 1])) return seg[seg.length - 1]; if (['board', 'ref', 'figma-file'].includes(seg[0]) && (ids.has(seg[1]) || (seg[0] !== 'figma-file' && boards.has(seg[1])))) return seg[1]; return null; }
-  for (const id of ids) if (name.endsWith(`_${id}`) || name.startsWith(`ref_${id}_`)) return id; for (const id of boards) if (name === `board_${id}` || name.startsWith(`ref_${id}_`)) return id; return null; }
+// A key is of a browser's space when both hold: its family is one this server writes with the space as the last part
+// (threads:<page>:<space>: the list is IN_SPACE) and the space is named as the overlay names a browser's (sp_…: OWN_SPACE). A space given
+// any other name is never matched that way, nor is a key of another family: such a name can be the last part of a key that is everybody's
+// (a page's id, a block's name, a day). A key that ends in the person's own id (me~…, what a personal reach adds to every key) is theirs,
+// whatever its family. The board and what is on it are named by their second part (board:<id>, ref:<id>:<ref>), and so is a browser's
+// Figma file (figma-file:<space>, a space of the overlay's only). A host whose store names its keys without their separators
+// (store.lossy: the Node host's files) is matched the same way, by how the name starts and ends.
+// (written with the space last: handlers.mjs threads, views, fixes, variants, variantsdata, variantof, sitechanges; removed.mjs removed;
+// outcomes.mjs probes; memorydb.mjs decisions, findings, intents, records, sitepages)
+const IN_SPACE = new Set(['threads', 'views', 'fixes', 'variants', 'variantsdata', 'variantof', 'sitechanges', 'removed', 'probes', 'decisions', 'findings', 'intents', 'records', 'sitepages']);
 const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
+const ownForm = (id) => OWN_SPACE.test(id) || PERSONAL_ID.test(id); // a browser's space of the overlay's, or a person's own id
+const endsAs = (fam, id) => PERSONAL_ID.test(id) || (OWN_SPACE.test(id) && IN_SPACE.has(fam));
+function spaceOfKey(name, ids, lossy, boards = ids) {
+  if (!lossy) { const seg = name.split(':'); const last = seg[seg.length - 1]; if (seg.length > 1 && ids.has(last) && endsAs(seg[0], last)) return last;
+    if (['board', 'ref'].includes(seg[0]) && (ids.has(seg[1]) || boards.has(seg[1]))) return seg[1]; if (seg[0] === 'figma-file' && seg.length === 2 && ids.has(seg[1]) && OWN_SPACE.test(seg[1])) return seg[1]; return null; }
+  const fam = familyOf(name);
+  for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || name === `board_${id}` || name.startsWith(`ref_${id}_`) || (name === `figma-file_${id}` && OWN_SPACE.test(id))) return id;
+  for (const id of boards) if (name === `board_${id}` || name.startsWith(`ref_${id}_`)) return id; return null; }
 // A person's browsers: the spaces the memory says are theirs (a space is the first person's who signed in on it: the one this request came
 // from is claimed first, and is theirs only if nobody had it). Without a database nothing ties a space to a person but holding it: the
 // request's own space is then the person's.
@@ -154,8 +166,8 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     // a person's own ':' so too: a realm's)
     { const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
       for (const name of names) if ((name.startsWith(pre) || name === taste) && (await drop(name))) removed.keys += 1; }
-    // their captures (a capture names the space it was made in)
-    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && (await drop(name))) removed.captures += 1; }
+    // their captures (a capture names the space it was made in: one made in a space given any other name than a browser's is not taken as theirs)
+    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && ownForm(c.space) && (await drop(name))) removed.captures += 1; }
   }
   // their uploads: an image goes when nobody else gave the same one; the account of what they uploaded goes
   const usage = usageStore({ db: ctx.db, store });

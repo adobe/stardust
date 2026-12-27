@@ -228,6 +228,50 @@ describe('everything of a person deleted', () => {
     finally { await rm(dir, { recursive: true, force: true }); } });
 });
 
+// ---------- a key is a person's by the browser's space it was written in (sp_…), or by their own id ----------
+// Names a request's space can be given that are also the last part of other keys: the page's id, the word a shared record ends in, a
+// block's name, a day, a hash, a name from an address
+const DAY0 = dayOf(T0); const HEX = '0123456789abcdef01234567'; const WORDS = [PID, 'shared', 'cards', DAY0, HEX, 'team-room'];
+// what is not one person's: the page's shared threads, versions and sets, a shared variant's record, a block's code and pages, the day's
+// totals, the count of wrong passcodes, another person's browser, what a named space keeps, its Figma file and a capture made in it
+const NOT_OWN = (word) => ({ [`threads:${PID}`]: [{ id: 't_all1', kind: 'designer', entries: [{ id: 'e1', author: 'stardust', text: 'A new page', newPage: { path: '/new-ana', written: { site: 'example/demo', url: 'https://main--demo--example.aem.page/new-ana', branch: 'sl-new-ana', via: 'browser', at: '2026-12-16T12:00:00.000Z' } } }] }],
+  [`views:${PID}`]: VIEWS('ana'), [`variants-shared:${PID}`]: SETS('ana', OPEN), 'variantof:example/demo/attend/variants/ana/a::shared': { page: OPEN }, 'blockcode:example/demo:cards': { js: 'x' }, 'blockpages:example/demo:cards': ['/attend'],
+  [`usage:day:${DAY0}`]: { calls: 9, cost: 4.5 }, [`usage:own:p:U_ANA:${DAY0}`]: { calls: 4, cost: 2 }, [`attempts:passcode:${HEX}`]: [T0], [`threads:${PID}:sp_ana1`]: THREADS('ana', 31), [`threads:${PID}:team-room`]: THREADS('ana', 32),
+  [`figma-file:${word}`]: { key: 'k1', name: 'A file' }, 'figma:cap_room1': { cap: 'cap_room1', space: word, url: OPEN } });
+const lossyName = (k) => k.replace(/[:/]/g, '_');
+
+describe('everything of a person deleted is only what was written in their browsers\' spaces or under their own id', () => {
+  for (const db of [true, false]) test(`a request's space named as the last part of other keys is no browser's space: every key that is not theirs stays, and none is listed as written by them (${db ? 'with' : 'without'} a database)`, async () => {
+    for (const word of WORDS) { const ctx = ctxOf({ db }); for (const [k, v] of Object.entries(NOT_OWN(word))) await ctx.store.put(k, v); const before = await everything(ctx);
+      await as(ctx, 'ben', 'memory/mine', { space: word }); // (with a database, the name is his from here on)
+      assert.deepEqual((await as(ctx, 'ben', 'memory/written', { space: word })).body.sites, [], `${word}: written`);
+      const r = await as(ctx, 'ben', 'memory/forget', { all: true, space: word }); assert.equal(r.status, 200, JSON.stringify(r.body)); const after = await everything(ctx);
+      for (const [k, v] of Object.entries(before.keys)) assert.equal(after.keys[k], v, `${word}: ${k}`);
+      const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, captures: rm.captures }, { threads: 0, versions: 0, sets: 0, captures: 0 }, word); } });
+  for (const db of [true, false]) test(`what their browser's space keeps goes, and every key that ends in their own id; a key of a family never written in a browser's space stays, though it ends in their space (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db }); const me = await personalId('U_BEN'); const sp = 'sp_ben1';
+    const own = [`threads:${PID}:${sp}`, `views:${PID}:${sp}`, `variants:${PID}:${sp}`, `variantsdata:${PID}:${sp}`, `variantof:example/demo/attend/variants/ben/a:${sp}`, `fixes:${PID}:${sp}`, `probes:${PID}:${sp}`, `removed:${PID}:${sp}`, `sitechanges:example/demo:${sp}`,
+      `decisions:${PID}:${sp}`, `findings:${PID}:${sp}`, `intents:${PID}:${sp}`, `records:main--demo--example.aem.page:${sp}`, `sitepages:main--demo--example.aem.page:${sp}`, `figma-file:${sp}`, 'figma:cap_ben1',
+      `threads:${PID}:${me}`, `threads:${PID}:team-room:${me}`, `views:${PID}:${me}`, `blockcode:example/demo:cards:${me}`, `variants-shared:${PID}:${me}`];
+    const stay = [`blockcode:example/demo:${sp}`, `blockpages:example/demo:${sp}`, `variants-shared:${sp}`, `attempts:passcode:${sp}`, `usage:own:p:U_ANA:${sp}`, `threads:${PID}`, `threads:${PID}:sp_ana1`, `threads:${PID}:${await personalId('U_ANA')}`, 'figma:cap_ana1'];
+    for (const k of [...own, ...stay]) await ctx.store.put(k, k.startsWith('figma:') ? { cap: k.slice(6), space: k.endsWith('ben1') ? sp : 'sp_ana1', url: OPEN } : [{ id: 'x' }]);
+    const r = await as(ctx, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); const left = await ctx.store.list('');
+    for (const k of stay) assert.ok(left.includes(k), `stays: ${k}`); for (const k of own) assert.ok(!left.includes(k), `goes: ${k}`);
+    const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, captures: rm.captures }, { threads: 3, versions: 2, sets: 1, captures: 1 }); });
+  test('on a host whose files name keys without their separators: by how a name starts and ends', async () => {
+    const me = await personalId('U_BEN'); const always = ['blockcode:example/demo:cards', `usage:day:${DAY0}`, `usage:own:p:U_ANA:${DAY0}`, 'figma-file:cards', 'blockcode:example/demo:sp_ben1', 'variants-shared:sp_ben1', `threads:${PID}`, `threads:${PID}:sp_ana1`, `threads:${PID}:team-room`];
+    const spaced = [`threads:${PID}:sp_ben1`, 'variantof:example/demo/attend/variants/ben/a:sp_ben1', 'figma-file:sp_ben1']; const mine = [`views:${PID}:${me}`, `blockcode:example/demo:cards:${me}`];
+    for (const space of ['cards', DAY0, 'team-room', 'sp_ben1']) { const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-own-')); const ctx = { ...ctxOf({ db: false }), store: { ...fileStore(dir) } }; ctx.user = PEOPLE.ben; ctx.space = space;
+      try { for (const k of [...always, ...spaced, ...mine]) await ctx.store.put(k, [1]); await quiet(() => forgetEverything(ctx, {}));
+        assert.deepEqual((await ctx.store.list('')).sort(), [...always, ...(space === 'sp_ben1' ? [] : spaced)].map(lossyName).sort(), space); }
+      finally { await rm(dir, { recursive: true, force: true }); } } });
+  for (const db of [true, false]) test(`one site's content dropped at once keeps to the same keys (${db ? 'with' : 'without'} a database)`, async () => {
+    const me = await personalId('U_BEN'); const stay = ['blockcode:example/vault:cards', 'variantof:example/vault/attend/v/a::shared', `threads:${WALLED_PID}:team-room`, 'blockcode:example/vault:sp_ben1', `threads:${WALLED_PID}`, `threads:${WALLED_PID}:sp_ana1`];
+    for (const word of ['cards', 'shared', 'team-room', 'sp_ben1']) { const ctx = ctxOf({ db }); for (const k of [...stay, `threads:${WALLED_PID}:sp_ben1`, `views:${WALLED_PID}:${me}`]) await ctx.store.put(k, [{ id: 'x' }]);
+      if (db) await as(ctx, 'ben', 'memory/mine', { space: word }); ctx.user = PEOPLE.ben; ctx.space = word; const r = await quiet(() => dropSiteContent(ctx, { url: WALLED })); const left = await ctx.store.list('');
+      for (const k of stay) assert.ok(left.includes(k), `${word}: ${k}`); assert.equal(left.includes(`threads:${WALLED_PID}:sp_ben1`), word !== 'sp_ben1', word); assert.ok(!left.includes(`views:${WALLED_PID}:${me}`), word); assert.equal(r.keys, word === 'sp_ben1' ? 2 : 1, word); } });
+});
+
 describe('one site\'s content of one person, dropped at once', () => {
   test('their threads, versions and sets of that site go, in every browser of theirs and on every host of the site; their other sites, their memory and other people stay', async () => {
     const ctx = ctxOf({}); const put = (k) => ctx.store.put(k, [{ id: 'x' }]); await as(ctx, 'ana', 'memory/mine'); await as(ctx, 'ana', 'memory/mine', { space: 'sp_ana2' }); await as(ctx, 'ben', 'memory/mine');

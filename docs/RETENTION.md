@@ -81,6 +81,11 @@ removed, in counts:
 - **A deployment's own**: an auth ends the person's sessions (`auth.forget`); whatever a deployment keeps beside core (a usage log) it
   deletes itself, around this route.
 - Without a database only the browser the request came from can be tied to the person: its space's keys go, others stay.
+- A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
+  one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
+  away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its
+  family. What was kept under a space given any other name (one named in an address) is not one person's: it stays, here and where one
+  site's content is dropped, and is not listed among what they wrote.
 
 ## What a person wrote to sites
 
