@@ -66,13 +66,16 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
     if (api) { try { const a = new URL(api); const m = u.origin === a.origin && /^\/s\/([a-z0-9][a-z0-9.-]*(?::\d+)?)(\/|$)/i.exec(u.pathname.slice(a.pathname.replace(/\/$/, '').length)); if (m) return siteOf(`https://${m[1].toLowerCase()}/`); } catch {} }
     return siteOf(u.href); }
   // a request of a page to the server: null when it may go, else why not. route is its path under the server's address (/api/…); url the
-  // request's address (its query may name a page), body what it sends (JSON names the page as `url`)
-  function apiScope({ route, url, body, senderUrl, api }) {
+  // request's address (its query may name a page), body what it sends (JSON names the page as `url`), own the routes kept for the
+  // extension itself (the background's)
+  function apiScope({ route, url, body, senderUrl, api, own }) {
     // (the route as a server reads it: a host may decode the path, so an encoded spelling of a route is the same route; one that cannot be
     // decoded is refused)
     let rt; try { rt = decodeURIComponent(String(route || '')); } catch { return NOT_FOR_PAGES; }
-    if (/%/.test(rt) || PERSONAL.has(rt.replace(/\/+$/, ''))) return NOT_FOR_PAGES;
-    const named = []; try { const q = url?.searchParams?.get('url'); if (q != null) named.push(q); } catch {}
+    if (/%/.test(rt) || PERSONAL.has(rt.replace(/\/+$/, '')) || own?.has(rt.replace(/\/+$/, ''))) return NOT_FOR_PAGES;
+    // (an address names the page once, as the server holds it too: of two, one reader takes the first and another the last, so every
+    // one the address carries is read, and more than one is refused, whoever asks)
+    const named = []; try { const q = url?.searchParams?.getAll('url') || []; if (q.length > 1) return OTHER_SITE; named.push(...q); } catch {}
     // (a body is JSON, as the server reads it: one this cannot read the same way is refused, so nothing named in it goes unseen)
     if (typeof body === 'string' && body) { let b; try { b = JSON.parse(body); } catch { return OTHER_SITE; } if (b && typeof b === 'object' && b.url != null) named.push(b.url); }
     else if (body != null && body !== '') return OTHER_SITE;

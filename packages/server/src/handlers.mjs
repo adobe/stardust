@@ -86,6 +86,7 @@ import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
+import { namesOnce } from './query.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
@@ -1342,6 +1343,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return r; };
   async function handleNow(req, ctx, held) {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
+  // what a request names (its page, its space, its board) is text, and the same in its body and its address: read one way by every route (query.mjs)
+  { const no = namesOnce(body, query); if (no) return err(no); }
   if (route === 'auth/config') return ok(authConfig(ctx));
   // the auth's own routes (a sign-in trading a token for a session, who am I, sign out)
   // (a sign-in that fails is an attempt of its caller's address: after ten in ten minutes the next are refused unread, attempts.mjs)

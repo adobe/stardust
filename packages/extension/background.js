@@ -543,13 +543,16 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       const toApi = u.origin === new URL(api).origin; let req;
       if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
       // what a page asks of the server is about its own site, and never what is the person's own across sites (gate.js)
-      if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
+      if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api, own: OWN_ROUTES }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
         let said = {}; try { said = JSON.parse(init?.body || '{}'); } catch {} const a2 = shared.acts.actOf(decodeURIComponent(rt), said);
         if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed() }); return; } acted = a2; }
         if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});
-        const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
+        const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; }
+        // (an address or a body a plugin made is held to the gate as the page's was: what leaves is what the gate read)
+        if (c.url.href !== u.href || c.req.body !== req.body) { const bad = gate.apiScope({ route: c.url.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: c.url, body: c.req.body, senderUrl: port.sender?.url || me?.url || '', api, own: OWN_ROUTES }); if (bad) throw new Error(bad); }
+        ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       out = true; const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
       // another site: a stylesheet or an image, nothing else
