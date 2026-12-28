@@ -74,13 +74,14 @@ async function runBlock(b, env, say) { const out = {};
 // site's proxy refuses many requests at once) is asked for once more, one page at a time
 export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; env.next = job.next === true; const say = env.progress || (() => {}); const out = {}; const rv = job.review || null; const made = job.made || { looks: [], blocks: [] };
   if (job.block) { out.block = await runBlock(job.block, env, say); if (!job.gate && !rv && !job.original) { out.ms = Date.now() - t0; return out; } }
-  const all = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone ? ['desktop', 'phone'] : ['desktop'];
+  const all = job.drafts || []; const devs = job.gate || (rv && rv.pieces) || job.original?.phone || job.original?.sizes || rv?.sizes ? ['desktop', 'phone'] : ['desktop'];
   const verb = job.gate && !rv ? 'Checking' : 'Looking at'; const what = all.length ? `the draft${all.length === 1 ? '' : 's'}` : 'the page';
   // one width: what the gate, the review and the page itself give there (room: how many of the pieces are pictured)
-  const width = async (dev, drafts, room) => { const got = { gate: {}, pieces: [], measured: {}, pagePics: {}, original: null }; let pics = 0;
+  const width = async (dev, drafts, room) => { const got = { gate: {}, pieces: [], measured: {}, pagePics: {}, original: null, sizes: {} }; let pics = 0;
     // the page they were made from (the original, or the variant they start from), at this width
     const base = await opened(env, job.base?.url || job.url, dev, job.base?.html ? job.base : null, job.base?.made, true); let orig = [], loads = [], own = {};
     try { if (base.error) throw new Blocked(`the page these were made from could not be drawn in a hidden frame (${base.error})`);
+      if (rv?.sizes || job.original?.sizes) got.base = await base.f.call('sizes', {}, 20000).catch(() => null);
       if (job.gate) { orig = await base.f.call('gateOrig', {}, 30000); loads = await base.f.call('gateLoads', {}, 10000); }
       if (rv && dev === 'desktop' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => d.slug), ...(rv.joins ? { joins: true } : {}) }, 30000);
       if (rv?.joins && dev === 'phone' && drafts.length) own = await base.f.call('measured', { labels: drafts.map((d) => `${d.slug} (phone)`), tight: true }, 30000);
@@ -89,13 +90,14 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
     finally { await base.f.close().catch(() => {}); }
     for (const d of drafts) { const fr = await opened(env, d.url || job.url, dev, d.html ? d : null, made); const v = { slug: d.slug, draft: !!d.draft, from: d.from || null, looks: d.looks || [], blocks: d.blocks || [] };
       try { if (fr.error) { got.gate[d.slug] = { undrawn: true, undrawnWhy: fr.error }; continue; }
+        if (rv?.sizes) got.sizes[d.slug] = await fr.f.call('sizes', {}, 20000).catch(() => null);
         if (job.gate) got.gate[d.slug] = await fr.f.call('gateOne', { v, made, dev, orig, loads }, 90000);
         if (!rv) continue;
         // its new pieces close up (measured always, pictured while there is room), then on a desktop the page in pictures and what is
         // measured on it and not on the page it was made from
         const pcs = rv.pieces ? await fr.f.call('pieces', { v, made, dev }, 60000) : []; const clips = [];
         for (const pc of pcs) { const rec = { slug: d.slug, dev, what: pc.what, findings: pc.findings || [] }; got.pieces.push(rec); if (pics < room && pc.rect) { pics += 1; clips.push({ rect: pc.rect, rec }); } }
-        const slices = dev === 'desktop' && rv.each ? slicesOf(fr.height, dev, rv.each) : [];
+        const slices = dev === (d.on || 'desktop') && rv.each ? slicesOf(fr.height, dev, rv.each) : [];
         const data = clips.length || slices.length ? await fr.f.picture([...clips.map((c) => c.rect), ...slices.map((s) => s.rect)], 1000) : [];
         clips.forEach((c, i) => { if (data[i]) c.rec.data = data[i]; else pics -= 1; });
         if (slices.length) got.pagePics[d.slug] = slices.map((s, i) => ({ part: s.part, data: data[clips.length + i] })).filter((x) => x.data);
@@ -112,7 +114,7 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
     for (const [i, dev] of devs.entries()) { const g = r[i].value; const left = g ? all.filter((d) => g.gate[d.slug]?.undrawn) : all; if (g && !left.length) { at[dev] = g; continue; }
       say(`${verb} ${what} on a ${dev}, one page at a time…`); out.alone = (out.alone || 0) + 1; const g2 = await width(dev, left, most);
       // (kept in the order of the drafts)
-      at[dev] = !g ? g2 : { ...g, gate: { ...g.gate, ...g2.gate }, pieces: all.flatMap((d) => [...g.pieces, ...g2.pieces].filter((p) => p.slug === d.slug)), measured: { ...g.measured, ...g2.measured }, pagePics: { ...g.pagePics, ...g2.pagePics } }; } }
+      at[dev] = !g ? g2 : { ...g, gate: { ...g.gate, ...g2.gate }, pieces: all.flatMap((d) => [...g.pieces, ...g2.pieces].filter((p) => p.slug === d.slug)), measured: { ...g.measured, ...g2.measured }, pagePics: { ...g.pagePics, ...g2.pagePics }, sizes: { ...g.sizes, ...g2.sizes } }; } }
   else for (const dev of devs) { say(`${verb} ${what} on a ${dev}…`); at[dev] = await width(dev, all, most - pictured()); }
   if (job.gate) out.gate = Object.fromEntries(devs.map((dev) => [dev, at[dev].gate]));
   if (job.original) { if (at.desktop?.original) out.original = at.desktop.original; if (at.phone?.original) out.originalPhone = at.phone.original; }
@@ -120,6 +122,7 @@ export async function runSee(job, env) { const t0 = Date.now(); env.again = 0; e
   if (rv) { out.review = { pieces: devs.flatMap((dev) => at[dev].pieces), pages: [], measured: rv.joins && at.phone ? Object.fromEntries(all.map((d) => [d.slug, [...(at.desktop.measured[d.slug] || []), ...(at.phone.measured[d.slug] || [])]])) : at.desktop.measured }; let n = 0; for (const p of out.review.pieces) if (p.data && (n += 1) > most) delete p.data; }
   // each page's pictures, as many as there is room for beside the pieces'
   if (rv?.each) { const used = out.review.pieces.filter((p) => p.data).length; const per = Math.max(1, Math.min(rv.each, Math.floor((rv.total - used) / Math.max(1, all.length))));
-    out.review.pages = all.map((d) => { const got = pick(at.desktop.pagePics[d.slug] || [], per); return { slug: d.slug, pictures: got.map((x, i) => ({ data: x.data, part: got.length === 1 ? x.part : i === 0 ? 'the top' : i === got.length - 1 ? 'the bottom' : 'further down' })) }; }); }
+    out.review.pages = all.map((d) => { const got = pick(at[d.on || 'desktop']?.pagePics[d.slug] || [], per); return { slug: d.slug, ...(d.on ? { on: d.on } : {}), pictures: got.map((x, i) => ({ data: x.data, part: got.length === 1 ? x.part : i === 0 ? 'the top' : i === got.length - 1 ? 'the bottom' : 'further down' })) }; }); }
+  if (rv?.sizes || job.original?.sizes) out.sizes = Object.fromEntries(devs.map((dev) => [dev, { page: at[dev].base || null, drafts: at[dev].sizes || {} }]));
   if (env.again) out.again = env.again; // (pages asked for again because a block came without its styles or code)
   out.ms = Date.now() - t0; return out; }

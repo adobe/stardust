@@ -27,6 +27,7 @@ const SELF = (() => { const m = /chrome-extension:\/\/([a-p]{32})\//.exec(String
 const HIDDEN = window !== window.top && !!SELF && ancestors.length > 0 && ancestors[ancestors.length - 1] === SELF; // in the offscreen document's frame, or a frame inside it
 const DIRECT = HIDDEN && ancestors.length === 1; const TAB = window === window.top && window.__slSeeTab === true; const HERE = !HIDDEN && !TAB && window.__slSeeHere === true;
 if (!HIDDEN && !TAB && !HERE) return; if (HERE && window.__slSeePicture) return;
+const ours = (el) => !!el?.closest?.('[data-sl-chrome]');
 let NEXT = false; // (the new interface asks for this look: the job says it at its first step)
 // <parts> (build.mjs puts the overlay's shared code here)
 
@@ -70,6 +71,8 @@ async function whole() { for (let again = 0; ; again += 1) { const miss = await 
   await pause(again ? 5000 : 1500); await pvRestyle(document, miss); } }
 
 const API = {
+  // (carousels on their first slide, then what the page is in numbers: read before anything on it is used)
+  async sizes() { nxToFirst(document); await pause(150); return nxSizes(document); },
   // is this the site's page (a login, a proxy's refusal and an error page have no main)?
   async state({ next } = {}) { if (next === true) NEXT = true; for (let i = 0; i < 40 && document.readyState !== 'complete'; i += 1) await pause(250); return { site: !!main(), title: (document.title || document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80) }; },
   // a draft drawn on this page as the board draws one: once the site has decorated the page, its main replaced by the draft's sections and

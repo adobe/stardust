@@ -95,6 +95,13 @@ describe('the steps of a look', () => {
     const env = fakeEnv(() => ({})); const open = env.open; let n = 0; env.open = async (u, d) => { const f = await open(u, d); n += 1; const k = n; const call = f.call; f.call = (fn, a) => (fn === 'draw' && k === 2 ? { drawn: false, why: 'drawing it failed: x' } : call(fn, a)); return f; };
     const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('one'), draft('two')], gate: true }, env);
     assert.deepEqual(r.gate.desktop.one, { undrawn: true, undrawnWhy: 'drawing it failed: x' }); assert.deepEqual(r.gate.desktop.two.sections, []); assert.deepEqual(r.gate.phone.one.sections, []); });
+  test('the sizes of the page and of each draft, at both widths; a draft made for phones is pictured on one', async () => {
+    const env = fakeEnv(() => ({ height: 3000 })); const open = env.open; let n = 0; env.open = async (u, d) => { const f = await open(u, d); const k = (n += 1); const call = f.call; f.call = async (fn, a) => (fn === 'sizes' ? { w: d === 'phone' ? 390 : 1440, k } : call(fn, a)); return f; };
+    const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('a', { on: 'phone' }), draft('b')], review: { pieces: 0, total: 18, each: 2, sizes: true } }, env);
+    assert.deepEqual(r.sizes, { desktop: { page: { w: 1440, k: 1 }, drafts: { a: { w: 1440, k: 2 }, b: { w: 1440, k: 3 } } }, phone: { page: { w: 390, k: 4 }, drafts: { a: { w: 390, k: 5 }, b: { w: 390, k: 6 } } } });
+    assert.deepEqual(r.review.pages.map((p) => [p.slug, p.on || '', p.pictures[0].data.split('-')[1]]), [['a', 'phone', 'phone'], ['b', '', 'desktop']]);
+    const o = await runSee({ url: PAGE, made, base: null, drafts: [], original: { pictures: 1, sizes: true } }, fakeEnv(() => ({}))); assert.deepEqual(Object.keys(o.sizes), ['desktop', 'phone']);
+    const j = jobOf({ review: { sizes: true }, original: { sizes: true }, drafts: [draft('a', { on: 'phone' }), draft('b', { on: 'tv' })] }, PAGE, siteKey); assert.deepEqual([j.review.sizes, j.original.sizes, j.drafts[0].on, j.drafts[1].on], [true, true, 'phone', undefined]); });
   test('a page that is not the site\'s (a sign-in, a refusal): asked again once, then the look is blocked', async () => { const env = fakeEnv(() => ({ site: false, title: 'Sign in' }));
     await assert.rejects(runSee({ url: PAGE, made, base: null, drafts: [draft('x')], gate: true }, env), (e) => e.blocked === true && /another page than the site's \("Sign in"\)/.test(e.message));
     assert.deepEqual(env.log.filter((l) => /reload|close/.test(l)), ['reload', 'close']);

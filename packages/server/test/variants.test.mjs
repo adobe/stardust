@@ -255,7 +255,12 @@ describe('a review that fixes a look', () => {
     const said = JSON.stringify(asked); assert.doesNotMatch(said, /25 words in all/, 'only where the interface asks for it');
     await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members: the hero spills'], brief: true } }); for await (const _ of r.stream); }); assert.match(JSON.stringify(asked.at(-1)), /25 words in all/);
     const rv = ev.find((x) => x.type === 'revised'); assert.deepEqual(rv.pages, [], 'no page changed'); assert.match(rv.made.looks[0].css, /\.hero\.member-welcome \.x/);
-    assert.match((await ctx.store.get(`variants:${PID}`))[0].made.looks[0].css, /\.hero\.member-welcome \.x/); });
+    assert.match((await ctx.store.get(`variants:${PID}`))[0].made.looks[0].css, /\.hero\.member-welcome \.x/);
+    // the sizes beside the page's go with the review; what is still not so is kept on the draft, and goes when it is put right
+    await quiet(async () => { const r = await post(ctx, 'variants/review', { setId: 'vs_1', review: { findings: ['members: x'], sizes: ['members, on a phone: section 0 (hero): heading 60px → 56px'] } }); for await (const _ of r.stream); }); assert.match(asked.at(-1)[0].text, /sizes beside the page's[\s\S]*heading 60px → 56px/); assert.doesNotMatch(asked[0][0].text, /sizes beside/);
+    const told = async (x) => { const r = await post(ctx, 'variants/told', { setId: 'vs_1', told: { members: x, other: { near: 'phone' } } }); assert.equal(r.status, 200); return (await ctx.store.get(`variants:${PID}`))[0].variants.map((v) => v.told); };
+    assert.deepEqual(await told({ not: [{ says: 'larger heading', now: 'the heading is 56px, on the page 60px', dev: 'phone' }, { says: '' }], near: 'phone' }), [{ not: [{ says: 'larger heading', now: 'the heading is 56px, on the page 60px', dev: 'phone' }], near: 'phone' }]);
+    assert.deepEqual(await told(null), [undefined]); assert.equal((await post(ctx, 'variants/told', { setId: 'none', told: {} })).status, 404); });
 });
 
 describe('Stardust sees the page before it designs its variants', () => {

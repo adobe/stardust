@@ -358,6 +358,23 @@ Why in place, and why the board is taken down and put up again: measured in a tr
 board came up fast enough, while a hidden one would have made the 99 places that ask `CV.on` ask two things. A real consent manager was not
 tried: it is hidden by a style only and left as it was. Nor were browsers other than Chrome.
 
+## A variant does what it says
+
+A draft is made to be compared, so what its words say has to be there to see.
+
+- **Sizes** (`nxSizes(doc)`): of each section its height, largest heading, text, button and largest picture, and what stands on the first screen, as
+  drawn. The extension's look measures the page and each draft at 1440 and 390 px (`see` with `sizes`); without it the board's own frames are used.
+- **Before**: the sizes of today, at both widths, go with the request (`outline`). A request that speaks of phones brings a picture on a phone too.
+- **After**: `nxToldOf` reads the promises of size in the draft's words (its intent, its plan's changes) and holds them to the measures; a first screen
+  that is nearly the page's own is said to be. Both go to the review, which mends the draft or its words. What still is so at the end is kept on
+  the draft (`variants/told`, `v.told`) and stands on its card.
+- **For phones** (`nxOnPhone`: it says so, or its looks are all for phones): its frame is a phone's, and the page has a second frame, on a phone,
+  beside it (`original@phone`). Everything measured starts from the first frame. A person can turn any frame to the other width.
+- **Rotating parts** stand on their first slide in every frame of a page's board (`nxFrameHold`), and are turned to it before they are measured.
+- **What the person changed and did not save**: their words go into the content the drafts are made from (`nxOwnPlain`), where they are found
+  exactly once; a change's CSS is drawn on every draft, on its frame and at full size (`nxOwnFrames`, `nxOwnFull`), and is not part of the draft's
+  document: it is saved on its own. What cannot come along is named on the card (`set.own`).
+
 ## The site, as found
 
 The site's board (`?sl-system`) needs no draft. Its first card is the site's colours and type, read from its tokens and its CSS; beside it one
