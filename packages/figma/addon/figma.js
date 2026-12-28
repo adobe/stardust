@@ -116,7 +116,9 @@
     pseudo: Object.fromEntries(Object.entries(n.pseudoElementNodes || {}).filter(([, p]) => p).map(([k, p]) => [k, { id: p.id, tag: p.tag, rect: p.rect, slShape: !!p.slShape }])), childNodes: (n.childNodes || []).map(treeOf) });
 
   /* ---------- the part, ready for Figma ---------- */
-  const newCap = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // a capture's id is what the plugin, which holds no session, names the part by: c and 20 letters or digits from the browser's random
+  // source, each drawn evenly (a byte of 252 and over is left out)
+  const newCap = () => { let id = 'c'; while (id.length < 21) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 252 && id.length < 21) id += (b % 36).toString(36); return id; };
   // one element through Figma's capture, rewritten, with the map of its nodes to the page
   // Motion would be captured mid-way: fade-ins and scroll-driven animations (animation-timeline: view(), as on scroll-revealed tiles)
   // leave a part off screen invisible. During the capture every animation and transition is off, so each element shows its
@@ -241,7 +243,12 @@
   // an image swapped in Figma: an IMG (or a PICTURE's IMG and its sources) takes the new source and fit; any other element
   // shows it as its background
   const imgIn = (el) => (el.tagName === 'IMG' ? el : el.tagName === 'PICTURE' ? el.querySelector('img') : null);
-  function setImg(cap, node, img) { const im = imgIn(node.el); const w = was(cap).img;
+  // a picture's address as it is written into a rule or an element: one that parses, http or https, with nothing in it that could end
+  // the url("…") it goes into (a quote, a bracket, a backslash, a space); any other counts as no picture
+  /* PICTURE-START */
+  const pictureAt = (v) => { if (typeof v !== 'string' || v.length > 500 || /["'()\\\s<>{}]/.test(v)) return null; let u; try { u = new URL(v); } catch (e) { return null; } return /^https?:$/.test(u.protocol) && !/["'()\\\s<>{}]/.test(u.href) ? u.href : null; };
+  /* PICTURE-END */
+  function setImg(cap, node, given) { const at = given ? pictureAt(given.src) : null; const img = at ? { ...given, src: at } : null; const im = imgIn(node.el); const w = was(cap).img;
     if (!im) { const key = ruleKey(cap, Object.keys(NODES[cap]).find((k) => NODES[cap][k] === node), node.pseudo); RULES[key] = { ...(RULES[key] || {}), 'background-image': img ? `url("${img.src}")` : null, 'background-size': img ? (img.fit === 'none' ? 'auto' : img.fit) : null, 'background-position': img ? 'center' : null, 'background-repeat': img ? (img.fit === 'none' ? 'repeat' : 'no-repeat') : null }; return true; }
     if (!w.has(im)) w.set(im, { src: im.getAttribute('src'), srcset: im.getAttribute('srcset'), fit: im.style.getPropertyValue('object-fit'), sources: [...(im.closest('picture')?.querySelectorAll('source') || [])].map((x) => [x, x.getAttribute('srcset')]) });
     const o = w.get(im); if (img == null) { im.setAttribute('src', o.src); if (o.srcset == null) im.removeAttribute('srcset'); else im.setAttribute('srcset', o.srcset); im.style.removeProperty('object-fit'); if (o.fit) im.style.setProperty('object-fit', o.fit); o.sources.forEach(([x, v]) => x.setAttribute('srcset', v)); return true; }

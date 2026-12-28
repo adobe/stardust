@@ -116,8 +116,19 @@ made-up payloads and layers (`test/plugin.test.mjs`).
 
 ## Limits
 
-- The plugin's calls hold no session: they name a capture by its unguessable id. Images uploaded from the plugin are kept by hash with no
-  other check (`SL_CODE`, when set, is asked for).
+- The plugin's calls hold no session: they name a capture by its id, `c` and 20 letters or digits from the browser's random source
+  (`addon/figma.js`; the server and the plugin read up to 32, and the shorter ids made before). A capture is kept 7 days from its last
+  write (`SL_FIGMA_CAPTURE_TTL_S`, in seconds; a site behind a login: the shorter of the two times): past it the plugin is told there is
+  no such capture, and the part is opened again from the page. Its tree and map as sent, and the edits it holds, stay within
+  `SL_FIGMA_CAPTURE_MAX_CHARS` (8 million characters of JSON each). An id that is already another space's or page's capture is refused.
+- An image uploaded from the plugin (`src/image.mjs`, the same on both hosts) is kept only for a capture that exists: the request names it
+  (`cap`). Its name is made by the server from its content, so the same image twice is one and none is written over; it is a PNG, JPEG,
+  GIF or WebP by its first bytes, at most `SL_FIGMA_IMAGE_MAX_BYTES` (8 MB), and one capture keeps at most `SL_FIGMA_IMAGES_PER_CAPTURE`
+  (40) of them, for `SL_UPLOAD_TTL_S` (30 days; on the Node host the files stay). `SL_CODE`, when set, is asked for. A plugin built
+  before this names no capture: its image swaps are refused (it says the image could not reach Stardust); build it again.
+- An edit's image address is kept only when it is an http(s) address with no quote, bracket, backslash or space in it; the page holds
+  the same where it writes the address into a style rule. The self-test's result is kept for a capture that exists, within 300,000
+  characters.
 - Not sent back yet: duplicated or new layers; text re-wrapping when a frame is made narrower in Figma (the page re-wraps).
 - Polygon clip-paths on elements with content stay boxes. CSS without a Figma equivalent (filters other than blur, `mask-image`, 3D
   transforms) comes in as the importer decides.

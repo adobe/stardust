@@ -15,11 +15,15 @@
 // the page is keyed by space + page (another visitor of the page doesn't get this designer's edits): in memory (SSE) on the
 // local server; on a Worker host, ctx.relay (relay.mjs: the relay Worker of relay/, a Durable Object per key, WebSockets).
 import { handoffBoth } from './handoff.mjs';
+import { CAP_ID, figmaLimits } from './image.mjs';
 
 const subs = new Map(); // space|page → Set of push(ev)
 const ok = (body, status = 200) => ({ status, body });
 const err = (message, status = 400) => ({ status, body: { error: message } });
-const capOk = (c) => /^c[a-z0-9]{6,20}$/.test(String(c || ''));
+const capOk = (c) => CAP_ID.test(String(c || ''));
+// how much is kept, as the JSON it is kept in
+const sizeOf = (x) => { try { return JSON.stringify(x ?? null).length; } catch { return Infinity; } };
+const SELFTEST_MAX = 300000;
 const pageKey = (u) => String(u || '').split('#')[0];
 // a space as a request has it: the browser's own name, or the one the server gives a person in a space that is someone else's
 // (<name>:<their own id>: site-access.mjs spaceFor); the request's is the handler's (ctx.space), else, without one, what it sent
@@ -64,13 +68,17 @@ const cssOf = (o) => { const out = {}; for (const [k, v] of Object.entries(o || 
 // an icon redrawn in Figma: the whole <svg> read tag by tag by the server's reader with its list for an icon (markupFinding, handed over by
 // the module), not by patterns over its text; with no reader, or anything the reader does not know, no icon goes to the page
 const svgOk = (v, reader) => (typeof v === 'string' && /^\s*<svg[\s>]/i.test(v) && typeof reader === 'function' && !reader(v, 200000, true) ? v : null);
+// a picture's address: one that parses, http or https, with nothing in it that could end the url("…") the page writes it into (a
+// quote, a bracket, a backslash, a space; addon/figma.js pictureAt holds the same where it writes); any other is not kept
+const OUT_OF_URL = /["'()\\\s<>{}]/;
+const pictureAt = (v) => { if (typeof v !== 'string' || v.length > 500 || OUT_OF_URL.test(v)) return null; let u; try { u = new URL(v); } catch { return null; } return /^https?:$/.test(u.protocol) && !OUT_OF_URL.test(u.href) ? u.href : null; };
 const clean = (e, reader) => { const out = { n: String(e?.n || '').slice(0, 60) }; if (!out.n) return null;
   if (e.css && typeof e.css === 'object') out.css = cssOf(e.css);
   if ('text' in (e || {})) out.text = typeof e.text === 'string' ? e.text.slice(0, 4000) : null;
   if ('segments' in e) out.segments = Array.isArray(e.segments) ? e.segments.slice(0, 200).map((g) => ({ text: String(g?.text ?? '').slice(0, 4000), css: cssOf(g?.css) })) : null;
   if ('svg' in e) out.svg = svgOk(e.svg, reader);
   if ('attr' in e) out.attr = e.attr && /^(https?:|mailto:|tel:|\/|#)/i.test(String(e.attr.href || '')) ? { href: String(e.attr.href).slice(0, 2000) } : null;
-  if ('img' in e) out.img = e.img && /^https?:\/\//.test(String(e.img.src || '')) ? { src: String(e.img.src).slice(0, 500), fit: ['cover', 'contain', 'fill', 'none'].includes(e.img.fit) ? e.img.fit : 'cover' } : null;
+  if ('img' in e) out.img = e.img && pictureAt(e.img.src) ? { src: pictureAt(e.img.src), fit: ['cover', 'contain', 'fill', 'none'].includes(e.img.fit) ? e.img.fit : 'cover' } : null;
   if ('order' in e) out.order = Array.isArray(e.order) ? e.order.map((x) => String(x).slice(0, 60)).slice(0, 200) : null;
   if (Array.isArray(e.kids)) out.kids = e.kids.map((x) => String(x).slice(0, 60)).slice(0, 40); // the elements a frame's children are (merged frames)
   if ('removed' in e) out.removed = e.removed ? true : null; // deleted in Figma (null: back)
@@ -84,8 +92,12 @@ export async function figmaReset(ctx, url, space) { const page = pageKey(url); c
   await ctx.store.put(`figma-page:${page}`, keep); await emit(ctx, lineKey(space, page), { type: 'reset' }); }
 
 export async function figmaRoute(route, body, query, ctx, method = 'POST', { markupFinding } = {}) {
-  if (route === 'figma/capture') { const { cap, url, label, tree, map } = body; if (!capOk(cap) || !url || !tree) return err('capture needs cap, url and tree');
-    const page = pageKey(url); await ctx.store.put(`figma:${cap}`, { cap, url: page, space: spaceIn(ctx, body, query), label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() });
+  if (route === 'figma/capture') { const { cap, url, label, tree, map } = body; if (!capOk(cap) || !url || !tree) return err('capture needs cap, url and tree'); const lim = figmaLimits(ctx.env);
+    if (sizeOf(tree) > lim.chars || sizeOf(map) > lim.chars) return err('this part is too large to send to Figma', 413);
+    // an id that is already the capture of another space or page is not written over (a space sends its own again); a capture is kept
+    // for a time from its last write (image.mjs figmaLimits): past it, it reads as no such capture
+    const page = pageKey(url); const space = spaceIn(ctx, body, query); const had = await ctx.store.get(`figma:${cap}`); if (had && lineKey(had.space, had.url) !== lineKey(space, page)) return err('this capture id is taken', 409);
+    await ctx.store.put(`figma:${cap}`, { cap, url: page, space, label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() }, { ttl: lim.capture });
     const list = (await ctx.store.get(`figma-page:${page}`)) || []; if (!list.includes(cap)) list.push(cap); await ctx.store.put(`figma-page:${page}`, list.slice(-40));
     return ok({ cap }); }
   if (route === 'figma/cap') { const c = capOk(query.cap) && await ctx.store.get(`figma:${query.cap}`); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
@@ -97,7 +109,9 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
     const sent = await emit(ctx, lineKey(c.space, c.url), { type: 'edits', cap, edits });
     if (body.live) return ok({ applied: edits.length, listening: sent?.listening || 0, saved: false, live: true });
     for (const e of edits) { const cur = c.edits[e.n] || {}; if (e.css) cur.css = { ...(cur.css || {}), ...e.css }; for (const k of FIELDS) if (k in e) cur[k] = e[k]; c.edits[e.n] = cur; }
-    let saved = true; try { await ctx.store.put(`figma:${cap}`, c); } catch { saved = false; }
+    // (the edits a capture holds stay within a size: past it they have reached the page and are not saved)
+    const lim = figmaLimits(ctx.env); if (sizeOf(c.edits) > lim.chars) return ok({ applied: edits.length, listening: sent?.listening || 0, saved: false, error: 'this part holds all the edits it can keep' }, 413);
+    let saved = true; try { await ctx.store.put(`figma:${cap}`, c, { ttl: lim.capture }); } catch { saved = false; }
     return ok({ applied: edits.length, listening: sent?.listening || 0, saved }); }
   if (route === 'figma/state') { const page = pageKey(query.url || body.url); const list = (await ctx.store.get(`figma-page:${page}`)) || []; const mine = lineKey(spaceIn(ctx, body, query), page);
     const caps = (await Promise.all(list.map((k) => ctx.store.get(`figma:${k}`)))).filter((c) => c && lineKey(c.space, c.url) === mine).map((c) => ({ cap: c.cap, label: c.label, map: c.map, edits: c.edits, threadId: c.threadId || null, session: c.session || null }));
@@ -112,11 +126,14 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
   // the part deleted in Figma: its link is closed, the page keeps everything
   if (route === 'figma/closed') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); await emit(ctx, lineKey(c.space, c.url), { type: 'closed', cap: c.cap, label: c.label }); return ok({ ok: true }); }
   if (route === 'figma/probe') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); const key = lineKey(c.space, c.url); if (!ctx.relay && !subs.get(key)?.size) return ok({ error: 'the page is not open' });
-    return ok(await askPage(ctx, key, { cap: c.cap, n: String(body.n || ''), ask: body.ask || {} })); }
+    return ok(await askPage(ctx, key, { cap: c.cap, n: String(body.n || '').slice(0, 60), ask: body.ask && sizeOf(body.ask) <= 4000 ? body.ask : {} })); }
   if (route === 'figma/probe-result') { const w = probes.get(String(body.id || '')); if (w) { probes.delete(String(body.id)); w(body.result || {}); } return ok({ ok: !!w }); }
   // the self-test, started from here (no click in Figma: it runs while the designer works elsewhere)
   if (route === 'figma/selftest/run') { const p = pluginState(); if (!p?.push) return err('the plugin is not running', 409); p.push({ type: 'selftest', only: String(body.only || '').slice(0, 80) }); return ok({ started: true }); }
-  if (route === 'figma/selftest') { if (method === 'POST') { await ctx.store.put('figma-selftest', { at: new Date().toISOString(), cap: body.cap, summary: body.summary, rows: (body.rows || []).slice(0, 200) }); return ok({ ok: true }); } return ok((await ctx.store.get('figma-selftest')) || {}); }
+  // (its result: one key, written for a capture that exists and within a size)
+  if (route === 'figma/selftest') { if (method === 'POST') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404);
+      const kept = { at: new Date().toISOString(), cap: c.cap, summary: body.summary, rows: (Array.isArray(body.rows) ? body.rows : []).slice(0, 200) }; if (sizeOf(kept) > SELFTEST_MAX) return err('the self-test result is too large', 413);
+      await ctx.store.put('figma-selftest', kept); return ok({ ok: true }); } return ok((await ctx.store.get('figma-selftest')) || {}); }
   if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(spaceIn(ctx, body, query), page)) }; }
   // how the page listens (a relay on Pages), and what a page off this Mac can do to open Figma: the designer's file, for a ⌘V
   if (route === 'figma/info') return ok({ relay: ctx.relay ? ctx.relay.url : null });

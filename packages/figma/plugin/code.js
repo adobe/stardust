@@ -18,7 +18,7 @@
 // plugin open while refining.
 figma.showUI(__html__, { width: 260, height: 84, themeColors: true });
 const ui = (m) => figma.ui.postMessage(m);
-const CAP = /\(sl:(c[a-z0-9]{6,20})\)/;
+const CAP = /\(sl:(c[a-z0-9]{6,32})\)/;
 const waiting = {}; // cap → [root ids] waiting for their tree
 
 /* What each property Figma reports means for the page: [status, group, note]. exact: the page gets the same value; approx:
@@ -403,10 +403,10 @@ function textState(n, d, out) { const css = out.css; fontCss(n, d, css);
 // an image fill on top: the page's image (an IMG's source, or the element's background), by Figma's image hash
 const FIT = { FILL: 'cover', FIT: 'contain', CROP: 'cover', TILE: 'none' };
 function imageOf(n) { if (!('fills' in n) || n.fills === figma.mixed) return null; const vis = n.fills.filter((p) => p.visible !== false); const top = vis[vis.length - 1]; return top && top.type === 'IMAGE' && top.imageHash ? { hash: top.imageHash, fit: FIT[top.scaleMode] || 'cover' } : null; }
-// a new image goes to Stardust once (by hash), which serves it to the page
+// a new image goes to Stardust once (by hash), for the part it is in (its capture), and Stardust serves it to the page
 const UPLOADED = {}; const UPLOADS = new Map(); let useq = 0;
-async function upload(hash) { if (UPLOADED[hash]) return UPLOADED[hash]; const img = figma.getImageByHash(hash); if (!img) return null; const bytes = await img.getBytesAsync();
-  const url = await new Promise((res) => { const id = `u${++useq}`; UPLOADS.set(id, res); ui({ type: 'image', id, hash, bytes }); setTimeout(() => { if (UPLOADS.has(id)) { UPLOADS.delete(id); res(null); } }, 45000); });
+async function upload(hash, cap) { if (UPLOADED[hash]) return UPLOADED[hash]; const img = figma.getImageByHash(hash); if (!img) return null; const bytes = await img.getBytesAsync();
+  const url = await new Promise((res) => { const id = `u${++useq}`; UPLOADS.set(id, res); ui({ type: 'image', id, hash, bytes, cap }); setTimeout(() => { if (UPLOADS.has(id)) { UPLOADS.delete(id); res(null); } }, 45000); });
   if (url) UPLOADED[hash] = url; return url; }
 
 // an image dropped from the desktop onto a linked image: Figma makes it a new layer at the file's own size, inside the image (or
@@ -470,7 +470,7 @@ async function sendState(n, d, picked) { const cur = await stateOf(n, d, picked)
   if (e.css && LAYOUT.some((k) => k in e.css) && 'children' in n) e.kids = kidsOf(n);
   for (const k of EXTRA) { if (!(k in cur) && !(k in base)) continue; const want = same(cur[k], base[k]) ? null : cur[k]; if (!last || !same(last[k], want)) { e[k] = want; any = true; } }
   if (!any) return;
-  if (e.img) { const src = await upload(e.img.hash); if (!src) { note(`img${e.img.hash}`, 'The new image could not reach Stardust'); delete e.img; } else e.img = { src, fit: e.img.fit, hash: e.img.hash }; }
+  if (e.img) { const src = await upload(e.img.hash, d.cap); if (!src) { note(`img${e.img.hash}`, 'The new image could not reach Stardust'); delete e.img; } else e.img = { src, fit: e.img.fit, hash: e.img.hash }; }
   const next = last || { css: {} }; if (e.css) Object.assign(next.css, e.css); for (const k of EXTRA) if (k in e) next[k] = k === 'img' && e.img ? { hash: e.img.hash, fit: e.img.fit } : e[k]; SENT.set(n.id, next);
   queueEdit(d.cap, e); scheduleCheck(d.cap, n.id); }
 // the order of a linked frame's linked children. In auto layout it is the flow (and an element moved in from another frame

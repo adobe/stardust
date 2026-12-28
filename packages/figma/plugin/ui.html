@@ -71,7 +71,7 @@
     if (m.type === 'edits') sendEdits(m);
     if (m.type === 'closed') { await chain; postJson('figma/closed', { cap: m.cap }).catch(() => {}); }
     // a new image: its bytes to Stardust, which serves it to the page; the URL back to the plugin
-    if (m.type === 'image') { let url = null; try { let bin = ''; const b = m.bytes; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const data = btoa(bin); const r = await retry(() => postJson('figma/image', { hash: m.hash, data })); url = r.url || null; } catch (e) { /* the plugin says so */ } toCode({ type: 'imaged', id: m.id, url }); }
+    if (m.type === 'image') { let url = null; try { let bin = ''; const b = m.bytes; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const data = btoa(bin); const r = await retry(() => postJson('figma/image', { hash: m.hash, data, cap: m.cap })); url = r.url || null; } catch (e) { /* the plugin says so */ } toCode({ type: 'imaged', id: m.id, url }); }
     // the self-test asks the page what it shows now (after the edits before it have gone out)
     if (m.type === 'probe') { await chain; let result; try { result = await postJson('figma/probe', { cap: m.cap, n: m.n, ask: m.ask }); } catch (e) { result = { error: e.message }; } toCode({ type: 'probed', id: m.id, result }); }
     if (m.type === 'testing') { if (m.on) say(`Self-test: ${m.total} cases…`); else { const s = m.summary; say(`Self-test: ${s.pass} passed, ${s.fail} failed, ${s.skip} skipped`); postJson('figma/selftest', { cap: m.cap, summary: s, rows: m.rows }).catch(() => {}); } }
