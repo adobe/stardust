@@ -15,10 +15,10 @@
 // forward, and no tab opens beside it.
 //   The default: hidden frames. An offscreen document (see.html) frames the page; the page's side (see-frame.js: the overlay's own drawing
 //   and measuring code) is registered as a content script for the page's site only while a look runs, and wakes only inside that document's
-//   frame. A site that refuses to be framed is let in for those frames alone: a session rule that takes its refusal (X-Frame-Options, then
-//   if that is not enough its Content-Security-Policy) off the answers to frames this extension's own page asks for, outside any tab.
-//   The fallback: a background tab. A page the frames cannot show (behind a login whose cookie is not sent to a frame of another site's
-//   page, or sent elsewhere), or pictures asked to be exact: the page opened in a tab of a minimised window, driven and pictured with
+//   frame. A site that refuses to be framed is let in for those frames alone: a session rule that takes its refusal (X-Frame-Options, and
+//   nothing else: its Content-Security-Policy stays) off the answers to frames this extension's own page asks for, outside any tab.
+//   The fallback: a background tab. A page the frames cannot show (its policy names who may frame it; or it is behind a login whose
+//   cookie is not sent to a frame of another site's page, or sent elsewhere), or pictures asked to be exact: the page opened in a tab of a minimised window, driven and pictured with
 //   Chrome's screenshot command (chrome.debugger). That needs the "debugger" permission, which the extension only may ask for: asked once,
 //   in the extension's own window (pictures.html), when a page first needs it. Refused, or forbidden by a policy: no look from here, and
 //   the overlay goes on as before (the board's own frames, the picture of the screen).
@@ -52,8 +52,9 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
   return job.gate || job.review || job.original || job.block ? job : null; }
 export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.drafts.map((d) => d.url), ...(job.block?.pages || []).map((p) => p.url)].filter(Boolean).map((u) => new URL(u).origin))];
 // the rule that lets a site into this extension's own frames, and no others: answers to frames asked for by this extension's page, outside
-// any tab, for the looked-at hosts. A site's page in a tab, or a frame inside any page, keeps its refusal
-export const ruleFor = (hosts, id, policy = false) => ({ id: SEE_RULE, priority: 1, action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }, ...(policy ? [{ header: 'content-security-policy', operation: 'remove' }] : [])] },
+// any tab, for the looked-at hosts. A site's page in a tab, or a frame inside any page, keeps its refusal. X-Frame-Options is the one header
+// taken off: a site's Content-Security-Policy is never removed, so a page whose policy refuses the frame is looked at another way (see)
+export const ruleFor = (hosts, id) => ({ id: SEE_RULE, priority: 1, action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }] },
   condition: { tabIds: [-1], initiatorDomains: [id], requestDomains: hosts, resourceTypes: ['sub_frame'] } });
 
 export function createSee({ exclusive, siteKey, before = async () => {}, ask = null, can = null, api = chrome }) {
@@ -65,8 +66,8 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
   const tidy = async () => { await api.scripting.unregisterContentScripts({ ids: [SCRIPT] }).catch(() => {}); await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE] }).catch(() => {}); };
 
   // the default route: the offscreen document's hidden frames
-  async function hidden(job, progress, policy) { const origins = originsOf(job); await before(); await closeDoc(); await tidy(); const got = new Promise((ok) => { waiter = ok; });
-    try { await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE], addRules: [ruleFor(origins.map((o) => new URL(o).hostname), api.runtime.id, policy)] });
+  async function hidden(job, progress) { const origins = originsOf(job); await before(); await closeDoc(); await tidy(); const got = new Promise((ok) => { waiter = ok; });
+    try { await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE], addRules: [ruleFor(origins.map((o) => new URL(o).hostname), api.runtime.id)] });
       await api.scripting.registerContentScripts([{ id: SCRIPT, matches: origins.map((o) => `${o}/*`), js: ['see-frame.js'], allFrames: true, runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false }]);
       await api.offscreen.createDocument({ url: HOST, reasons: ['IFRAME_SCRIPTING', 'DOM_SCRAPING'], justification: 'Draws a draft of the page in a hidden frame to check and picture it, without touching the tab.' });
       const port = await Promise.race([got, new Promise((ok) => setTimeout(() => ok(null), 20000))]); if (!port) { waiter = null; return { error: 'The hidden frames did not start.' }; }
@@ -99,7 +100,7 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
     if (can && !(await can(originsOf(job)))) return { error: 'no access to the site', ms: Date.now() - t0, left: 'Stardust was not given this site, so it cannot look at the drafts in the background: it looks at the screen instead. The extension\'s options give it (Site access).' };
     const { seeExact, seeAsked } = await api.storage.local.get(['seeExact', 'seeAsked']); let leave = await has();
     let r = leave && seeExact && (job.review || job.original) ? { blocked: 'exact pictures are asked for' }
-      : await exclusive(async () => { const a = await guarded(() => hidden(job, progress, false)); return a?.blocked && a.refused ? guarded(() => hidden(job, progress, true)) : a; });
+      : await exclusive(() => guarded(() => hidden(job, progress)));
     let via = 'hidden frames'; let asked = '';
     if (r?.blocked) { const why = r.blocked;
       if (!leave && ask && seeAsked !== 'no') { asked = await ask(tab, why).catch(() => 'no'); if (asked === 'no' || asked === 'refused') await api.storage.local.set({ seeAsked: 'no' }); leave = await has(); }
