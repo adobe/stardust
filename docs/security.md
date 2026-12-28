@@ -165,6 +165,11 @@ upgrading.
 
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
   IMS for a token of a visitor who has an IMS session.
+- For the extension, the website keeps **its own list of the servers it signs people in for**. The extension tells it which server the
+  sign-in is for (`api`, beside `ext` and `state`); the website serves only a server on its list, and names it in its answer
+  (`chrome.runtime.sendMessage(ext, { type: 'sl-signin', token, state, api })`). The extension takes an answer only when it names the
+  server it asked for ("The extension", below). A deployment of your own runs its own website, with its own list, and an extension
+  built for it (its manifest's `externally_connectable` names that website).
 - It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
   email is required) and answers with a **Stardust session** (`as_…`). The page only ever holds the session (`x-sl-session`). The session
   record says who (IMS id, email, name) and when it ends, never the token: **the server keeps no IMS token**. A stolen session, or a read
@@ -463,6 +468,13 @@ overlay**. What it can then do is held in the background:
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
+- **A sign-in is for one server** (`signin.js`): the extension opens the server's sign-in website with its own id, a nonce and the
+  server's address (`?ext=…&state=…&api=…`). The website answers with the token, the nonce and the server it signed the person in for
+  (`{ type: 'sl-signin', token, state, api }`). The token is posted to that server (`POST /api/auth/session`) only when it is the one
+  the extension asked for, and the session is kept with it. The session, the Adobe token kept with it, the GitHub token and the usage
+  data keys go with a request only to the server the sign-in was for: with another server in the options none of them goes there, and
+  the person signs in again for that one. A plugin is told the same (`beforeApi`'s `own`), and a header of its that carries a session or
+  a token is added only then. A server on this computer that asks for no sign-in may use the GitHub token and the usage data keys.
 - **The network**: the bridge sends the overlay's requests to the configured Stardust server's origin only, without cookies, with only
   `content-type` kept from the page. Anything else is a plain `GET` answered only if it is a stylesheet or an image (the inspiration board's
   captures). A page cannot use the extension to reach other sites or to send a session or token elsewhere.
@@ -470,7 +482,9 @@ overlay**. What it can then do is held in the background:
   confirm a write in a page of the extension's own, which the web page can neither read nor click. They may return a reply (which ends the
   request), plain string headers, a string body for a non-`GET`/`HEAD` request or a URL at or below the configured server address. Once a
   plugin adds headers, later plugins may only add headers or reply. Anything else is refused and nothing is sent.
-- The extension has **no default server**: until one is set in its options, it opens the options.
+- The extension has **no default server**: until one is set in its options, it opens the options. **A server's address is `https`**,
+  or `http` on this computer (`127.0.0.1`, `localhost`): the options take no other, a build's default is checked the same way
+  (`build.mjs --api`), and any other address kept from before reads as no server set.
 
 ## Secrets
 
