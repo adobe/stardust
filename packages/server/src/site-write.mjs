@@ -102,7 +102,8 @@ export const codeScripts = (parts) => (Array.isArray(parts) ? parts : []).filter
 //   /drafts/stardust/<page path>/variants/<set>/<name>   a variant of the page
 //   /drafts/stardust/<page path>/versions/<name>         a version of the page (the home page's: /drafts/stardust/versions/<name>)
 // A new page still goes to its final path. What was saved before these (variants at <page>/variants/<set>/<name>, a version at
-// /<name>/<page path>) stays where it is: read, listed and removed there, never written again.
+// /<name>/<page path>) stays where it is: read, listed and removed there; a variant of such a set not yet saved is written beside its page
+// only where no document is.
 export const DRAFTS = '/drafts/stardust';
 // a page's path as a folder: '' for the home page ('/', '/index'), else its path without .html, /index or a trailing slash
 export const pageFolder = (page) => String(page || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');

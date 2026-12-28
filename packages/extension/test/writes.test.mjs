@@ -254,6 +254,13 @@ describe('the background\'s write operations', () => {
     said.length = 0; const pages = ['/drafts/stardust/products/variants/set-a1/bold', before, '/drafts/stardust/pricing/variants/set-a1/bold', '/pricing/variants/set-a1/bold', '/products/offers'];
     const c = await run(w, 'confirmWrites', { plan: { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages } }); assert.ok(c.grant, JSON.stringify(c));
     const g = Object.entries(session.data).find(([k, v]) => k.startsWith('wgrant:') && v.id === c.grant)[1]; assert.deepEqual(g.pages, pages.slice(0, 2)); });
+  test('a set\'s draft beside its page (a set from before) is written only where no document is, and the card is told which those are; among the site\'s drafts a variant is written again', async () => {
+    const before = '/products/variants/set-a1/bold'; const [own] = draftsPlan.docs; const plan = { kind: 'drafts', docs: [before, own], preview: [], html: [draft, draft] };
+    net = network({ daThere: true }); let w = writes(); let c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(said[0].plan.beside, [before]);
+    const no = await run(w, 'writeDocument', { grant: c.grant, path: before, html: draft }); assert.equal(no.code, 'taken'); assert.match(no.error, /outside the site's drafts/); assert.ok(!net.calls.some((x) => x.m === 'PUT'), 'nothing written');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: own, html: draft })).written, true, 'among the drafts: written again'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan }); assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: before, html: draft })).written, true, 'where no document is');
+    said.length = 0; await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal(said[0].plan.beside, undefined, 'a set among the drafts names none'); });
   test('the page\'s versions among the site\'s drafts, as DA lists them for the person: read only, that folder of the tab\'s site only', async () => {
     const listed = [{ path: '/acme/web/drafts/stardust/products/versions/calm-savings.html', name: 'calm-savings', ext: 'html', lastModified: 1765972800000 }, { path: '/acme/web/drafts/stardust/products/versions/clearer-call.html', name: 'clearer-call', ext: 'html', lastModified: 1765976400000 },
       { path: '/acme/web/drafts/stardust/products/versions/media', name: 'media' }, { path: '/acme/web/drafts/stardust/products/versions/Odd Name.html', name: 'Odd Name', ext: 'html' }, { path: '/acme/web/drafts/stardust/products/versions/notes.json', name: 'notes', ext: 'json' }];

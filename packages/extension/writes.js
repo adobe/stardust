@@ -112,6 +112,8 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (!noDocs && !docs.length) || (noDocs && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
     // (a set's drafts: variants only, among the site's drafts or, from before, beside their page: site-write.mjs draftOf)
     if (kind === 'drafts' && !docs.every((d) => W.draftOf(d)?.kind === 'variant')) return refuse('bad_plan', 'Those are not variants of this page.');
+    // (the ones beside their page, outside the site's drafts: the card is told which, and each is written only where no document is)
+    const beside = kind === 'drafts' ? docs.filter((d) => W.draftOf(d).before) : [];
     if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
     // what each document holds, handed over with the plan, and the images it names: a yes is for this content, and each is written once
     // (writeDocument, writeImages). The same in every build
@@ -134,13 +136,13 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     const gh = code ? await ghToken() : null;
     // (the pull request's title and text, for the card to show: made from the pieces the grant's digest pins, as openPullRequest makes them)
     const pull = kind === 'code' || kind === 'block' ? pullOf(site, kind, { path, pages, block: blockName }, code) : null;
-    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: pics.length, sums, pictures, preview,
+    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: pics.length, sums, pictures, preview, ...(beside.length ? { beside } : {}),
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}), ...(pull ? { pull } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)
         parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null, ...(await hasUi() ? W.saysIn(p) : {}) };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
-    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, sums, pictures, fresh: shown.fresh, images: shown.images, preview, pages,
+    const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, sums, pictures, ...(beside.length ? { beside } : {}), fresh: shown.fresh, images: shown.images, preview, pages,
       code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code' || kind === 'block', ...(pull ? { pull: await shaOf(pull) } : {}), ...(blockName ? { block: blockName } : {}), ...(ver ? { version: { ...ver, page: p.page || '/' } } : {}), exp: now() + GRANT_MS };
     const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
     await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}), ...(ver ? { version: { slug: ver.slug, path: ver.path, url: ver.url } } : {}) }; }
@@ -191,7 +193,7 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     { const k = grantKey(g.id); const { [k]: now1 } = await chrome.storage.session.get(k); if (now1) await chrome.storage.session.set({ [k]: { ...now1, pictured: true, placed: { ...(now1.placed || {}), ...placed } } }); }
     return { placed, left }; }
   // one document, at a path the grant names, with the digest the card was shown, once; its attached images at the places writeImages kept in
-  // the grant. A new page's only where no page is
+  // the grant. A new page's only where no page is; a set's draft beside its page (outside the site's drafts) only where no document is
   const writing = new Set(); // (being written, or written, while this worker lives: a second call may hold the grant as it was before)
   async function writeDocument({ grant, path, html }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted();
     if (!g.docs.includes(path)) return refuse('not_confirmed', `${String(path).slice(0, 200)} was not confirmed.`);
@@ -200,7 +202,8 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     const doc = W.placeImages(html, g.placed && typeof g.placed === 'object' ? g.placed : {}); if (!W.docOk(doc)) return refuse('bad_doc', 'That is not a page Stardust made.');
     const where = `${W.DA}/source/${g.site.org}/${g.site.site}${path}.html`;
     let ok = false; writing.add(once);
-    try { if (g.fresh) { const there = await adobe(where); if (there.ok) return refuse('taken', `A page is already at ${path}: choose another path.`); }
+    try { const beside = !g.fresh && g.beside?.includes(path);
+      if (g.fresh || beside) { const there = await adobe(where); if (there.ok) return refuse('taken', beside ? `A page is already at ${path}, outside the site's drafts: a variant is written over only among the site's drafts.` : `A page is already at ${path}: choose another path.`); }
       const fd = new FormData(); fd.append('data', new Blob([doc], { type: 'text/html' })); const r = await adobe(where, { method: 'PUT', body: fd });
       if (r.status === 401) return refuse('no_token', 'Your Adobe sign-in has expired: sign in again, then save.'); if (r.status === 403) return refuse('forbidden', `Your Adobe account cannot edit ${g.site.org}/${g.site.site} in DA.`);
       if (!r.ok) return refuse('da', `DA answered ${r.status} for ${path}.`);
