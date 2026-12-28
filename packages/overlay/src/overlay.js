@@ -10881,7 +10881,8 @@ ${FD_CSS}
     if (!doc?.body || doc.__slHold === false || forwardedOut) return;
     const l = (doc.__slHolds ||= []);
     for (const first of nxFirsts(doc)) {
-      if (l.some((h) => h.el === first)) continue;
+      const had = l.find((h) => h.el === first);
+      if (had) { if (had.stop) had.look?.(); continue; } // (turned while its frame was hidden)
       if (!nxDrawn1(first)) try { nxTurnTo(first); } catch {}
       if (nxDrawn1(first)) l.push(nxHold(first));
     }
@@ -10899,6 +10900,8 @@ ${FD_CSS}
     const look = () => {
       if (!held.stop || nxDrawn1(el)) return;
       nxGones.delete(el);
+      // (nothing of the carousel is drawn: its frame, or a part around it, is hidden for a moment. A bar that fills up says so a hundred times a second)
+      if (!l.some(({ all }) => all.some((x) => nxDrawn1(x)))) return;
       const now = nowMs();
       if (now - (held.hand || -1e9) < 1500) { held.stop(); return; } // (turned by the person: theirs)
       held.tries = [...held.tries.filter((x) => now - x < 3000), now];
@@ -10916,6 +10919,7 @@ ${FD_CSS}
       back = nowMs();
       strip.scrollTo({ left: stood, behavior: 'instant' });
     };
+    held.look = look;
     const mo = new win.MutationObserver(look);
     mo.observe(root, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
     const hand = (e) => { if (e.isTrusted && (!S.select || e.type === 'wheel') && e.composedPath().includes(strip === body ? root : strip || root)) held.hand = nowMs(); };

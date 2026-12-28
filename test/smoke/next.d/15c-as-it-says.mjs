@@ -119,12 +119,21 @@ export default async function asItSays(h) {
     const x = await up('/blocks?sl-variants', { space: PAGES_SPACE, data: (y) => y.ctx.route((u) => u.pathname === '/blocks', async (r) => {
       const a = await r.fetch();
       const t = await a.text();
-      await r.fulfill({ response: a, body: t.replace('</main>', `<div class="section"><div class="turn" style="overflow:hidden;width:400px"><div class="in" style="display:flex;width:1200px">${[1, 2, 3].map((n) => `<div class="slide" id="s${n}" style="width:400px;height:80px">Slide ${n}</div>`).join('')}</div><ul>${[1, 2, 3].map((n) => `<li><button type="button" data-n="${n}">${n}</button></li>`).join('')}</ul></div></div></main>`).replace('</body>', '<script>{const go=(n)=>{document.querySelector(".turn .in").style.transform=`translateX(${-(n-1)*400}px)`;window.t_n=n};document.querySelectorAll(".turn button").forEach((b)=>b.addEventListener("click",()=>go(+b.dataset.n)));setInterval(()=>go((window.t_n||1)%3+1),1300)}</script></body>') });
+      await r.fulfill({ response: a, body: t.replace('</main>', `<div class="section"><div class="turn" style="overflow:hidden;width:400px"><div class="in" style="display:flex;width:1200px">${[1, 2, 3].map((n) => `<div class="slide" id="s${n}" style="width:400px;height:80px">Slide ${n}<i class="fill" style="display:block;height:2px"></i></div>`).join('')}</div><ul>${[1, 2, 3].map((n) => `<li><button type="button" data-n="${n}">${n}</button></li>`).join('')}</ul></div></div></main>`).replace('</body>', '<script>{const go=(n)=>{document.querySelector(".turn .in").style.transform=`translateX(${-(n-1)*400}px)`;window.t_n=n};document.querySelectorAll(".turn button").forEach((b)=>b.addEventListener("click",()=>go(+b.dataset.n)));setInterval(()=>go((window.t_n||1)%3+1),1300);let w=0;setInterval(()=>{w=(w+1)%100;for(const f of document.querySelectorAll(".fill"))f.style.width=w+"%"},10)}</script></body>') });
     }) });
     await x.board();
     await x.page.waitForTimeout(3500);
     const seen = [];
     for (let i = 0; i < 24; i += 1) { seen.push(await x.page.evaluate(() => document.querySelector('.sl-bd-node[data-id="page:/blocks"] iframe').contentDocument.querySelector('.turn .in').style.transform)); await x.page.waitForTimeout(150); }
     must(seen.every((t) => !t || t === 'translateX(0px)'), 'on the first', seen);
+    // its frame hidden for a moment, while a bar in it fills up: it goes on being held
+    const frame = (show) => x.page.evaluate((s) => { document.querySelector('.sl-bd-node[data-id="page:/blocks"] iframe').style.display = s; }, show);
+    await frame('none');
+    await x.page.waitForTimeout(400);
+    await frame('');
+    await x.page.waitForTimeout(1600);
+    seen.length = 0;
+    for (let i = 0; i < 24; i += 1) { seen.push(await x.page.evaluate(() => document.querySelector('.sl-bd-node[data-id="page:/blocks"] iframe').contentDocument.querySelector('.turn .in').style.transform)); await x.page.waitForTimeout(150); }
+    must(seen.every((t) => !t || t === 'translateX(0px)'), 'on the first, after it was hidden', seen);
   });
 }
