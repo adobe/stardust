@@ -224,10 +224,18 @@
   function setSegments(cap, node, segs) { const tn = node.textNode; if (!tn) return false; const W = was(cap); const had = W.segs.get(tn); if (had) { had.forEach((x) => x.remove()); W.segs.delete(tn); }
     if (segs?.length) { const spans = segs.map(spanOf); tn.after(...spans); W.segs.set(tn, spans); if (!W.text.has(tn)) W.text.set(tn, tn.nodeValue); tn.nodeValue = ''; }
     else if (had) tn.nodeValue = node.lastText ?? W.text.get(tn); return true; }
+  // [icon-in]
+  // An icon on its way into the page, as its document reads it: what can run or load by itself is taken out first (a script, a frame, an
+  // object, an embed, HTML inside it), with every attribute whose name begins with "on" and every address that begins javascript:,
+  // vbscript: or data:text/html once trimmed, lower-cased and without control characters. Whatever the server handed over.
+  function iconIn(root) { for (const x of [...root.querySelectorAll('*')]) { if (/^(script|iframe|frame|object|embed|base|meta|link|foreignobject)$/i.test(x.localName)) { x.remove(); continue; }
+    for (const a of [...x.attributes]) if (/^on/i.test(a.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) x.removeAttribute(a.name); }
+    for (const a of [...root.attributes]) if (/^on/i.test(a.name)) root.removeAttribute(a.name); return root; }
+  // [/icon-in]
   function setSvg(cap, node, svg) { const el = node.el; if (!(el instanceof SVGElement)) return false; const w = was(cap).svg; if (!w.has(el)) w.set(el, { html: el.innerHTML, viewBox: el.getAttribute('viewBox') });
     if (svg == null) { const o = w.get(el); el.innerHTML = o.html; if (o.viewBox == null) el.removeAttribute('viewBox'); else el.setAttribute('viewBox', o.viewBox); return true; }
     // xmlns added when missing: SVG elements, not plain XML
-    const doc = new DOMParser().parseFromString(svg.replace(/^\s*<svg(?![^>]*\sxmlns=)/i, '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml'); const root = doc.documentElement; if (root.nodeName.toLowerCase() !== 'svg') return false;
+    const doc = new DOMParser().parseFromString(svg.replace(/^\s*<svg(?![^>]*\sxmlns=)/i, '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml'); const root = doc.documentElement; if (root.nodeName.toLowerCase() !== 'svg') return false; iconIn(root);
     const vb = root.getAttribute('viewBox') || `0 0 ${parseFloat(root.getAttribute('width')) || 24} ${parseFloat(root.getAttribute('height')) || 24}`; el.setAttribute('viewBox', vb); el.replaceChildren(...[...root.childNodes].map((c) => document.importNode(c, true))); return true; }
   function setHref(cap, node, attr) { const el = node.el; const w = was(cap).href; if (!w.has(el)) w.set(el, el.getAttribute('href')); const v = attr?.href ?? w.get(el); if (v == null) el.removeAttribute('href'); else el.setAttribute('href', v); return true; }
   // an image swapped in Figma: an IMG (or a PICTURE's IMG and its sources) takes the new source and fit; any other element
