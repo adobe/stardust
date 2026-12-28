@@ -28,7 +28,7 @@ import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
 import { edsOf, sitePath, pathKey } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf, ownerOf, spaceOwner } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf, spaceOwner, spaceHolder } from './memorydb.mjs';
 import { guidePack, sitePack, answerFor, nowOf } from './answer.mjs';
 import { guideSections } from './guide.mjs';
 import { locatePart } from './part.mjs';
@@ -85,7 +85,7 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
-import { reachOf as reachFor, personalStore, unscoped, spaceFor, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
+import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
@@ -1398,7 +1398,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // (with neither, or in a space that is someone else's, where there are people: the person's own, never one board for everybody; a board
   // named by the space's own name, as the overlay names it without the extension, is that space's and follows it)
   const boardNamed = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : '';
-  const board = (ownSpace || boardNamed !== spaceRaw ? boardNamed : '') || (ownSpace ? ctx.space : '') || ctx.reach.me || '';
+  // (and a board named by a space that someone else has, whatever space comes with it, is not this person's: theirs is their own. An id
+  // of the extension's own making, bd_…, is no space's name and is taken as it is named)
+  let boardOk = !!boardNamed && (ownSpace || boardNamed !== spaceRaw);
+  if (boardOk && person && boardNamed !== spaceRaw && !/^bd_[0-9a-f]{12}$/.test(boardNamed)) boardOk = !(await spaceOthers(ctx, { space: boardNamed, person, taken: ctx.db ? async (s) => { const o = await spaceHolder(ctx.db, s); return !!o && o !== ownerOf(person, ''); } : null }));
+  const board = (boardOk ? boardNamed : '') || (ownSpace ? ctx.space : '') || ctx.reach.me || '';
   // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
   // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
   const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
@@ -2148,7 +2152,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'findings/attachments') { const whole = body.site === true ? siteAt(url, ctx.profiles) : null; if (body.site === true && !whole) return err('This page is not on a site Stardust knows.'); const bad = whole ? null : needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return err('Reading files needs the model (no model key on this server).', 503);
     const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
     const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
-    const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
+    const pk = await boardPack(ctx, board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
     // (for the whole site: where each finding is, by its page, block or part; the site's blocks named, as far as its map has them)
     const map = whole ? await ctx.store.get(mapKey(whole.site)).catch(() => null) : null; const ask = whole ? siteEvidenceAsk(Object.keys(map?.where || {}).filter((b) => BLOCK_NAME.test(b) && !/^(section-)?metadata$/.test(b))) : 'Read these attachments into findings.';
     try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: ask }] }] });

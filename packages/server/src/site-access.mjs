@@ -100,7 +100,9 @@ export const personalSiteLike = (me) => `%~${me}`;
 // Where there are people, a browser's space is the person's who first used it, whatever its name: a request never has a space because
 // it names it. The claim is the memory's where there is a database (spaces: memorydb.mjs spaceOwner); else the store keeps it, under a
 // family of its own that is no site's data (space:<name> → { space, me, at }: the person's own id, never who they are), with no end. What a
-// process learned of a claim holds a minute, so one given back elsewhere (a person deleted everything of theirs) is seen.
+// process learned of a claim holds a minute, so one given up elsewhere is seen. A name once claimed is never given to anyone else: when
+// its person deletes everything of theirs it stays taken, by nobody (the claim keeps nothing of who had it), and whoever names it
+// afterwards, they too, has a space of their own behind it. So what a second person kept behind a name is never hidden from them.
 // spaceFor → the space as this request keeps it: the name itself when it is this person's, else <name>:<their own id>, a name no request
 // can send (a request's space has no ':' and no '~'). Every key, turn and line named with it is then theirs alone: behind the same name
 // they have a space of their own, nothing of the first person's is read or changed, and nothing is refused. When the claim cannot be
@@ -108,13 +110,19 @@ export const personalSiteLike = (me) => `%~${me}`;
 export const CLAIM_FRESH = 60e3;
 export const spaceKey = (space) => `space:${space}`;
 const held = new WeakMap(); // per store: space → { me, at } as last read (this process)
-async function storeClaim(store, space, me, now) { if (!held.has(store)) held.set(store, new Map()); const seen = held.get(store); const had = seen.get(space); if (had && now - had.at < CLAIM_FRESH) return had.me;
-  let got = (await store.get(spaceKey(space)))?.me; if (!PERSONAL_ID.test(got || '')) { await store.put(spaceKey(space), { space, me, at: new Date(now).toISOString() }); got = (await store.get(spaceKey(space)))?.me || me; }
-  if (seen.size > 5000) seen.clear(); seen.set(space, { me: got, at: now }); return got; }
+// who has a space, as the store keeps it (nothing is claimed): their own id; '-' when the name is taken by nobody; null when it never was
+async function storeHolder(store, space, now) { if (!held.has(store)) held.set(store, new Map()); const seen = held.get(store); const had = seen.get(space); if (had && now - had.at < CLAIM_FRESH) return had.me;
+  const c = await store.get(spaceKey(space)); const got = c ? (PERSONAL_ID.test(c.me || '') ? c.me : '-') : null; if (got) { if (seen.size > 5000) seen.clear(); seen.set(space, { me: got, at: now }); } return got; }
+async function storeClaim(store, space, me, now) { let got = await storeHolder(store, space, now); if (!got) { await store.put(spaceKey(space), { space, me, at: new Date(now).toISOString() }); got = (await storeHolder(store, space, now)) || me; } return got; }
 // claimed: (space) → whether the database says it is this person's (claimed there when nobody had it), where the host has one
 export async function spaceFor(ctx, { space, person, claimed = null, now = Date.now() }) { const me = await personalId(person); if (!space || !me) return space || '';
   let mine = false; try { mine = claimed ? await claimed(space) : (await storeClaim(unscoped(ctx.store), space, me, now)) === me; } catch (e) { console.error('[space]', e?.message || e); }
   return mine ? space : `${space}:${me}`; }
+// Is a name a space that someone else has (a person, or nobody since its person deleted everything)? Nothing is claimed by asking. For a
+// board a request names: without the extension a person's board goes by their space's name. taken: the database's answer, where there is
+// one. When it cannot be read, the name is not taken as this person's
+export async function spaceOthers(ctx, { space, person, taken = null, now = Date.now() }) { const me = await personalId(person); if (!space || !me) return false;
+  try { if (taken) return await taken(space); const got = await storeHolder(unscoped(ctx.store), space, now); return !!got && got !== me; } catch (e) { console.error('[space]', e?.message || e); return true; } }
 // (a person deleted everything of theirs: what this process holds of their claims goes with them)
 export const releaseSpaces = (store, me) => { const seen = held.get(unscoped(store)); if (seen) for (const [sp, v] of seen) if (v.me === me) seen.delete(sp); };
 

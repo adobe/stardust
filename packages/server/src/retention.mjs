@@ -107,7 +107,7 @@ const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
 async function spacesOf(ctx, person) { const out = new Set(); const me = !!person && person === personOf(ctx.user);
   if (ctx.db && person) { try { if (me) await memoryFor(ctx).ready; for (const r of (await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ?').bind(ownerOf(person, '')).all())?.results || []) if (r.space) out.add(r.space); } catch (e) { console.error('[retention] spaces', e?.message || e); } }
   else if (me) { if (ctx.space) out.add(ctx.space); // (and the browsers the store says are theirs: space:<name>, site-access.mjs)
-    try { const own = await personalId(person); const store = ctx.store; if (own && typeof store?.list === 'function') for (const name of (await store.list('')).filter((n) => familyOf(n) === 'space')) { const c = await store.get(name).catch(() => null); if (c?.me === own && c.space) out.add(c.space); } }
+    try { const own = await personalId(person); const store = ctx.store; if (own && typeof store?.list === 'function') for (const name of (await store.list('')).filter((n) => familyOf(n) === 'space')) { const c = await store.get(name).catch(() => null); if (c?.me === own && c.space) { out.add(c.space); (out.held ||= []).push(c.space); } } }
     catch (e) { console.error('[retention] spaces', e?.message || e); } }
   // (and their own id: what a request in a personal reach keeps is named with it, as a space's keys are with the space: site-access.mjs)
   if (person) { const own = await personalId(person); if (own) out.add(own); } return out; }
@@ -146,7 +146,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   // (their inspiration board, by the id the request names: one that is another person's browser's space is not theirs)
   const spaces = await spacesOf(ctx, person); const boards = new Set(spaces);
   if (board && /^[a-z0-9_-]{4,40}$/i.test(board) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } }
-    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c?.me && c.me !== await personalId(person); } catch { others = true; } } // (the store's claim, where there is no database)
+    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c && c.me !== await personalId(person); } catch { others = true; } } // (the store's claim, where there is no database)
     if (!others) boards.add(board); }
   const convs = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); return true; };
   if (can) { const names = await store.list('');
@@ -158,8 +158,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     // a person's own ':' so too: a realm's)
     { const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
       for (const name of names) if ((name.startsWith(pre) || name === taste) && (await drop(name))) removed.keys += 1; }
-    // the browsers' spaces the store says are theirs, where there is no database (site-access.mjs: space:<name>): free again
-    { const own = await personalId(person); for (const name of names.filter((n) => familyOf(n) === 'space')) { const c = await store.get(name).catch(() => null); if (c?.me === own && (await drop(name))) removed.browsers += 1; } releaseSpaces(store, own); }
+    // the browsers' spaces the store says are theirs, where there is no database (site-access.mjs: space:<name>, read once, above): the
+    // names stay taken, by nobody, with nothing of who had them, so nobody else is ever given what a name once held or hid
+    for (const sp of spaces.held || []) { if (left <= 0) { more = true; break; } left -= 1; await store.put(spaceKey(sp), { space: sp }); removed.browsers += 1; } releaseSpaces(store, await personalId(person));
     // their captures (a capture names the space it was made in)
     for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && (await drop(name))) removed.captures += 1; }
   }

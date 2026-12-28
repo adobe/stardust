@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import { createHandler } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { PERSONAL_ID, GLOBAL } from '../src/site-access.mjs';
+import { save as boardSave } from '../src/board.mjs';
 import { isContentKey } from '../src/retention.mjs';
 import { makeCtx, post, URL_ATTEND, PID } from './helpers.mjs';
 
@@ -72,12 +73,16 @@ describe('a browser\'s space is the person\'s who first used it', () => {
       assert.ok(![...ctx.store.map.entries()].some(([k, v]) => /^threads:/.test(k) && v.includes('Ben')), 'and all of his is gone, wherever he kept it');
     });
 
-    test(`after a person deletes everything of theirs, their space is free: the next person to use it has it (${name})`, async () => {
-      const ctx = world({ db, reach }); await say(ctx, 'ana', 'Ana wrote this', SPACE);
+    test(`after a person deletes everything of theirs, the name of their space stays taken, by nobody: whoever names it then, they too, has a space of their own behind it, and what a second person kept there is still theirs (${name})`, async () => {
+      const ctx = world({ db, reach }); await say(ctx, 'ana', 'Ana wrote this', SPACE); await say(ctx, 'ben', 'Ben, behind her name', SPACE);
       assert.equal((await as(ctx, 'ana', 'memory/forget', { all: true }, SPACE)).status, 200); assert.equal(raw(ctx, `threads:${PID}:${SPACE}`), null);
-      await say(ctx, 'ben', 'Ben has it now', SPACE); assert.ok(has(raw(ctx, `threads:${PID}:${SPACE}`), 'Ben has it now'), 'kept as the space\'s own');
-      const hers = await page(ctx, 'ana', SPACE); assert.deepEqual(hers.threads, [], 'and she, back in that browser, has her own again');
-      await say(ctx, 'ana', 'Ana, again', SPACE); assert.ok(!has((await page(ctx, 'ben', SPACE)).threads, 'Ana, again'));
+      assert.ok(has((await page(ctx, 'ben', SPACE)).threads, 'Ben, behind her name'), 'his is where he left it');
+      await say(ctx, 'ben', 'Ben, once more', SPACE); assert.equal(raw(ctx, `threads:${PID}:${SPACE}`), null, 'nobody has the name itself again');
+      assert.deepEqual((await page(ctx, 'ana', SPACE)).threads, [], 'back in that browser she starts empty'); await say(ctx, 'ana', 'Ana, again', SPACE);
+      assert.ok(has((await page(ctx, 'ana', SPACE)).threads, 'Ana, again')); assert.ok(!has((await page(ctx, 'ben', SPACE)).threads, 'Ana, again')); assert.equal(raw(ctx, `threads:${PID}:${SPACE}`), null);
+      // (what says the name is taken keeps nothing of who had it)
+      const left = db ? await ctx.db.prepare('SELECT owner FROM spaces WHERE space = ?').bind(SPACE).first() : raw(ctx, `space:${SPACE}`);
+      assert.ok(left, 'the name is still taken'); assert.ok(!/U_ANA|me~/.test(JSON.stringify(left)), JSON.stringify(left));
     });
 
     test(`with no board of their own named, a person in someone else's space has their own board (${name})`, async () => {
@@ -86,6 +91,9 @@ describe('a browser\'s space is the person\'s who first used it', () => {
       assert.ok(has((await as(ctx, 'ana', 'board', {}, SPACE)).body, 'Ana pinned this')); assert.ok(!has((await as(ctx, 'ben', 'board', {}, SPACE)).body, 'Ana pinned this'));
       // (without the extension the overlay names the board by the space's own name: it follows the space)
       assert.ok(has((await as(ctx, 'ana', 'board', { board: SPACE }, SPACE)).body, 'Ana pinned this')); assert.ok(!has((await as(ctx, 'ben', 'board', { board: SPACE }, SPACE)).body, 'Ana pinned this'));
+      // (a board named by a space that someone else has, sent with another space or with none, is not theirs either; from her other browser it is hers)
+      for (const space of ['sp_ben001', '']) assert.ok(!has((await as(ctx, 'ben', 'board', { board: SPACE }, space)).body, 'Ana pinned this'), `space: ${space || 'none'}`);
+      assert.ok(has((await as(ctx, 'ana', 'board', { board: SPACE }, 'sp_ana002')).body, 'Ana pinned this'));
     });
   }
 
@@ -96,6 +104,20 @@ describe('a browser\'s space is the person\'s who first used it', () => {
     await say(ctx, 'ben', 'Ben wrote this', SPACE); assert.deepEqual(raw(ctx, `space:${SPACE}`), claim, 'the second to come changes nothing of it');
     const withDb = world({ db: true }); await say(withDb, 'ana', 'Ana wrote this', SPACE); assert.equal(raw(withDb, `space:${SPACE}`), null);
     assert.equal((await withDb.db.prepare('SELECT owner FROM spaces WHERE space = ?').bind(SPACE).first()).owner, 'p:U_ANA');
+  });
+
+  test('the files a person attached are looked for on the board the request has, never on one it names that is someone else\'s space', async () => {
+    for (const db of [true, false]) { const ctx = world({ db }); const base = ctx.store; let asked = 0; ctx.llm = { complete: async () => { asked += 1; throw new Error('no model here'); }, stream: async function* () { asked += 1; throw new Error('no model here'); } };
+      await say(ctx, 'ana', 'Ana wrote this', SPACE); const file = await boardSave({ ...ctx, store: base }, SPACE, { attach: true, label: 'notes.md', text: 'Ana attached this' });
+      const r = await as(ctx, 'ben', 'findings/attachments', { board: SPACE, refs: [file.id], refsAs: { [file.id]: 'evidence' } }, SPACE);
+      assert.equal(r.status, 404, `${db ? 'with' : 'without'} a database: ${JSON.stringify(r.body)}`); assert.equal(asked, 0, 'nothing of her file went to the model'); }
+  });
+
+  test('everything deleted without a database reads each claim the store keeps once', async () => {
+    const ctx = world(); const base = ctx.store; await say(ctx, 'ana', 'Ana wrote this', SPACE); await say(ctx, 'ben', 'Ben, at home', 'sp_ben001');
+    const reads = new Map(); const get = base.get; base.get = async (k) => { if (String(k).startsWith('space:')) reads.set(k, (reads.get(k) || 0) + 1); return get(k); };
+    try { assert.equal((await as(ctx, 'ana', 'memory/forget', { all: true }, SPACE)).status, 200); } finally { base.get = get; }
+    assert.deepEqual([...reads.entries()].sort(), [[`space:${SPACE}`, 1], ['space:sp_ben001', 1]]);
   });
 
   test('with no people, a space is shared by whoever names it, as before, and nobody has it', async () => {

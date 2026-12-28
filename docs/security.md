@@ -79,7 +79,9 @@ or read, a redesign's drafts with their versions, pages and coverage, what is ag
   person's own id and nothing else of them), and it is known before the request reads or keeps anything. Anyone else who names the space
   keeps their own behind the same name (`<key>:<space>:me~…`), in a shared reach and in a personal one: they read and change nothing of
   the first person's, and nothing is refused. So two people who use one browser, or who open the same `#space=` address, each have their
-  own threads, versions and drafts there. A delete of everything of theirs gives a person's spaces back. The overlay makes a space from
+  own threads, versions and drafts there. A name once claimed is never given to anyone else: after a delete of everything of theirs, the
+  names of a person's spaces stay taken, by nobody (nothing is kept of who had them), and whoever names one afterwards, they too, has
+  their own behind it. A board named by a space that someone else has is the person's own instead. The overlay makes a space from
   the browser's random source, never lets an address replace the one it keeps, and takes none from an address where the extension put it.
 
   A family nobody listed is the person's own, never shared. What a database keeps per site (what is agreed for it, the records that are
