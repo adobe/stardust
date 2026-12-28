@@ -14,6 +14,7 @@
 // does) and with none inside one process. The day's cap holds for what is going on too: a request holds an estimate of its cost from
 // its admission until it ends (or the run it started settles), and what is held counts with what was spent. A person's own week (and day,
 // when set): refused before the model is called, with when it starts again; their share in usage/mine; kept through a delete.
+// An engine run is looked at while it goes on: over what a run may cost or last, or once the day has reached its cap, it is stopped.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, engineSettle } from '../src/handlers.mjs';
@@ -112,4 +113,26 @@ describe('a person\'s own week', () => {
   }
   test('no week\'s limit and no day of one\'s own unless set: usage/mine says no share', async () => {
     const ctx = ctxOf({ slow: false, env: {} }); const { u } = await ask(ctx, 'ana'); await spend(u, 900); assert.equal((await ask(ctx, 'ana')).no, null); const week = (await as(ctx, 'ana', 'usage/mine')).body.week; assert.equal(week.share, undefined); assert.equal(week.warn, undefined); });
+});
+
+// a run that goes on until it is stopped (or ended by the test), with the model calls it has made so far
+const running = () => { let finish; const done = new Promise((ok) => { finish = ok; }); return { calls: [], stopped: 0, finish, wait: () => done, answer: async () => 'Made.', usage: async function usage() { return this.calls; }, async stop() { this.stopped += 1; finish({ status: 'aborted', reason: 'aborted' }); return true; } }; };
+const call = (dollars, id = 1) => ({ id, at: T0, model: 'claude-opus-5-5', usage: { input: dollars * 250000, output: 0, cacheRead: 0, cacheWrite: 0 } });
+// (a run the engine never ends is given up after a second, so a test of it fails instead of waiting)
+const settle = (ctx, engine, env) => { const gaveUp = setTimeout(() => engine.finish({ status: 'error', reason: 'never stopped' }), 1000); return quiet(() => engineSettle({ store: ctx.store, env, space: '', db: ctx.db }, engine, { pageId: PID, threadId: 't_1', conv: 7, sub: 1 })).finally(() => clearTimeout(gaveUp)); };
+
+describe('an engine run, while it goes on', () => {
+  const ctxRun = (env = {}) => ctxOf({ slow: false, env, seed: { [THREADS_KEY]: [thread()] } });
+  test('a run that has cost more than one run may is stopped, and its closing entry says why', async () => {
+    const env = { SL_RUN_MAX_USD: '2', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxRun(env); const engine = running(); engine.calls.push(call(1.5, 1)); const settled = settle(ctx, engine, env);
+    await sleep(70); assert.equal(engine.stopped, 0, '1.5 dollars so far: it goes on'); engine.calls.push(call(1, 2)); const out = await settled;
+    assert.equal(engine.stopped, 1); assert.match(out.entry.text, /Stopped here: this run has used as much of the model as one run may\. What it made so far is kept\./); assert.equal(out.thread.engine.done, true); });
+  test('a run that goes on longer than one run may is stopped', async () => {
+    const env = { SL_RUN_MAX_S: '0.05', SL_RUN_CHECK_S: '0.02' }; const engine = running(); const out = await settle(ctxRun(env), engine, env); assert.equal(engine.stopped, 1); assert.match(out.entry.text, /Stopped here: this run went on .* the longest one run may/); });
+  test('a run that goes on after the day has reached its cap is stopped', async () => {
+    const env = { SL_DAILY_CAP_USD: '3', SL_ESTIMATES_USD: '{"fix":0.5}', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxRun(env); const engine = running(); const settled = settle(ctx, engine, env);
+    await sleep(70); assert.equal(engine.stopped, 0); const { u } = await ask(ctx, 'ben'); ctx.at = Date.now(); await spend(u, 3.2); const out = await settled; assert.equal(engine.stopped, 1); assert.match(out.entry.text, /Stopped here: Stardust has used its model budget for today, for everyone/); });
+  test('a run within what a run may cost and last is left to end by itself', async () => {
+    const env = { SL_RUN_MAX_USD: '2', SL_RUN_MAX_S: '30', SL_DAILY_CAP_USD: '3', SL_RUN_CHECK_S: '0.02' }; const engine = running(); engine.calls.push(call(1)); const settled = settle(ctxRun(env), engine, env);
+    await sleep(70); engine.finish({ status: 'done', answer: 9 }); const out = await settled; assert.equal(engine.stopped, 0); assert.equal(out.entry.text, 'Made.'); });
 });

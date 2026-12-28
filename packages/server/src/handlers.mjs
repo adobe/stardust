@@ -87,7 +87,7 @@ import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
-import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
+import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, dayOf } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -781,7 +781,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...(made ? [] : more)].length ? ` Check: ${[...ck.findings, ...(made ? [] : more)].join('; ')}.` : ''}` }; });
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
   let engine = null;
-  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), ...ids };
+  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), at: Date.now(), ...ids };
     await locked('engine:runs', async () => { const open = (await runs.get('engine:runs')) || []; await runs.put('engine:runs', [...open.filter((r) => r.sub !== ids.sub), run]); });
     return engineSettle(ctx, engine, run, (entry, thread) => wrote(run, entry, thread, run.sub)); };
   // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
@@ -806,11 +806,25 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
   return { pack, made, site, siteText, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
+// A run looked at while it goes on, where the engine lives: every so often (SL_RUN_CHECK_S), what its model calls have cost so far, how long
+// it has gone on, and whether the day's cost has reached its cap. Over one of them the run is stopped as a stop by the person stops it
+// (engine.stop: what it made so far is kept); why says so in its closing entry. Nothing is looked at where the engine cannot stop a run.
+function runWatch(ctx, engine, { conv, at = 0 }) { const l = limitsOf(ctx.env); const t0 = at || Date.now(); const w = { why: null, end: () => {} };
+  if (typeof engine?.stop !== 'function' || !l.runCheck || !(l.runMax || l.runFor || l.dayCap)) return w; let busy = false;
+  const look = async () => { if (busy || w.why) return; busy = true;
+    try { const now = Date.now(); let why = null;
+      if (l.runFor && now - t0 > l.runFor) why = `this run went on for ${Math.max(1, Math.round(l.runFor / 60e3))} minute${l.runFor < 90e3 ? '' : 's'}, the longest one run may`;
+      else if (l.runMax && typeof engine.usage === 'function' && runCostOf(ctx.env, await engine.usage(conv)) > l.runMax) why = 'this run has used as much of the model as one run may';
+      else if (l.dayCap && (await usageStore({ db: ctx.db || null, store: ctx.store }).daySum(dayOf(now))) >= l.dayCap) why = 'Stardust has used its model budget for today, for everyone (it is free again at midnight UTC)';
+      if (why) { w.why = `Stopped here: ${why}. What it made so far is kept.`; await engine.stop(conv); } }
+    catch (e) { console.error('[usage] watch', e?.message || e); } finally { busy = false; } };
+  const timer = setInterval(look, l.runCheck); timer.unref?.(); w.end = () => clearInterval(timer); return w; }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
-export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null }, onSettled = null) {
-  // the wait is outside the thread's lock: the run's tools write under it while it goes on
-  const s = await engine.wait(sub); if (!s) return null;
+export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null, at = 0 }, onSettled = null) {
+  // the wait is outside the thread's lock: the run's tools write under it while it goes on. Meanwhile the run is looked at every so often
+  // (runWatch): over what a run may cost or last, or once the day has reached its cap, it is stopped, and its closing entry says why
+  const watch = runWatch(ctx, engine, { conv, at }); let s; try { s = await engine.wait(sub); } finally { watch.end(); } if (!s) return null;
   // the run's model calls, kept as the use of the person who asked (model-usage.mjs), here where the engine lives: whether or not the request
   // that started it is still there. Once per run: while it is still in the list of open runs (a database keeps each call once anyway)
   try { const runs = ctx.runs || ctx.store; if (typeof engine.usage === 'function' && (ctx.db || ((await runs.get('engine:runs')) || []).some((r) => r.sub === sub))) {
@@ -823,7 +837,7 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
     // on a page, a request that made a change (or handed over to a new block's canvas) has said what it did in that entry: the closing words would only repeat it (a question,
     // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
     const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId || x.handoff?.callId);
-    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(said || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(said || (s.status === 'done' ? 'Done.' : watch.why || `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
     if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
   const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;

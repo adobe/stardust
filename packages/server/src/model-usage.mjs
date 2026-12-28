@@ -65,10 +65,12 @@ export function estimateOf(kind, body = {}, weight = 'main', est = ESTIMATES) { 
 function weekCapsFor(env = {}) { if (!env?.SL_WEEK_CAPS_USD) return {};
   try { const own = typeof env.SL_WEEK_CAPS_USD === 'string' ? JSON.parse(env.SL_WEEK_CAPS_USD) : env.SL_WEEK_CAPS_USD; return Object.fromEntries(Object.entries(own || {}).map(([k, v]) => [k.includes('@') ? k.toLowerCase() : k, num(v, 0)])); } catch { return {}; } }
 export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60);
-  // (holdFor: what a request holds is given back when it ends; one that never says so, after half an hour)
+  // (holdFor: what a request holds is given back when it ends; one that never says so, after 40 minutes: longer than a run may go on)
   // (weekCap: dollars a person may use in a calendar week, weekCaps: the same for named people, by their email address or owner id (0 or
-  // "off": no week's limit for them); ownDayCap: dollars a person may use in a day. None unless set)
-  return { hour, estimates: estimatesFor(env), holdFor: num(env.SL_RESERVE_TTL_S, 1800) * 1000, weekCap: num(env.SL_WEEK_CAP_USD, 0), weekCaps: weekCapsFor(env), ownDayCap: num(env.SL_PERSON_DAY_CAP_USD, 0), light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
+  // "off": no week's limit for them); ownDayCap: dollars a person may use in a day. None unless set. runMax, runFor: the dollars and the
+  // time one engine run may take, runCheck: how often a run is looked at while it goes on)
+  return { hour, estimates: estimatesFor(env), holdFor: num(env.SL_RESERVE_TTL_S, 2400) * 1000, weekCap: num(env.SL_WEEK_CAP_USD, 0), weekCaps: weekCapsFor(env), ownDayCap: num(env.SL_PERSON_DAY_CAP_USD, 0),
+    runMax: num(env.SL_RUN_MAX_USD, 10), runFor: num(env.SL_RUN_MAX_S, 1800) * 1000, runCheck: num(env.SL_RUN_CHECK_S, 15) * 1000, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
     uploadKeep: num(env.SL_UPLOAD_TTL_S, 30 * 86400) * 1000 }; } // (an upload is kept 30 days from when it was last given: retention.mjs; it counts toward the person's total as long)
 // a refusal a route answers as it is: { status, error }; thrown (LimitError) where the model is reached with no route to answer it
 export class LimitError extends Error { constructor({ status, error }) { super(error); this.status = status; this.limit = true; } }
@@ -326,6 +328,8 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
 }
 
 // ---------- an engine run's calls ----------
+// what a run's model calls have cost so far (engine.mjs usage())
+export const runCostOf = (env, calls) => { const prices = pricesFor(env); return (Array.isArray(calls) ? calls : []).reduce((a, c) => a + costOf(c.model, tokensOf(c.usage), prices).cost, 0); };
 // What the engine kept of a run's model calls (engine.mjs usage(): [{ id, at, model, usage }]) as rows of the person who asked (tag: what
 // the request left on the run's document). Each call is named by its conversation and entry, so a run settled twice is counted once.
 export async function noteEngineCalls({ db = null, store, env = {} }, tag, calls, { conv, sub } = {}) { if (!Array.isArray(calls) || !calls.length) return 0;
