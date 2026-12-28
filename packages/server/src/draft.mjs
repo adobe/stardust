@@ -56,7 +56,7 @@ export const draftMeta = (d) => ({ id: d.id, name: d.name, ...(d.from ? { from: 
 const namePart = (p) => /^[A-Za-z0-9_-]{1,60}$/.test(p) && !['__proto__', 'constructor', 'prototype'].includes(p);
 function setToken(json, path, value, type) {
   const parts = String(path || '').split('.').filter(Boolean); if (!parts.length || parts.some((p) => !namePart(p))) return 'a token is named by its path, e.g. color.brand.primary';
-  if (!['string', 'number'].includes(typeof value) || String(value).length > 300 || /[;{}<>]|url\s*\(|expression\s*\(/i.test(String(value))) return 'a token\'s value is one plain value';
+  if (!['string', 'number'].includes(typeof value) || String(value).length > 300 || /[;{}<>\\]|url\s*\(|expression\s*\(/i.test(String(value))) return 'a token\'s value is one plain value';
   let node = json; for (const p of parts.slice(0, -1)) { if (node[p] == null) { if (!type) return `there is no token ${path}`; node[p] = {}; } node = node[p]; if (typeof node !== 'object' || '$value' in node) return `${path} is not a token's place`; }
   const last = parts.at(-1); if (node[last] && typeof node[last] === 'object' && '$value' in node[last]) { const had = node[last].$value; node[last].$value = value; return { from: had == null ? null : cssValueOf(had) }; }
   if (!type) return `there is no token ${path}`; node[last] = { $type: line(type, 30), $value: value }; return { from: null };
@@ -101,7 +101,7 @@ export function applyChange(files, css, c) {
     for (const o of list) { const f = String(o?.file || ''); if (!CSS_PATH.test(f)) return { error: `an override is of one of the site's stylesheets (styles/<name>.css, blocks/<name>/<name>.css): ${line(f, 80)} is not` };
       const sel = String(o.selector || '').trim(); if (!sel || sel.length > 400 || /[{};]|<\//.test(sel) || /(^|,)\s*\*\s*(,|$)/.test(sel)) return { error: 'an override names one rule of the site by its selector' };
       if (/[{};]|<\//.test(String(o.media || '')) || !o.set || typeof o.set !== 'object' || !Object.keys(o.set).length) return { error: 'an override sets a rule\'s properties' };
-      for (const [k, v] of Object.entries(o.set)) if (!groupOf(String(k)) || typeof v !== 'string' || !v.trim() || v.length > 320 || /[;{}<>]|url\s*\(|expression\s*\(|@import/i.test(v)) return { error: `an override sets a design property to one plain value (${line(k, 40)})` };
+      for (const [k, v] of Object.entries(o.set)) if (!groupOf(String(k)) || typeof v !== 'string' || !v.trim() || v.length > 320 || /[;{}<>\\]|url\s*\(|expression\s*\(|@import/i.test(v)) return { error: `an override sets a design property to one plain value (${line(k, 40)})` };
       by.set(f, [...(by.get(f) || []), { media: String(o.media || ''), selector: sel, set: o.set }]); }
     for (const [f, rules] of by) { const t = mergeOverrides(css[f] || '', rules); if (!cleanCss(t)) return { error: `${f} has CSS that runs or loads something` }; css[f] = t; }
     return { said: `${list.length} rule${list.length === 1 ? '' : 's'} of ${[...by.keys()].length === 1 ? [...by.keys()][0] : `${by.size} stylesheets`} overridden` }; }
