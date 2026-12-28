@@ -558,7 +558,7 @@ export default async (h) => {
     await x.nav();
     await x.whole();
     must(!(await lit()), 'the lists alone are not the signals', null);
-    await x.row('signals', 'As it is used').click();
+    await x.row('signals', 'What is known of the page').click();
     await x.until(() => window.__slNext.signals().face === 'signals');
     must((await x.lists()).open && await lit(), 'from its row', await x.lists());
   });

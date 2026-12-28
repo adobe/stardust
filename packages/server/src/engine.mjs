@@ -20,7 +20,7 @@ import { obj, opt, str } from '@earendil-works/pi-schema';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { DESIGNER_RULES } from './designer.mjs';
 import { blockListText } from './newpage.mjs';
-import { MOVES, VIEWS, WIDTHS } from './moves.mjs';
+import { MOVES, VIEWS } from './moves.mjs';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 
 // what a request knows, kept with its conversation: { threadId, pageId, url, space, block, html, css, vars, own, looks, reach, packKey }; on a new
@@ -142,8 +142,8 @@ export function pageExtension(host) {
 // The moves (moves.mjs): a page's run may show things in Stardust's own interface, when the overlay that asked says it runs them (doc.moves).
 // An extension of its own, so a request that did not say so has the tools it always had
 export function movesExtension(host) {
-  const move = defineTool({ name: 'move', description: "Show something in Stardust's own interface, in view of the person: a part of the page, a view, a width, a card, a page of the site, the board of one of the site's blocks, the versions; or take back the last step of this request's own card. It only shows: nothing is saved, sent, approved or removed. Three in a request at most, one of them undo.",
-    parameters: obj({ move: str({ description: `one of: ${MOVES.join(', ')}` }), selector: opt(str({ description: 'point: the CSS selector of the part, one that matches on this page' })), view: opt(str({ description: `view: ${VIEWS.join(', ')} (used: the page as visitors use it)` })), width: opt(str({ description: `width: ${WIDTHS.join(', ')}` })),
+  const move = defineTool({ name: 'move', description: "Show something in Stardust's own interface, in view of the person: a part of the page, a view, a card, a page of the site, the board of one of the site's blocks, the versions; or take back the last step of this request's own card. It only shows: nothing is saved, sent, approved or removed. Three in a request at most, one of them undo.",
+    parameters: obj({ move: str({ description: `one of: ${MOVES.join(', ')}` }), selector: opt(str({ description: 'point: the CSS selector of the part, one that matches on this page' })), view: opt(str({ description: `view: ${VIEWS.join(', ')} (used: the page as visitors use it)` })),
       thread: opt(str({ description: "card: the card's id (t_…)" })), path: opt(str({ description: 'page: a path of this site, e.g. /pricing: no address, no query' })), block: opt(str({ description: "block: the block's name, e.g. cards" })), note: opt(str({ description: 'what you are showing, 12 words at most' })) }),
     replay: 'safe', execute: async (a, api, c) => text((await host.made(await api.commit(async (tx) => JSON.parse(JSON.stringify(await tx.doc(PageDoc, api.conversationId))), c), 'move', a, api.callId)).text) });
   return defineExtension({ name: 'stardust-moves', tools: [move] });

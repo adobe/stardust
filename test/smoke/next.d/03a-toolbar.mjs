@@ -14,7 +14,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const must = (ok, words, seen) => { if (!ok) throw new Error(`${words}: ${JSON.stringify(seen)}`); };
 const LINE = '  /* ---------- next: the ground ---------- (docs/NEXT.md) */\n';
 const FIELD = '.nx-ask textarea';
-const PLACES = ['mark', 'ask', 'newpage', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions', 'close'];
+const PLACES = ['mark', 'ask', 'changes', 'point', 'board', 'used', 'new', 'versions', 'close'];
 const PUT = 'button.nx-put';
 
 export default async (h) => {
@@ -61,38 +61,45 @@ export default async (h) => {
   await step('its places in one order, on the page and on its board; nothing to type in; the older toolbar is not seen', async () => {
     const x = await up('/tall');
     const a = await x.bar();
-    must(same(a.items, PLACES) && a.words === '' || same(a.items, PLACES) && /^Browsing the page/.test(a.words), 'on the page', a);
+    must(same(a.items, PLACES) && a.words === '', 'on the page', a);
     must(await x.$('.nx-bar input, .nx-bar textarea').count() === 0 && !(await x.$('.bar').isVisible()), 'to type in, or today\'s', null);
     const where = await x.at();
     await x.press('board');
     await x.until(() => window.__slNext.where().view === 'board' && !window.__slNext.moving());
     const b = await x.bar();
-    must(same(b.items, PLACES) && b.lit.includes('board') && b.off.includes('width') && !b.off.includes('used') && await x.at() === where, 'on the board', [b, where, await x.at()]);
+    must(same(b.items, PLACES) && b.lit.includes('board') && !b.off.length && await x.at() === where, 'on the board', [b, where, await x.at()]);
     await x.press('board');
     await x.until(() => window.__slNext.where().view === 'full' && !window.__slNext.moving());
     must(await x.at() === where, 'back on the page', [where, await x.at()]);
     const named = await x.shadow((root) => [...root.querySelectorAll('.nx-bar [data-n]')].map((e) => [e.getAttribute('aria-label'), e.dataset.key || '']));
-    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', '⌘K', '', 'B', 'V', 'V', 'D', '', 'C', '', 'Esc']), 'each named, with its key', named);
+    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', '⌘K', 'C', 'V', 'B', 'D', '', '', 'Esc']), 'each named, with its key', named);
   });
 
-  await step('what a click does: Select and Browse, one of them always lit; V goes from one to the other; a link works in Browse', async () => {
+  await step('Select is one button, on or off, and V does the same; off, a click is the page\'s own; its tooltip says what a click does and what a press changes', async () => {
     const x = await up('/demo');
-    const lit = async () => (await x.bar()).lit.filter((n) => n === 'point' || n === 'use').join();
-    await x.press('use');
-    must(await lit() === 'use' && await x.words() === 'Browsing the page · V to select parts again', 'using', await x.bar());
-    await x.press('use');
-    must(await lit() === 'use', 'pressed again, it stays', await lit());
+    const lit = async () => (await x.bar()).lit.includes('point');
+    const says = () => x.place('point').getAttribute('data-does');
+    must(await lit() && /^On: a click selects a part of the page\. Press to use links and menus\.$/.test(await says()), 'on', await says());
+    await x.press('point');
+    must(!(await lit()) && await x.words() === '' && /^Off: links and menus work as for a visitor\. Press to select parts\.$/.test(await says()), 'off', [await x.bar(), await says()]);
     await x.h1.click();
     must((await x.page.evaluate(() => window.__slNext.ask())).at === 'bar', 'a click chose a part', null);
     await x.page.keyboard.press('v');
-    must(await lit() === 'point' && !/Using/.test(await x.words()), 'V', await x.bar());
-    await x.press('point');
-    must(await lit() === 'point', 'Point pressed again stays', await lit());
+    must(await lit(), 'V', await x.bar());
     await x.h1.click();
     await x.until(() => window.__slNext.ask().at === 'part');
-    await x.press('use');
+    await x.press('point');
     await x.until(() => window.__slNext.ask().at === 'bar');
-    must(await lit() === 'use', 'Use lets the part go', await x.bar());
+    must(!(await lit()), 'off lets the part go', await x.bar());
+  });
+
+  await step('the number of parts that are changed stands on Changes', async () => {
+    const x = await up('/demo');
+    const num = () => x.$('.nx-bar .nx-num').evaluate((e) => (e.hidden ? null : e.textContent));
+    must(await num() === null, 'none yet', await num());
+    await x.change(x.h1, 1);
+    must(await num() === '1' && /1 change on this page/.test(await x.place('changes').getAttribute('aria-label')), 'one', await num());
+    await h.shot('count', x.page);
   });
 
   await step('the keys are as they were: B, C, V, D, ⌘K, Escape; a place does what its key does', async () => {
@@ -137,7 +144,7 @@ export default async (h) => {
     await x.press('mark');
     await x.row('key').click();
     const says = await x.$('.menu.nx-key').innerText();
-    must(['Ask', 'New page', 'The board', 'Select', 'Browse', 'As it is used', 'Width', 'Changes', 'Versions', '(B)', '(V)', '(C)', '(D)'].every((w) => says.includes(w)), 'what the toolbar says', says);
+    must(['Ask', 'New', 'Board', 'Select', 'Usage Data', 'Changes', 'Versions', '(B)', '(V)', '(C)', '(D)'].every((w) => says.includes(w)), 'what the toolbar says', says);
     const [c, k2] = [await x.$('.menu').boundingBox(), await x.$('.nx-ask').boundingBox()];
     must(Math.abs(c.width - 500) < 2 && c.y + c.height <= k2.y && c.y >= 8, 'its card', { c, k2 });
     await h.shot('says', x.page);
@@ -244,8 +251,8 @@ export default async (h) => {
       await x.do((n) => n.off('save'));
       await x.page.waitForTimeout(900);
       await stay('put right');
-      await x.press('use');
-      await stay('Use');
+      await x.press('point');
+      await stay('Select off');
       await x.press('point');
       await x.press('versions');
       await stay('a menu');
@@ -376,10 +383,12 @@ export default async (h) => {
     must(await at() === 'mark' && await x.$('.menu').count() === 0, 'back on the mark', await at());
     await x.press('board');
     await x.until(() => window.__slNext.where().view === 'board' && !window.__slNext.moving());
-    must((await x.bar()).off.includes('width'), 'off on a board', await x.bar());
-    await x.place('width').focus();
+    await x.do((n) => { n.nx().draft = { id: 'x', name: 'x', kind: 'draft' }; n.render(); });
+    must((await x.bar()).off.includes('new'), 'off at a draft', await x.bar());
+    await x.place('new').focus();
     await x.page.keyboard.press('Enter');
-    await x.until(() => /shows it on a phone/i.test(`${window.__slNext.bar().words} ${document.querySelector('#stardust-host').shadowRoot.querySelector('.toastwrap').innerText}`)); // (a place that is off is reached, and says why)
+    await x.until(() => /go back to the board first/i.test(`${window.__slNext.bar().words} ${document.querySelector('#stardust-host').shadowRoot.querySelector('.toastwrap').innerText}`)); // (a place that is off is reached, and says why)
+    await x.do((n) => { n.nx().draft = null; });
   });
 
   await step('who is signed in, behind the mark; a name is only text', async () => {

@@ -209,7 +209,7 @@ export default async (h) => {
     c = await x.open1();
     must(c.kind === 'question' && (await x.words()) === '', 'back at its card', c);
     await x.page.keyboard.press('Escape');
-    await x.$('.nx-bar [data-n=use]').click();
+    await x.$('.nx-bar [data-n=point].on').click();
     await x.$('.nx-bar [data-n=point]').click();
     must((await x.panel()).cards.some((k) => k.kind === 'question' && k.sum === 'A question waits'), 'folded, it waits', await x.panel());
     await x.page.keyboard.press('c');

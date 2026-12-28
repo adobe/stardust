@@ -172,7 +172,7 @@ export default async (h) => {
     await x.d();
     await x.read();
     await dropped(/^variants\/data:/);
-    must((await x.s()).says.some((w) => /^This page has no usage data yet\. Connect usage data$/.test(w)), 'no key: how to connect it', (await x.s()).says);
+    must((await x.s()).says.some((w) => /^This page has no usage data yet\. Add Optel key$/.test(w)), 'no key: how to connect it', (await x.s()).says);
     await x.$('[data-k="sg-key"]').click();
     await x.until(() => window.__slNext.signals().says.some((w) => /needs its key/.test(w)));
     await h.shot('no-key', x.page);
@@ -447,18 +447,6 @@ export default async (h) => {
     must(await x.$(FIELD).inputValue() === 'What should be better?', 'the words, and where one types', await x.$(FIELD).inputValue());
     await x.page.keyboard.press('Enter');
     await x.until(() => window.__slNext.signals().on && window.__slNext.signals().face === 'signals');
-  });
-
-  await step('beside Phone, the share of the views that is; nothing where it is not known', async () => {
-    const x = await up();
-    const width = async (w) => { await x.$('.nx-bar [data-n=width]').click(); await x.$(`.menu [data-w="${w}"]`).click(); await x.until((n) => window.__slNext.width().w === n, w); };
-    await width(390);
-    must((await x.nx('bar')).words === 'Phone · 390 wide', 'before it is read', (await x.nx('bar')).words);
-    await x.d();
-    await x.until(() => /· 71% of views$/.test(window.__slNext.bar().words));
-    await h.shot('phone', x.page);
-    await width(768);
-    must(!/views/.test((await x.nx('bar')).words), 'a tablet is not counted', (await x.nx('bar')).words);
   });
 
   await step('the other pictures: two kinds of visitors on one line, before and after, how sure one is; an address written any way', async () => {

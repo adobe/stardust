@@ -25,8 +25,10 @@ export default async (h) => {
     const x = await up(HOME);
     await x.is('full');
     await x.page.evaluate(() => { window.t_mark = 1; });
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving());
+    const read = x.work.length; // (what the page's board reads for itself)
     const t0 = Date.now();
-    await x.$('.nx-where .nx-stops button').click();
+    await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.is('site');
     await x.read();
     const card = Date.now() - t0;
@@ -42,10 +44,9 @@ export default async (h) => {
     must(same(names, ['Colours and type read from the site’s styles', 'Home 1 page', 'Goods 2 pages', 'Help 1 page', 'Hero', 'Cards', 'Quote']), 'the frames\' names', names);
     const root = await x.root();
     must(/Colour 3 · read from the CSS/.test(root) && /Space · 3/.test(root) && !/48px 40px/.test(root) && /What Stardust could not find 2/.test(root), 'the first card', root);
-    const width = await x.$('.nx-bar [data-n=width]').getAttribute('aria-label');
-    must(/open a page to see it at another width/.test(width), 'why the width is not for a site: its frames have no such tool', width);
-    must(!x.work.length, 'nothing started or written', x.work);
-    must(!x.s.of('site/read').length && x.s.of('design/foundation').every((a) => a.keep === true && !a.id), 'read from what is kept', x.s.asked);
+    must(await x.$('.nx-bar [data-n=new]').getAttribute('aria-disabled') === null, 'a block or a page can be made from here', null);
+    must(x.work.length === read && !x.work.some((w) => w !== 'define/actions'), 'nothing started or written', x.work);
+    must(!x.s.of('site/read').some((a) => /sl-system/.test(a.url)) && x.s.of('design/foundation').every((a) => a.keep === true && !a.id), 'read from what is kept', x.s.asked);
     must(await x.page.evaluate(() => window.__slSystem.state.id === null), 'no draft', null);
     must(card < 4000 && all < 9000, 'time to draw', { card, all });
     console.log(`     the first card after ${card} ms, every frame after ${all} ms`);
@@ -76,24 +77,26 @@ export default async (h) => {
     await x.is('board');
     await x.page.goBack();
     await x.is('site');
-    for (let i = 0; i < 2; i += 1) await x.page.goBack();
+    for (let i = 0; i < 3 && (await x.where()).view !== 'full'; i += 1) { await x.page.goBack(); await x.page.waitForTimeout(300); }
     await x.is('full');
     for (let i = 0; i < 9; i += 1) {
-      await x.$('.nx-where .nx-stops button').click();
+      await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
       await x.is('site');
+      await x.page.goBack();
+      await x.is('board');
       await x.page.goBack();
       await x.is('full');
     }
     const ten = await left();
     must(same(ten, once), 'after ten', { once, ten });
-    await x.$('.nx-where .nx-stops button').click();
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.read();
     await x.drawn();
     // what was asked at there is let go with the board
     await x.page.locator('[data-fd="colours:1"]').click();
     must((await x.site()).sel === '#1f2430', 'asked at', await x.site());
     await x.page.goBack();
-    await x.is('full');
+    await x.is('board');
     await x.page.goForward();
     await x.is('site');
     must((await x.site()).sel === null, 'a new board', await x.site());
@@ -103,12 +106,17 @@ export default async (h) => {
     const x = await up(HOME);
     await x.is('full');
     await x.$(FIELD).fill('Warmer, all of it');
-    await x.$('.nx-where .nx-stops button').click();
+    await x.$(FIELD).evaluate((e) => e.blur());
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.is('site');
     must(await x.words() === 'Warmer, all of it', 'on the site', await x.words());
     await x.page.goBack();
+    await x.is('board');
+    await x.page.goBack();
     await x.is('full');
     must(await x.words() === 'Warmer, all of it', 'back on the page', await x.words());
+    await x.page.goForward();
+    await x.is('board');
     await x.page.goForward();
     await x.is('site');
     await x.$(FIELD).fill('Warmer still');
@@ -247,7 +255,7 @@ export default async (h) => {
   await step('tools: as found a page type is asked at and opened, never migrated, also with a draft remembered; it opens its page\'s board', async () => {
     const x = await up(HOME, { drafts: ['A calmer one'], local: { 'sl:project:127.0.0.1': 'ds_made01' } });
     await x.is('full');
-    await x.$('.nx-where .nx-stops button').click();
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.until(() => window.__slNext.where().state === 'Draft of the system · no change yet');
     const tools = async (id) => { await x.page.locator(`.sl-bd-node[data-id="${id}"]`).click({ position: { x: 60, y: 8 } }); return x.page.$$eval('.sl-bd-tools [data-t]', (l) => l.map((b) => b.dataset.t)); };
     must((await tools('ptype:/harbour/goods/rope')).includes('migrate'), 'an old draft is found again', await x.site());
@@ -409,7 +417,7 @@ export default async (h) => {
     await x.$('.nx-bar [data-n=mark]').click();
     must(!(await x.$('.menu [data-a="design"]').count()), 'no row of the window', null);
     await x.page.keyboard.press('Escape');
-    await x.$('.nx-where .nx-stops button').click();
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.is('site');
     await x.read();
     await x.page.locator('#stardust-host .nx-bar [data-n=changes]').click();

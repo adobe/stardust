@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { MOVES, VIEWS, WIDTHS, MOVES_MAX, moveOf, movesIn, moveSays, pageKnown } from '../src/moves.mjs';
+import { MOVES, VIEWS, MOVES_MAX, moveOf, movesIn, moveSays, pageKnown } from '../src/moves.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { createEngine } from '../src/engine.mjs';
 import { nodeStore } from '../src/engine-node.mjs';
@@ -31,24 +31,24 @@ const SITE = { 'blockusage2:example/demo': { usage: { cards: 2 }, where: { cards
 const DOC = { threadId: 't_1', pageId: PID, url: URL_ATTEND, path: '/attend', space: '', block: 'cards', kind: 'page', moves: true };
 
 describe('the list', () => {
-  test('eight moves, and none that reaches other people', () => { assert.deepEqual(MOVES, ['point', 'view', 'width', 'card', 'page', 'versions', 'undo', 'block']); assert.deepEqual(VIEWS, ['site', 'board', 'full', 'used']); assert.deepEqual(WIDTHS, ['desktop', 'tablet', 'phone']); });
+  test('seven moves, and none that reaches other people', () => { assert.deepEqual(MOVES, ['point', 'view', 'card', 'page', 'versions', 'undo', 'block']); assert.deepEqual(VIEWS, ['site', 'board', 'full', 'used']); });
   test('each well formed, trimmed to what its kind takes', () => {
-    for (const [raw, out] of [[{ move: ' point ', selector: ' main > .hero h1 ', path: '/x' }, { move: 'point', selector: 'main > .hero h1' }], [{ move: 'view', view: 'used' }, { move: 'view', view: 'used' }], [{ move: 'width', width: 'phone', note: 'x' }, { move: 'width', width: 'phone' }],
+    for (const [raw, out] of [[{ move: ' point ', selector: ' main > .hero h1 ', path: '/x' }, { move: 'point', selector: 'main > .hero h1' }], [{ move: 'view', view: 'used' }, { move: 'view', view: 'used' }],
       [{ move: 'card', thread: 't_abc1' }, { move: 'card', thread: 't_abc1' }], [{ move: 'page', path: '/products/list.html' }, { move: 'page', path: '/products/list.html' }], [{ move: 'page', path: '/' }, { move: 'page', path: '/' }], [{ move: 'versions', selector: 'a' }, { move: 'versions' }], [{ move: 'undo', times: 3 }, { move: 'undo' }], [{ move: 'block', block: ' Route-finder ', path: '/x' }, { move: 'block', block: 'route-finder' }]]) assert.deepEqual(moveOf(raw), out); });
   test('anything else is no move', () => {
     for (const m of ['save', 'write', 'approve', 'remove', 'do', 'send', 'signin', 'constructor', '__proto__', '']) assert.equal(moveOf({ move: m, selector: 'h1', path: '/a', thread: 't_1' }), null, m);
     for (const raw of [null, undefined, 'point', 7, {}, { move: ['point'], selector: 'h1' }]) assert.equal(moveOf(raw), null);
     for (const s of ['', 'a<img src=x>', 'h1 { color: red }', 'h1; x', 'x'.repeat(301), 'h1\n', ['h1'], 'a`b`']) { if (s === 'h1\n') continue; assert.equal(moveOf({ move: 'point', selector: s }), null, String(s)); } assert.equal(moveOf({ move: 'point', selector: 'a\nb' }), null);
-    assert.equal(moveOf({ move: 'view', view: 'code' }), null); assert.equal(moveOf({ move: 'width', width: '390' }), null); assert.equal(moveOf({ move: 'card', thread: 't_1"]' }), null); });
+    assert.equal(moveOf({ move: 'view', view: 'code' }), null); assert.equal(moveOf({ move: 'width', width: 'phone' }), null); assert.equal(moveOf({ move: 'card', thread: 't_1"]' }), null); });
   test('a page is a path of this site: no host, no second /, no \\, no query, no fragment', () => {
     for (const p of ['https://other.example/a', '/a?sl-variants', '/a?sl-ask=x', '/a#b', '//host/x', '/\\host', '\\\\host', '/.//host', '/a//b', '/a/..//host', 'a', 'javascript:alert(1)', '/a b', '/a\tb', '/\u0000', '/<b>', `/${'a'.repeat(300)}`, null, 3]) assert.equal(moveOf({ move: 'page', path: p }), null, String(p)); });
   test('a `known` that comes in is dropped', () => assert.deepEqual(moveOf({ move: 'page', path: '/pricing', known: true }), { move: 'page', path: '/pricing' }));
   test('known: only a page on the site\'s own list as this server read it; never a browser\'s, never one only linked from a page', () => { const list = { from: 'index', rows: [{ path: '/pricing' }] };
     assert.equal(pageKnown('/pricing', list), true); assert.equal(pageKnown('/pricing/', { ...list, from: 'sitemap' }), true); assert.equal(pageKnown('/nowhere', list), false); assert.equal(pageKnown('/pricing', { ...list, by: 'browser' }), false); assert.equal(pageKnown('/pricing', { ...list, from: 'links' }), false); assert.equal(pageKnown('/pricing', null), false); });
   test('three since the last request, one of them undo', () => { const m = (move) => ({ author: 'stardust', move: { move } }); const ask = { author: 'designer', text: 'x' }; assert.equal(MOVES_MAX, 3);
-    assert.equal(movesIn([ask, m('point'), m('width')], { move: 'card' }), null); assert.match(movesIn([ask, m('point'), m('width'), m('card')], { move: 'view' }), /Three moves/); assert.match(movesIn([ask, m('undo')], { move: 'undo' }), /one of them undo/);
-    assert.equal(movesIn([ask, m('undo'), m('point'), m('width'), ask], { move: 'undo' }), null, 'a new request starts again'); });
-  test('each has its words', () => { for (const m of [{ move: 'point' }, ...VIEWS.map((view) => ({ move: 'view', view })), { move: 'width', width: 'phone' }, { move: 'card' }, { move: 'page', path: '/a' }, { move: 'versions' }, { move: 'undo' }, { move: 'block', block: 'cards' }]) assert.match(moveSays(m) || '', /^(Point|Show|Open|Take)\b/, 'as asked for: nothing says it was done'); });
+    assert.equal(movesIn([ask, m('point'), m('view')], { move: 'card' }), null); assert.match(movesIn([ask, m('point'), m('view'), m('card')], { move: 'view' }), /Three moves/); assert.match(movesIn([ask, m('undo')], { move: 'undo' }), /one of them undo/);
+    assert.equal(movesIn([ask, m('undo'), m('point'), m('view'), ask], { move: 'undo' }), null, 'a new request starts again'); });
+  test('each has its words', () => { for (const m of [{ move: 'point' }, ...VIEWS.map((view) => ({ move: 'view', view })), { move: 'card' }, { move: 'page', path: '/a' }, { move: 'versions' }, { move: 'undo' }, { move: 'block', block: 'cards' }]) assert.match(moveSays(m) || '', /^(Point|Show|Open|Take)\b/, 'as asked for: nothing says it was done'); });
 });
 
 describe('the agent\'s tool, where its call becomes an entry (engineHost)', () => {
@@ -58,8 +58,8 @@ describe('the agent\'s tool, where its call becomes an entry (engineHost)', () =
     const [e, ...more] = await w.entries(); assert.equal(more.length, 0); assert.equal(e.author, 'stardust'); assert.equal(e.text, 'The three cards'); assert.match(e.id, /^e_/); assert.equal(e.callId, 'c1', 'the same entry whenever the run is followed again: known by its id'); assert.deepEqual(e.move, { move: 'point', selector: '.cards' }); });
   test('one that is not on it writes nothing; the fourth and a second undo are refused', async () => { const w = world();
     assert.match((await w.made({ move: 'save' }, 'c0')).text, /not one of the moves/); assert.deepEqual(await w.entries(), []);
-    await w.made({ move: 'undo' }, 'c1'); assert.match((await w.made({ move: 'undo' }, 'c2')).text, /one of them undo/); await w.made({ move: 'versions' }, 'c3'); await w.made({ move: 'width', width: 'phone' }, 'c4');
-    assert.match((await w.made({ move: 'view', view: 'full' }, 'c5')).text, /Three moves/); assert.deepEqual((await w.entries()).map((e) => e.move.move), ['undo', 'versions', 'width']); });
+    await w.made({ move: 'undo' }, 'c1'); assert.match((await w.made({ move: 'undo' }, 'c2')).text, /one of them undo/); await w.made({ move: 'versions' }, 'c3'); await w.made({ move: 'view', view: 'board' }, 'c4');
+    assert.match((await w.made({ move: 'view', view: 'full' }, 'c5')).text, /Three moves/); assert.deepEqual((await w.entries()).map((e) => e.move.move), ['undo', 'versions', 'view']); });
   test('a page the server knows goes by itself; any other is a button', async () => { const w = world();
     assert.equal((await w.made({ move: 'page', path: '/pricing' }, 'c1')).text, 'Asked for. Go on.'); assert.match((await w.made({ move: 'page', path: '/nowhere', known: true }, 'c2')).text, /^Offered as a button/);
     assert.deepEqual((await w.entries()).map((e) => e.move), [{ move: 'page', path: '/pricing', known: true }, { move: 'page', path: '/nowhere' }]); });

@@ -29,7 +29,7 @@ export const answers = [
       const at = /Target element \(([^\n]*)\):\n/.exec(t)?.[1];
       if (at && /First range/.test(t) && /bigger/.test(t)) return reply('Made it bigger', `${at} { font-size: 30px; }`);
       if (at && /zz-calm/.test(t.split('zz-calmed')[0]) && !/bigger/.test(t.split('\n').at(-1))) return reply('Made it calmer', `${at} { color: rgb(1, 2, 3); }`);
-      if (/zz-shown/.test(t)) return reply('Made it calmer', '.hero h1 { font-weight: 400; }', '<move>{"move":"point","selector":"#late"}</move>\n<move>{"move":"width","width":"phone"}</move>\n<move>{"move":"page","path":"/tall"}</move>\n');
+      if (/zz-shown/.test(t)) return reply('Made it calmer', '.hero h1 { font-weight: 400; }', '<move>{"move":"point","selector":"#late"}</move>\n<move>{"move":"versions"}</move>\n<move>{"move":"page","path":"/tall"}</move>\n');
       return undefined;
     }
     const s = system(req);
@@ -38,7 +38,7 @@ export const answers = [
     const q = /The question: (.*)$/s.exec(t)?.[1] || '';
     if (/^where/i.test(q)) return JSON.stringify({ about: 'docs', first: 'Here: in Versions.', text: 'Opened for you.', facts: [], sources: ['g:saving'], show: { move: 'versions' } });
     if (/<b>/.test(q)) return JSON.stringify({ about: 'docs', first: 'An <img src=x onerror=window.t_bad=1> answer.', text: 'Plain.', facts: [], sources: ['zz:none'], show: null });
-    if (/other page/.test(q)) return JSON.stringify({ about: 'docs', first: 'Look at the phone.', text: '', facts: [], sources: ['g:reach'], show: { move: 'width', width: 'phone' } });
+    if (/other page/.test(q)) return JSON.stringify({ about: 'docs', first: 'Look at the phone.', text: '', facts: [], sources: ['g:reach'], show: { move: 'view', view: 'used' } });
     return JSON.stringify({ about: 'docs', first: 'Set how far it reaches first.', text: 'It is beside Send.', facts: [], sources: ['g:reach'], show: null });
   },
 ];

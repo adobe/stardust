@@ -79,7 +79,7 @@ export default async (h) => {
     await again();
     await x.page.keyboard.press('v');
     await x.gone();
-    must((await x.bar()).lit.includes('use'), 'V', await x.bar());
+    must(!(await x.bar()).lit.includes('point'), 'V', await x.bar());
     await again();
     await x.$(FIELD).focus();
     await x.page.keyboard.press('Tab');
@@ -109,7 +109,7 @@ export default async (h) => {
     await x.page.keyboard.press('Enter');
     await x.gone();
     // Enter and Space on a place are its press: what they do is done, and the card goes
-    for (const [n, key] of [['use', 'Enter'], ['versions', 'Space'], ['width', 'Enter'], ['mark', 'Space'], ['used', 'Enter']]) {
+    for (const [n, key] of [['point', 'Enter'], ['versions', 'Space'], ['new', 'Enter'], ['mark', 'Space'], ['used', 'Enter']]) {
       await x.page.evaluate(() => localStorage.removeItem('sl:first'));
       must(await x.show(), 'shown again', n);
       await x.$(`.nx-bar [data-n=${n}]`).focus();
@@ -163,7 +163,7 @@ export default async (h) => {
     must((await x.bar()).lit.includes('point'), 'at the start', await x.bar());
     await x.page.keyboard.press('v');
     await x.visit('/demo');
-    must((await x.bar()).lit.includes('use'), 'after a reload, as left', await x.bar());
+    must(!(await x.bar()).lit.includes('point'), 'after a reload, as left', await x.bar());
   });
 
   await step('in a small window, in the light theme, and a toolbar moved to the top: all of it on the screen', async () => {

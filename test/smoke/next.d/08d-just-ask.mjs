@@ -149,9 +149,10 @@ export default async (h) => {
     await x.page.waitForTimeout(150);
     await answered(x);
     must((await moves(x)).length === 1, 'nothing by itself', await moves(x));
+    await x.ctx.route('**/api/variants/data', (r) => r.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"result"}\n\n' }));
     await x.$(`${OPEN} [data-k=show-me]`).click();
-    await x.until(() => window.__slNext.width()?.w === 390 || !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-width'), 'the width');
-    await x.page.evaluate(() => window.__slNext.move({ move: 'width', width: 'desktop' }));
+    await x.until(() => window.__slNext.signals().on, 'its usage data');
+    await x.page.keyboard.press('d');
     await x.send('Is it <b>bold</b>?');
     await x.page.waitForTimeout(150);
     await answered(x);
@@ -223,7 +224,7 @@ export default async (h) => {
     await ask();
     // seen as the press ends, before anything else can draw the card again
     const use = async (q) => {
-      const b = x.$('.nx-bar [data-n=use]');
+      const b = x.$('.nx-bar [data-n=point].on');
       await b.evaluate((e, sel) => { window.t_left = null; e.addEventListener('click', () => { setTimeout(() => { window.t_left = e.getRootNode().querySelectorAll(sel).length; }, 0); }, { once: true }); }, q);
       await b.click();
       await x.until(() => window.t_left !== null, 'seen');
@@ -403,13 +404,13 @@ export default async (h) => {
     await x.at('.hero h1');
     await x.tell('zz-shown');
     await x.until(() => window.__slNext.moves().length === 2, 'two moves');
-    must(same((await moves(x)).map((m) => m.move), ['point', 'width']) && new URL(x.page.url()).pathname === PAGE, 'the third waits for a press', [await moves(x), x.page.url()]);
+    must(same((await moves(x)).map((m) => m.move), ['point', 'versions']) && new URL(x.page.url()).pathname === PAGE, 'the third waits for a press', [await moves(x), x.page.url()]);
     must((await open(x))?.n === 1, 'the card is the one that was asked in', await open(x));
-    await x.page.evaluate(() => window.__slNext.move({ move: 'width', width: 'desktop' }));
+    await x.page.keyboard.press('Escape');
     must(!(await x.page.evaluate(() => window.__slNext.move({ move: 'page', path: '/tall' }))) && !(await x.page.evaluate(() => window.__slNext.move({ move: 'save' }))) && !(await x.page.evaluate(() => window.__slNext.move({ move: 'constructor' }))), 'no other move', null);
-    must(same(await x.page.evaluate(() => window.__slNext.moveNames()), ['point', 'view', 'width', 'card', 'page', 'versions', 'undo', 'block']), 'the list', null);
+    must(same(await x.page.evaluate(() => window.__slNext.moveNames()), ['point', 'view', 'card', 'page', 'versions', 'undo', 'block']), 'the list', null);
     await x.$(`${OPEN} [data-i=work]`).click();
-    must(/Pointed at .*phone width/.test(await inside(x, `${OPEN} .nx-work`)), 'listed', await inside(x, `${OPEN} .nx-log`));
+    must(/Pointed at .*Opened Versions/.test(await inside(x, `${OPEN} .nx-work`)), 'listed', await inside(x, `${OPEN} .nx-log`));
     await x.page.evaluate(() => document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-card.open [data-k=go-page]').click());
     await x.page.waitForTimeout(300);
     must(new URL(x.page.url()).pathname === PAGE, 'a script\'s press is none', x.page.url());
@@ -422,7 +423,7 @@ export default async (h) => {
     await x.ctx.route('**/api/variants/data', (r) => r.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"result"}\n\n' }));
     const go = (m) => x.page.evaluate((k) => window.__slNext.move(k), m);
     must(await go({ move: 'view', view: 'board' }) && await x.page.evaluate(() => window.__slNext.where().view) === 'board', 'the board', null);
-    must(!(await go({ move: 'width', width: 'phone' })) && !(await go({ move: 'point', selector: '.hero' })), 'not from there', null);
+    must(!(await go({ move: 'point', selector: '.hero' })), 'not from there', null);
     must(await go({ move: 'view', view: 'full' }) && await x.page.evaluate(() => window.__slNext.where().view) === 'full', 'back', null);
     must(await go({ move: 'view', view: 'used' }) && await x.$('.nx-bar [data-n=used].on').count(), 'the signals', null);
     must(!(await go({ move: 'undo' })), 'undo is of a card alone', null);

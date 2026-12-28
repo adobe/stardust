@@ -31,40 +31,36 @@ export default async (h) => {
     x.until = (fn, arg) => x.page.waitForFunction(fn, arg, { timeout: T(20) });
     // the words as a person reads them: the stops, then the state
     x.chip = () => x.shadow((root) => { const el = root.querySelector('.nx-where'); const seen = (e) => !!e && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0;
-      return seen(el) ? { stops: seen(el.querySelector('.nx-stops')) ? [...el.querySelectorAll('.nx-stops > :not(svg)')].map((e) => e.textContent) : null, state: el.querySelector('.nx-state')?.textContent } : null; });
+      return seen(el) ? { stops: seen(el.querySelector('.nx-stops')) ? [...el.querySelectorAll('.nx-stops > :not(svg)')].filter(seen).map((e) => e.textContent) : null, state: el.querySelector('.nx-state')?.textContent } : null; });
     x.bar = () => x.page.evaluate((q) => ({ stops: [...document.querySelectorAll(`${q} .nx-crumbs > :not(.sep)`)].map((e) => e.textContent), state: document.querySelector(`${q} .nx-state`)?.textContent }), BAR);
     x.box = (q) => x.shadow((root, s) => { const r = root.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }, q);
     if (where) await x.visit(where);
     return x;
   };
 
-  await step('at full size the chip says the page and its state, the same words as where()', async () => {
+  await step('on the live page nothing stands at the bottom left; where() still says the page and its state, "In progress" is in the panel', async () => {
     const x = await up('/demo');
     const w = await x.where();
     must(w.view === 'full' && w.crumbs.length === 2 && w.crumbs[1].here && w.crumbs[0].way && w.state === 'Live page' && w.on === 'page:/demo', 'where', w);
-    must(same(await x.chip(), { stops: w.crumbs.map((c) => c.name), state: 'Live page' }), 'the chip', await x.chip());
+    must(await x.chip() === null, 'no chip', await x.chip());
     if (!(await x.$('.nx-bar [data-n=point].on').count())) await x.$('.nx-bar [data-n=point]').click();
     await x.page.locator('.hero h1').click();
     await x.$('.nx-ask textarea').fill('Bolder, please.');
     await x.page.keyboard.press('Enter');
     await x.until(() => window.__slNext.where().state === 'Live page · 1 change');
-    must((await x.chip()).state === 'Live page · 1 change', 'the chip follows', await x.chip());
+    must(await x.chip() === null, 'none with a change either', await x.chip());
+    if (!(await x.page.evaluate(() => window.__slNext.panel().open))) await x.page.keyboard.press('c');
+    await x.$('.nx-panel [data-prog]').click();
+    await x.until(() => window.__slNext.progress().on);
+    must(/In progress/.test(await x.$('.nx-panel .nx-ph').innerText()), 'in the panel', null);
+    await x.$('.nx-panel [data-prog]').click();
+    await x.until(() => !window.__slNext.progress().on);
     await h.shot('full', x.page);
   });
 
-  await step('the way from a page to its site is on the screen in every window that has the room: the switch gives way first', async () => {
-    const x = await up('/demo');
-    for (const width of [1600, 1440, 1280]) {
-      await x.page.setViewportSize({ width, height: 900 });
-      await x.page.waitForTimeout(150);
-      const got = await x.shadow((root) => { const w = (q) => root.querySelector(q)?.offsetWidth || 0; const all = (q) => { const e = root.querySelector(q); return e.offsetWidth >= Math.min(30, e.scrollWidth); }; return { names: all('.nx-stops button') && all('.nx-stops b') && w('.nx-stops') > 0, state: w('.nx-state'), both: w('.nx-wip') }; });
-      must(got.names && got.state > 30 && (width < 1600 || got.both > 30), `at ${width}`, got);
-      await h.shot(`chip-${width}`, x.page);
-    }
-  });
-
-  await step('the chip keeps to the toolbar\'s line wherever that is dragged, never over it; in a narrow window the state alone', async () => {
-    const x = await up('/demo');
+  await step('the chip keeps to the toolbar\'s line wherever that is dragged, never over it; in a narrow window the state and the way back', async () => {
+    const x = await up('/blocks?sl-draft=vs_aaaaa1:quote-first', { space: PAGES_SPACE });
+    await x.until(() => window.__slNext.where().crumbs.at(-1).name === 'Quote first');
     const clear = async (what) => { const [c, b, a] = [await x.box(CHIP), await x.box('.nx-bar'), await x.box('.nx-ask')]; const over = (p, q) => p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b;
       must(!over(c, b) && !over(c, a) && c.l >= 0 && c.t >= 0 && c.r <= x.page.viewportSize().width && c.b <= x.page.viewportSize().height, what, { c, b, a }); return { c, b }; };
     const line = ({ c, b }) => Math.abs((c.t + c.b) - (b.t + b.b)) < 3 && Math.abs(c.h - b.h) < 2;
@@ -82,9 +78,9 @@ export default async (h) => {
     must(line(third) && third.c.l > third.b.r, 'at the right of a toolbar that stands left', third);
     await h.shot('dragged', x.page);
     await x.page.setViewportSize({ width: 640, height: 800 });
-    await x.until(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-stops').offsetWidth);
+    await x.until(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-stops b').offsetWidth);
     await clear('narrow');
-    must(same(await x.chip(), { stops: null, state: 'Live page' }), 'the state alone', await x.chip());
+    must(same(await x.chip(), { stops: ['Back to the board'], state: 'Draft' }), 'the state and the way back', await x.chip());
     await h.shot('narrow', x.page);
   });
 
@@ -129,7 +125,7 @@ export default async (h) => {
     await x.until(() => window.__slNext.where().crumbs.at(-1).name === 'Quote first');
     const w = await x.where();
     must(w.view === 'full' && same(w.crumbs.map((c) => [c.here, c.way]), [[false, true], [true, false]]) && w.state === 'Draft' && w.on === `variant:${SEEDED.quoteFirst}`, 'where', w);
-    must(same(await x.chip(), { stops: ['Back to the board', 'Quote first'], state: 'Draft' }) && !(await x.$('.toastwrap').innerText()).trim(), 'the chip, no toast', [await x.chip(), await x.$('.toastwrap').innerText()]);
+    must(same(await x.chip(), { stops: ['Quote first', 'Back to the board'], state: 'Draft' }) && !(await x.$('.toastwrap').innerText()).trim(), 'the chip, no toast', [await x.chip(), await x.$('.toastwrap').innerText()]);
     await h.shot('draft', x.page);
     await x.$(`${CHIP} button`).evaluate((b) => b.click());
     must(!/sl-variants/.test(x.page.url()), 'a script presses nothing', x.page.url());
@@ -137,7 +133,7 @@ export default async (h) => {
     await x.page.waitForURL((u) => u.search === '?sl-variants', { timeout: T(20) });
     const y = await up(`/blocks?sl-np=${SEEDED_NEWPAGE.thread}`, { space: NEWPAGE_SPACE });
     await y.until(() => window.__slNext.where().on?.startsWith('newpage:'));
-    must(same((await y.chip()), { stops: ['Back to the board', SEEDED_NEWPAGE.path.slice(1)], state: 'Draft · new page' }), 'a new page', await y.chip());
+    must(same((await y.chip()), { stops: [SEEDED_NEWPAGE.path.slice(1), 'Back to the board'], state: 'Draft · new page' }), 'a new page', await y.chip());
   });
 
   await step('a draft that is gone says so and stays, with the board one press away; one that could not be read is not called gone', async () => {
@@ -161,7 +157,7 @@ export default async (h) => {
     const evil = 'A <img src=x onerror="window.t_evil=1"> name';
     const x = await up('/blocks?sl-draft=vs_aaaaa1:quote-first', { space: PAGES_SPACE, data: (z) => z.ctx.route('**/api/variants/doc', async (r) => { const a = await r.fetch(); const j = await a.json(); j.variant.name = evil; await r.fulfill({ response: a, json: j }); }) });
     await x.until(() => window.__slNext.where().view === 'full' && window.__slNext.where().crumbs.length === 2 && window.__slNext.where().on?.startsWith('variant:'));
-    must((await x.chip()).stops[1] === evil && !(await x.$(`${CHIP} img`).count()) && !(await x.page.evaluate(() => window.t_evil)), 'words', await x.chip());
+    must((await x.chip()).stops[0] === evil && !(await x.$(`${CHIP} img`).count()) && !(await x.page.evaluate(() => window.t_evil)), 'words', await x.chip());
   });
 
   await step('B over the card of a draft that is gone: the card goes with the page, the address stays the board\'s', async () => {

@@ -89,11 +89,11 @@ export default async (h) => {
     await x.until(() => /cannot read old\.doc: save it as \.docx or PDF first/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask .nx-ask-note').innerText));
   });
 
-  await step('"New page" in the toolbar, over the page and over its board: its form at once; the + is for files', async () => {
+  await step('New, then Page, in the toolbar, over the page and over its board: its form at once; the + is for files', async () => {
     const x = await up('/blocks?sl-variants', { space: PAGES_SPACE });
     await x.board();
     must(!/New page/.test(await x.page.locator('.sl-cv-bar').innerText()), 'the board has no second one', null);
-    await x.$('.nx-bar [data-n=newpage]').click();
+    await x.$('.nx-bar [data-n=new]').click(); await x.$('.menu [data-new=page]').click();
     await x.until(() => window.__slNext.ask().form === 'new-page');
     await h.shot('16a-new-page', x.page);
     await x.key('Escape');
@@ -102,7 +102,7 @@ export default async (h) => {
     // (the + holds only what is added to a request: with no gallery here, that is a file, asked for at once)
     const [chooser] = await Promise.all([y.page.waitForEvent('filechooser', { timeout: h.T(5) }), y.$('.nx-ask [data-k=attach]').click()]);
     must(chooser && !(await y.$('.nx-ask-menu').count()), 'a file, at once', null);
-    await y.$('.nx-bar [data-n=newpage]').click();
+    await y.$('.nx-bar [data-n=new]').click(); await y.$('.menu [data-new=page]').click();
     await y.until(() => window.__slNext.ask().form === 'new-page');
   });
 
@@ -161,22 +161,13 @@ export default async (h) => {
     for (let i = h.problems.length - 1; i >= 0; i -= 1) if (/^page\/review: Press the button/.test(h.problems[i])) h.problems.splice(i, 1); // (the refusal this step asked for)
   });
 
-  await step('a finished draft is there to be tried: its controls work, at a phone\'s width too; Back to the board is the page\'s own, the draft chosen', async () => {
+  await step('a finished draft is there to be tried: its controls work; Back to the board is the page\'s own, the draft chosen', async () => {
     const x = await made({});
     await x.board();
     await x.page.evaluate(() => window.__slBoard.select('newpage:t_np1'));
     await x.page.locator('.sl-bd-tools [data-t=open]').click();
     await x.until(() => window.__slNext.where().view === 'full' && !window.__slNext.moving() && window.__slNext.draft());
-    must(!(await x.page.evaluate(() => window.__stardustLive.state.select)) && await x.$('.nx-bar [data-n=width]').getAttribute('aria-disabled') !== 'true', 'in Use, the width there', null);
-    await x.$('.nx-bar [data-n=width]').click();
-    await x.$('.menu [data-w="390"]').click();
-    await x.until(() => { const w = window.__slNext.width(); return w.w === 390 && w.drawn && !w.late; }, null, 40);
-    const seen = await x.page.evaluate(() => { const d = document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-sheet iframe').contentDocument; return [d.querySelectorAll('main').length, d.querySelector('main h1')?.textContent]; });
-    must(same(seen, [1, 'Winter']), 'the draft alone, on a phone', seen);
-    await h.shot('16a-phone', x.page);
-    await x.$('.nx-bar [data-n=width]').click();
-    await x.$('.menu [data-w="0"], .menu [data-w=""]').first().click();
-    await x.until(() => !window.__slNext.width().w);
+    must(!(await x.page.evaluate(() => window.__stardustLive.state.select)), 'with Select off', null);
     const w = await x.nx('where');
     must(w.crumbs[0].name !== '' && w.crumbs[0].way, 'where', w);
     await x.key('b');
