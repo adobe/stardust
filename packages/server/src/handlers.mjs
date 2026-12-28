@@ -86,7 +86,7 @@ import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, si
 import { namesOnce } from './query.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, runOver } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, everythingOf, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 import { goOnWords } from './go-on.mjs';
@@ -1552,9 +1552,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
   if (route === 'board/entry') return ok({ entry: await boardEntry(ctx, board, String(body.id || '')) });
   if (route === 'board/save') { if (gatedNow()) return err('passcode', 401);
-    // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs)
+    // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs). Their account names
+    // it with the board it is kept on, as the store does (ref:<board>:<id>), so that it is found when they delete everything (retention.mjs)
     if (body.ref?.attach) { const r = body.ref; const bytes = ['image', 'pdf', 'thumb'].reduce((n, k) => n + b64Bytes(r[k]), 0) + (typeof r.text === 'string' ? r.text.length : 0);
-      if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
+      if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${board || 'shared'}:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     try { const entry = await boardSave(ctx, board, body.ref || {}); return ok({ entry, board: await boardList(ctx, board) }); } catch (e) { return err(e.message); } }
   if (route === 'board/locate') { if (gatedNow()) return err('passcode', 401); try { return ok(await boardLocate(ctx, board, String(body.id || ''), body.outline)); } catch (e) { return err(e.message); } }
   if (route === 'board/source') { if (gatedNow()) return err('passcode', 401); try { return ok({ entry: await boardSource(ctx, board, body) }); } catch (e) { return err(e.message); } }
@@ -2049,6 +2050,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // what the person wrote to sites through Stardust (drafts and pages in a site's content, branches and pull requests in its code): Stardust
   // cannot remove those; the person can, with their own access
   if (route === 'memory/written') return ok(await writtenBy(ctx));
+  // what a delete of everything would remove from the store, read instead (retention.mjs everythingOf): each key of the person's own with
+  // its value, in parts (more: true, after) when it is large
+  if (route === 'memory/export') { const r = await everythingOf(ctx, { board: typeof body.board === 'string' ? body.board : null, after: typeof body.after === 'string' ? body.after.slice(0, 600) : '' }); return r.error ? err(r.error, r.status || 400) : ok(r); }
   if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);
     if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
     if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);
