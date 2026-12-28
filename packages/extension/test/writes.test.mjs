@@ -170,7 +170,10 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'writeImages', { grant: c.grant, images: pictures })).code, 'not_confirmed', 'a second time'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1, 'one picture written');
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC.replace('Spring', 'Summer') })).code, 'not_confirmed', 'other content at the confirmed path');
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC })).written, true); assert.match((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC })).error, /written already/);
-    assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 2, 'the picture and the document, each once'); });
+    assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 2, 'the picture and the document, each once');
+    // a page of more than twenty pictures: the first twenty are the plan's and the write's, as before
+    const many = Array.from({ length: 23 }, (_, i) => ({ n: i + 1, url: `${API}/api/files/1.png` })); said.length = 0; const m = await run(w, 'confirmWrites', { plan: { ...plan, docs: ['/products/summer'], preview: [], images: 23, pictures: many } }); assert.ok(m.grant, JSON.stringify(m)); assert.equal(said[0].plan.images, 20);
+    assert.equal(Object.keys((await run(w, 'writeImages', { grant: m.grant, images: many })).placed).length, 20); });
   test('a write DA refused can be tried again with the same yes', async () => {
     const [path] = draftsPlan.docs; let no = true; const f = async (url, init) => (no && init?.method === 'PUT' ? new Response('', { status: 503 }) : net.f(url, init)); const w = writes({ fetch: f }); const c = await run(w, 'confirmWrites', { plan: draftsPlan });
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).code, 'da'); no = false; assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).written, true); });

@@ -118,7 +118,7 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     // what each document holds, handed over with the plan, and the images it names: a yes is for this content, and each is written once
     // (writeDocument, writeImages). The same in every build
     const html = list(p.html, 6); const held = html.length === docs.length && html.every((x) => typeof x === 'string' && x); const pics = list(p.pictures, 20).map(pictureOf);
-    if (!held || (Number(p.images) | 0) > pics.length) return refuse('bad_plan', 'The save did not say what it writes: load the page again, then save.');
+    if (!held || Math.min(20, Number(p.images) | 0) > pics.length) return refuse('bad_plan', 'The save did not say what it writes: load the page again, then save.');
     const sums = Object.fromEntries(await Promise.all(docs.map(async (d, i) => [d, await shaOf(html[i])]))); const pictures = await shaOf(pics);
     const wantsCode = kind === 'code' || kind === 'version' || kind === 'block' || (kind === 'page' && (W.madeOf(p.blocks).length > 0));
     // (a direction of the block, FEEDBACK F40: the block's own code rewritten, on a branch named for the block and the direction)
@@ -180,7 +180,7 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
   // digest of their addresses is the grant's), and once
   const pictured = new Set(); // (asked for, while this worker lives: a second call may hold the grant as it was before)
   async function writeImages({ grant, images }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted(); const ims = list(images, 20);
-    if (Array.isArray(images) && images.length > 20) return refuse('not_confirmed', 'More images than were confirmed.'); if (g.pictures !== await shaOf(ims.map(pictureOf))) return refuse('not_confirmed', 'Not the images that were confirmed: save again.');
+    if (g.pictures !== await shaOf(ims.map(pictureOf))) return refuse('not_confirmed', 'Not the images that were confirmed: save again.');
     if (g.pictured || pictured.has(g.id)) return refuse('not_confirmed', 'The images were written already: save again to write them once more.'); pictured.add(g.id);
     const api = await apiBase(); const from = new Set([new URL(tab.url).origin, ...(api ? [new URL(api).origin] : [])]);
     const folder = `/${g.site.org}/${g.site.site}`; const placed = {}; const left = [];
