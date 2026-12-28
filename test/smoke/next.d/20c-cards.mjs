@@ -61,9 +61,9 @@ export default async (h) => {
   });
 
   await step('one look made and looked at: its own words stay, and what the look changed is said after them', async () => {
-    const x = await board([TWO[0], TWO[1], TWO[3], { id: 'e_say', author: 'stardust', text: 'A dark one.', at }, LOOK, ...MEND], false);
+    const x = await board([TWO[0], TWO[1], TWO[3], { id: 'e_say', author: 'stardust', text: 'A dark one. - Words: white. - Ground: deep blue.', at }, LOOK, ...MEND], false);
     const c = (await x.$('.nx-card.open').innerText()).replace(/\s+/g, ' ');
-    must(/The night look/.test(c) && /A dark one\./.test(c) && /After the check: the link is white now/.test(c), 'both', c);
+    must(/The night look/.test(c) && /A dark one\. • Words: white\. • Ground/.test(c) && /After the check: the link is white now/.test(c), 'both', c);
   });
 
   await step('made again after the look under the same description: the card says what the look changed, not the description twice', async () => {
@@ -84,9 +84,9 @@ export default async (h) => {
 
   await step('both made again under their first descriptions: what the look changed is said once; a long description ends at a comma', async () => {
     const long = 'Steps in four columns joined by a line that runs across the whole of the block, every part of each of them shown at once, with phones keeping the list that goes down';
-    const x = await board([TWO[0], plan('night', 'Night', long), TWO[2], TWO[3], TWO[4], TWO[5], LOOK, made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, replaces: ['p_night'] }), made('dawn', '.teaser.dawn { background: rgb(250, 222, 202); }', { n: 2, replaces: ['p_dawn'] }), { id: 'e_say2', author: 'stardust', text: 'I fixed both looks: nothing sticks out now.', at }]);
+    const x = await board([TWO[0], plan('night', 'Night', long), TWO[2], TWO[3], TWO[4], TWO[5], LOOK, made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, replaces: ['p_night'] }), made('dawn', '.teaser.dawn { background: rgb(250, 222, 202); }', { n: 2, replaces: ['p_dawn'] }), { id: 'e_say2', author: 'stardust', text: 'I fixed both looks. - **Edges:** nothing sticks out now.', at }]);
     const c = (await x.$('.nx-card.open').innerText()).replace(/\s+/g, ' ');
-    must(c.split('nothing sticks out now').length === 2 && /After the check: I fixed both looks/.test(c), 'once', c);
+    must(c.split('nothing sticks out now').length === 2 && /After the check: I fixed both looks\. Edges: nothing/.test(c), 'once', c);
     must(/shown at once…$/.test((await text(x, '.nx-fr'))[0]), 'ends at a comma', await text(x, '.nx-fr'));
   });
 

@@ -9824,8 +9824,8 @@ ${FD_CSS}
     const i = t.entries.slice(from).findIndex((e) => e.review);
     return i < 0 ? t.entries.length : from + i;
   }
-  // a run's words without the marks it writes them with (bold, code, a list's dashes)
-  const nxNoMarks = (s, dot = '• ') => String(s).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^[ \t]*[-*•][ \t]+/gm, dot);
+  // a run's words without the marks it writes them with (bold, code, a list's dashes: also of a list that came on one line)
+  const nxNoMarks = (s, dot = '• ') => String(s).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/([.!?:;])[ \t]+[-•][ \t]+(?=\p{Lu})/gu, `$1\n${dot}`).replace(/^[ \t]*[-*•][ \t]+/gm, dot);
   // its first whole sentences, within a length (one longer than that is cut at a comma, or at a word: never in the middle of one)
   const nxSentences = (s, n = 260) => {
     let end = 0;
