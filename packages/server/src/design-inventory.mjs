@@ -20,6 +20,7 @@
 //   inventoryIndex(inv)          what the site's CSS writes, in short (per property, its values and how often): for the request's first reading
 //   inventoryFor(inv, needs)     the declarations a request asks to see: { entries, text, cut }
 //   overridesOf(inv, list)       the model's overrides by number, checked: { overrides: [{ file, media, selector, set }], problems }
+//   tiedAfter(inv, overrides)    the site's later rules of the same weight, which an override would win over: put after it as the site has them
 //   mergeOverrides(text, list)   a draft's stylesheet for one file with these rules put in (a rule it had is changed in place)
 //   nameProblem(token, value)    a token whose name would stop meaning what it says (black holding purple, a shadow holding a border)
 //   renameOf(path, value)       the path a token would have if its name said its new colour (acme.plum holding a green: acme.green), else null
@@ -93,12 +94,36 @@ export function overridesOf(inv, list, { shown = null } = {}) { const by = new M
     if (had) Object.assign(had.set, clean); else { const r = { at: e.at, file: e.file, media: e.media, selector: e.selector, set: clean }; seen.set(key, r); overrides.push(r); } }
   return { overrides, problems }; }
 
+// A draft's stylesheets stand after all of the site's, so a rule overridden there also wins over the site's later rules of the same weight: a
+// text colour set on every button (a.button:any-link) would take the place of the second kind's own (a.button.secondary), which nobody asked
+// for. These are those later rules, for the overrides given: each with what the site writes in it, to be put after them (keep), so an override
+// changes its rule as if it were edited where it stands. (same: how much a selector weighs, and whether both may be of one element, by their last
+// part)
+const weighs = (sel) => { let s = sel.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '').replace(/:(is|not|has)\(/g, ' ('); const a = (s.match(/#[\w-]+/g) || []).length; s = s.replace(/#[\w-]+/g, ' '); const el = (s.match(/::[\w-]+/g) || []).length; s = s.replace(/::[\w-]+/g, ' ');
+  const b = (s.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) || []).length; s = s.replace(/\.[\w-]+|\[[^\]]*\]|:[\w-]+(\([^)]*\))?/g, ' '); return `${a},${b},${(s.match(/[a-z][\w-]*/gi) || []).length + el}`; };
+const parts = (sel) => String(sel).split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean);
+const lastOf = (sel) => { const x = sel.replace(/\([^()]*\)/g, '').trim().split(/[\s>+~]+/).pop() || ''; return { tag: /^[a-z][\w-]*/i.exec(x)?.[0].toLowerCase() || '', own: new Set((x.match(/[.#][\w-]+|\[[^\]]*\]/g) || [])), el: /::[\w-]+/.exec(x)?.[0] || '' }; };
+const mayBeOne = (a, b) => { const x = lastOf(a), y = lastOf(b); if (x.el !== y.el || (x.tag && y.tag && x.tag !== y.tag)) return false; const [s, l] = x.own.size <= y.own.size ? [x, y] : [y, x]; if (!s.own.size && !(s.tag && s.tag === l.tag)) return false; return [...s.own].every((c) => l.own.has(c)); };
+export function tiedAfter(inv, overrides, { max = 80 } = {}) { const id = (x) => `${x.file}\n${x.media || ''}\n${x.selector}`; const asked = new Map(); for (const o of overrides) asked.set(id(o), new Set([...(asked.get(id(o)) || []), ...Object.keys(o.set)]));
+  const out = new Map(); const todo = []; const wide = (p) => p.replace(/^background-color$/, 'background');
+  for (const o of overrides) for (const p of Object.keys(o.set)) { const e = inv.find((x) => id(x) === id(o) && wide(x.prop) === wide(p)); if (e && !e.important) todo.push(e); }
+  const done = new Set(todo.map((e) => e.at));
+  while (todo.length && out.size < max) { const s = todo.shift(); const sp = parts(s.selector).map((x) => [x, weighs(x)]);
+    for (const t of inv) { if (t.at <= s.at || done.has(t.at) || t.important || wide(t.prop) !== wide(s.prop) || asked.get(id(t))?.has(t.prop)) continue;
+      if (!parts(t.selector).some((y) => { const w = weighs(y); return sp.some(([x, k]) => k === w && mayBeOne(x, y)); })) continue;
+      done.add(t.at); todo.push(t); const k = id(t); const r = out.get(k) || { file: t.file, media: t.media || '', selector: t.selector, set: {}, keep: true, at: t.at }; r.set[t.prop] = t.value; out.set(k, r); } }
+  return [...out.values()].sort((a, b) => a.at - b.at).map(({ at: _at, ...r }) => r); }
+// The site's declarations as a draft has them now: those its stylesheets override, with the draft's values
+export function inDraft(inv, css) { const now = new Map(); for (const [f, t] of Object.entries(css || {})) for (const r of walkCss(t)) for (const d of r.decls) now.set(`${f}\n${r.media}\n${r.selector}\n${d.prop}`, d.value);
+  return now.size ? inv.map((e) => { const v = now.get(`${e.file}\n${e.media}\n${e.selector}\n${e.prop}`); return v == null || v === e.value ? e : { ...e, value: v, token: /var\(\s*--/.test(v) }; }) : inv; }
+
 // One file's stylesheet in a draft, with these rules put in: a rule the draft already has there (the same media query and selector) gets the
 // new values, the others are added after it; the media queries are written as the site's own.
 export function mergeOverrides(text, list) { const rules = walkCss(text).map((r) => ({ media: r.media, selector: r.selector, set: Object.fromEntries(r.decls.map((d) => [d.prop, `${d.value}${d.important ? ' !important' : ''}`])) }));
-  for (const o of list) { const had = rules.find((r) => r.media === o.media && r.selector === o.selector); if (had) Object.assign(had.set, o.set); else rules.push({ media: o.media || '', selector: o.selector, set: { ...o.set } }); }
+  // (one kept as the site writes it stands after what was changed: moved there when the draft has it already, with the draft's own values)
+  for (const o of list) { const i = rules.findIndex((r) => r.media === (o.media || '') && r.selector === o.selector); const had = rules[i]; if (o.keep) { if (had) rules.splice(i, 1); rules.push({ media: o.media || '', selector: o.selector, set: { ...o.set, ...(had?.set || {}) } }); } else if (had) Object.assign(had.set, o.set); else rules.push({ media: o.media || '', selector: o.selector, set: { ...o.set } }); }
   const body = (r, pad) => `${pad}${r.selector} {\n${Object.entries(r.set).map(([k, v]) => `${pad}  ${k}: ${v};`).join('\n')}\n${pad}}`; const out = [];
-  for (const m of [...new Set(rules.map((r) => r.media))]) { const of = rules.filter((r) => r.media === m); if (!m) { out.push(...of.map((r) => body(r, ''))); continue; }
+  for (const m of [...new Set(rules.map((r) => r.media))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0))) { const of = rules.filter((r) => r.media === m); if (!m) { out.push(...of.map((r) => body(r, ''))); continue; }
     const chain = m.split(' | '); out.push(`${chain.map((c, i) => `${'  '.repeat(i)}${c} {`).join('\n')}\n${of.map((r) => body(r, '  '.repeat(chain.length))).join('\n')}\n${chain.map((_, i) => `${'  '.repeat(chain.length - 1 - i)}}`).join('\n')}`); }
   return `${out.join('\n\n')}\n`; }
 

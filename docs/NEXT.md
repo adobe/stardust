@@ -526,6 +526,15 @@ A block's board (`?sl-component=<block>`, `?sl-new-block`) is put over the page,
 
 `window.__slNext.nav()` answers `{ open, data, reading, lit, rows: [{ group, label, count }] }`; a row with no label is a list's title. Null without a board.
 
+## How text reads
+
+- A row of the first card opens in its place (`nxReadsHtml`, `NX.site.reads`): both colours, how the text reads while they are chosen, where
+  each is written. `foundation.mjs` says where (`contrast[].fgOf`, `bgOf`: the rules that give it; `path`, its token, only when nothing else uses
+  it). "Change it" is one change by hand (`nxSiteAsk` with `set`): the token, or a token of its own and overrides of those rules. No model.
+- Before the first change the card, the open row and the ask say that it goes into a draft of this design (`nxFdWhere`, `nxNewDraft`).
+- An override acts as if the site's rule were edited where it stands (`tiedAfter`): the site's later rules of the same weight, on what may be the
+  same element, are put after it as they were. A text colour for every button leaves the second kind of button its own.
+
 ## Two ways of a new block
 
 A new block asked for alone is made twice at once, for the person to pick one (`nxTwin…`). The same words go to two runs, each in a comment of

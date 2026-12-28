@@ -9854,7 +9854,7 @@ ${FD_CSS}
   function nxOpenPart(t, id) {
     const m = nxMadeOf(t).find((x) => x.id === id);
     const el = m && nxPartToOpen(m);
-    if (!el) { toast('It is not on this screen. Open its board first.'); return; }
+    if (!el) { nxBarSay('It is not on this screen. Open its board first.'); return; }
     if (CV.on && bdNode(id)) nxPickFrame(id);
     el.click();
   }
@@ -20175,13 +20175,15 @@ ${FD_CSS}
     if (!box._nx) {
       box._nx = true;
       box.addEventListener('click', nxFdClick);
+      box.addEventListener('input', nxReadsInput);
+      box.addEventListener('keydown', (e) => { if (!e.target.closest?.('.nx-reads')) return; if (e.key === 'Escape') { e.stopPropagation(); nxReadsDo('cancel'); } else if (e.key === 'Enter' && e.target.type === 'text') { e.preventDefault(); box.querySelector('[data-reads-do=set]:not(:disabled)')?.click(); } if (e.target.localName === 'input') e.stopPropagation(); });
     }
     const say = (words, button = '', k = '') => `<div class="sl-fd nx-fd" data-sl-chrome><p>${esc(words)}</p>${button ? `<button type="button" class="nx-fd-do" data-do="${k}">${esc(button)}</button>` : ''}</div>`;
     const html = s.bad ? say(`The site could not be read: ${s.bad.replace(/\.?\s*(Try again\.?)?$/i, '.')}`, 'Read again', 'read')
       : RP.fd ? nxFdHtml(RP.fd)
         : s.fdBad ? say(`The colours and type could not be read: ${s.fdBad.replace(/\.?\s*(Try again\.?)?$/i, '.')}`, 'Try again', 'colours')
           : say(s.reading || 'Reading the colours and type…');
-    if (nxRewrite(box, html)) requestAnimationFrame(() => { if (CV.system) cvLayout(); });
+    if (nxRewrite(box, html)) { nxReadsShow(box); requestAnimationFrame(() => { if (CV.system) cvLayout(); }); }
     return el;
   }
   function nxFdClick(e) {
@@ -20189,7 +20191,9 @@ ${FD_CSS}
     if (!b) return;
     e.stopPropagation();
     const s = NX.site;
-    const { fd, fold, gap, do: act } = b.dataset;
+    const { fd, fold, gap, do: act, reads, readsDo } = b.dataset;
+    if (readsDo) { nxReadsDo(readsDo); return; }
+    if (reads) { s.reads = s.reads?.pair === reads ? null : { pair: reads }; nxSiteDraw(); return; }
     if (fold) { if (!s.open.delete(fold)) s.open.add(fold); nxSiteDraw(); }
     else if (act === 'read') nxSiteLoad();
     else if (act === 'colours') nxFdLoad(true);
@@ -20235,6 +20239,87 @@ ${FD_CSS}
     { key: 'breakpoints', name: 'Breakpoints', parts: [['breakpoints', 'chip', '']] },
     { key: 'others', name: 'Motion and other values', parts: [['others', 'chip', '']] },
   ];
+  // said before anything is changed: where a change goes
+  const nxFdWhere = () => (NX.site.here ? '' : `<p class="nx-fd-to">${sysDraft() ? `Changes go into the draft “${esc(RP.d?.name || 'of this design')}”.` : 'What you change goes into a draft of this design.'} The site stays as it is until you save it.</p>`);
+
+  /* How text reads: a row can be opened, its two colours changed, and how the text reads is said while they are chosen. NX.site.reads: { pair, fg, bg },
+     the row that is open and what was chosen in it */
+  const NX_READS = { text: 'the text of the pages', background: 'the ground of the pages', link: 'links in the text', accent: 'the ground of the site’s buttons', 'on-accent': 'the words on the site’s buttons' };
+  const nxCanSet = (o) => !!(o?.path || o?.rules?.length);
+  // any plain colour as #rrggbb, else ''
+  function nxHex(v) {
+    const c = (nxHex.c ||= document.createElement('canvas').getContext('2d'));
+    if (!CSS.supports('color', v)) return '';
+    c.fillStyle = '#000000';
+    c.fillStyle = v;
+    return /^#[0-9a-f]{6}$/i.test(c.fillStyle) ? c.fillStyle : '';
+  }
+  function nxRatio(a, b) {
+    const lum = (hex) => { const [r, g, k] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * k; };
+    const [x, y] = [nxHex(a), nxHex(b)];
+    if (!x || !y) return null;
+    const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
+    return Math.floor(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  }
+  const nxReadsSay = (r) => (r == null ? '' : `${r}:1 · ${r >= 7 ? 'easy to read' : r >= 4.5 ? 'readable' : r >= 3 ? 'too faint for text this size (4.5:1 needed)' : 'hard to read (4.5:1 needed)'}`);
+  function nxReadsHtml(c) {
+    const can = !NX.site.here && (nxCanSet(c.fgOf) || nxCanSet(c.bgOf));
+    const open = can && NX.site.reads?.pair === c.pair;
+    const row = `<span class="cx" style="color:${fdSafe(c.fg)};background-color:${fdSafe(c.bg)}">Aa</span><b>${esc(c.pair)}</b><em></em><span class="n${c.ok ? '' : ' bad'}">${esc(c.ratio)}:1</span>`;
+    if (!can) return `<div class="row">${row}</div>`;
+    const field = (key, name, o, v) => (nxCanSet(o) ? `<label><span>${name}</span><input type="color" data-c="${key}" value="${esc(nxHex(v) || '#000000')}" aria-label="${name}, pick a colour"><input type="text" data-c="${key}" value="${esc(v)}" spellcheck="false" aria-label="${name}, as a value"></label>` : '');
+    const used = (name, o) => (nxCanSet(o) ? `<p title="${esc((o.rules || []).slice(0, 12).map((r) => r.selector).join('\n'))}"><b>${name}:</b> ${NX_READS[o.role] || o.role}${o.n ? `, ${nxCount(o.n, 'rule')} of the CSS` : ''}.${!o.path && o.shared ? ` ${esc(o.name || 'The same colour')} stays as it is in ${nxCount(o.shared, 'other place')}.` : ''}</p>` : '');
+    return `<button type="button" class="row" data-reads="${esc(c.pair)}" aria-expanded="${open}" title="Change these colours">${row}</button>${open ? `<div class="nx-reads" data-pair="${esc(c.pair)}"><div class="nx-reads-see" style="color:${fdSafe(c.fg)};background-color:${fdSafe(c.bg)}">${c.fgOf.role === 'on-accent' ? 'Open an account' : 'The quick brown fox jumps over the lazy dog'}</div><p class="nx-reads-r" role="status">${nxReadsSay(nxRatio(c.fg, c.bg))}</p><div class="nx-reads-f">${field('fg', 'Text', c.fgOf, c.fg)}${field('bg', 'Ground', c.bgOf, c.bg)}</div>${used('Text', c.fgOf)}${used('Ground', c.bgOf)}<p class="nx-reads-to">${sysDraft() ? 'It goes into this draft.' : 'It starts a draft of this design.'} The site stays as it is until you save it.</p><div class="nx-reads-do"><button type="button" class="nx-fd-do" data-reads-do="cancel">Cancel</button><button type="button" class="nx-fd-do go" data-reads-do="set" disabled>Change it</button></div></div>` : ''}`;
+  }
+  // what was chosen, drawn on the open row: in place, so the colour picker stays open
+  function nxReadsShow(root, from = null) {
+    const r = NX.site.reads;
+    const el = r && root.querySelector('.nx-reads');
+    const c = el && RP.fd?.contrast?.find((x) => x.pair === r.pair);
+    if (!c) return;
+    const now = { fg: r.fg || c.fg, bg: r.bg || c.bg };
+    for (const i of el.querySelectorAll('input')) if (i !== from) { const v = now[i.dataset.c]; if (i.type === 'color') { const h = nxHex(v); if (h) i.value = h; } else i.value = v; }
+    const see = el.querySelector('.nx-reads-see');
+    see.style.color = now.fg;
+    see.style.backgroundColor = now.bg;
+    const n = nxRatio(now.fg, now.bg);
+    const says = el.querySelector('.nx-reads-r');
+    if (says.textContent !== nxReadsSay(n)) says.textContent = nxReadsSay(n);
+    says.classList.toggle('bad', n != null && n < 4.5);
+    el.querySelector('[data-reads-do=set]').disabled = !((r.fg && nxHex(r.fg) !== nxHex(c.fg)) || (r.bg && nxHex(r.bg) !== nxHex(c.bg)));
+  }
+  function nxReadsInput(e) {
+    const { target: i } = e;
+    const r = NX.site.reads;
+    if (!r || !i.dataset?.c) return;
+    e.stopPropagation();
+    const v = i.value.trim();
+    if (i.type === 'text' && !(NX_COLOUR.test(v) || /^[a-z]{3,20}$/i.test(v)) || !nxHex(v)) return; // (half a value: not yet)
+    r[i.dataset.c] = v;
+    nxReadsShow(e.currentTarget, i);
+  }
+  function nxReadsDo(act) {
+    const s = NX.site;
+    const r = s.reads;
+    const c = RP.fd?.contrast?.find((x) => x.pair === r?.pair);
+    s.reads = null;
+    if (act === 'set' && c) {
+      const changes = [];
+      const says = [];
+      for (const [k, name] of [['fg', 'text'], ['bg', 'ground']]) {
+        const o = c[`${k}Of`];
+        if (!r[k] || nxHex(r[k]) === nxHex(c[k]) || !nxCanSet(o)) continue;
+        says.push(`${name} ${c[k]} becomes ${r[k]}`);
+        if (o.path) { changes.push({ token: o.path, value: r[k] }); continue; }
+        // (a colour other places share: a token of its own, and the rules that write it here point to that)
+        const own = { text: 'text', background: 'ground', link: 'link', accent: 'button', 'on-accent': 'button-text' }[o.role] || o.role;
+        changes.push({ token: `color.${own}`, value: r[k], type: 'color' }, { overrides: o.rules.map(({ file, media, selector, prop }) => ({ file, media, selector, set: { [prop]: `var(--color-${own})` } })) });
+      }
+      if (changes.length) { const note = `${c.pair[0].toUpperCase()}${c.pair.slice(1)}: ${says.join(', ')}`; track('redesign', { reads: true }); nxSiteAsk(note, { ...nxSiteAt(), on: { group: 'How text reads', name: c.pair }, sel: null }, false, { changes, note }); }
+    }
+    nxSiteDraw();
+  }
+
   // The foundations as the site's first card (today's fdHtml, for the site): the text of a site's CSS is escaped, its values only ever stand
   // where no address can (background-color, never background)
   function nxFdHtml(F) {
@@ -20262,7 +20347,7 @@ ${FD_CSS}
       return `${head}${look[how]?.(x) || ''}<b>${esc(x.name || value)}</b><em>${x.name ? esc(value) : ''}</em>${from}</button>`;
     };
     const group = (g) => {
-      if (g.key === 'reads') return F.contrast?.length ? `<h5>${g.name}</h5>${F.contrast.map((c) => `<div class="row"><span class="cx" style="color:${fdSafe(c.fg)};background-color:${fdSafe(c.bg)}">Aa</span><b>${esc(c.pair)}</b><em></em><span class="n${c.ok ? '' : ' bad'}">${esc(c.ratio)}:1</span></div>`).join('')}` : '';
+      if (g.key === 'reads') return F.contrast?.length ? `<h5>${g.name}</h5>${F.contrast.map((c) => nxReadsHtml(c)).join('')}` : '';
       const parts = g.parts.map(([key, how, name]) => ({ key, how, name, xs: F[key] || [] })).filter((p) => p.xs.length);
       const n = parts.reduce((k, p) => k + p.xs.length, 0);
       if (!n) return g.shown ? `<h5>${g.name}</h5><p class="none">${s.css?.read === false ? 'The site’s stylesheets could not be read.' : `No ${g.key} found.`}</p>` : '';
@@ -20278,7 +20363,7 @@ ${FD_CSS}
     // (with stylesheets that did not come, what was not found may be in them: only what the tokens say is said)
     const gaps = [...(F.missing || []).filter((x) => s.css?.read !== false || !/in the CSS/.test(x)), ...(F.broken || [])];
     const could = gaps.length ? `<h5>What Stardust could not find <small>${gaps.length}</small></h5><ul>${gaps.map((x) => `<li class="nx-gap"><span>${esc(x)}</span>${/\bno type\b/.test(x) || s.here ? '' : `<button type="button" class="nx-fd-do" data-gap="${esc(x)}" aria-label="Ask Stardust to put it right">Ask</button>`}</li>`).join('')}</ul>` : '';
-    return `<div class="sl-fd nx-fd" data-sl-chrome>${NX_FD.map(group).join('')}${buttons}${could}</div>`;
+    return `<div class="sl-fd nx-fd" data-sl-chrome>${nxFdWhere()}${NX_FD.map(group).join('')}${buttons}${could}</div>`;
   }
 
   /* one standing line, at the top left of the board: what could not be read, or what there is to know, and one way on */
@@ -20358,9 +20443,11 @@ ${FD_CSS}
     const n = BD.sel ? bdNode(BD.sel) : null;
     return n?.kind === 'ptype' ? { group: 'Page types', name: n.name } : n?.kind === 'sblock' ? { group: 'Blocks', name: n.block } : n?.draftId ? { design: true } : null;
   }
+  // (the first change starts a draft of this same design: said before it is asked)
+  const nxNewDraft = () => !sysDraft() && !NX.site.here;
   // (the ask stands under the frame that was picked: it says that one, not "pick a frame")
   const nxSiteOf = () => NX.site.sel?.name || (nxSiteOn()?.group && !nxSideOn() ? bdNode(BD.sel)?.name : '');
-  const nxSiteGrey = () => (nxSiteOf() ? `Ask for ${nxSysAbout(nxSiteOn()) ? 'another' : 'a'} change to ${nxSiteOf()}…` : !NX.panel.open && !(nxSideOn() && sysDraft()) ? 'Ask Stardust, or pick a frame' : 'Ask for a change to this design…');
+  const nxSiteGrey = () => (nxSiteOf() ? `Ask for ${nxSysAbout(nxSiteOn()) ? 'another' : 'a'} change to ${nxSiteOf()}${nxNewDraft() ? ', in a draft' : ''}…` : !NX.panel.open && !(nxSideOn() && sysDraft()) ? 'Ask Stardust, or pick a frame' : nxNewDraft() ? 'Ask for a change: it goes into a draft of this design…' : 'Ask for a change to this design…');
   // where a request is sent from: what it is at, and the design that is open. Another one opened since: it is not this request's any more
   const nxSiteAt = () => ({ on: nxSiteOn(), sel: NX.site.sel, site: NX.site, swaps: NX.site.swaps });
   const NX_NO_START = 'The request did not go: no draft was started.';
@@ -20763,6 +20850,25 @@ ${FD_CSS}
     ${H} .nx-fd{padding:16px}
     ${H} .nx-fd h5 small{margin-left:4px}
     ${H} .nx-fd button{cursor:pointer}
+    ${H} .nx-fd .nx-fd-to{margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid var(--fd-line);color:var(--fd-mut);font-size:11px;line-height:16px}
+    ${H} .nx-fd [data-reads]:hover b{text-decoration:underline;text-underline-offset:2px}
+    ${H} .nx-fd .nx-reads{display:grid;gap:8px;margin:4px 0 10px;padding:12px;border:1px solid var(--fd-line);border-radius:8px;background:#fff}
+    ${H} .nx-fd .nx-reads p{font-size:11px;line-height:16px;color:var(--fd-mut)}
+    ${H} .nx-fd .nx-reads p b{font-weight:600;color:var(--fd-fg)}
+    ${H} .nx-fd .nx-reads-see{padding:10px 12px;border-radius:6px;font-size:14px;line-height:20px;font-weight:500;text-align:center;box-shadow:inset 0 0 0 1px rgba(128,134,160,.25)}
+    ${H} .nx-fd .nx-reads p.nx-reads-r{color:var(--fd-fg);font-weight:600;font-variant-numeric:tabular-nums}
+    ${H} .nx-fd .nx-reads p.nx-reads-r.bad{color:#c5281c}
+    ${H} .nx-fd .nx-reads-f{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    ${H} .nx-fd .nx-reads-f label{display:grid;grid-template-columns:28px 1fr;gap:4px 6px;min-width:0;font-size:11px;font-weight:600}
+    ${H} .nx-fd .nx-reads-f span{grid-column:1/-1}
+    ${H} .nx-fd .nx-reads-f input{all:unset;box-sizing:border-box;min-width:0;width:100%;height:28px;border:1px solid #c5c9d8;border-radius:6px;background:#fff;color:#141a33;font:11px/26px ui-monospace,SFMono-Regular,Menlo,monospace}
+    ${H} .nx-fd .nx-reads-f input[type=text]{padding:0 7px}
+    ${H} .nx-fd .nx-reads-f input[type=color]{padding:3px;cursor:pointer}
+    ${H} .nx-fd .nx-reads-f input:focus-visible{outline:2px solid #121b2e;outline-offset:1px}
+    ${H} .nx-fd .nx-reads-do{display:flex;justify-content:flex-end;gap:6px}
+    ${H} .nx-fd .nx-reads-do .nx-fd-do{padding:5px 12px;text-align:center}
+    ${H} .nx-fd .nx-reads-do .go{border-color:#2150a0;background:#2150a0;color:#fff}
+    ${H} .nx-fd .nx-reads-do .go:disabled{opacity:.45;cursor:default}
     ${H} .nx-fd button:focus-visible{outline:2px solid #121b2e;outline-offset:2px}
     ${H} .nx-fd [data-fd]:hover b{text-decoration:underline;text-underline-offset:2px}
     ${H} .nx-fd [data-fd][aria-pressed=true]{outline:2px solid var(--nx-signal);outline-offset:3px;border-radius:4px}

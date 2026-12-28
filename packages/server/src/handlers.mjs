@@ -73,9 +73,9 @@ function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(re
     return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
 import { madeBlock, directionArgs, sampleOf, twinOf, apart, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
-import { inventoryOf, readSiteSheets, renameOf } from './design-inventory.mjs';
+import { inventoryOf, inDraft, readSiteSheets, renameOf } from './design-inventory.mjs';
 import { foundationOf } from './foundation.mjs';
-import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
+import { askDraft, fixDraft, withTied, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
 import { SAYS, onOf, askedAt, sayOf, reachesOf } from './says.mjs';
 import { siteBlockList, madeAsText, consideredOf, pageDocOf, pageLookOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
 import { siteAbout, siteAboutText } from './site-about.mjs';
@@ -374,13 +374,13 @@ async function siteKept(ctx, site, url) { const [map, shared] = await Promise.al
 const NOT_KEPT = 'What Stardust keeps of this site could not be read just now. Try again.';
 // The site's foundation (foundation.mjs) as found, or a draft's: the design system's tokens and what the site's stylesheets write
 async function foundationFor(ctx, url, { draft = null, keep = false, again = false } = {}) { const e = edsOf(url);
-  let pack = null, texts = {}, of = null;
-  if (typeof draft === 'string' && DRAFT_ID.test(draft)) { const d = await draftStore(ctx).get(ctx.siteKey(`${e.org}/${e.site}`), draft); if (!d) return { error: 'No such draft.', status: 404 }; pack = parsePack(new Map(Object.entries(d.files || {})), ''); texts = d.files || {}; of = { draft: d.id, name: d.name, version: d.version }; }
+  let pack = null, texts = {}, of = null, own = null;
+  if (typeof draft === 'string' && DRAFT_ID.test(draft)) { const d = await draftStore(ctx).get(ctx.siteKey(`${e.org}/${e.site}`), draft); if (!d) return { error: 'No such draft.', status: 404 }; pack = parsePack(new Map(Object.entries(d.files || {})), ''); texts = d.files || {}; own = d.css || null; of = { draft: d.id, name: d.name, version: d.version }; }
   else { const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((er) => ({ state: 'error', error: er.message })); pack = ds.pack || null; of = { state: ds.state, ...(ds.sha ? { sha: ds.sha.slice(0, 7) } : {}) };
     // (its files as they are written, where they can be read again: a reference in DESIGN.md's front matter is not in the parsed pack)
     if (pack) { texts = await textsOf(ctx, sourceFor(ctx, url, ctx.ghToken), ds).catch(() => ({})); if (!Object.keys(texts).length) texts = { 'DESIGN.md': JSON.stringify(pack.design || {}), ...Object.fromEntries(Object.entries(pack.components || {}).map(([n, c]) => [`components/${n}.json`, `${JSON.stringify(c.contract || {})}\n${c.doc || ''}`])) }; } }
   const { site, inv, at, missed } = await siteStyles(ctx, url, { keep, again });
-  return { of, foundation: foundationOf({ pack, texts, site, inv }), css: { read: !!site, properties: Object.keys(site?.vars || {}).length, declarations: inv.length, ...(missed && keep ? { part: true } : {}), ...(keep ? { at } : {}) }, read: !!(pack || site || inv.length) }; }
+  return { of, foundation: foundationOf({ pack, texts, site, inv: own ? inDraft(inv, own) : inv }), css: { read: !!site, properties: Object.keys(site?.vars || {}).length, declarations: inv.length, ...(missed && keep ? { part: true } : {}), ...(keep ? { at } : {}) }, read: !!(pack || site || inv.length) }; }
 // ---------- a question answered in a card (answer.mjs, docs/AGENT.md "Answers") ----------
 // What the site pack holds, read side by side, each within its time: what fails or takes too long is said as not read, never as nothing
 // what this page has of usage data, for an answer: what was read and kept, or why there is none (`said`: what the reading of it said here)
@@ -1721,7 +1721,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
         const unread = inv.length ? '' : "The site's stylesheets could not be read here, so only the draft's tokens and rules changed: what the site's CSS writes itself stays."; const wrote = reachSays(answer.counts);
         const kept = await keepSay(id, r, { text, on, say: [answer.say, unread].filter(Boolean).join(' '), wrote, counts: answer.counts, own });
         return ok({ say: [answer.say, wrote, unread].filter(Boolean).join(' '), changed: true, said: r.said, check: answer.check, counts: answer.counts, calls: answer.calls, ...shown(r.draft), ...kept }); }
-      if (route === 'design/draft/change') { const r = await drafts.commit(site, id, (d) => changeDraft(d, body.changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said, ...(await keepSay(id, r, { text: typeof body.note === 'string' ? body.note : '', on: onOf(body.on), hand: true, own: 'on' in body ? (await siteCssFor(url).catch(() => null))?.vars || {} : null })) }); }
+      if (route === 'design/draft/change') { let changes = body.changes; if (Array.isArray(changes) && changes.some((c) => Array.isArray(c?.overrides))) { const inv = await siteInventory(ctx, url).catch(() => []); changes = changes.map((c) => (Array.isArray(c?.overrides) ? { overrides: withTied(inv, c.overrides.filter((o) => o && typeof o === 'object' && o.set && typeof o.set === 'object')) } : c)); }
+        const r = await drafts.commit(site, id, (d) => changeDraft(d, changes, { by, note: body.note })); return done(r) || ok({ ...shown(r.draft), said: r.said, ...(await keepSay(id, r, { text: typeof body.note === 'string' ? body.note : '', on: onOf(body.on), hand: true, own: 'on' in body ? (await siteCssFor(url).catch(() => null))?.vars || {} : null })) }); }
       // (base: the newest version the asker has seen; another change since then is said, and nothing is written. Looked at inside the commit, so two
       // presses at once cannot both pass)
       if (route === 'design/draft/restore') { const base = body.base == null ? null : Number(body.base); let newer = 0; const r = await drafts.commit(site, id, (d) => { if (base != null && base !== d.version) { newer = d.version; return { error: 'The draft changed since. Look, then press again.', status: 409 }; } return restoreDraft(d, body.version, { by }); }, { versions: true });

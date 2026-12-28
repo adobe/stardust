@@ -13,7 +13,7 @@
 // overrides by number, names that keep their meaning, the request's readings (design-ask.mjs) and what the drawn pages say of it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { walkCss, inventoryOf, inventoryIndex, inventoryFor, overridesOf, mergeOverrides, nameProblem, renameOf, straysOf, familyOf, readSiteSheets } from '../src/design-inventory.mjs';
+import { walkCss, inventoryOf, inventoryIndex, inventoryFor, overridesOf, mergeOverrides, tiedAfter, inDraft, nameProblem, renameOf, straysOf, familyOf, readSiteSheets } from '../src/design-inventory.mjs';
 import { askDraft, blockRules, fixDraft, drawnRead, drawnSays, reachSays } from '../src/design-ask.mjs';
 import { applyChange, newDraft, changeDraft, draftCss } from '../src/draft.mjs';
 import { makeCtx, post, wordsOf, quiet } from './helpers.mjs';
@@ -52,6 +52,16 @@ describe('design-inventory.mjs: what a site\'s CSS writes', () => {
     assert.equal(one, '.cards .card {\n  box-shadow: none;\n}\n\n@media (width < 600px) {\n  @supports (gap: 1px) {\n    .cards .card {\n      border: 0;\n    }\n  }\n}\n');
     const two = mergeOverrides(one, [{ media: '', selector: '.cards .card', set: { border: '2px solid var(--acme-line)' } }, { media: '', selector: '.nav .nav-bar', set: { 'box-shadow': 'none' } }]);
     assert.match(two, /^\.cards \.card \{\n  box-shadow: none;\n  border: 2px solid var\(--acme-line\);\n\}\n\n\.nav \.nav-bar \{\n  box-shadow: none;\n\}\n\n@media/); assert.equal((two.match(/\.cards \.card \{/g) || []).length, 2); });
+  test('an override changes its rule where it stands: the site\'s later rules of the same weight, on what may be the same element, are put after it as they were', () => {
+    const css = 'a { color: black; } a.button:any-link, button.button { color: white; background-color: blue; } a.button.primary { color: white; } a.button.secondary { color: blue; } .band a.button.secondary { color: white; } a.button:hover { color: navy; } p.note.small { color: grey; } @media (width >= 900px) { a.button.secondary { color: green; } } a.button.loud { color: red !important; }';
+    const inv = inventoryOf([{ path: 'styles/styles.css', css }]); const on = [{ file: 'styles/styles.css', media: '', selector: 'a.button:any-link, button.button', set: { color: 'purple' } }];
+    const t = tiedAfter(inv, on); assert.deepEqual(t.map((r) => [r.selector, r.media, r.set.color]), [['a.button.primary', '', 'white'], ['a.button.secondary', '', 'blue'], ['a.button:hover', '', 'navy'], ['a.button.secondary', '@media (width >= 900px)', 'green']], 'not the heavier one, another element\'s, nor one that wins anyway');
+    assert.deepEqual(tiedAfter(inv, [...on, { ...on[0], selector: 'a.button.primary' }]).map((r) => r.selector).filter((x) => /primary/.test(x)), [], 'one that is changed too is not put back'); assert.deepEqual(tiedAfter(inv, [{ ...on[0], selector: 'a' }]), []);
+    const once = mergeOverrides('', [...on, ...t]); assert.ok(once.indexOf('purple') < once.indexOf('color: blue') && once.indexOf('color: blue') < once.indexOf('@media'));
+    // a kind changed before keeps its change, after the one that comes later
+    const two = mergeOverrides(mergeOverrides('', [{ ...on[0], selector: 'a.button.secondary', set: { color: 'teal' } }]), [...on, ...t]); assert.ok(two.indexOf('purple') < two.indexOf('teal') && !/color: blue/.test(two), two);
+    assert.equal(inDraft(inv, { 'styles/styles.css': two }).find((e) => e.selector === 'a.button.secondary' && !e.media).value, 'teal'); assert.equal(inDraft(inv, {}), inv);
+    const said = applyChange({}, {}, { overrides: [...on, ...t] }); assert.equal(said.said, '1 rule of styles/styles.css overridden', 'what is put back is not counted'); });
   test('a token keeps its name\'s meaning: a colour named for another, a shadow holding a line', () => {
     assert.deepEqual(['#000', '#fff', '#888888', '#0c6cce', '#008080', '#5b2a86', '#c00000', 'rgb(240, 240, 240)', 'var(--x)'].map(familyOf), ['black', 'white', 'grey', 'blue', 'teal', 'purple', 'red', 'white', null]);
     assert.match(nameProblem({ path: 'color.black', css: '--acme-black' }, '#3b1e6e'), /color\.black is named black and would hold a purple: keep it, make a token named for the new colour \(e\.g\. color\.purple/);
