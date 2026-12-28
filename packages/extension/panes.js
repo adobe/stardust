@@ -92,7 +92,7 @@ const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); const p
 export function createDrafts({ apiBase, session, fetch: fetchImpl = (...a) => fetch(...a), now = () => Date.now() }) {
   const kept = new Map(); // a page's drafts, kept two minutes
   async function draftsOf(pageUrl) { const k = String(pageUrl).split('#')[0]; const had = kept.get(k); if (had && now() - had.at < 120e3) return had.drafts;
-    const api = await apiBase(); const a = await session(); const head = a ? { 'x-sl-session': a.session } : {}; const drafts = [];
+    const api = await apiBase(); const a = await session(api); const head = a ? { 'x-sl-session': a.session } : {}; const drafts = []; // (the session of that server: signin.js)
     const ask = (route, init) => fetchImpl(`${api}/api/${route}`, { credentials: 'omit', cache: 'no-store', ...init }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const id = api ? await ask(`identify?url=${encodeURIComponent(k)}`, { headers: head }) : null;
     if (typeof id?.page?.redesign?.draftUrl === 'string') drafts.push(id.page.redesign.draftUrl);
