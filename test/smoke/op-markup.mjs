@@ -11,7 +11,7 @@
  */
 // The overlay's reading of markup an operation brings (overlay.js opMarkup), in a real browser and on a blank page of its own (no server, no
 // network): what can run or load by itself is taken out before the markup is in the page, the rest is kept as written, an icon's parts
-// stay SVG, and applyPatch puts markup in only through it.
+// stay SVG, and applyPatch puts markup in only through it. The Figma add-on's reading of an icon (figma.js iconIn) is held the same way.
 //   node test/smoke/op-markup.mjs
 import { chromium } from 'playwright';
 import { readFile } from 'node:fs/promises'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
@@ -43,6 +43,22 @@ if (a > 0 && b > a) {
   check(JSON.stringify(out.hrefs) === JSON.stringify([null, null, null, null, null, '/ok']) && out.action === null && out.formaction === null && out.xlink === null, 'an address that begins javascript:, vbscript: or data:text/html is taken out, however it is spelled; a path stays', JSON.stringify([out.hrefs, out.action, out.formaction, out.xlink]));
   check(out.circle === 'http://www.w3.org/2000/svg' && out.iconKids.join() === 'circle', "an icon's parts are read as the icon's own (SVG), without what runs", `${out.circle} ${out.iconKids}`);
   check(out.base === out.here, "the page's base address is its own");
+  await browser.close();
+}
+// the Figma add-on's reading of an icon on its way into the page (figma.js iconIn), the same way
+const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
+check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
+if (fa > 0 && fb > fa) {
+  const browser = await chromium.launch(); const page = await browser.newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const iconIn = new Function(`${fn}\nreturn iconIn;`)();
+    const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="window.MARKER = 20" viewBox="0 0 24 24"><g onclick ="window.MARKER = 21" id="g1"><path d="M1 1L9 9" fill="url(#p)"/></g><script>window.MARKER = 22</script><a id="a1" xlink:href="javascript:window.MARKER = 23"><circle cx="5" cy="5" r="2"/></a><foreignObject><p onclick="window.MARKER = 24">x</p></foreignObject></svg>', 'image/svg+xml');
+    const root = iconIn(doc.documentElement); const icon = document.getElementById('icon'); icon.replaceChildren(...[...root.childNodes].map((c) => document.importNode(c, true)));
+    for (const id of ['g1', 'a1']) document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise((r) => { setTimeout(r, 400); });
+    return { marker: window.MARKER ?? null, kids: [...icon.children].map((e) => e.localName), on: [...icon.querySelectorAll('*'), root].flatMap((e) => [...e.attributes].filter((x) => /^on/i.test(x.name)).map((x) => `${e.localName}.${x.name}`)), xlink: document.getElementById('a1')?.getAttribute('xlink:href') ?? null, fill: icon.querySelector('path')?.getAttribute('fill') };
+  }, fig.slice(fa, fb));
+  check(out.marker === null, 'nothing of the icon ran, on its own or when pressed', `MARKER ${out.marker}`);
+  check(out.kids.join() === 'g,a' && out.on.length === 0 && out.xlink === null && out.fill === 'url(#p)', "the icon's shapes are in the page as drawn, without a script, HTML inside it, a handler or an address that runs", JSON.stringify(out));
   await browser.close();
 }
 console.log(`${results.filter(Boolean).length} of ${results.length} hold`); process.exit(results.every(Boolean) ? 0 : 1);

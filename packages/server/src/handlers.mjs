@@ -61,7 +61,7 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
 // extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
@@ -1408,7 +1408,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (method !== 'GET' && pid && (TURNS.has(route) || modules.some((m) => m.comments?.includes(route)))) held.end = await turnOf(pageTurn(ctx.space, pid));
 
   // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
-  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, addonOps, heldParts, scopeOps, reachOf, siteEdit };
+  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, addonOps, heldParts, markupFinding, scopeOps, reachOf, siteEdit };
     for (const m of modules) { if (!m.route) continue; const r = await m.route(kit); if (r) return r; } }
   // edit on the page (EDIT.md): a stretch of the designer's own edits as one entry, the net change updated in place (lines), kept as a proposal
   // with the designer's ids (the live patch on the page is the proposal); no ops left means the stretch undid itself: the entry goes.

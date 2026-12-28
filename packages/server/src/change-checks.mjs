@@ -61,28 +61,39 @@ const MK_TAG = /^(a|abbr|address|article|aside|audio|b|bdi|bdo|blockquote|br|but
 const MK_ATTR = /^(class|id|title|lang|dir|role|tabindex|hidden|style|alt|src|srcset|sizes|width|height|loading|decoding|fetchpriority|href|target|rel|download|hreflang|type|name|value|placeholder|for|colspan|rowspan|scope|headers|span|start|reversed|datetime|open|controls|autoplay|muted|loop|playsinline|preload|poster|media|disabled|checked|selected|readonly|required|multiple|min|max|step|maxlength|minlength|rows|cols|autocomplete|label|draggable|inert|translate|itemprop|itemscope|itemtype|viewbox|xmlns|xmlns:xlink|xlink:href|version|d|fill|stroke|opacity|transform|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|dx|dy|points|offset|pathlength|focusable|preserveaspectratio|gradientunits|gradienttransform|spreadmethod|clip-path|clip-rule|fill-rule|fill-opacity|mask|stop-color|stop-opacity|stroke-[a-z]+|text-anchor|dominant-baseline|vector-effect|font-(?:size|family|weight|style)|letter-spacing|aria-[\w-]+|data-[\w-]+|daa-[\w-]+)$/;
 const MK_ADDR = /^(https?:\/\/|\/(?!\/)|\.\.?\/|#|\?|[a-zA-Z0-9_.~%-]+(?=$|[/?#]))[^\s"'<>`\\\u0000-\u001f]*$/; const MK_PIC = /^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/=]*$/;
 const NO_ADDR = 'an address that is not a web address, a path or an anchor';
+// An icon's own tags and attributes beside those above, as a drawing tool exports them (a shadow's filter, a pattern with its picture, a marker,
+// a style sheet of its own): for an icon an add-on brings, never for markup the model wrote. Nothing of it loads from elsewhere: a picture
+// inside the icon is the picture itself (data:), url() names a part of the icon only, its style sheet goes through cleanCss
+const IC_TAG = /^(style|filter|fe(?!image)[a-z]+|pattern|marker|image)$/;
+const IC_ATTR = /^(filter|filterunits|primitiveunits|color-interpolation-filters|flood-color|flood-opacity|in|in2|result|values|stddeviation|operator|mode|k[1-4]|radius|scale|edgemode|patternunits|patterncontentunits|patterntransform|maskunits|maskcontentunits|mask-type|clippathunits|markerwidth|markerheight|markerunits|refx|refy|orient|marker-(?:start|mid|end)|color|display|visibility|overflow|paint-order|shape-rendering|image-rendering|xml:space|enable-background)$/;
+const IC_ELSEWHERE = /url\s*\(\s*["']?(?!#)/i;
 // one attribute of a tag, by its name and its value ('' : it may be kept)
-export function attrFinding(tag, name, value) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if (!MK_ATTR.test(k)) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 4000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
+export function attrFinding(tag, name, value, icon = false) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if (!MK_ATTR.test(k) && !(icon && IC_ATTR.test(k))) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 200000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
   const src = (u) => MK_ADDR.test(u) || MK_PIC.test(u);
+  if (icon && IC_ELSEWHERE.test(v)) return 'an address outside the icon'; if (icon && tag === 'image' && (k === 'href' || k === 'xlink:href')) return MK_PIC.test(v) ? '' : 'a picture that is not held in the icon itself';
   if (k === 'href') return v === '' || (tag === 'a' ? MK_ADDR.test(v) || /^(mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/.test(v) : /^#[\w.:-]*$/.test(v)) ? '' : NO_ADDR; // (a link goes anywhere on the web; an icon's part points inside its own drawing)
   if (k === 'xlink:href') return /^#[\w.:-]*$/.test(v) ? '' : NO_ADDR;
   if (k === 'src' || k === 'poster') return v === '' || src(v) ? '' : NO_ADDR;
   if (k === 'srcset') return v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
   if (k === 'style') return /expression|javascript|(?<![\w-])behavior\s*:|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
   return ''; }
-export function markupFinding(html, max = 120000) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
-  const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag)) return m; if (close) return attrs ? m : '';
-    for (const a of attrs.matchAll(/\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'=<>`]+)))?/g)) { const no = attrFinding(tag, a[1], a[2] ?? a[3] ?? a[4] ?? ''); if (no) { why ||= `${no} on <${tag}>`; return m; } }
+export function markupFinding(html, max = 120000, icon = false) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
+  const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag) && !(icon && IC_TAG.test(tag))) return m; if (close) return attrs ? m : '';
+    for (const a of attrs.matchAll(/\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'=<>`]+)))?/g)) { const no = attrFinding(tag, a[1], a[2] ?? a[3] ?? a[4] ?? '', icon); if (no) { why ||= `${no} on <${tag}>`; return m; } }
     return ''; });
-  if (why) return why; const left = /<\s*\/?\s*([a-zA-Z][\w:-]*)?/.exec(rest); if (!left) return ''; // every tag was one of the list, whole and well formed: no other angle bracket opens anything
-  return left[1] && !MK_TAG.test(left[1].toLowerCase()) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
+  if (why) return why; const left = /<\s*\/?\s*([a-zA-Z][\w:-]*)?/.exec(rest);
+  // (an icon's style sheets: each plain CSS between its two tags, read as a style is, with no address but a part of the icon and no font to load)
+  if (!left && icon) { const sheets = [...html.matchAll(/<style\b[^>]*>([^<]*)<\/style\s*>/gi)]; if (sheets.length !== (html.match(/<style\b/gi) || []).length || !sheets.every((m) => cleanCss(m[1]) && !IC_ELSEWHERE.test(m[1]) && !/@font-face/i.test(m[1]))) return 'a style sheet in the icon that loads something, or is not plain CSS'; }
+  if (!left) return ''; // every tag was one of the list, whole and well formed: no other angle bracket opens anything
+  return left[1] && !MK_TAG.test(left[1].toLowerCase()) && !(icon && IC_TAG.test(left[1].toLowerCase())) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
 // One part of a change, whoever wrote it, by its kind: a style by cleanCss, a script by the rules for generated scripts, markup by markupFinding,
-// an attribute by its name and value, a selector as text. '' when the part may be kept, else why not, as a phrase
-export function opFinding(o) { if (!o || typeof o !== 'object') return 'a part that is not an op'; const kind = `${/^[aeiou]/i.test(String(o.op)) ? 'an' : 'a'} ${String(o.op || 'part').slice(0, 20)}`;
+// an attribute by its name and value, a selector as text (icon: an element's contents read with the list for an icon). '' when the part may be
+// kept, else why not, as a phrase
+export function opFinding(o, icon = false) { if (!o || typeof o !== 'object') return 'a part that is not an op'; const kind = `${/^[aeiou]/i.test(String(o.op)) ? 'an' : 'a'} ${String(o.op || 'part').slice(0, 20)}`;
   if (!['target', 'parent', 'into'].every((k) => o[k] == null || (typeof o[k] === 'string' && o[k].length <= 2000 && !o[k].includes('<')))) return `${kind} whose selector is not one`;
   if (o.op === 'style') return cleanCss(o.css) ? '' : 'a style that runs or loads something (a script, an expression, a binding, an import)';
   if (o.op === 'script') { const w = scriptFindings(o.js); return w.length ? `a script (${w.join('; ')})` : ''; }
-  if (o.op === 'insert' || o.op === 'wrap' || o.op === 'block' || o.op === 'content') { if (o.text != null && typeof o.text !== 'string') return `${kind} whose words are not text`; if (o.viewBox != null && !/^[\d\s.,-]{0,80}$/.test(String(o.viewBox))) return `${kind} whose view box is not numbers`; const w = o.html == null ? '' : markupFinding(o.html); return w ? `${kind} with ${w}` : ''; }
+  if (o.op === 'insert' || o.op === 'wrap' || o.op === 'block' || o.op === 'content') { if (o.text != null && typeof o.text !== 'string') return `${kind} whose words are not text`; if (o.viewBox != null && !/^[\d\s.,-]{0,80}$/.test(String(o.viewBox))) return `${kind} whose view box is not numbers`; const w = o.html == null ? '' : icon ? markupFinding(o.html, 200000, true) : markupFinding(o.html); return w ? `${kind} with ${w}` : ''; }
   if (o.op === 'attr') { const set = o.set == null ? {} : o.set; if (typeof set !== 'object' || Array.isArray(set) || (o.remove != null && !Array.isArray(o.remove))) return 'an attr that sets nothing readable';
     for (const [k, v] of Object.entries(set)) { const no = attrFinding('a', k, v); if (no) return `an attr with ${no}`; } for (const k of o.remove || []) if (typeof k !== 'string' || !MK_ATTR.test(k.toLowerCase())) return `an attr that removes ${String(k).slice(0, 30)}`; return ''; }
   if (o.op === 'move' || o.op === 'click') return '';
@@ -96,7 +107,7 @@ export function modelOps(raw) { const ops = [], left = []; for (const o of Array
 // is; never a new script, a click, or markup put in beside the page's own
 export function addonOps(raw, held = [], max = 400) { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > max) return { error: 'the change has too many parts to keep' }; const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o))); let size = 0;
   for (const o of raw) { if (!o || typeof o !== 'object') return { error: 'the change has a part that is not an op' }; const js = JSON.stringify(o); size += js.length; if (size > 400000) return { error: 'the change is too large to keep' }; if (have.has(js)) continue;
-    if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = opFinding(o); if (no) return { error: `the change cannot be kept: ${no}` }; }
+    if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = opFinding(o, o.op === 'content' && o.index == null); if (no) return { error: `the change cannot be kept: ${no}` }; } // (an element's contents kept by an add-on are an icon's)
   return { ops: raw }; }
 
 // a CSS that runs or loads something (a script, an expression, a binding, an import): never written into a site's code

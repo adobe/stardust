@@ -23,7 +23,7 @@ export function figmaModule() {
     open: (route) => route.startsWith('figma/') && FIGMA_PLUGIN.has(route.split('/')[1]),
     reset: (ctx, { url, space }) => figmaReset(ctx, url, space),
     comments: ['figma/session', 'figma/keep', 'figma/restore'], // these change a comment of the page: they take turns with the server's own
-    async route({ route, method, body, query, ctx, pid, needPage, ok, err, clip, mkId, now, loadThreads, saveThreads, scopeOps, reachOf, siteEdit, addonOps, heldParts }) {
+    async route({ route, method, body, query, ctx, pid, needPage, ok, err, clip, mkId, now, loadThreads, saveThreads, scopeOps, reachOf, siteEdit, addonOps, heldParts, markupFinding }) {
     // a stretch of Figma work as one thread entry (the net change, updated in place), and that entry kept as a proposal
     if (route === 'figma/session' || route === 'figma/keep') { const bad = needPage(); if (bad) return bad; const en = route === 'figma/session' ? body.entry : body.entry; if (!en?.id || !/^fs[a-z0-9]{4,20}$/.test(en.id)) return err('entry needs an id');
       const c = /^c[a-z0-9]{6,20}$/.test(String(en.cap || body.cap || '')) && await ctx.store.get(`figma:${en.cap || body.cap}`); if (!c) return err('no such capture', 404);
@@ -46,7 +46,7 @@ export function figmaModule() {
       if (e.proposal) { const tok = `[data-slp="${e.figma.cap}-${r.el}"]`; e.proposal.ops = e.proposal.ops.map((o) => (o.op === 'style' ? { ...o, css: o.css.split('\n').map((rule) => (rule.startsWith(tok) ? rule.replace(/display: none !important; ?/, '') : rule)).filter((rule) => !/\{\s*\}$/.test(rule)).join('\n') } : o)).filter((o) => !(o.op === 'content' && o.target === tok && o.text === '')); }
       e.text = String(e.text).split('\n').map((l) => (l === `${r.label}: removed` ? `${r.label}: removed, restored on the page` : l)).join('\n'); e.figma.lines = e.text.split('\n');
       await saveThreads(ctx, pid, threads); return ok({ thread: t, entry: e }); }
-    if (route.startsWith('figma/')) return figmaRoute(route, body, query, ctx, method); // refine in Figma: captures, edits from the plugin, the page's live stream
+    if (route.startsWith('figma/')) return figmaRoute(route, body, query, ctx, method, { markupFinding }); // refine in Figma: captures, edits from the plugin, the page's live stream
       return null; } };
 }
 

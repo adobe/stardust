@@ -101,7 +101,7 @@ const T = '[data-slp="cabcdef14-3"]';
 test('a stretch of Figma work keeps what the add-on writes: marks, a style, words, styled spans, an icon, a link, a picture, moves', async () => {
   const ops = [{ op: 'attr', target: 'main > div > a.button', set: { 'data-slp': 'cabcdef14-3' } }, { op: 'style', css: `${T} { color: rgb(100, 199, 55) !important; }` },
     { op: 'content', target: T, index: 0, text: 'New words' }, { op: 'content', target: T, index: 2, html: '<span data-sl-seg="" style="color: rgb(1, 2, 3) !important; font-family: &quot;Acme Sans&quot; !important;">New</span><span data-sl-seg=""> words</span>' },
-    { op: 'content', target: `${T} svg`, html: '<path d="M1 1L9 9" fill="none" stroke="currentColor" stroke-width="2"></path><circle cx="5" cy="5" r="2"></circle>', viewBox: '0 0 24 24' },
+    { op: 'content', target: T, html: '<path d="M1 1L9 9" fill="none" stroke="currentColor" stroke-width="2"></path><circle cx="5" cy="5" r="2"></circle>', viewBox: '0 0 24 24' },
     { op: 'attr', target: T, set: { href: 'https://www.example.com/tickets?a=1&b=2' } }, { op: 'attr', target: `${T} img`, set: { src: 'https://www.example.com/api/image/abc.png', style: 'object-fit: cover !important' }, remove: ['srcset'] },
     { op: 'attr', target: `picture:has(> ${T}) > source`, set: { srcset: 'https://www.example.com/api/image/abc.png' } }, { op: 'move', target: T, parent: '[data-slp="cabcdef14-1"]', position: 'beforeend' }];
   const { r } = await keepOf(ops); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.entry.proposal.ops, ops);
@@ -111,8 +111,24 @@ test("a part the page's comments already hold is kept again with a stretch of Fi
 });
 for (const [what, part] of [['a script', { op: 'script', js: 'window.MARKER = 1' }], ['a click', { op: 'click', target: 'button' }], ['markup put in', { op: 'insert', parent: 'main', html: '<p data-marker="1">x</p>' }],
   ['an event attribute', { op: 'attr', target: T, set: { onclick: 'window.MARKER = 1' } }], ['an address that is not a web address', { op: 'attr', target: T, set: { href: 'javascript:window.MARKER = 1' } }],
-  ['an icon with a part that runs', { op: 'content', target: `${T} svg`, html: '<path d="M1 1" onclick="window.MARKER = 1"></path>' }], ['a style that loads another', { op: 'style', css: '@import url(https://www.example.com/a.css);' }]]) {
+  ['an icon with a part that runs', { op: 'content', target: T, html: '<path d="M1 1" onclick="window.MARKER = 1"></path>' }], ['a style that loads another', { op: 'style', css: '@import url(https://www.example.com/a.css);' }]]) {
   test(`a stretch of Figma work with ${what} is not kept, and says why`, async () => {
     const { r, ctx, tid } = await keepOf([{ op: 'style', css: `${T} { color: red; }` }, part]); assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, /^This stretch of Figma work cannot be kept: /);
     const t = (await ctx.store.get('threads:u_main_demo_example_aem_page_attend')).find((x) => x.id === tid); assert.ok(!t.entries.some((e) => e.proposal)); });
 }
+
+// an icon redrawn in Figma, on its way to the page as a live edit (figma/edit): the whole <svg> is read tag by tag, with what an icon needs
+const ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><style>.a { fill: #123; }</style><g clip-path="url(#c)" filter="url(#f)"><path class="a" fill-rule="evenodd" d="M1 1L9 9Z"/><rect width="8" height="8" fill="url(#p)"/></g>'
+  + '<defs><filter id="f" x="0" y="0" width="24" height="28" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="b"/><feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="h"/><feOffset dy="4"/><feGaussianBlur stdDeviation="2"/><feComposite in2="h" operator="out"/><feBlend mode="normal" in2="b" result="e"/></filter>'
+  + '<pattern id="p" patternContentUnits="objectBoundingBox" width="1" height="1"><use xlink:href="#i" transform="scale(0.01)"/></pattern><clipPath id="c"><rect width="24" height="24" fill="white"/></clipPath><image id="i" width="100" height="100" xlink:href="data:image/png;base64,iVBORw0KGgo="/></defs></svg>';
+const edited = async (svg) => { const ctx = makeCtx(); await ctx.store.put('figma:cabcdef15', { cap: 'cabcdef15', url: URL_ATTEND, space: '', edits: {} }); const r = await call(ctx, 'figma/edit', { cap: 'cabcdef15', edits: [{ n: '3', svg }] }, { local: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); return (await ctx.store.get('figma:cabcdef15')).edits['3']?.svg ?? null; };
+test('an icon redrawn in Figma reaches the page as drawn: its shapes, a shadow, a pattern with its own picture, a style sheet of its own', async () => { assert.equal(await edited(ICON), ICON); });
+for (const [what, svg] of [['a handler written with a space before the equals sign', '<svg viewBox="0 0 24 24"><g onclick ="window.MARKER = 1"><path d="M1 1"/></g></svg>'], ['a handler after a slash', '<svg viewBox="0 0 24 24"><path d="M1 1"/onclick="window.MARKER = 1"></svg>'],
+  ['a script', '<svg viewBox="0 0 24 24"><script>window.MARKER = 1</script></svg>'], ['a link that runs', '<svg viewBox="0 0 24 24"><a xlink:href="jav&#97;script:window.MARKER = 1"><path d="M1 1"/></a></svg>'], ['an animation of an address', '<svg viewBox="0 0 24 24"><a><animate attributeName="href" to="x"/></a></svg>'],
+  ['a picture from another address', '<svg viewBox="0 0 24 24"><image href="https://www.example.com/marker.png" width="1" height="1"/></svg>'], ['a paint from another address', '<svg viewBox="0 0 24 24"><path d="M1 1" fill="url(https://www.example.com/a.svg#marker)"/></svg>'],
+  ['a style sheet that loads another', '<svg viewBox="0 0 24 24"><style>@import url(https://www.example.com/marker.css);</style></svg>'], ['a style sheet with an address', '<svg viewBox="0 0 24 24"><style>.a { fill: url(https://www.example.com/a.svg#marker); }</style></svg>'], ['HTML inside it', '<svg viewBox="0 0 24 24"><foreignObject><p>marker</p></foreignObject></svg>']]) {
+  test(`an icon with ${what} does not reach the page`, async () => { assert.equal(await edited(svg), null); });
+}
+test('a stretch of Figma work keeps such an icon too, and not one with a picture from another address', async () => {
+  const inner = ICON.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, ''); const { r } = await keepOf([{ op: 'attr', target: '.hero svg', set: { 'data-slp': 'cabcdef14-3' } }, { op: 'content', target: T, html: inner, viewBox: '0 0 24 24' }]); assert.equal(r.status, 200, JSON.stringify(r.body));
+  const no = await keepOf([{ op: 'content', target: T, html: '<image href="https://www.example.com/marker.png" width="1" height="1"></image>' }]); assert.equal(no.r.status, 400); });
