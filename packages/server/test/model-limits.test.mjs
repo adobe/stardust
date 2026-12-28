@@ -11,13 +11,14 @@
  */
 // The limits on model use when requests come at the same moment (model-usage.mjs): the hour's count and its check are one step, so a
 // limit of three admits three of twelve sent at once, with a database that answers after a few milliseconds (as one over the network
-// does) and with none inside one process.
+// does) and with none inside one process. The day's cap holds for what is going on too: a request holds an estimate of its cost from
+// its admission until it ends (or the run it started settles), and what is held counts with what was spent.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandler } from '../src/handlers.mjs';
+import { createHandler, engineSettle } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { usageFor } from '../src/model-usage.mjs';
-import { makeCtx, quiet, URL_ATTEND, THREADS_KEY } from './helpers.mjs';
+import { makeCtx, quiet, URL_ATTEND, THREADS_KEY, PID } from './helpers.mjs';
 
 const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' }, cy: { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'session' } };
 const signedIn = createHandler({ auth: { config: { required: true, signIn: null }, user: async (ctx, req) => PEOPLE[req.body?.who] || { email: '', name: '', first: '', via: 'anonymous' } } });
@@ -50,4 +51,38 @@ describe('requests an hour, sent at the same moment', () => {
   test('through the routes: twelve replies at once with a limit of three, nine answered 429', async () => {
     const ctx = ctxOf({ env: { SL_RATE_HOUR: '3' }, seed: { [THREADS_KEY]: [] } }); const out = await Promise.all(Array.from({ length: 12 }, () => as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' })));
     assert.equal(out.filter((r) => r.status === 429).length, 9); assert.equal(out.filter((r) => r.status === 429 && r.body.code === 'rate' && r.body.retryAt).length, 9); });
+});
+
+// a model that answers at once and says what it used: so many dollars on the default model (4 dollars a million input tokens)
+const costly = (dollars) => ({ input_tokens: dollars * 250000, output_tokens: 0 });
+const model = (usage = costly(1), seen = []) => ({ seen, providers: { claude: { via: 'test' } }, messages: { create: async (p) => { seen.push(p); return { content: [{ type: 'text', text: '{}' }], model: 'as-served', usage, stop_reason: 'end_turn' }; } } });
+const spend = async (u, dollars) => { await u.metered(model(costly(dollars))).messages.create({ model: 'claude-opus-5-5', messages: [] }); await u.settled(); };
+const thread = () => ({ id: 't_1', kind: 'designer', selector: '#sl-cv-0 .cards', label: 'Cards', createdAt: '2026-12-12T10:00:00.000Z', entries: [{ id: 'e_d1', author: 'designer', text: '2 new variants', at: '2026-12-12T10:00:00.000Z' }] });
+
+describe('the day\'s cap, with what is going on', () => {
+  for (const db of [true, false]) { const where = db ? 'a database that answers after a few milliseconds' : 'no database, inside one process';
+    test(`${where}: with a cap of 10 dollars and requests estimated at 4, two of five started together are admitted; one that ends for less gives its room back`, async () => {
+      const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}' } }); const out = await Promise.all(['ana', 'ben', 'cy', 'ana', 'ben'].map((who) => ask(ctx, who)));
+      const went = out.filter((x) => !x.no); assert.equal(went.length, 2); const { no } = out.find((x) => x.no); assert.deepEqual([no.status, no.code], [503, 'day-cap']); assert.ok(no.retryAt && no.error, JSON.stringify(no));
+      // the first ends, having cost 1 dollar: its 4 come back. 1 spent and 4 held: one more of 4 fits, and then none
+      await spend(went[0].u, 1); await went[0].u.release(); await went[0].u.settled();
+      assert.equal((await ask(ctx, 'cy')).no, null); const full = (await ask(ctx, 'cy')).no; assert.equal(full?.code, 'day-cap'); assert.match(full.error, /work going on now holds the rest/); assert.equal(full.retryAt, new Date(T0 + 5 * 60e3).toISOString()); });
+    test(`${where}: what a request holds and never gives back ends by itself after its time`, async () => {
+      const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}', SL_RESERVE_TTL_S: '600' } }); assert.equal((await ask(ctx, 'ana')).no, null); assert.equal((await ask(ctx, 'ben')).no, null);
+      assert.equal((await ask(ctx, 'cy')).no?.code, 'day-cap'); ctx.at += 599e3; assert.equal((await ask(ctx, 'cy')).no?.code, 'day-cap'); ctx.at += 2e3; assert.equal((await ask(ctx, 'cy')).no, null); });
+    test(`${where}: calls that end at the same moment are each counted in the day's sum`, async () => {
+      const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":0.5}' } }); const us = []; for (const who of ['ana', 'ben', 'cy', 'ana']) us.push((await ask(ctx, who)).u);
+      await Promise.all(us.map((u) => spend(u, 3))); const next = await ask(ctx, 'ben'); assert.deepEqual([next.no?.status, next.no?.code], [503, 'day-cap']); assert.match(next.no.error, /midnight UTC/); assert.equal(next.no.retryAt, '2026-12-18T00:00:00.000Z'); });
+  }
+  test('through the routes: a request that fails before the model is called gives back what it held', async () => {
+    const llm = model(); const ctx = ctxOf({ env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"comment":4,"fix":4}' }, llm, seed: { [THREADS_KEY]: [] } }); const reply = () => as(ctx, 'ana', 'reply', { threadId: 't_none', text: 'x' });
+    const ben = await ask(ctx, 'ben'); const cy = await ask(ctx, 'cy'); assert.equal(cy.no, null); const full = await reply(); assert.equal(full.status, 503); assert.equal(full.body.code, 'day-cap'); assert.ok(full.body.retryAt);
+    await ben.u.release(); await ben.u.settled();
+    for (let i = 0; i < 3; i += 1) { const r = await reply(); assert.notEqual(r.status, 503, `reply ${i + 1} to a thread that is not there`); await ctx.usage.settled(); } assert.equal(llm.seen.length, 0); assert.equal((await ask(ctx, 'ben')).no, null); });
+  test('a request that starts a run leaves what it holds with the run: it is given back when the run settles, with the run\'s real cost in its place', async () => {
+    const ctx = ctxOf({ slow: false, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}' }, seed: { [THREADS_KEY]: [thread()] } }); const a = await ask(ctx, 'ana'); const tag = a.u.tag(); assert.equal(tag.reserved, a.u.run);
+    a.u.withRun(); await a.u.release(); await a.u.settled(); assert.equal((await ask(ctx, 'ben')).no, null); assert.equal((await ask(ctx, 'cy')).no?.code, 'day-cap', 'the run still holds its 4 after the request has ended');
+    const engine = { wait: async () => ({ status: 'done', answer: 9 }), answer: async () => 'Made.', usage: async () => [{ id: 1, at: T0 + 1000, model: 'claude-opus-5-5', usage: { input: 250000, output: 0, cacheRead: 0, cacheWrite: 0 } }] };
+    await quiet(() => engineSettle({ store: ctx.store, env: ctx.env, space: '', db: ctx.db }, engine, { pageId: PID, threadId: 't_1', conv: 7, sub: 1, usage: tag }));
+    assert.equal((await ask(ctx, 'cy')).no, null, '1 spent and 4 held by the other: 4 more fit'); });
 });

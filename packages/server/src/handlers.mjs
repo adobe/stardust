@@ -87,7 +87,7 @@ import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
-import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
+import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -814,7 +814,8 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
   // the run's model calls, kept as the use of the person who asked (model-usage.mjs), here where the engine lives: whether or not the request
   // that started it is still there. Once per run: while it is still in the list of open runs (a database keeps each call once anyway)
   try { const runs = ctx.runs || ctx.store; if (typeof engine.usage === 'function' && (ctx.db || ((await runs.get('engine:runs')) || []).some((r) => r.sub === sub))) {
-    const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); } }
+    const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); }
+    if (usage?.reserved) await usageStore({ db: ctx.db || null, store: ctx.store }).release(usage.reserved); } // (the run's real cost stands now: what its request held is given back)
   catch (e) { console.error('[usage] run', e?.message || e); }
   const said = s.status === 'done' ? await engine.answer(conv, s.answer).catch(() => '') : '';
   const out = await locked(pageTurn(ctx.space, pageId), async () => {
@@ -843,6 +844,7 @@ async function* engineStream(ctx, pid, t, text, { kind, doc: given, input, targe
   const asked = [...t.entries].reverse().find((e) => e.author === 'designer');
   let r; try { r = await ctx.engine.start({ kind, convId: t.engine?.conv ?? null, model: modelFor(ctx, 'stardust.reply').model, doc, input, requestId: asked?.id }); }
   catch (e) { console.error('[engine] start', e?.message || e); if (fallback) return 'fallback'; yield { type: 'error', message: clip(e?.message || e, 300) }; return; } // a page falls back to the one call
+  ctx.usage?.withRun(); // (what the request holds against the model's caps stays with the run: given back where it settles)
   // the run is kept on the thread under the lock the tools write with (a change written meanwhile is never undone by this write; a run that
   // already settled stays done)
   await locked(pageTurn(ctx.space, pid), async () => { const threads = await loadThreads(ctx, pid); const ft = threads.find((x) => x.id === t.id); if (ft) { const done = ft.engine?.sub === r.subId && ft.engine.done; ft.engine = { conv: r.convId, sub: r.subId, at: now(), ...(done ? { done: true } : {}) }; await saveThreads(ctx, pid, threads); } });
@@ -1334,7 +1336,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const offFor = (ctx) => { const on = new Set(named(ctx.env?.SL_ON)); return [...new Set([...named(ctx.env?.SL_OFF), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])]; };
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
   // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
-  return async function handle(req, ctx) { let r; const held = {}; try { r = await handleNow(req, ctx, held); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; } finally { held.end?.(); }
+  return async function handle(req, ctx) { let r; const held = {}; try { r = await handleNow(req, ctx, held); } catch (e) { ctx.usage?.release(); if (e instanceof LimitError) return err(e.message, e.status); throw e; } finally { held.end?.(); }
+    // what the request held against the model's caps is given back when its work has ended: now, or when its stream (and the job behind it) has
+    if (r?.stream && ctx.usage) { const inner = r.stream; const end = () => Promise.resolve(r.job).catch(() => {}).then(() => ctx.usage.release());
+      r = { ...r, stream: (async function* () { try { yield* inner; } finally { end(); } })() }; } else ctx.usage?.release();
     // a passcode that was tried and refused is one failed attempt of its caller's address; an address with too many is told so (attempts.mjs)
     const tried = ctx.codeAttempt; if (tried && r?.status === 401 && r.body?.error === 'passcode') { if (tried.locked) return { status: 429, body: { error: tried.locked.error, code: tried.locked.code, retryAt: tried.locked.retryAt } }; await tried.at.failed(); }
     return r; };
