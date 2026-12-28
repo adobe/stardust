@@ -100,10 +100,11 @@ const IMG = /^img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp|svg)$/; const IMG_TYPES 
 // An SVG picture, kept as a drawing only: what could run or load when it is opened is taken out (scripts, handlers, script and data addresses,
 // foreign content, frames, a document type with entities), again until nothing more is found: taking one thing out can leave another that was
 // written around it. null when it is no SVG, or when it still changes at the last pass (SVG_PASSES). base64 in, base64 out
+// (a handler is looked for from the first white space before it, not from each one: so a long run of white space is read once)
 const SVG_PASSES = 4;
 export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; } if (!/<svg[\s>]/i.test(t.slice(0, 4000)) || t.length > 2_000_000) return null;
   const once = (s) => s.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+    .replace(/(?<!\s)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
   let clean = t, n = 0; for (let next = once(clean); next !== clean; next = once(clean)) { if (++n >= SVG_PASSES) return null; clean = next; }
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)

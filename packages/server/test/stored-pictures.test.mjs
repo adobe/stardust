@@ -14,6 +14,7 @@
 import { test, describe, after } from 'node:test'; import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
 import { handle } from '../src/handlers.mjs';
+import { limitsOf } from '../src/model-usage.mjs';
 import { startServer } from '../../node/server.mjs'; import { makeWorker } from '../../worker/src/index.mjs';
 import { makeCtx, post, quiet } from './helpers.mjs';
 
@@ -60,4 +61,9 @@ describe('a picture given to the image store', () => {
     const ctx = makeCtx({ env: { SL_SVG_MAX_KB: '1' } }); const large = SVG.replace('<circle', `<path d="${'M0 0L9 9'.repeat(200)}"/><circle`);
     const r = await give(ctx, 'a', enc(large)); assert.equal(r.status, 400); assert.match(r.body.error, /at most 1 KB/); assert.equal(await ctx.store.get(`img:${'a'.repeat(40)}`), null);
     assert.equal((await give(ctx, 'b', enc(SVG))).status, 200); });
+  // (it takes a few milliseconds; the bound is generous, so that a slow machine never fails it)
+  test('an SVG of the largest size allowed, made of white space, is read in well under a second', async () => {
+    const ctx = makeCtx(); const max = limitsOf({}).svgMax, tail = '<circle r="4"/></svg>'; const large = `${SVG.slice(0, -tail.length)}${' '.repeat(max - SVG.length)}${tail}`; assert.equal(Buffer.byteLength(large), max);
+    const at = performance.now(); const r = await give(ctx, 'a', enc(large)); const took = performance.now() - at;
+    assert.equal(r.status, 200); assert.equal(text((await read(ctx, `${'a'.repeat(40)}.svg`)).data), large); assert.ok(took < 5000, `it took ${Math.round(took)} ms`); });
 });
