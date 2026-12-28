@@ -383,7 +383,13 @@ come from what the server keeps of the site (`design/site`), and the pages' map 
   folder, the push and the prompt for the developers are the first card of the panel's list there (`nxSiteCard`).
 - **What the extension reads of the design system with the person's token comes first** (`designReady`): the board is drawn meanwhile and says it is reading
   (`NX.site.asking`), then the site is read again. Nothing is said of a token before that.
-- **A page the site refuses in a frame** (429, 5xx) is loaded again after a pause, three times (`nxSiteFrameIn`), keeping its turn, so a site that says no is
+- **A page is loaded once** (`nxSrcPump`, `nxSrcLoad`): out of sight, six pages at a time, and the picture of each part that is on the board is taken from
+  that one load as soon as the part stands still (`nxSrcStill`: its styles, fonts and images in view are there and its size does not move). A name that
+  is a section's own style, not a block, is drawn as that section. After a refusal the site is asked for two at a time.
+- **A board that is left keeps its frames** (`nxKeepSite`, `nxKeepPage`): they are moved, without a load, to a place out of sight and are put back on the way
+  in. One older than a minute is drawn again behind what is shown. After a load of the page the pictures of last time are shown first, in a draft too
+  (with the draft's CSS put in). A page's own frame is kept only while the changes on it are the same (`nxKeptSig`, `nxKeptOps`).
+- **A page the site refuses in a frame** (429, 5xx) is loaded again after a pause, three times (`nxSrcLoad`, `nxSiteFrameIn`), keeping its turn, so a site that says no is
   asked for nothing more; the standing line says so, then "Try again". The same for a page's own frame on its board (`nxPageRefused`): what is
   asked there (`nxPageSlow()`) waits with its words until the page is in its frame.
 - **State** is `NX.site`, made new at each mount; what answers later compares it. `nxSiteOff()` ends it, from `nxBoardLeave`.

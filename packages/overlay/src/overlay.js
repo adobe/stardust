@@ -6283,7 +6283,7 @@ ${FD_CSS}
     const it = n.kind === 'page' ? { key: 'original', title: 'The page as it is', url: pvPageUrl(), original: true, kind: 'page' } : n.kind === 'variant' ? { key: n.key, title: n.v.title, url: bdFromDraft(n) ? pvDraftSrc(n.set, n.v) : n.v.url, draft: bdFromDraft(n), v: n.v, set: n.set, kind: 'page' }
       // (a new page: written, its own address; a draft, the page it was started from with the draft drawn on it)
       : n.kind === 'newpage' ? { key: n.key, title: n.np.title || n.np.path, url: bdFromDraft(n) ? pvPageUrl() : n.np.written.url, np: bdFromDraft(n) ? n.np : null, kind: 'page' } : { key: n.key, kind: 'plan', v: n.plan };
-    let el = PV.els.get(n.key);
+    let el = PV.els.get(n.key); if (!el && NEXT) el = nxKeptPage(n) || undefined;
     // a new page just made takes over the node it grew in
     if (!el && n.kind === 'newpage' && PV.npDone === n.np.threadId && PV.els.has('plan:newpage')) { el = PV.els.get('plan:newpage'); PV.els.delete('plan:newpage'); PV.els.set(n.key, el); el.dataset.key = n.key; delete el._npHtml; el._npDrawn = false; }
     // a variant just written takes over the node it was built in
@@ -6306,11 +6306,11 @@ ${FD_CSS}
   // A board's frames are opened a few at a time (FEEDBACK F45): asking a site's host for every page of a board at once is what makes it
   // refuse some of their files, and leaves blocks without their styles. A frame waits its turn (its node covered, as while it is built)
   // and gives the turn on a moment after its page has loaded, or after a while should it never load
-  const PV_AT_ONCE = 2; const pvTurns = { busy: 0, max: 0, queued: 0, waiting: [] }; window.__slTurns = pvTurns; /* (for tests) */
+  const PV_AT_ONCE = NEXT ? 4 : 2; const pvTurns = { busy: 0, max: 0, queued: 0, waiting: [] }; window.__slTurns = pvTurns; /* (for tests) */
   function pvTurn(el, fr, src) { const next = () => { const nx = pvTurns.waiting.shift(); if (nx) nx(); };
     const start = (waited = false) => { if (waited && !fr.isConnected) { next(); return; } pvTurns.busy += 1; pvTurns.max = Math.max(pvTurns.max, pvTurns.busy); el.classList.remove('waiting'); let done = false;
       const end = () => { if (done) return; done = true; clearTimeout(late); pvTurns.busy -= 1; next(); }; const late = setTimeout(end, 12000); fr._slTurnEnd = end; fr.addEventListener('load', () => setTimeout(end, 400), { once: true }); fr.src = src; };
-    if (pvTurns.busy < PV_AT_ONCE) start(); else { pvTurns.queued += 1; el.classList.add('waiting'); pvTurns.waiting.push(() => start(true)); } }
+    if (pvTurns.busy < (pvTurns.most || PV_AT_ONCE)) start(); else { pvTurns.queued += 1; el.classList.add('waiting'); pvTurns.waiting.push(() => start(true)); } }
   // what changed in a variant, section by section, from what it records (no source, or edits of its own); older variants: no source, or a look
   // a page node at its size: the page at its device's width scaled to the node (288 px on a desktop, 150 on a phone), whole or its first
   // screen; its change marks beside it at the height of what changed
@@ -6477,12 +6477,12 @@ ${FD_CSS}
     fr.addEventListener('load', async () => { if (NEXT && !(await nxSiteFrameIn(el, fr, my))) { end(); return; } await sysFrame(el, n, fr); end(); if (el._live === fr && !sysWant(el)) sysPicture(el, n); else if (el._live === fr) { el._still?.remove(); el._still = null; } }, { once: true });
     setTimeout(end, 30000); box.append(fr); sysSize(el, n); }
   // the frames not drawn yet, a few at a time (those in view first)
-  function sysPump() { if (!CV.system) return; const wait = [...RP.els.entries()].filter(([, el]) => el.isConnected && !el._live && !el._still && !el.classList.contains('failed')).map(([id, el]) => ({ el, n: bdNode(id) })).filter((x) => x.n && (NEXT ? x.n.kind !== 'system' && !x.n.wait : x.n.kind !== 'system'));
+  function sysPump() { if (!CV.system) return; if (NEXT) nxSrcPump(); const wait = [...RP.els.entries()].filter(([, el]) => el.isConnected && !el._live && !el._still && !el.classList.contains('failed')).map(([id, el]) => ({ el, n: bdNode(id) })).filter((x) => x.n && (NEXT ? !['system', 'ptype', 'sblock'].includes(x.n.kind) && !x.n.wait : x.n.kind !== 'system'));
     wait.sort((a, b) => (sysWant(b.el) ? 1 : 0) - (sysWant(a.el) ? 1 : 0)); for (const x of wait) { if (RP.loading >= SYS_LIVE) break; sysLive(x.el, x.n); } }
   // after the view moves: live what is in view at a readable zoom, pictures for the rest
   const sysSync = () => { clearTimeout(sysSync.t); sysSync.t = setTimeout(() => { if (!CV.system) return; for (const [id, el] of RP.els) { const n = bdNode(id); if (!n || n.kind === 'system' || !el.isConnected) continue;
     const want = sysWant(el); if (want && !el._live && el._still) sysLive(el, n); else if (!want && el._live && el._live.dataset.ready) sysPicture(el, n); } sysPump(); }, 250); };
-  function sysNodeEl(n) { let el = RP.els.get(n.id); if (!el) { el = document.createElement('div'); el.className = `sl-bd-node sl-pv-frame sl-sys-${n.kind}${n.sibling ? ' sib' : ''}`; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span>'; RP.els.set(n.id, el); }
+  function sysNodeEl(n) { let el = RP.els.get(n.id) || (NEXT && nxKeptFrame(n)) || null; if (!el) { el = document.createElement('div'); el.className = `sl-bd-node sl-pv-frame sl-sys-${n.kind}${n.sibling ? ' sib' : ''}`; el.innerHTML = '<div class="sl-bd-lbl" data-sl-chrome></div><div class="box"></div><span class="sl-bd-port in" data-sl-chrome></span><span class="sl-bd-port out" data-sl-chrome></span>'; RP.els.set(n.id, el); }
     el.dataset.node = n.id; const box = el.querySelector(':scope > .box');
     if (n.kind === 'system') { if (NEXT) return nxSiteRoot(el, box); const f = n.sibling ? RP.sibFiles.get(n.draftId) || {} : RP.files; const v = n.sibling ? n.draftId : `${RP.d?.id}@${RP.d?.version}`; const fd = !n.sibling && RP.fd && RP.fdV === RP.d?.version; const key = fd ? `${v}|fd|${RP.last?.at || 0}` : v; if (box.dataset.v !== key) { box.dataset.v = key; box.innerHTML = fd ? fdHtml(RP.fd, { edit: true, files: f, last: RP.last || null }) : sysSpecimens(f); if (fd) fdWire(box); } return el; }
     if (!el._queued) { el._queued = true; setTimeout(sysPump, 0); if (NEXT) nxDsqOld(el, n, nxPicOld(el, n)); }
@@ -6810,7 +6810,7 @@ ${FD_CSS}
     const model = bdModel(); const was = new Set(BD.model.map((n) => n.id)); if (NEXT && BD.model.some((n) => n.state === 'making')) NX.madeAt = nowMs(); BD.model = model; const keep = new Set(); if (window.__slPending && model.some((n) => n.pending)) window.__slPending(model.filter((n) => n.pending).map((n) => ({ id: n.id, name: n.name, parent: n.parent, planning: !!n.planning })));
     for (const n of model) { const f = n.kind === 'block' || n.kind === 'look' ? bdFrame(n) : n.made ? bdMadeFrame(n.made, n.vcls || []) : null; n.frame = f; const el = n.sys ? sysNodeEl(n) : n.page || (CV.page && n.pending) ? pvNodeEl(n) : f ? f.cell : bdSkel(n); keep.add(el);
       if (f) { el.dataset.id = n.id; f.node = n.id; }
-      el.dataset.id = n.id; if (el.parentElement !== world) world.append(el); if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
+      el.dataset.id = n.id; if (el.parentElement !== world) { if (NEXT && el.isConnected && el.parentNode === NX.garage) world.moveBefore(el, null); else world.append(el); } if (BD.els.get(n.id) !== el) { if (was.has(n.id) && BD.els.get(n.id)) el.classList.add('arrive'); BD.els.set(n.id, el); }
       el.classList.toggle('skeleton', !!n.skeleton); el.classList.toggle('rejected', n.state === 'rejected'); el.classList.toggle('sel', BD.sel === n.id);
       if (f) { const what = esc((n.what || 'Being made').slice(0, 160)); let sk = el.querySelector(NEXT ? ':scope > .sl-bd-card:not(.fail):not(.nx-sq)' : ':scope > .sl-bd-card:not(.fail)');
         if (n.skeleton && (!sk || sk.dataset.what !== what)) { sk?.remove(); el.insertBefore(bdSkelCard(what), el.querySelector(':scope > .sl-bd-port')); } else if (!n.skeleton && sk) sk.remove(); }
@@ -6847,6 +6847,8 @@ ${FD_CSS}
   // One request for the frames: every node's frame decorated by the site's own code (cvLoadArea), then drawn at its size
   async function cvShow() { if (!CV.stage) return; const gen = ++CV.gen; bdRender(); const list = BD.model.map((n) => n.frame).filter(Boolean); CV.shown = list;
     for (const f of list) if (!f.ready) f.ready = cvLoadArea(f.area).catch((e) => { f.failed = String(e?.message || e); }).then(() => { f.done = true; });
+    // (each is shown as it is ready: none waits for the slowest)
+    if (NEXT) for (const f of list) f.ready.then(() => { if (forwardedOut || gen !== CV.gen || f.revealed) return; f.revealed = true; cvReveal(f); delete f.cell.dataset.slBuilding; cvLayout(); });
     cvLayout(); await Promise.all(list.map((f) => f.ready)); if (forwardedOut || gen !== CV.gen) return; const I = CV.b?.instances || [];
     for (const f of list) if (!f.revealed) { f.revealed = true; cvReveal(f); } for (const f of list) delete f.cell.dataset.slBuilding;
     // a look with behaviour: its scripts ran when its change was applied, before its frame existed; they run again now that it is drawn
@@ -14750,6 +14752,7 @@ ${FD_CSS}
     clearTimeout(bdSettled.t);
     cancelAnimationFrame(cvLayout.raf);
     removeEventListener('resize', bdResized);
+    if (CV.system) nxKeepSite(); else if (CV.page) nxKeepPage();
     bdReset();
     if (CV.system) nxSiteOff(); else if (!CV.page) nxBlockOff();
     st?.remove();
@@ -19826,7 +19829,8 @@ ${FD_CSS}
     return NX_PICS.db;
   }
   async function nxPicKeep(n, html) {
-    if (!n?.url || sysDraft() || html.length > NX_PICS.size) return; // (the site as found: a draft changes too often for its last picture to be true)
+    if (!n?.url || !['ptype', 'sblock'].includes(n.kind) || html.length > NX_PICS.size) return;
+    html = html.replace(/<style id="sl-draft-css">[\s\S]*?<\/style>/, ''); // (the site's own: a draft's CSS is put in as it is shown)
     const db = await nxPicDb();
     if (!db) return;
     try {
@@ -19841,12 +19845,12 @@ ${FD_CSS}
   }
   const nxPicDrawn = (el) => !!el._still || !!el._live?.dataset.ready;
   async function nxPicOld(el, n) {
-    if (!n.url || sysDraft() || n.kind === 'system') return;
+    if (!n.url || !['ptype', 'sblock'].includes(n.kind)) return;
     const db = await nxPicDb();
     if (!db || nxPicDrawn(el)) return;
     const got = await new Promise((ok) => { try { const q = db.transaction('p').objectStore('p').get(nxPicKey(n)); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch { ok(null); } });
     const box = el.querySelector(':scope > .box');
-    if (!got?.html || !box || nxPicDrawn(el) || sysDraft()) return;
+    if (!got?.html || !box || nxPicDrawn(el)) return;
     const old = document.createElement('div');
     old.className = 'nx-old';
     const fr = document.createElement('iframe');
@@ -19855,6 +19859,7 @@ ${FD_CSS}
     fr.tabIndex = -1;
     fr.setAttribute('aria-hidden', 'true');
     fr.style.cssText = `position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none;width:${pvW()}px;height:${pvVh()}px;transform:scale(${BD_W / pvW()})`;
+    fr.addEventListener('load', () => { if (sysDraft()) try { sysCssIn(fr.contentDocument, true); } catch {} }, { once: true });
     fr.srcdoc = got.html;
     old.attachShadow({ mode: 'open' }).append(fr);
     box.append(old);
@@ -19905,7 +19910,7 @@ ${FD_CSS}
   }
   async function nxDsqOld(el, n, pic) {
     if (n.kind === 'system') return;
-    const db = n.url && !sysDraft() ? await nxDsqDb() : null;
+    const db = n.url ? await nxDsqDb() : null;
     const got = db && await new Promise((ok) => { try { const q = db.transaction('s').objectStore('s').get(nxPicKey(n)); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch { ok(null); } });
     await pic;
     const box = el.querySelector(':scope > .box');
@@ -19997,6 +20002,281 @@ ${FD_CSS}
   }
 
   // what the board has of its own, when it is taken off (nxBoardLeave)
+  /* The site's frames, drawn from as few loads as can be. Many blocks and a page type stand on the same page: it is loaded once, out of sight, and
+     each picture is taken from it as soon as that part stands still. Six pages at a time; a site that refuses one is asked for two at a time */
+  const NX_SRC = { most: 6, least: 2 };
+  function nxSrcPump() {
+    const s = NX.site;
+    const some = nxSomeIds();
+    const pages = new Map();
+    for (const [id, el] of RP.els) {
+      const n = bdNode(id);
+      if (!n || !['ptype', 'sblock'].includes(n.kind) || n.wait || !n.url || !el.isConnected || el._src || el._coming || el._live || el.classList.contains('failed') || (el._still && !el._stale)) continue;
+      const r = el.getBoundingClientRect();
+      const seen = r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
+      const rank = some.includes(id) ? 0 : (seen ? 1 : 3) + (el._still || el.querySelector(':scope > .box > .nx-old') ? 1 : 0);
+      const url = n.url.replace(/#.*$/, '');
+      const g = pages.get(url) || { url, rank: 9, list: [] };
+      g.rank = Math.min(g.rank, rank);
+      g.list.push({ el, n });
+      pages.set(url, g);
+    }
+    for (const g of [...pages.values()].sort((a, b) => a.rank - b.rank)) {
+      if (RP.loading >= (s.most || NX_SRC.most)) break;
+      nxSrcLoad(g).catch((e) => { console.warn('[stardust live] the site’s board', g.url, e?.message || e); for (const x of g.list) if (!x.el._still) x.el.classList.add('failed'); });
+    }
+  }
+  async function nxSrcLoad({ url, list }) {
+    const my = RP.n;
+    const s = NX.site;
+    for (const x of list) x.el._src = true;
+    RP.loading += 1;
+    const fr = document.createElement('iframe');
+    fr.className = 'nx-src';
+    fr.tabIndex = -1;
+    fr.setAttribute('aria-hidden', 'true');
+    fr.dataset.slChrome = '';
+    // (in the window, not seen: a page out of the window draws nothing)
+    fr.style.cssText = `position:absolute;left:0;top:0;border:0;width:${pvW()}px;height:${pvVh()}px;transform-origin:0 0;transform:scale(.1);opacity:0;pointer-events:none;z-index:-1`;
+    fr.src = url;
+    CV.stage.append(fr);
+    const gone = () => RP.n !== my || !fr.isConnected;
+    try {
+      let doc = await nxSrcDoc(fr, gone);
+      for (let i = 1; doc && !gone() && nxFrameRefused(fr); i += 1) {
+        s.most = NX_SRC.least;
+        for (const x of list) s.slow.set(x.el, i > 3 ? 'no' : 'wait');
+        nxSiteLine();
+        if (i > 3) { for (const x of list) x.el.classList.add('failed'); return; }
+        await pause(NX_AGAIN * i);
+        if (gone()) return;
+        await nxFrameAgain(fr);
+        doc = await nxSrcDoc(fr, gone);
+      }
+      if (gone()) return;
+      let quiet = false;
+      for (const x of list) quiet = s.slow.delete(x.el) || quiet;
+      if (quiet) nxSiteLine();
+      if (!doc) { for (const x of list) x.el.classList.add('failed'); return; }
+      await nxSrcTake(fr, doc, [...list], gone);
+    } finally {
+      fr.remove();
+      for (const x of list) x.el._src = false;
+      if (RP.n === my) { RP.loading -= 1; sysPump(); }
+    }
+  }
+  // its document, as soon as there is something of the page in it
+  async function nxSrcDoc(fr, gone) {
+    let end = 0;
+    fr.addEventListener('load', () => { end = 1; }, { once: true });
+    for (let i = 0; i < 700 && !gone(); i += 1) {
+      let doc = null;
+      try { doc = fr.contentDocument; } catch {}
+      if (doc && /^http/.test(doc.URL) && (doc.querySelector('main') || nxFrameRefused(fr) || doc.readyState === 'complete')) return doc;
+      if (end && !doc) return null;
+      await pause(40);
+    }
+    return null;
+  }
+  // each picture as soon as its part stands still
+  async function nxSrcTake(fr, doc, left, gone) {
+    const t0 = nowMs();
+    let whole = 0;
+    while (left.length && !gone()) {
+      if (doc !== fr.contentDocument) { doc = await nxSrcDoc(fr, gone); if (!doc) return; } // (a page that loads itself again)
+      if (!whole && doc.readyState === 'complete') whole = nowMs();
+      sysCssIn(doc);
+      for (const x of [...left]) {
+        const is = nxSrcStill(doc, x, whole);
+        // (not there once the page says all its parts are: it will not come)
+        if (is === null && !(whole && nowMs() - whole > (nxSrcAll(doc) ? 1500 : 10000)) && nowMs() - t0 < 30000) continue;
+        if (!is && is !== null) continue;
+        left.splice(left.indexOf(x), 1);
+        if (is === null) nxSrcNone(x); else nxSrcShot(fr, doc, x);
+      }
+      if (left.length) await pause(50);
+    }
+  }
+  // does it stand still: null while it is not there at all
+  function nxSrcStill(doc, x, whole) {
+    const { n } = x;
+    const vh = pvVh();
+    let parts = null;
+    let imgs = [];
+    if (n.kind === 'sblock') {
+      const b = nxSrcBlock(doc, n);
+      if (!b) return null;
+      if (!x.at) { x.at = nowMs(); x.off = nxSrcAlone(doc, b); nxDsqSeen(x.el, n, doc); x.off(); }
+      imgs = [...b.querySelectorAll('img')];
+      for (const i of imgs) if (i.loading === 'lazy') i.loading = 'eager';
+      parts = [b];
+    } else {
+      const all = [...doc.querySelectorAll('header .block, main .block, main > *')];
+      parts = all.filter((e) => { const r = e.getBoundingClientRect(); return r.top < vh; });
+      // (Edge Delivery says of each part when it is loaded; a page that says nothing is waited for whole)
+      const said = all.some((e) => e.dataset.sectionStatus || e.dataset.blockStatus);
+      if (!all.length || !(said || whole) || (said && !whole && parts.some((e) => (e.dataset.sectionStatus && e.dataset.sectionStatus !== 'loaded') || (e.dataset.blockStatus && e.dataset.blockStatus !== 'loaded')))) return whole ? false : null;
+      if (!x.at) { x.at = nowMs(); nxDsqSeen(x.el, n, doc); }
+      imgs = [...doc.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 0 && r.top < vh && r.bottom > 0 && r.left < pvW() && r.right > 0; });
+    }
+    const now = nowMs();
+    const size = parts.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.top)}:${Math.round(r.height)}`; }).join();
+    if (size !== x.size) { x.size = size; x.moved = now; }
+    // (some have no height until the page is scrolled)
+    const drawn = (parts.some((e) => e.getBoundingClientRect().height > 0) || (nxSrcAll(doc) && now - x.at > 500)) && doc.fonts?.status !== 'loading' && imgs.every((i) => i.complete) && [...doc.querySelectorAll('link[rel~="stylesheet"]')].every((l) => l.sheet || l.disabled);
+    return (drawn && now - x.moved >= 120) || now - x.at > 2500;
+  }
+  const nxSrcAll = (doc) => { const all = [...doc.querySelectorAll('main [data-block-status], main [data-section-status]')]; return all.length > 0 && all.every((e) => (e.dataset.blockStatus || 'loaded') === 'loaded' && (e.dataset.sectionStatus || 'loaded') === 'loaded'); };
+  // (some are a section's own style, not a block in it: then it is that section)
+  const nxSrcBlock = (doc, n) => { const c = CSS.escape(n.block); return doc.querySelector(`main .${c}[data-block-status="loaded"], main .${c}.block:not([data-block-status]), main > .${c}[data-section-status="loaded"]`) || (nxSrcAll(doc) ? doc.querySelector(`main .${c}:not(.block)`) : null); };
+  // that block alone on its page; what it gives puts the page back. (Nothing is drawn in between)
+  function nxSrcAlone(doc, b) {
+    const iso = doc.createElement('style');
+    iso.id = 'sl-sys-iso';
+    iso.textContent = 'header,footer,.sl-sys-off{display:none!important} main{padding:0!important;margin:0!important} body{min-height:0!important}';
+    doc.head.append(iso);
+    const sec = b.closest('main > *');
+    const keep = b.closest('main > * > *');
+    const off = [...[...doc.querySelectorAll('main > *')].filter((e) => e !== sec), ...(sec && keep ? [...sec.children].filter((e) => e !== keep) : [])];
+    for (const e of off) e.classList.add('sl-sys-off');
+    return () => { iso.remove(); for (const e of off) e.classList.remove('sl-sys-off'); };
+  }
+  function nxSrcShot(fr, doc, { el, n }) {
+    const b = n.kind === 'sblock' ? nxSrcBlock(doc, n) : null;
+    const back = b ? nxSrcAlone(doc, b) : null;
+    if (b) RP.h[n.id] = Math.min(pvVh(), Math.max(80, Math.ceil((b.closest('main > *') || b).getBoundingClientRect().height + 2)));
+    const html = nxSrcSnap(doc);
+    nxDsqKeep(n, doc);
+    try { covMeasure(el, n, fr); } catch (e) { console.warn('[stardust live] coverage', n.id, e?.message || e); }
+    back?.();
+    nxPicKeep(n, html);
+    nxSrcPut(el, n, html);
+    cvLayout();
+  }
+  // a still copy of it: what is left out of sight is emptied, what is below the first screen brings its images only when it is seen
+  function nxSrcSnap(doc) {
+    const html = sysSnapHtml(doc);
+    const d = new DOMParser().parseFromString(html, 'text/html');
+    for (const e of d.querySelectorAll('.sl-sys-off')) e.replaceChildren();
+    const vh = pvVh();
+    const live = [...doc.querySelectorAll('main > *')];
+    [...d.querySelectorAll('main > *')].forEach((e, i) => { if ((live[i]?.getBoundingClientRect().top || 0) > vh) for (const m of e.querySelectorAll('img')) m.loading = 'lazy'; });
+    return `<!doctype html>${d.documentElement.outerHTML}`;
+  }
+  function nxSrcPut(el, n, html) {
+    const fr = document.createElement('iframe');
+    fr.setAttribute('sandbox', 'allow-same-origin');
+    fr.tabIndex = -1;
+    fr.setAttribute('aria-hidden', 'true');
+    fr.className = 'still';
+    fr.title = n.name;
+    fr.srcdoc = html;
+    let done = false;
+    el._coming = fr;
+    const shown = () => {
+      if (done || !el.contains(fr)) return;
+      done = true;
+      el._coming = null;
+      sysCssIn(fr.contentDocument, true);
+      el._still?.remove();
+      Object.assign(el, { _still: fr, _stale: false, _at: Date.now() });
+      sysSize(el, n);
+      if (sysWant(el)) sysSync();
+    };
+    fr.addEventListener('load', shown, { once: true });
+    // (with its styles there it is right: its images come in as on any page)
+    const look = setInterval(() => {
+      const d = fr.contentDocument;
+      if (done || !fr.isConnected) { clearInterval(look); return; }
+      if (d?.URL === 'about:srcdoc' && d.body?.childElementCount && d.readyState !== 'loading' && [...d.querySelectorAll('link[rel~="stylesheet"]')].every((l) => l.sheet || l.disabled)) shown();
+    }, 40);
+    el.querySelector(':scope > .box').append(fr);
+    sysSize(el, n);
+  }
+  // not on its page
+  function nxSrcNone({ el, n }) {
+    el.classList.add('failed');
+    if (n.kind !== 'sblock') return;
+    if (sysDraft()) { RP.cov.set(`|${n.block}`, { page: '', block: n.block, decorated: false, pictured: false, findings: [`the ${n.block} block is not drawn on its page`] }); covPost(); }
+    nxSiteDraw();
+  }
+
+  /* what was drawn stays for the next time. A board that is left gives its frames to a place out of sight, moved without a load (moveBefore; a
+     browser without it draws them again), and they are put back as they were. One older than a minute is drawn again behind what is shown */
+  NX.kept = { site: new Map(), page: new Map(), read: new Map() };
+  const NX_KEEP = 60000;
+  function nxGarage() {
+    if (!Element.prototype.moveBefore) return null;
+    // (in a root of its own: nothing that looks for a board's frames finds these)
+    if (!NX.garage?.host.isConnected) {
+      const g = document.createElement('div');
+      g.dataset.slChrome = '';
+      g.style.setProperty('display', 'none', 'important');
+      document.documentElement.append(g);
+      NX.garage = g.attachShadow({ mode: 'closed' });
+      NX.kept.site.clear();
+      NX.kept.page.clear();
+    }
+    return NX.garage;
+  }
+  function nxKeepSite() {
+    const s = NX.site;
+    if (s.took && !s.bad && !s.here) NX.kept.read.set(sysDraft() || '', { ...s.took, fd: RP.fd, fdV: RP.fdV, css: s.css, drafts: s.drafts });
+    const g = nxGarage();
+    if (!g) return;
+    for (const [id, el] of RP.els) {
+      if (!/^(ptype|sblock):/.test(id) || !el._still || !el.isConnected || el.classList.contains('failed')) continue;
+      el._live?.remove();
+      el._live = null;
+      el._src = false;
+      el._coming?.remove();
+      el._coming = null;
+      el.classList.remove('sel', 'arrive', 'dragging', 'nx-out');
+      g.moveBefore(el, null);
+      NX.kept.site.get(id)?.el.remove();
+      NX.kept.site.set(id, { el, h: RP.h[id], w: pvW() });
+    }
+  }
+  function nxKeptFrame(n) {
+    const got = NX.kept.site.get(n.id);
+    if (!got) return null;
+    NX.kept.site.delete(n.id);
+    const { el, h } = got;
+    if (!el.isConnected || got.w !== pvW() || !el._still?.contentDocument?.body) { el.remove(); return null; }
+    RP.els.set(n.id, el);
+    if (h) RP.h[n.id] = h;
+    el._stale = Date.now() - (el._at || 0) > NX_KEEP;
+    try { sysCssIn(el._still.contentDocument, true); } catch {}
+    setTimeout(sysPump, 1200);
+    return el;
+  }
+  // a page's board: the page's own frame and its variants', as long as they are the same
+  const nxKeptSig = (n) => JSON.stringify([location.pathname, n.kind, n.v || n.np || null, n.kind === 'page' ? 0 : bdFromDraft(n), PV.bust || 0]);
+  function nxKeepPage() {
+    const g = nxGarage();
+    if (!g) return;
+    for (const old of NX.kept.page.values()) old.el.remove();
+    NX.kept.page.clear();
+    for (const n of BD.model) {
+      const el = PV.els?.get(n.key);
+      if (!el?.isConnected || !['page', 'variant'].includes(n.kind) || el.matches('.building,.waiting,.unstyled,.failed') || el._slow || el.querySelectorAll('.box iframe').length !== 1 || pvDoc(el)?.readyState !== 'complete') continue;
+      el.classList.remove('sel', 'arrive', 'dragging', 'nx-some');
+      g.moveBefore(el, null);
+      NX.kept.page.set(n.key, { el, h: PV.h[n.key], sig: nxKeptSig(n), at: Date.now(), changed: nxKeptOps(), w: pvW() });
+    }
+  }
+  // (the page's own frame wears the changes that are on: another set of them, and it is drawn again)
+  const nxKeptOps = () => proposals().filter((p) => P[p.id]).map((p) => p.id).join();
+  function nxKeptPage(n) {
+    const got = NX.kept.page.get(n.key);
+    if (!got) return null;
+    NX.kept.page.delete(n.key);
+    if (!got.el.isConnected || got.sig !== nxKeptSig(n) || Date.now() - got.at > 10 * NX_KEEP || got.changed !== nxKeptOps() || got.w !== pvW() || !pvDoc(got.el)?.body) { got.el.remove(); return null; }
+    PV.els.set(n.key, got.el);
+    if (got.h) PV.h[n.key] = got.h;
+    return got.el;
+  }
+
   function nxSiteOff() {
     clearTimeout(sysSync.t);
     clearTimeout(covPost.t);
@@ -20057,8 +20337,11 @@ ${FD_CSS}
     const n = (s.n += 1);
     const id = sysDraft();
     const old = () => NX.site !== s || s.n !== n || forwardedOut;
-    Object.assign(s, { reading: 'Reading the site…', bad: '', unmapped: false, fdBad: '', here: false, pagesBad: false });
+    const kept = NX.kept.read.get(id || '');
+    Object.assign(s, { reading: kept ? '' : 'Reading the site…', bad: '', unmapped: false, fdBad: '', here: false, pagesBad: false });
     for (const k of ['unmapped', 'css-none', 'css-part', 'css-old', 'pages']) NX.siteCard.hush.delete(k);
+    // (read before in this tab: shown at once, and read again behind it)
+    if (kept) { nxSiteTake(kept.of, kept.dr); Object.assign(RP, { fd: kept.fd, fdV: kept.fdV }); s.css = kept.css; if (kept.drafts) s.drafts = kept.drafts; }
     nxSiteDraw();
     nxAskFor('design/drafts', { pushes: true }).then((r) => { if (old()) return; s.drafts = r.error ? null : r.drafts || []; s.draftsBad = r.error || ''; if (nxSideOn()) nxLooksRead(); if (sysDraft() || nxSideOn()) nxSiteDraw(); });
     const read = () => Promise.all([nxAskFor('design/site'), id ? nxAskFor('design/draft/board', { id }) : null]);
@@ -20103,6 +20386,7 @@ ${FD_CSS}
       nxSiteDraw();
       return false;
     }
+    s.took = { of, dr };
     const on = (of.blocks || []).filter((b) => b.where?.length && nxOwnPath(b.where[0]));
     Object.assign(s, { of, types: ((dr || of).pageTypes || []).filter((t) => nxOwnPath(t.example)), typesFrom: (dr || of).pageTypesFrom || 'none', blocks: on.slice(0, NX_BLOCKS), more: Math.max(0, on.length - NX_BLOCKS) });
     RP.types = s.types;

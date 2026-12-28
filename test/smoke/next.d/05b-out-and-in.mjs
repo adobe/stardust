@@ -136,6 +136,7 @@ export default async (h) => {
     const x = await up('/blocks', { space: PAGES_SPACE, data: (y) => y.ctx.route((u) => u.pathname === '/blocks', async (r) => { if (hold && r.request().frame().parentFrame()) await hold; await r.continue().catch(() => {}); }) });
     hold = new Promise((ok) => { go = ok; });
     const turns = () => x.page.evaluate(() => ({ busy: window.__slTurns.busy, waiting: window.__slTurns.waiting.length }));
+    await x.page.evaluate(() => { window.__slTurns.most = 2; }); // (more frames than turns)
     await x.key('b');
     await x.is('board');
     await x.until(() => window.__slTurns.busy === 2 && window.__slTurns.waiting.length > 0);

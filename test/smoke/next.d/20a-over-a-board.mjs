@@ -38,7 +38,9 @@ export default async (h) => {
     await x.board();
     await x.page.waitForTimeout(400);
     const l = await over(x);
-    must(!l.handles && !l.box && !l.marks, 'nothing of the page over its board', l);
+    // (the open card's part is marked in the page's own frame, as large as it is there)
+    const inFrame = await x.shadow((root) => { const f = document.querySelector('.sl-bd-node[data-id^="page:"] .box').getBoundingClientRect(); return [...root.querySelectorAll('.pins .nx-on, .pins .nx-pn')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).every((r) => r.left >= f.left - 40 && r.right <= f.right + 40 && r.top >= f.top - 40 && r.bottom <= f.bottom + 40); });
+    must(!l.handles && !l.box && inFrame, 'nothing of the page over its board', { ...l, inFrame });
     await h.shot('board', x.page);
     await x.key('b');
     await x.until(() => window.__slNext.where?.()?.view !== 'board' && !window.__slNext.moving());
