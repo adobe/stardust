@@ -16,7 +16,8 @@
 // And the overlay's start: the bridge, the values the extension gives and the overlay land in one document, also when the page is loaded
 // again between two of them. The bridge asks the background before anything starts in its document: a frame sent on to another site while
 // the overlay is on its way gets nothing there, a page loaded again right after it loaded has the overlay whole or not at all, and a page
-// that comes back from the back-forward cache has a bridge that answers.
+// that comes back from the back-forward cache has a bridge that answers. And the overlay comes once to a document: a page whose address
+// changes in place while the overlay is on its way has it shown, and the tab keeps it.
 // On a server of its own, one port above the smoke's, that allows the new interface (SL_ON=next): a build with the switch stays in it there.
 //   node test/smoke/wall.mjs [next|today]   (one pass alone; SMOKE_PORT: another port, this one takes the next; SMOKE_TRIES: how many times
 //                                            the timed steps try, 12 without it)
@@ -129,6 +130,23 @@ async function pass({ steps, state, ui }) {
       const got = await until(() => page.evaluate(() => (window.__stardustLive ? { api: typeof window.__SL_API, bridge: window.__SL_BRIDGE === true, ui: window.__stardustLive.ui } : null)), T(20), 'the page loaded again got no overlay');
       if (got.api !== 'string' || !got.bridge || got.ui !== (ui ? 'next' : 'now')) throw new Error(`the page loaded again got the overlay without what the extension gives it: ${JSON.stringify(got)}`);
       const r = await ask({ splitState: true }, 5000); if (r.silent || r.error) throw new Error(`the bridge does not answer there: ${JSON.stringify(r).slice(0, 200)}`); });
+
+    await step('a page whose address changes in place while the overlay is on its way gets the overlay once: it is shown, the tab keeps it, and it comes back when the page is loaded again', async () => {
+      // (made to happen: in the background, the step that puts the overlay in holds the overlay's start back in the page for a moment first, once, and
+      // changes the page's address in place after it, which the browser reports as a page that has loaded)
+      await sw.evaluate(() => { const orig = chrome.scripting.executeScript.bind(chrome.scripting); let held = false; globalThis.wallPut = 0; globalThis.wallOrig = orig;
+        chrome.scripting.executeScript = async (inj) => { const file = inj.world === 'MAIN' && inj.files?.includes('overlay.js') && !inj.target.frameIds; if (file) globalThis.wallPut += 1; if (!file || held) return orig(inj); held = true; const { tabId } = inj.target;
+          await orig({ target: { tabId }, world: 'MAIN', func: () => { addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'start' || e.data.late) return; e.stopImmediatePropagation(); setTimeout(() => postMessage({ ...e.data, late: true }, '*'), 600); }, true); } });
+          const r = await orig(inj); await orig({ target: { tabId }, world: 'MAIN', func: () => { location.hash = 'later'; } }); return r; }; });
+      let got = null;
+      try { await page.reload({ waitUntil: 'load' }).catch(() => {}); await page.waitForFunction(() => !!window.__stardustLive, null, { timeout: T(20) }).catch(() => { throw new Error('the page got no overlay'); }); await page.waitForTimeout(1500);
+        got = { ...(await page.evaluate(() => ({ at: location.hash, shown: window.__stardustLive.state.visible, hosts: document.querySelectorAll('#stardust-host').length }))), put: await sw.evaluate(() => globalThis.wallPut), kept: !!(await sw.evaluate((t) => stardustGate.markOf(t), await tab())) };
+      } finally { await sw.evaluate(() => { chrome.scripting.executeScript = globalThis.wallOrig; }); await page.evaluate(() => history.replaceState(null, '', location.pathname + location.search)).catch(() => {}); }
+      const said = `the overlay's file put in ${got.put === 1 ? 'once' : `${got.put} times`}: ${JSON.stringify(got)}`;
+      if (got.at !== '#later') throw new Error(`the page's address did not change in place, ${said}`);
+      if (got.shown !== true || got.hosts !== 1 || got.put !== 1 || !got.kept) throw new Error(`after the page's address changed in place, ${said}`);
+      await page.reload({ waitUntil: 'load' }).catch(() => {}); await page.waitForFunction((w) => window.__stardustLive?.ui === w, ui ? 'next' : 'now', { timeout: T(20) }).catch(() => { throw new Error(`the overlay did not come back when the page was loaded again, ${said}`); });
+      return said; });
 
     await step('a frame sent on to another site while the overlay is on its way to it: the other site\'s document gets no overlay, none of its values and no bridge that answers', async () => {
       const id = await tab(); const framed = () => page.frames().find((f) => f.name() === 'onward');

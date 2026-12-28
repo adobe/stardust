@@ -230,12 +230,15 @@ async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, f
   // The bridge asks first whether its own document may have the overlay (the hello: mayHave, below). The overlay's values go to the bridge,
   // which keeps them in the extension's world; its reply says whether its document has its yes, and only then is the overlay's file put in.
   // That file starts nothing by itself: it asks its bridge, which gives it the values (overlay.js, its last lines)
+  // (so the overlay is there a moment after its file is. A restore says to the bridge that it is one, and the bridge gives a document one
+  // such start, and none once another start was given there: a restore that waited for a start on its way and looked before that start's
+  // overlay was there ends at the bridge's no. The file is not put in twice: a second file closes the overlay, as a second click does)
   const [{ documentId } = {}] = await chrome.scripting.executeScript({ target, files: ['bridge.js'] }); const doc = documentId ? { tabId, documentIds: [documentId] } : target;
   const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
   // one inspiration board and one name across every site (a page's own storage is per origin)
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
   const values = { __SL_UI: uiFor(await built, ui), __SL_WALL: opts.wall || null, __SL_TILE: opts.wall?.role === 'tile', __SL_API: api, __SL_CODE: code, __SL_MODE: 'extension', __SL_BRIDGE: true, __SL_ZOOM: zoom, __SL_BOARD: board, __SL_NAME: name, __SL_START: opts.save ? 'save' : '', __SL_AT: opts.at || '', __SL_MODEL: model, __SL_EFFORT: effort };
-  if (await chrome.tabs.sendMessage(tabId, { __slStart: values }, documentId ? { documentId } : { frameId: opts.frameId || 0 }).catch(() => false) !== true) return;
+  if (await chrome.tabs.sendMessage(tabId, { __slStart: values, restore: !!opts.restore }, documentId ? { documentId } : { frameId: opts.frameId || 0 }).catch(() => false) !== true) return;
   await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
   if (RENDERERS.length) await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has

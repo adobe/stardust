@@ -58,6 +58,21 @@ test('the overlay\'s values go to the overlay when its file asks, once the backg
   // (a question from another window is not this document's)
   const n = d.said.length; d.fire('message', { source: {}, data: { __sl: 'start?', ask: 's3' } }); assert.equal(d.said.length, n); });
 
+test('a start that only brings the overlay back is given to a document once: asked again there it gets a no and the first values stay; the icon\'s start is given again', async () => {
+  const d = documentWith(); const values = { __SL_API: 'https://api.example', __SL_BRIDGE: true }; d.ports[0].say({ hello: true }); await tick();
+  const first = d.told({ __slStart: values, restore: true }); await tick(); assert.deepEqual(first(), { said: true });
+  // (the overlay's file is in and has not asked yet: the same start again is refused, so the file is not put in a second time)
+  const again = d.told({ __slStart: { ...values, __SL_START: 'save' }, restore: true }); await tick(); assert.deepEqual(again(), { said: false });
+  d.page({ __sl: 'start?', ask: 's1' }); assert.deepEqual(plain(d.said), [{ __sl: 'start', ask: 's1', values }]);
+  // (after the icon's start too; and the icon's own start is given each time, with its values)
+  const press = d.told({ __slStart: { ...values, __SL_NAME: 'Sam' } }); await tick(); assert.deepEqual(press(), { said: true });
+  d.page({ __sl: 'start?', ask: 's2' }); assert.deepEqual(plain(d.said[1]), { __sl: 'start', ask: 's2', values: { ...values, __SL_NAME: 'Sam' } });
+  assert.deepEqual(d.told({ __slStart: values, restore: true })(), { said: false }); });
+
+test('a start that only brings the overlay back and got a no leaves nothing behind: a document that never had a yes is given none', async () => {
+  const d = documentWith(); const reply = d.told({ __slStart: { __SL_API: 'https://api.example' }, restore: true }); d.ports[0].say({ hello: false }); await tick();
+  assert.deepEqual(reply(), { said: false }); assert.deepEqual(d.said, []); assert.equal(d.listening(), 0); });
+
 test('on a no the bridge takes itself out: nothing is passed, nothing is said, no listener is left', async () => {
   const d = documentWith(); const reply = d.told({ __slStart: { __SL_API: 'https://api.example' } }); d.page({ __sl: 'start?', ask: 's1' }); d.page({ __sl: 'req', id: 'r1', url: 'https://api.example/api/identify' });
   d.ports[0].say({ hello: false }); await tick();
