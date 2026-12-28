@@ -70,11 +70,18 @@ const IC_ELSEWHERE = /url\s*\(\s*["']?(?!#)/i;
 // A document of sections (a new page, a variant of a page, a page migrated, a design's example page: default content and blocks as an author
 // writes them, between an empty header and footer) is read by the same reader with a second list, as narrow as such a document needs: the
 // fragment's tags and the document's own frame (body); no style attribute; an address read as a browser reads it (white space and control
-// characters out, then its scheme: none, which is a path of the site, or http and https, and for a link mailto, tel and sms; a character
-// reference where a scheme would stand is refused, so none can spell one); a picture attached to a new page by its number (attachment:N).
-// Never a head, a meta, a link, a script, a style sheet, a frame or a comment: a document of sections holds none
-const DOC_TAG = /^body$/; const DOC_LINK = /^(https?|mailto|tel|sms):$/i; const DOC_LOAD = /^https?:$/i; const DOC_PIC = /^attachment:\d{1,4}$/;
-const docAddr = (v, schemes) => { const head = /^[^/?#]*/.exec(v.replace(/[\u0000-\u0020]+/g, ''))[0]; const c = head.indexOf(':'); return c < 0 ? !head.includes('&') : schemes.test(head.slice(0, c + 1)); };
+// characters out, after its character references are read up to its first slash, question mark or hash: &amp; and a numbered one, which a
+// browser reads the same everywhere, any other refused, and one that spells white space or a control character too; then its scheme: none, which
+// is a path of the site, or http and https, and for a link the schemes that write, call or open another app: the scheme is read whole and
+// exactly, so no reference can spell another); a picture attached to a new page by its number (attachment:N). An icon's part still points
+// inside its own drawing only (#…): one drawn from another file is put into the page with the links that file holds, which no reader here
+// sees. Never a head, a meta, a link, a script, a style sheet, a frame or a comment: a document of sections holds none
+const DOC_TAG = /^body$/; const DOC_LINK = /^(https?|mailto|tel|sms|whatsapp|skype|webcal|callto|ftp|geo|facetime|maps):$/i; const DOC_LOAD = /^https?:$/i; const DOC_PIC = /^attachment:\d{1,4}$/;
+// (the references are read on the address as it is written, and white space is taken out only after: a browser reads them in that order,
+// so a numbered reference ends where a space or a tab stands, and spells what it spells up to there)
+const docAddr = (v, schemes) => { const head = /^(?:[^/?#&]|&#?)*/.exec(v)[0]; let odd = false;
+  const read = head.replace(/&(?:amp;|#(?:(\d{1,8})|[xX]([0-9a-fA-F]{1,8}));?)?/g, (m, d, h) => { if (m === '&amp;') return '&'; const n = d ? parseInt(d, 10) : h ? parseInt(h, 16) : -1; if (n <= 0x20) odd = true; return n > 0x20 && n < 0x80 ? String.fromCharCode(n) : '\ufffd'; }).replace(/[\u0000-\u0020]+/g, '');
+  const c = read.indexOf(':'); return !odd && (c < 0 || schemes.test(read.slice(0, c + 1))); };
 // one attribute of a tag, by its name and its value ('' : it may be kept)
 export function attrFinding(tag, name, value, icon = false, doc = false) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if ((!MK_ATTR.test(k) && !(icon && IC_ATTR.test(k))) || (doc && k === 'style')) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 200000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
   const src = (u) => (doc ? docAddr(u, DOC_LOAD) || (tag === 'img' && DOC_PIC.test(u)) : MK_ADDR.test(u)) || MK_PIC.test(u);
@@ -100,24 +107,38 @@ export const docFinding = (html, max = 400000) => markupFinding(html, max, false
 // holds, by its name (the first closing tag of that name after it; a name with none left is not looked for again). What has no end is left
 // where it is, for the reader
 export const cutSpans = (s, open, close) => { let out = '', at = 0; for (;;) { const i = s.indexOf(open, at); const j = i < 0 ? -1 : s.indexOf(close, i + open.length); if (j < 0) break; out += s.slice(at, i); at = j + close.length; } return at ? out + s.slice(at) : s; };
-export function cutWhole(s, names = 'script|style|iframe|object|embed|template|noscript') { const open = new RegExp(`<(${names})\\b`, 'gi'); const none = new Set(); let out = '', at = 0;
-  for (let m; (m = open.exec(s));) { const n = m[1].toLowerCase(); if (none.has(n)) continue; const end = new RegExp(`</${n}\\s*>`, 'gi'); end.lastIndex = open.lastIndex; const e = end.exec(s); if (!e) { none.add(n); continue; } out += s.slice(at, m.index); at = e.index + e[0].length; open.lastIndex = at; }
+export function cutWhole(s, names = 'script|style|iframe|object|embed|template|noscript', said = null) { const open = new RegExp(`<(${names})\\b`, 'gi'); const none = new Set(); let out = '', at = 0;
+  for (let m; (m = open.exec(s));) { const n = m[1].toLowerCase(); if (none.has(n)) continue; const end = new RegExp(`</${n}\\s*>`, 'gi'); end.lastIndex = open.lastIndex; const e = end.exec(s); if (!e) { none.add(n); continue; } out += s.slice(at, m.index); at = e.index + e[0].length; open.lastIndex = at; said?.(n); }
   return at ? out + s.slice(at) : s; }
-// A document mended before it is read, so that one stray tag does not cost the whole of it: its comments, and what runs or draws from
-// elsewhere with all it holds (a script, a style sheet, a frame, an object, an embed, a template, a noscript), are taken out; then, tag by
-// tag, a tag that is not on the document's list is taken out (its words stay), an attribute that is not is taken off its tag, a tag that
-// cannot be read as one is taken out whole, and an angle bracket that opens none is written as text (&lt;); a > inside a quoted value is
-// written &gt;. A tag with nothing to take off stays exactly as written. Each step reads the text once. Taking a piece out can put another
-// together, so what this answers is still read by docFinding, which has the last word. { html, out: what was taken out, in a few words }
-const DOC_TAGS = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<[a-zA-Z/!?][^<>]*>|</g;
-const DOC_ATTRS = /\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<]*)"|'([^'<]*)'|([^\s"'=<>`]+)))?/g;
-export function docMended(html) { const out = new Set(); const note = (x) => { if (out.size < 12) out.add(x); };
-  const s = cutWhole(cutSpans(String(html ?? ''), '<!--', '-->')).replace(DOC_TAGS, (m, close, name, attrs, self) => {
+// A document mended before it is read, so that one stray tag does not cost the whole of it: a control character the reader refuses
+// becomes a space; its comments, and what runs or draws from elsewhere with all it holds (a script, a style sheet, a frame, an object, an
+// embed, a template, a noscript), are taken out; then, tag by tag, a tag that is not on the document's list is taken out (its words stay),
+// an attribute that is not is taken off its tag, a tag that cannot be read as one is taken out whole, and an angle bracket that opens none
+// is written as text (&lt;); a < or a > inside a quoted value is written &lt; or &gt;, and the tag stays a tag. A tag with nothing to take
+// off stays exactly as written. Each step reads the text once. Taking a piece out can put another together, so what this answers is still
+// read by docFinding, which has the last word. { html, out: what was taken out, in a few words }: each of the above is said there, but the
+// bracket written as text, the two written inside a value, and a document type
+const DOC_TAGS = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<[a-zA-Z/!?][^<>]*>|</g;
+const DOC_ATTRS = /\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const DOC_CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/; const asText = (x) => x.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export function docMended(html) { const out = new Set(); const note = (x) => { if (out.size < 12) out.add(x); }; let s = String(html ?? '');
+  if (DOC_CTRL.test(s)) { note('a control character'); s = s.replace(new RegExp(DOC_CTRL, 'g'), ' '); }
+  { const t = cutSpans(s, '<!--', '-->'); if (t.length !== s.length) { note('a comment'); s = t; } }
+  s = cutWhole(s, undefined, (n) => note(`a <${n}> with what it holds`)).replace(DOC_TAGS, (m, close, name, attrs, self) => {
     if (name == null) { if (m.length === 1) return '&lt;'; if (!/^<[!?]/.test(m)) note('a tag that cannot be read as one'); return ''; }
     const tag = name.toLowerCase(); if (!MK_TAG.test(tag) && !DOC_TAG.test(tag)) { note(`a <${tag.slice(0, 24)}> tag`); return ''; } if (close) return attrs ? `</${name}>` : m;
-    let kept = '', same = !attrs.includes('>'); for (const a of attrs.matchAll(DOC_ATTRS)) { const no = attrFinding(tag, a[1], (a[2] ?? a[3] ?? a[4] ?? '').replace(/>/g, '&gt;'), false, true); if (no) { same = false; note(`${no} on <${tag}>`); } else kept += a[0].replace(/>/g, '&gt;'); }
+    let kept = '', same = !/[<>]/.test(attrs); for (const a of attrs.matchAll(DOC_ATTRS)) { const no = attrFinding(tag, a[1], asText(a[2] ?? a[3] ?? a[4] ?? ''), false, true); if (no) { same = false; note(`${no} on <${tag}>`); } else kept += asText(a[0]); }
     return same ? m : `<${name}${kept}${self ? ' /' : ''}>`; });
   return { html: s, out: [...out] }; }
+// A document kept earlier, on its way out (handed to a page, or sent back to be saved): as it is, byte for byte, when the reader passes
+// it; else mended, when the reader passes the mended one ({ html, out: what the mending took out }); else as it is, with what the reader
+// still found ({ html, out: [], error }). What was read is remembered by its text for a while, so a document handed out again and again
+// (a page's threads are asked for every few seconds while a run goes on) is read once
+const KEPT = new Map(); let keptSize = 0;
+export function docKept(html, max = 400000) { if (typeof html !== 'string') return { html, out: [] }; const had = KEPT.get(html); if (had) return had; let r;
+  if (!docFinding(html, max)) r = { html, out: [] }; else { const m = docMended(html); const no = docFinding(m.html, max); r = no ? { html, out: [], error: no } : m; }
+  if (html.length <= 200000) { while (KEPT.size && keptSize + html.length > 2e6) { const k = KEPT.keys().next().value; keptSize -= k.length; KEPT.delete(k); } KEPT.set(html, r); keptSize += html.length; }
+  return r; }
 // One part of a change, whoever wrote it, by its kind: a style by cleanCss, a script by the rules for generated scripts, markup by markupFinding,
 // an attribute by its name and value, a selector as text (icon: an element's contents read with the list for an icon). '' when the part may be
 // kept, else why not, as a phrase
