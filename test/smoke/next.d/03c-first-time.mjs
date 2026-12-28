@@ -240,6 +240,19 @@ export default async (h) => {
     must(!(await x.bar()).lit.includes('point'), 'after a reload, as left', await x.bar());
   });
 
+  await step('typed at a person\'s speed, and kept a moment later: it is still the first change, and says how long it took', async () => {
+    const x = await up('/demo');
+    await x.ctx.route('**/api/threads*', async (r) => { if (r.request().method() === 'POST') await new Promise((ok) => { setTimeout(ok, 1200); }); await r.fallback(); });
+    await x.start(1);
+    await x.says(/Double-click the heading/);
+    await x.page.locator('.hero h1').dblclick();
+    await x.says(/press Enter/);
+    await x.page.keyboard.type('Typed with care', { delay: 150 });
+    await x.page.keyboard.press('Enter');
+    await x.says(/That is your first change/);
+    must((await x.step()).got.took > 2000, 'how long', await x.step());
+  });
+
   await step('what it points at is never under itself, the ask or the toolbar, nor in a carousel', async () => {
     const x = await up('/demo');
     // (the page's own words go; three lines are left: one that turns with others, one under the guide, one free)

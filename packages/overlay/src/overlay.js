@@ -12509,7 +12509,8 @@ ${FD_CSS}
     const { at, got: g, behind } = NX.first;
     if (behind) nxGuideLookMade(behind);
     if (at === 1) {
-      if (!TNW && g.t0 && !g.typed && Date.now() - g.t0 > 1500) g.t0 = 0; // (Escape: nothing was kept)
+      if (TNW) g.typing = Date.now();
+      if (!TNW && g.t0 && !g.typed && Date.now() - (g.typing || g.t0) > 5000) g.t0 = 0; // (Escape: nothing was kept. What is kept comes a moment after the last key)
       const mine = NX.line.filter((s) => s.at >= g.from);
       if (!g.typed && mine.some((s) => s.kind === 'hand')) Object.assign(g, { typed: true, took: g.t0 ? Math.max(1, Date.parse(mine.find((s) => s.kind === 'hand').at) - g.t0) : 0 });
       if (nxGuideWorks()) Object.assign(g, { typed: true, sent: g.sent || Date.now(), no: false });
