@@ -212,11 +212,11 @@ export async function fixList(ctx, { threads, decisions = {}, views, cache = {} 
 // A unit is streamed as authored (DA media URLs) and shown as delivered (catalog.media); a kept unit is the page's own, by number.
 // What the run's model wrote is read before any of it is streamed to the page or kept: a section as any document of sections is (mended
 // tag by tag, then read: change-checks.mjs docMended, docFinding; the mended one goes on), a new block's CSS and a block edit's CSS as any
-// style sheet (cssRuns), a new block's module as a new block's module is (block.mjs moduleFindings). '' when the part goes on, else why
+// style sheet (cssRuns), a new block's module and a block edit's as a new block's module is (block.mjs moduleFindings). '' when the part goes on, else why
 // it is left out, in a few words
 export function partLeftOut(p) {
   if (p.type === 'block' || p.type === 'blockedit') { const what = `${p.type === 'block' ? 'the new block' : 'the change to the block'} ${String(p.name || '').slice(0, 60)}`.trim(); if (cssRuns(p.css)) return `${what}: its CSS runs or loads something`;
-    const w = p.type === 'block' && p.js ? moduleFindings(p.js) : []; return w.length ? `${what}: its module ${w[0]}` : ''; }
+    const w = p.js ? moduleFindings(p.js) : []; return w.length ? `${what}: its module ${w[0]}` : ''; }
   if (p.type === 'section') { const m = docMended(p.html); const no = docFinding(m.html, 200000); if (no) return `a section: ${no}`; p.html = m.html; }
   return ''; }
 export function fixRun(ctx, page, { read: readIn, id, threads, decisions }) {

@@ -82,6 +82,7 @@ const DOC_TAG = /^body$/; const DOC_LINK = /^(https?|mailto|tel|sms|whatsapp|sky
 const docAddr = (v, schemes) => { const head = /^(?:[^/?#&]|&#?)*/.exec(v)[0]; let odd = false;
   const read = head.replace(/&(?:amp;|#(?:(\d{1,8})|[xX]([0-9a-fA-F]{1,8}));?)?/g, (m, d, h) => { if (m === '&amp;') return '&'; const n = d ? parseInt(d, 10) : h ? parseInt(h, 16) : -1; if (n <= 0x20) odd = true; return n > 0x20 && n < 0x80 ? String.fromCharCode(n) : '\ufffd'; }).replace(/[\u0000-\u0020]+/g, '');
   const c = read.indexOf(':'); return !odd && (c < 0 || schemes.test(read.slice(0, c + 1))); };
+const SET_REF = /&(?!amp;|#0*38;|#[xX]0*26;)(?:#|[a-zA-Z][a-zA-Z0-9]*;)/;
 // one attribute of a tag, by its name and its value ('' : it may be kept)
 export function attrFinding(tag, name, value, icon = false, doc = false) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if ((!MK_ATTR.test(k) && !(icon && IC_ATTR.test(k))) || (doc && k === 'style')) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 200000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
   const src = (u) => (doc ? docAddr(u, DOC_LOAD) || (tag === 'img' && DOC_PIC.test(u)) : MK_ADDR.test(u)) || MK_PIC.test(u);
@@ -89,7 +90,9 @@ export function attrFinding(tag, name, value, icon = false, doc = false) { const
   if (k === 'href') return v === '' || (tag === 'a' ? (doc ? docAddr(v, DOC_LINK) : MK_ADDR.test(v) || /^(mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/.test(v)) : /^#[\w.:-]*$/.test(v)) ? '' : NO_ADDR; // (a link goes anywhere on the web; an icon's part points inside its own drawing)
   if (k === 'xlink:href') return /^#[\w.:-]*$/.test(v) ? '' : NO_ADDR;
   if (k === 'src' || k === 'poster') return v === '' || src(v) ? '' : NO_ADDR;
-  if (k === 'srcset') return v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
+  // (a srcset is split at its commas and spaces as written, and a browser splits it after reading its references: so one with a
+  // reference that spells anything but & is not taken; a site's own pictures write & as &amp;, &#38; or &#x26;)
+  if (k === 'srcset') return !SET_REF.test(v) && v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
   if (k === 'style') return /expression|javascript|(?<![\w-])behavior\s*:|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
   return ''; }
 export function markupFinding(html, max = 120000, icon = false, doc = false) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';

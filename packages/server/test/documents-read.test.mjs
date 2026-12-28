@@ -22,6 +22,7 @@ import { designFiles } from '../src/push.mjs';
 import { applyChange } from '../src/draft.mjs';
 import { inventoryOf, overridesOf } from '../src/design-inventory.mjs';
 import { madeBlock } from '../src/block.mjs';
+import { partLeftOut } from '../src/fix.mjs';
 import { engineHost } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -218,3 +219,18 @@ describe('through the engine and the routes', () => {
     const html = (await stored(ctx))[0].entries.find((e) => e.variant).variant.html; assert.doesNotMatch(html, /onerror|onload/i); assert.ok(docOk(html), html);
   });
 });
+
+test('a srcset is split where a browser splits it, after its references are read: one that spells anything but & is not taken, a site\'s own pictures are', () => {
+  const frame = (x) => `<body><header></header><main><div>${x}</div></main><footer></footer></body>`;
+  const own = frame('<picture><source type="image/webp" srcset="./media_1a2b.png?width=2000&#x26;format=webply&#x26;optimize=medium" media="(min-width: 600px)"><source type="image/webp" srcset="./media_1a2b.png?width=750&#38;format=webply&amp;optimize=medium"><img loading="lazy" alt="a" src="./media_1a2b.png?width=750&#x26;format=png&#x26;optimize=medium" width="1600" height="900" srcset="/a.png 1x, /b.png?x=1&y=2 2x"></picture>');
+  assert.equal(CC.docFinding(own), ''); assert.equal(CC.docMended(own).html, own);
+  for (const set of ['/a.png&#32;1x&#44;/b.png&#32;2x', '/a.png&Tab;1x&comma;/b.png&NewLine;2x', '/a.png 1x&#44; /b.png 2x', '/a.png 1x&#x2c;/b.png 2x', '/a.png 1x&#x2C /b.png 2x', '/a.png 1x&#044;/b.png 2x']) {
+    const img = `<img alt="a" src="/a.png" srcset="${set}">`;
+    assert.notEqual(CC.docFinding(frame(img)), '', set); assert.notEqual(CC.markupFinding(img), '', set);
+    const m = CC.docMended(frame(img)); assert.equal(CC.docFinding(m.html), '', set); assert.ok(!m.html.includes('srcset') && m.html.includes('src="/a.png"'), set); } });
+
+test('the run that redesigns a prepared page reads a block edit\'s module as it reads a new block\'s', () => {
+  const js = 'export default function decorate(block) { block.dataset.seen = document.cookie; }'; const fine = 'export default function decorate(block) { block.classList.add("ready"); }';
+  assert.match(partLeftOut({ type: 'block', name: 'hero', css: '', js }), /its module/); assert.match(partLeftOut({ type: 'blockedit', name: 'hero', css: '', js }), /its module/);
+  assert.equal(partLeftOut({ type: 'block', name: 'hero', css: '.hero { color: red; }', js: fine }), ''); assert.equal(partLeftOut({ type: 'blockedit', name: 'hero', css: '.hero { color: red; }', js: fine }), ''); });
+
