@@ -91,3 +91,13 @@ test("a font the page names by its own alias is shown in Figma as the same famil
   assert.equal(fontMatch({ family: 'Gotham', style: 'Regular' }, figma, weight), null); // not in Figma: stays missing, named on the page
   assert.equal(fontMatch({ family: 'Roboto', style: 'Regular' }, figma, weight), null); // another family, not a near name
 });
+
+test('the parts sent to Figma from a browser\'s space are listed for the person whose space it is; someone else who names it has their own', async () => {
+  const people = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' } };
+  const signedIn = createHandler({ modules: [figmaModule()], auth: { config: { required: true, signIn: null }, user: async (ctx, req) => people[req.body?.who] || null } });
+  const ctx = makeCtx(); const as = async (who, route, body = {}) => { const r = await signedIn({ method: 'POST', route, body: { url: URL_ATTEND, who, space: 'sp_ana001', ...body }, query: {} }, ctx); assert.equal(r.status, 200, `${who} ${route} ${JSON.stringify(r.body)}`); return r.body; };
+  await as('ana', 'figma/capture', { cap: 'cana00001', label: 'Ana sent this', tree: { tag: 'div' } });
+  assert.deepEqual((await as('ana', 'figma/state')).caps.map((c) => c.label), ['Ana sent this']); assert.deepEqual((await as('ben', 'figma/state')).caps, []);
+  await as('ben', 'figma/capture', { cap: 'cben00001', label: 'Ben sent this', tree: { tag: 'div' } });
+  assert.deepEqual((await as('ben', 'figma/state')).caps.map((c) => c.label), ['Ben sent this']); assert.deepEqual((await as('ana', 'figma/state')).caps.map((c) => c.label), ['Ana sent this']);
+});

@@ -69,8 +69,9 @@ export async function personalId(person) { if (!person) return ''; if (ids.has(p
 export const PERSONAL_ID = /^me~[0-9a-f]{32}$/;
 // the families of keys that are not a site's data: a person's session; an upload by its hash; the inspiration board and what is on it (by
 // the board's own id, the person's across sites); the Figma add-on's captures (by their ids: its plug-in asks without a person); what is
-// counted and bounded per person; access as checked, per person; taste, per person; the engine's own lists; what is known of a host
-export const GLOBAL = /^(authsess|img|board|ref|figma|figma-page|figma-img|figma-file|usage|access|taste|engine|siteguard):|^figma-selftest$/;
+// counted and bounded per person; access as checked, per person; taste, per person; the engine's own lists; what is known of a host;
+// who has a browser's space, where there is no database (space:<name>, below)
+export const GLOBAL = /^(authsess|img|board|ref|figma|figma-page|figma-img|figma-file|usage|access|taste|engine|siteguard|space):|^figma-selftest$/;
 // a browser's space as the overlay names one (sp_…): only such a space's keys are taken as the request's own. A space given any other
 // name gets no exception, since a name chosen to equal a page's id or a block's name would make a shared key look like one of its own
 const OWN_SPACE = /^sp_[a-z0-9]{4,37}$/i;
@@ -94,6 +95,28 @@ export const unscoped = (store) => { let s = store; for (let i = 0; i < 8 && s; 
 // when shared, the person's own otherwise (<key>~<me>)
 export const siteKey = (reach, key) => (!key || !reach || reach.shared || !reach.me ? key : `${key}~${reach.me}`);
 export const personalSiteLike = (me) => `%~${me}`;
+
+// ---------- whose a browser's space is ----------
+// Where there are people, a browser's space is the person's who first used it, whatever its name: a request never has a space because
+// it names it. The claim is the memory's where there is a database (spaces: memorydb.mjs spaceOwner); else the store keeps it, under a
+// family of its own that is no site's data (space:<name> → { space, me, at }: the person's own id, never who they are), with no end. What a
+// process learned of a claim holds a minute, so one given back elsewhere (a person deleted everything of theirs) is seen.
+// spaceFor → the space as this request keeps it: the name itself when it is this person's, else <name>:<their own id>, a name no request
+// can send (a request's space has no ':' and no '~'). Every key, turn and line named with it is then theirs alone: behind the same name
+// they have a space of their own, nothing of the first person's is read or changed, and nothing is refused. When the claim cannot be
+// read, the space is not taken as theirs.
+export const CLAIM_FRESH = 60e3;
+export const spaceKey = (space) => `space:${space}`;
+const held = new WeakMap(); // per store: space → { me, at } as last read (this process)
+async function storeClaim(store, space, me, now) { if (!held.has(store)) held.set(store, new Map()); const seen = held.get(store); const had = seen.get(space); if (had && now - had.at < CLAIM_FRESH) return had.me;
+  let got = (await store.get(spaceKey(space)))?.me; if (!PERSONAL_ID.test(got || '')) { await store.put(spaceKey(space), { space, me, at: new Date(now).toISOString() }); got = (await store.get(spaceKey(space)))?.me || me; }
+  if (seen.size > 5000) seen.clear(); seen.set(space, { me: got, at: now }); return got; }
+// claimed: (space) → whether the database says it is this person's (claimed there when nobody had it), where the host has one
+export async function spaceFor(ctx, { space, person, claimed = null, now = Date.now() }) { const me = await personalId(person); if (!space || !me) return space || '';
+  let mine = false; try { mine = claimed ? await claimed(space) : (await storeClaim(unscoped(ctx.store), space, me, now)) === me; } catch (e) { console.error('[space]', e?.message || e); }
+  return mine ? space : `${space}:${me}`; }
+// (a person deleted everything of theirs: what this process holds of their claims goes with them)
+export const releaseSpaces = (store, me) => { const seen = held.get(unscoped(store)); if (seen) for (const [sp, v] of seen) if (v.me === me) seen.delete(sp); };
 
 // ---------- the reach of a request ----------
 // A test's own answer, on a developer's computer only (SL_TEST_ACCESS=yes|no in the Node host's environment): never where a deployment

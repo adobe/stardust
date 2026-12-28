@@ -21,7 +21,11 @@ const ok = (body, status = 200) => ({ status, body });
 const err = (message, status = 400) => ({ status, body: { error: message } });
 const capOk = (c) => /^c[a-z0-9]{6,20}$/.test(String(c || ''));
 const pageKey = (u) => String(u || '').split('#')[0];
-const lineKey = (space, url) => `${/^[a-z0-9_-]{4,40}$/i.test(space || '') ? space : '-'}|${pageKey(url)}`;
+// a space as a request has it: the browser's own name, or the one the server gives a person in a space that is someone else's
+// (<name>:<their own id>: site-access.mjs spaceFor); the request's is the handler's (ctx.space), else, without one, what it sent
+const SPACE_OK = /^[a-z0-9_-]{4,40}(:me~[0-9a-f]{32})?$/i;
+const spaceIn = (ctx, body, query) => (typeof ctx?.space === 'string' ? ctx.space : query?.space || body?.space || '');
+const lineKey = (space, url) => `${SPACE_OK.test(space || '') ? space : '-'}|${pageKey(url)}`;
 const CSS_PROP = /^-?[a-z][a-z-]{1,40}$/;
 const list = (x, len = 60) => (Array.isArray(x) ? x : []).slice(0, 6).map((v) => String(v).slice(0, len));
 
@@ -79,7 +83,7 @@ export async function figmaReset(ctx, url, space) { const page = pageKey(url); c
 
 export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   if (route === 'figma/capture') { const { cap, url, label, tree, map } = body; if (!capOk(cap) || !url || !tree) return err('capture needs cap, url and tree');
-    const page = pageKey(url); await ctx.store.put(`figma:${cap}`, { cap, url: page, space: body.space || '', label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() });
+    const page = pageKey(url); await ctx.store.put(`figma:${cap}`, { cap, url: page, space: spaceIn(ctx, body, query), label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() });
     const list = (await ctx.store.get(`figma-page:${page}`)) || []; if (!list.includes(cap)) list.push(cap); await ctx.store.put(`figma-page:${page}`, list.slice(-40));
     return ok({ cap }); }
   if (route === 'figma/cap') { const c = capOk(query.cap) && await ctx.store.get(`figma:${query.cap}`); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
@@ -93,7 +97,7 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
     for (const e of edits) { const cur = c.edits[e.n] || {}; if (e.css) cur.css = { ...(cur.css || {}), ...e.css }; for (const k of FIELDS) if (k in e) cur[k] = e[k]; c.edits[e.n] = cur; }
     let saved = true; try { await ctx.store.put(`figma:${cap}`, c); } catch { saved = false; }
     return ok({ applied: edits.length, listening: sent?.listening || 0, saved }); }
-  if (route === 'figma/state') { const page = pageKey(query.url || body.url); const list = (await ctx.store.get(`figma-page:${page}`)) || []; const mine = lineKey(query.space || body.space, page);
+  if (route === 'figma/state') { const page = pageKey(query.url || body.url); const list = (await ctx.store.get(`figma-page:${page}`)) || []; const mine = lineKey(spaceIn(ctx, body, query), page);
     const caps = (await Promise.all(list.map((k) => ctx.store.get(`figma:${k}`)))).filter((c) => c && lineKey(c.space, c.url) === mine).map((c) => ({ cap: c.cap, label: c.label, map: c.map, edits: c.edits, threadId: c.threadId || null, session: c.session || null }));
     return ok({ caps }); }
   if (route === 'figma/hello') { const f = body.file || {}; plugin = { ...(plugin || {}), file: f.key ? { key: String(f.key).slice(0, 40), name: String(f.name || '').slice(0, 120) } : null, version: body.version ? String(body.version).slice(0, 40) : null, at: Date.now(), hello: Date.now() }; return ok({ ok: true }); }
@@ -111,10 +115,10 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
   // the self-test, started from here (no click in Figma: it runs while the designer works elsewhere)
   if (route === 'figma/selftest/run') { const p = pluginState(); if (!p?.push) return err('the plugin is not running', 409); p.push({ type: 'selftest', only: String(body.only || '').slice(0, 80) }); return ok({ started: true }); }
   if (route === 'figma/selftest') { if (method === 'POST') { await ctx.store.put('figma-selftest', { at: new Date().toISOString(), cap: body.cap, summary: body.summary, rows: (body.rows || []).slice(0, 200) }); return ok({ ok: true }); } return ok((await ctx.store.get('figma-selftest')) || {}); }
-  if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(query.space, page)) }; }
+  if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(spaceIn(ctx, body, query), page)) }; }
   // how the page listens (a relay on Pages), and what a page off this Mac can do to open Figma: the designer's file, for a ⌘V
   if (route === 'figma/info') return ok({ relay: ctx.relay ? ctx.relay.url : null });
-  if (route === 'figma/open') { const r = { pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${/^[a-z0-9_-]{4,40}$/i.test(body.space || '') ? body.space : '-'}`)) || null };
+  if (route === 'figma/open') { const r = { pasted: false, ready: false, why: 'Figma opens by itself only with the local server', file: (await ctx.store.get(`figma-file:${SPACE_OK.test(spaceIn(ctx, body, query)) ? spaceIn(ctx, body, query) : '-'}`)) || null };
     // (what the page says of it: the part waits on the clipboard for a paste, the plugin started there first: handoff.mjs)
     return ok({ ...r, ...handoffBoth(r, { parts: (Array.isArray(body.parts) ? body.parts : [body]).length, pluginName: ctx.env?.SL_FIGMA_PLUGIN || 'Stardust', local: false }) }); }
   return err('unknown figma route', 404);

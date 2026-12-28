@@ -160,7 +160,7 @@ export function kvMemory(store, { person = '', space = '' } = {}) {
 const schemas = new WeakMap(); // a database's tables, made once per process (or Worker isolate)
 const ensure = (db) => { if (!schemas.has(db)) schemas.set(db, db.batch(SCHEMA.map((s) => db.prepare(s))).catch((e) => { schemas.delete(db); throw e; })); return schemas.get(db); };
 const claims = new WeakMap(); // per database: space → owner, once the claim is known, and the people already noted (this process)
-const cacheOf = (db) => { if (!claims.has(db)) claims.set(db, { spaces: new Map(), people: new Set() }); return claims.get(db); };
+const cacheOf = (db) => { if (!claims.has(db)) claims.set(db, { spaces: new Map(), people: new Set(), seen: new Map() }); return claims.get(db); };
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 const rows = async (q) => ((await q.all())?.results || []);
 
@@ -169,8 +169,17 @@ const rows = async (q) => ((await q.all())?.results || []);
 export async function dropPerson(db, person) { await ensure(db); const owner = ownerOf(person, ''); const q = (sql, ...a) => db.prepare(sql).bind(...a);
   const spaces = (await rows(q('SELECT space FROM spaces WHERE owner = ?', owner))).map((r) => r.space);
   const out = await db.batch([q('DELETE FROM people WHERE person = ?', person), q('DELETE FROM spaces WHERE owner = ?', owner), q('DELETE FROM imported WHERE owner = ?', owner)]);
-  const cache = cacheOf(db); cache.people.delete(person); for (const sp of spaces) cache.spaces.delete(sp);
+  const cache = cacheOf(db); cache.people.delete(person); for (const sp of spaces) { cache.spaces.delete(sp); cache.seen.delete(sp); }
   return { rows: out.reduce((a, r) => a + Number(r?.meta?.changes || 0), 0), spaces: spaces.length }; }
+
+// Whose a browser's space is, for a request (site-access.mjs spaceFor): the first person's who used it, claimed here when nobody has it,
+// before the request reads or keeps anything. → the owner. What this process learned holds a minute (seen), so a claim given back in
+// another process (dropPerson) is seen; when the database cannot be asked, what was last learned stands
+const CLAIM_FRESH = 60e3;
+export async function spaceOwner(db, person, space, at = Date.now()) { if (!db || !person || !space) return null; const cache = cacheOf(db); const had = cache.seen.get(space); if (had && at - had.at < CLAIM_FRESH) return had.owner;
+  try { await ensure(db); await db.prepare('INSERT INTO spaces (space, owner, at) VALUES (?, ?, ?) ON CONFLICT(space) DO NOTHING').bind(space, ownerOf(person, ''), now()).run();
+    const got = (await db.prepare('SELECT owner FROM spaces WHERE space = ?').bind(space).first())?.owner || null; if (cache.seen.size > 5000) cache.seen.clear(); if (got) cache.seen.set(space, { owner: got, at }); return got; }
+  catch (e) { if (had) return had.owner; throw e; } }
 
 export function sqlMemory(db, store, { person = '', space = '', user = null } = {}) {
   const owner = ownerOf(person, space); const q = (sql, ...a) => db.prepare(sql).bind(...a); const cache = cacheOf(db);
