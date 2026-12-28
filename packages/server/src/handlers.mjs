@@ -84,7 +84,7 @@ import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findCont
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf, sectionName } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
-import { requestToken } from './auth-ims.mjs';
+import { requestToken, IMS_CLIENTS } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { namesOnce } from './query.mjs';
 import { noteLlm } from './trace.mjs';
@@ -1390,7 +1390,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   let user = refusal ? null : found;
   if (!user && !opened) return refused(auth.message || 'Sign in to use Stardust.', 401);
   // a session holds no token (auth-ims.mjs): the person's own, when this request brings it for what it does as them, is theirs for this request only
-  { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
+  // (and of an IMS client the deployment takes, where it lists them: the auth's list, else the environment's)
+  { const t = requestToken(user, req.adobeToken, auth.clients?.(ctx) ?? ctx.env?.[IMS_CLIENTS]); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
   // Who sees what this request reads and keeps (site-access.mjs): shared with the people who can read the site only for a session's person

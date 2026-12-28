@@ -12,7 +12,10 @@
 // Sign-in forwarded by a trusted service. The service sends its secret (x-sl-forwarded) and the signed-in person's IMS token
 // (authorization); the host checks the secret and passes only the token here (req.bearer).
 // The token is checked with IMS and remembered only in this auth instance. A page call may use another auth, for example a session.
-import { IMS_PROFILE, tokenEnd } from './auth-ims.mjs';
+// A forwarding service signs people in with an IMS client of its own, so the clients whose forwarded tokens are taken are a list of their own
+// (`clients`, else SL_FORWARD_CLIENTS in the environment; clientList, auth-ims.mjs), never the sign-in's: held after IMS has answered for the
+// token. None: a forwarded token of any client is taken.
+import { IMS_PROFILE, tokenEnd, clientDenied, CLIENT_DENIED } from './auth-ims.mjs';
 import { REALM } from './memorydb.mjs';
 
 export const FORWARDED_HEADER = 'x-sl-forwarded';
@@ -20,6 +23,7 @@ export const FORWARDED_DENIED = 'This request was not forwarded by the trusted s
 export const FORWARDED_UNCONFIGURED = 'Forwarded sign-in is not configured.';
 export const FORWARDED_SECRET = 'SL_FORWARD_SECRET';
 export const FORWARDED_SECRET_NEXT = 'SL_FORWARD_SECRET_NEXT';
+export const FORWARDED_CLIENTS = 'SL_FORWARD_CLIENTS';
 const unavailable = () => ({ error: 'Could not check your sign-in: try again.', status: 503 });
 const refused = (message) => ({ error: message, status: 401 });
 const enc = new TextEncoder();
@@ -67,14 +71,14 @@ function placeOf(token, profileUrl, message) {
 // The host supplies bearer only after it trusts the forwarding service. Only this grammar supplies a usable token.
 export const bearerOf = (header) => (header == null ? undefined : /^Bearer +([A-Za-z0-9\-._~+/]+=*) *$/i.exec(String(header))?.[1] || '');
 
-export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to use Stardust.', otherwise = null, clock = Date.now, timeout = 10000 } = {}) {
+export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to use Stardust.', otherwise = null, clock = Date.now, timeout = 10000, clients = null } = {}) {
   const memory = new Map(), pending = new Map();
   const isForwarded = (req) => typeof req?.bearer === 'string';
   const forwardedUser = async (ctx, token) => {
     const now = clock(); if (typeof token !== 'string' || !token || token.length > 10000) return refused(message);
     const held = memory.get(token); if (held?.until > now) return { ...held.user }; if (held) memory.delete(token);
     if (pending.has(token)) { const found = await pending.get(token); return found.error ? found : { ...found }; }
-    const lookup = (async () => { const at = placeOf(token, profileUrl, message); if (at.error) return at; const p = await profileOf(token, at.url, message, timeout); if (p.error) return p; const checked = clock();
+    const lookup = (async () => { const at = placeOf(token, profileUrl, message); if (at.error) return at; const p = await profileOf(token, at.url, message, timeout); if (p.error) return p; if (clientDenied(clients ?? ctx?.env?.[FORWARDED_CLIENTS], token, FORWARDED_CLIENTS)) return refused(CLIENT_DENIED); const checked = clock();
       const end = tokenEnd(token); const exp = Math.min(end || checked + 20 * 3600e3, checked + 24 * 3600e3); if (exp - checked < 60e3) return refused(message); const pr = p.profile || {};
       const email = String(pr.email || '').trim().toLowerCase(); if (!email || pr.emailVerified === false || pr.emailVerified === 'false') return refused(message);
       const name = String(pr.displayName || [pr.first_name, pr.last_name].filter(Boolean).join(' ') || email).slice(0, 120);
@@ -90,6 +94,8 @@ export function forwardedAuth({ profileUrl = IMS_PROFILE, message = 'Sign in to 
     message: otherwise?.message ?? message,
     open: (route) => otherwise?.open?.(route),
     forget: (ctx, user) => otherwise?.forget?.(ctx, user) ?? 0,
+    // (the sign-in's list, for a session's person's token with one request; the forwarded path's own is held above)
+    clients: (ctx) => otherwise?.clients?.(ctx),
     async route(req, ctx) {
       if (!isForwarded(req)) return otherwise?.route ? otherwise.route(req, ctx) : null;
       if (req.route === 'auth/logout') return { status: 200, body: { ok: true } };
