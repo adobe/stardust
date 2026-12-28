@@ -18,16 +18,14 @@
 //   pageKnown(path, list)    is this path on the site's own list of its pages, as this server read it (usage.mjs: its index or its sitemap)
 //   moveSays(move)           what it asks for, in a few words, when the agent gave none
 import { sitePath, pathKey } from './eds-url.mjs';
-export const MOVES = ['point', 'view', 'width', 'card', 'page', 'versions', 'undo', 'block'];
-export const VIEWS = ['site', 'board', 'full', 'used']; // used: the page as it is used (its signals on)
-export const WIDTHS = ['desktop', 'tablet', 'phone'];
+export const MOVES = ['point', 'view', 'card', 'page', 'versions', 'undo', 'block'];
+export const VIEWS = ['site', 'board', 'full', 'used']; // used: its Usage Data, on the page
 export const MOVES_MAX = 3;
 
 const plain = (v) => (typeof v === 'string' ? v.trim() : '');
 const TAKES = {
   point: (r) => { const selector = plain(r.selector); return selector && selector.length <= 300 && !/[<{};`\p{C}]/u.test(selector) && { selector }; },
   view: (r) => VIEWS.includes(plain(r.view)) && { view: plain(r.view) },
-  width: (r) => WIDTHS.includes(plain(r.width)) && { width: plain(r.width) },
   card: (r) => /^[\w:.-]{1,80}$/.test(plain(r.thread)) && { thread: plain(r.thread) },
   page: (r) => { const path = sitePath(r.path); return path && { path }; },
   versions: () => ({}), undo: () => ({}),
@@ -43,5 +41,5 @@ export function movesIn(entries, move) { const list = entries || []; const since
 export const pageKnown = (path, list) => { const k = pathKey(path); return !!list && list.by !== 'browser' && ['index', 'sitemap'].includes(list.from) && (list.rows || []).some((c) => pathKey(c?.path) === k); };
 
 // (as it was asked: whether it was done is the interface's to say, which runs it)
-export const moveSays = (m) => ({ point: 'Point at the part', view: { site: 'Show the site', board: 'Show the board', full: 'Show the page at full size', used: 'Show the page as it is used' }[m.view], width: `Show the page at ${m.width} width`,
+export const moveSays = (m) => ({ point: 'Point at the part', view: { site: 'Show the site', board: 'Show the board', full: 'Show the page at full size', used: 'Show its Usage Data' }[m.view],
   card: 'Open the card', page: `Open the page ${m.path}`, versions: 'Open Versions', undo: 'Take back the last step', block: `Open the board of the block ${m.block}` })[m.move];

@@ -98,7 +98,7 @@ const walks = (n, from = 1) => Array.from({ length: n }, (_, i) => { const r = r
 
 export default async (h) => { const { step } = h; 
   // (with the select tool on, today's interface keeps every click from the site, a change's too, and the new one lets a change's through: off in every page here)
-  const still = async (x) => { if (await x.$('.nx-bar').count()) await x.$('.nx-bar [data-n=use]').click(); else if (await x.$('.bar .sel.on').count()) await x.$('.bar .sel').click(); return x; };
+  const still = async (x) => { if (await x.$('.nx-bar').count()) await x.$('.nx-bar [data-n=point].on').click(); else if (await x.$('.bar .sel.on').count()) await x.$('.bar .sel').click(); return x; };
   const next = await still(await open(h, {})); const now = await still(await open(h, { __SL_UI: '' }));
   must(await now.page.evaluate(() => window.__stardustLive.ui) === 'now' && await next.page.evaluate(() => window.__stardustLive.ui) === 'next', 'the two pages');
 

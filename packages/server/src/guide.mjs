@@ -29,7 +29,7 @@ Write as you would to a colleague. Enter sends; Shift+Enter starts a new line. A
 
 ## Selecting a part, or letting Stardust find it {#pointing}
 
-With Select on, click a part of the page to choose it. Shift-click adds a second part to the same request. Browse, beside it, gives the page its own clicks back: links, menus, forms. The key V switches between the two. On a board they are Select, for a part inside a frame, and Move, for a whole frame.
+Select, on the toolbar, is on or off; the key V does the same. On: click a part of the page to choose it, and Shift-click to add a second part to the same request. Off: the page has its own clicks back: links, menus, forms. On a board, Select on chooses a part inside a frame; off, you drag a whole frame.
 
 You can also just say which part: "the links under the hero", "the last title". Stardust finds it, points at it and works there. If it chose the wrong one, press "Not this part?" on the card and choose another.
 
@@ -73,9 +73,9 @@ If you are asked to sign in again, do that first: your changes stay where they a
 
 ## The board {#board}
 
-The board shows the page with everything made from it, side by side: variants, a changed page, new pages. Press B, or The board on the toolbar, to step out to it. Press B again to come back.
+The board shows the page with everything made from it, side by side: variants, a changed page, new pages. Press B, or Board on the toolbar, to step out to it. Press B again to come back.
 
-Ask for "three variants for returning visitors" or "a new page about delivery" and the drafts appear there. New page on the toolbar opens the form for one. Choose a frame to ask about it, open it at full size, keep it or discard it. A draft is only a draft until you save it.
+Ask for "three variants for returning visitors" or "a new page about delivery" and the drafts appear there. New on the toolbar makes a page or a block. Choose a frame to ask about it, open it at full size, keep it or discard it. A draft is only a draft until you save it.
 
 ## The whole site {#site}
 
@@ -85,7 +85,7 @@ A change you ask for here starts a draft of the design system. Every frame is dr
 
 ## How the page is used {#used}
 
-Press D, or "As it is used" on the toolbar, to see what visitors do: how far they come, what they click, where they leave. Where a page has none, it says "This page has no usage data yet", and what else is known of the page, such as a file you gave, is still there.
+Press D, or Usage Data on the toolbar, to see what visitors do: how far they come, what they click, where they leave. Where a page has none, it says "This page has no usage data yet", and what else is known of the page, such as a file you gave, is still there. When the site's usage data key is missing, the toolbar has a button to add it, once.
 
 Beside the numbers are suggested actions. Tick the ones you want and press "Do these". Nothing is made before that. A question about visitors, such as "how many people reach the form?", gets the number in a card.
 
@@ -109,7 +109,7 @@ If a change does not show, the page may have been drawn again by its own scripts
 
 ## Keys {#keys}
 
-⌘K: ask. V: point, or use the page. C: the changes panel. B: the board, and back. D: the page as it is used. ⌘Z: take back; ⇧⌘Z: put back. Escape: close the nearest thing, then Stardust.
+⌘K: ask. V: Select on or off. C: the changes panel. B: the board, and back. D: Usage Data. ⌘Z: take back; ⇧⌘Z: put back. Escape: close the nearest thing, then Stardust.
 
 On Windows, Ctrl takes the place of ⌘. Single keys work when the cursor is not in a field.
 `;

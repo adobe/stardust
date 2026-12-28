@@ -39,13 +39,13 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
   const doc = (d) => { const html = str(d?.html, 1500000); if (html) return { html }; const u = d?.url ? mine(d.url) : null; return u ? { url: u } : null; };
   const drafts = []; for (const d of (Array.isArray(raw.drafts) ? raw.drafts : []).slice(0, 12)) { const what = doc(d); if (!what || !SLUG.test(d?.slug || '')) return null;
     drafts.push({ slug: d.slug, draft: !!what.html, ...what, from: Array.isArray(d.from) ? d.from.slice(0, 300).map((x) => (Number.isInteger(x) ? x : null)) : null,
-      looks: (Array.isArray(d.looks) ? d.looks : []).filter((l) => NAME.test(l?.block || '') && NAME.test(l?.class || '')).slice(0, 40).map((l) => ({ block: l.block, class: l.class })), blocks: (Array.isArray(d.blocks) ? d.blocks : []).filter((b) => NAME.test(b || '')).slice(0, 20) }); }
+      ...(d.on === 'phone' ? { on: 'phone' } : {}), looks: (Array.isArray(d.looks) ? d.looks : []).filter((l) => NAME.test(l?.block || '') && NAME.test(l?.class || '')).slice(0, 40).map((l) => ({ block: l.block, class: l.class })), blocks: (Array.isArray(d.blocks) ? d.blocks : []).filter((b) => NAME.test(b || '')).slice(0, 20) }); }
   let base = null; if (raw.base) { const what = doc(raw.base); if (!what) return null; base = { ...what, made: madeOf(raw.base.made) }; }
   const job = { url: page.href.split('#')[0], made: madeOf(raw.made), base, drafts };
   if (raw.next === true) job.next = true; // (the new interface asks: its measures)
   if (raw.gate === true && drafts.length) job.gate = true;
-  if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4), ...(raw.review.joins === true ? { joins: true } : {}) };
-  if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}) };
+  if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4), ...(raw.review.joins === true ? { joins: true } : {}), ...(raw.review.sizes === true ? { sizes: true } : {}) };
+  if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}), ...(raw.original.sizes === true ? { sizes: true } : {}) };
   // a block's change checked on its pages (Save code): the pages on this site only, at most three
   if (raw.block && typeof raw.block === 'object' && NAME.test(raw.block.name || '')) { const pages = []; for (const pg of (Array.isArray(raw.block.pages) ? raw.block.pages : []).slice(0, 3)) { const u = pg?.url ? mine(pg.url) : null; if (!u) return null; pages.push({ url: u, label: str(pg.label, 120) }); }
     if (pages.length) job.block = { name: raw.block.name, pages, looks: madeOf({ looks: raw.block.looks }).looks, revisions: (Array.isArray(raw.block.revisions) ? raw.block.revisions : []).slice(0, 20).map((r) => ({ css: str(r?.css, 200000) })), js: str(raw.block.js, 200000) }; }

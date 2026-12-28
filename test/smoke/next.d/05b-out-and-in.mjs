@@ -136,6 +136,7 @@ export default async (h) => {
     const x = await up('/blocks', { space: PAGES_SPACE, data: (y) => y.ctx.route((u) => u.pathname === '/blocks', async (r) => { if (hold && r.request().frame().parentFrame()) await hold; await r.continue().catch(() => {}); }) });
     hold = new Promise((ok) => { go = ok; });
     const turns = () => x.page.evaluate(() => ({ busy: window.__slTurns.busy, waiting: window.__slTurns.waiting.length }));
+    await x.page.evaluate(() => { window.__slTurns.most = 2; }); // (more frames than turns)
     await x.key('b');
     await x.is('board');
     await x.until(() => window.__slTurns.busy === 2 && window.__slTurns.waiting.length > 0);
@@ -177,8 +178,8 @@ export default async (h) => {
       await x.key('b');
       await x.is(view);
       must(await x.page.evaluate(() => window.__stardustLive.state.open) === open && await x.words() === 'And a little larger' && await x.$('.nx-card.open').isVisible(), `the card and its words: ${view}`, [open, await x.words()]);
-      const marks = await x.page.evaluate(() => window.__slNext.marks().length);
-      must(view === 'board' ? !marks : marks > 0, `the part's mark, never over the board: ${view}`, marks);
+      // (over the board it is on the same part in the page's own frame)
+      await x.until(() => window.__slNext.marks().length > 0);
     }
     // the card's Show, on the board: the page again, with the part in sight
     await x.key('b');

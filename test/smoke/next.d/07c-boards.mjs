@@ -56,7 +56,7 @@ export default async (h) => {
     await x.d();
     await x.read();
     let s = await x.s();
-    must(s.width === 640 && s.figure.value === '8,200' && same(s.charts.map((c) => c.kind), ['flow']) && await x.$('.nx-panel .nx-sub').innerText() === 'Signals', 'wide, the flow', s);
+    must(s.width === 640 && s.figure.value === '8,200' && same(s.charts.map((c) => c.kind), ['flow']) && await x.$('.nx-panel .nx-sub').innerText() === 'Usage Data', 'wide, the flow', s);
     must(!(await x.marks()) && !(await ats(x)), 'no mark on a frame', null);
     const clear = () => x.page.evaluate(() => { const p = document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-panel').getBoundingClientRect(); return [...document.querySelectorAll('.sl-bd-node')].every((n) => n.getBoundingClientRect().right <= p.left); });
     must(await clear(), 'clear of it', null);
@@ -112,6 +112,7 @@ export default async (h) => {
     await x.d();
     await x.read();
     let s = await x.s();
+    for (let i = 0; i < 50 && !s.figure; i += 1) { await x.page.waitForTimeout(100); s = await x.s(); }
     must(s.reach === 'block' && s.width === 360 && s.figure.value === '12,400' && s.figure.label === 'views in 30 days, on 7 pages that use it' && !s.charts.length, 'its figure', s);
     must(await x.$('.nx-panel .nx-title').innerText() === 'Cards' && s.rows.every((r) => r.chip === 'Fix the cards block on every page') && same(asked, [['actions', 'cards']]), 'its actions, the server\'s', [s.rows, asked]);
     must(s.says.includes('Read over 30 days.') && !(await ats(x)), 'what was read, in the server\'s words', s.says);
@@ -129,7 +130,7 @@ export default async (h) => {
     await dropped(/reply: Not now/);
     // no data, then a read that fails: never a zero, never "none" for a failure
     got.evidence = { findings: [], pages: ['/a'], views: null, read: null, note: 'there is no usage data key for www.example.com, in the browser or on the server: nothing was read' };
-    for (const [set, re] of [[(o) => o, /This block has no usage data yet\..*Connect usage data/], [() => null, /How this block is used could not be read\..*Read again/]]) {
+    for (const [set, re] of [[(o) => o, /This block has no usage data yet\..*Add Optel key/], [() => null, /How this block is used could not be read\..*Read again/]]) {
       got.evidence = set(got.evidence);
       const y = await up('/eds?sl-component=cards', { acts: [], more: { space: PAGES_SPACE } });
       await y.ctx.route('**/api/block/evidence', (r) => (got.evidence ? r.fulfill({ json: got.evidence }) : r.fulfill({ status: 503, json: { error: 'Not now.' } })));
@@ -153,7 +154,7 @@ export default async (h) => {
     must(/2 findings/.test(await row('survey.csv').innerText()), 'with what it gave', await row('survey.csv').innerText());
     await row('survey.csv').click();
     await x.until(() => window.__slNext.signals().screen === 'know');
-    await row('As it is used').click();
+    await row('What is known of the page').click();
     must((await x.s()).face === 'signals', 'the face', await x.s());
     must(await x.$(FIELD.replace('#stardust-host ', '')).isVisible(), 'the ask is there', null);
     await x.ctx.close();

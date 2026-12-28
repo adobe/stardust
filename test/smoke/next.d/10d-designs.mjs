@@ -192,7 +192,7 @@ export default async (h) => {
     const x = await up(HOME);
     await x.ctx.route('**/harbour/help/returns', () => new Promise(() => {}));
     await x.visit(`${SITE}=ds_made01`);
-    await x.until(() => { const in_ = (id) => document.querySelector(`[data-node="${id}"] iframe:is([data-ready], .still)`); return in_('ptype:/harbour') && in_('ptype:/harbour/goods/rope') && document.querySelector('[data-node="ptype:/harbour/help/returns"] iframe'); });
+    await x.until(() => { const in_ = (id) => document.querySelector(`[data-node="${id}"] iframe:is([data-ready], .still)`); return in_('ptype:/harbour') && in_('ptype:/harbour/goods/rope') && [...document.querySelectorAll('.nx-src')].some((f) => /help\/returns/.test(f.src)); });
     await x.ask('A deeper red');
     const d = await looked(x, 2);
     must(d.by.length === d.frames && !d.by.some((b) => b.node === 'ptype:/harbour/help/returns') && d.by.some((b) => b.node === 'ptype:/harbour') && d.reach.notDrawn === 1, 'the one that is not in', d);

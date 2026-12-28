@@ -123,7 +123,7 @@ export default async (h) => {
     await x.open();
     await x.is('full', NODE);
     const n = x.posts.length;
-    must(await x.$('.nx-bar [data-n=width]').getAttribute('aria-disabled') !== 'true' && /^Save this draft: /.test(await x.$('.nx-bar [data-n=versions]').getAttribute('data-tip')) && !(await x.$('.nx-bar [data-n=versions].dirty').count()), 'the phone width can be tried, and "Versions" is the draft\'s save (11b)', null);
+    must(await x.$('.nx-bar [data-n=new]').getAttribute('aria-disabled') === 'true' && /^Save this draft: /.test(await x.$('.nx-bar [data-n=versions]').getAttribute('data-tip')) && !(await x.$('.nx-bar [data-n=versions].dirty').count()), 'nothing new is made from here, and "Versions" is the draft\'s save (11b)', null);
     await x.do((k) => k.saveVersion());
     must(/You are at a draft\. Step out first\./.test(await x.said()), 'said', await x.said());
     await x.do((k) => k.applyView(null));

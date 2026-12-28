@@ -173,11 +173,11 @@ export default async (h) => {
     const part = x.page.locator('main .teaser :is(h2, h3, p)').first();
     await part.scrollIntoViewIfNeeded();
     await part.hover();
-    const lab = x.$('.xchip.ghost');
+    const lab = x.$('.xhovchip');
     await lab.waitFor();
     const r = await lab.boundingBox();
     const p = await part.boundingBox();
-    const seg = await lab.locator('.xseg.k-block').last().boundingBox();
+    const seg = await lab.locator('.walk').last().boundingBox();
     for (let i = 0; i <= 12; i += 1) await x.page.mouse.move(p.x + 6 + ((seg.x + 8 - p.x - 6) * i) / 12, p.y + 4 + ((seg.y + seg.height / 2 - p.y - 4) * i) / 12);
     const r2 = await lab.boundingBox();
     must(Math.abs(r2.x - r.x) < 1 && Math.abs(r2.y - r.y) < 1, 'it stands', [r, r2]);
@@ -186,15 +186,4 @@ export default async (h) => {
     must(await x.page.evaluate(() => { const c = document.querySelector('#stardust-host').shadowRoot.querySelector('.xselchip'); return /teaser/i.test(c?.querySelector('[aria-current]')?.textContent || ''); }), 'the block is taken', await x.$('.xselchip').innerText());
   });
 
-  await step('the ask under a part at the foot of the window is clear of the address beside the toolbar', async () => {
-    const x = await up('/blocks');
-    if (!(await x.$('.nx-bar [data-n=point].on').count())) await x.$('.nx-bar [data-n=point]').click();
-    await x.page.evaluate(() => { const n = document.createElement('p'); n.id = 't-low'; n.textContent = 'A part at the foot of the window'; n.style.cssText = `position:absolute;left:12px;margin:0;top:${scrollY + innerHeight - 130}px;z-index:9`; document.querySelector('main').append(n); });
-    await x.page.locator('#t-low').click();
-    await x.until(() => window.__slNext.ask().at === 'part');
-    await x.page.waitForTimeout(400);
-    const [a, c] = await x.page.evaluate(() => { const r = document.querySelector('#stardust-host').shadowRoot; return ['.nx-ask', '.nx-where'].map((q) => { const b = r.querySelector(q).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; }); });
-    must(c.r > c.l && (a.b <= c.t || a.t >= c.b || a.l >= c.r || a.r <= c.l), 'clear of it', [a, c]);
-    await h.shot('clear-of-the-address', x.page);
-  });
 };

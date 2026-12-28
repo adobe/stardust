@@ -83,6 +83,14 @@ one sync after the current work, and is what a seam calls.
 - **It is sent** by a real press or Enter (`isTrusted`). With the extension, the background refuses a run, a save or a removal that no such
   press came before, also one a script of the page asks for itself (`security.md`, "The extension").
 - **A new page** asked for in words opens the ask's form first: the path and each file's role. `xrAct` opens it for every way in.
+- A chosen part has a 2 px square outline on its own box and a pill with its path (`nxRimOf`: gold when selected, blue under the pointer, the same shape). Where the part is
+  not in sight the ask says so in its gold label ("not in sight"), and a press on it brings it back (`nxBringBack`).
+- A carousel is held at the slide a selected part is in (`nxHoldSync`). A site's clock cannot be stopped, so its turn is taken back in the same moment, before it is drawn:
+  at the carousel's own control for that slide (`nxTurnTo`), or where it scrolls. It turns again when the part is let go, and a slide the person turns to stays.
+- **On a board.** On a block's board the frame's white room is the block (`nxBoardPart`), and there are no sections. On a page's board a press goes into the frame
+  (`nxFrameUnder`): a frame takes no pointer, so the part is looked up in its document. In the page's own frame the page's part is chosen, the one under the board, and
+  drawn where its copy is (`nxTwin`, `nxRectOf`): everything after that is as on the page. In a variant's or a new page's frame that frame is chosen with the part said
+  beside it (`NX.inPart`), and the request starts with the part's name and first words. Seen small, what is chosen is big enough to aim at, at most the block.
 - As it leaves the toolbar a picture of it fades (`.nx-ask-ghost`, 220 ms). It is not the ask: reach the ask's pieces by `.nx-ask …`.
 
 `window.__slNext.ask()` answers `{ at, about, words, label, files, form, n }`: the place, the grey words, the labels above the line, the names of the
@@ -149,8 +157,10 @@ One address and one state, said the same in a board's top bar, in the chip at fu
   drafts are made from (`nxFrameBare`). Drafts are made from the page as it is saved, and their card says which of its changes are not in them
   (`nxRunWithout`).
 - **The page's name** is one function too, `nxPageName()`: the frame, the address, the panel and the tag say the same.
-- **The chip** stands at the left of the window on the toolbar's line and follows it when it is dragged; at the right when the toolbar stands
-  at the left; over the toolbar and the ask when there is no room beside them. Under 720 px, or with too little room, the state alone.
+- **The chip** stands only where what is drawn at full size is not the live page: "Draft · its name · Back to the board" for a draft or a new page, and Draft or
+  Site while a design draft is on. At the left of the window on the toolbar's line; at the right when the toolbar stands at the left; over the toolbar and the
+  ask when there is no room beside them. Under 720 px the name goes. On the live page the changes are counted on the toolbar, "In progress" is in the
+  panel's header, and the site is one step above the page's board.
 - **A draft at full size** (`?sl-draft`, `?sl-np`, `?sl-mig`) is said by the chip, not in passing: `nxAt(kind, { name, node, saved })`.
   `nxToBoard()` is its way to the board. One that is gone, or could not be read, has a card that stays: `nxGone(words, { button, run })`.
 - `nxAddress(board)`: the page's address without the words that open a view (`sl-variants`, `sl-root`, `sl-draft`, `sl-np`, `sl-mig`, `sl-ask`, `sl-n`,
@@ -161,8 +171,8 @@ Two more shared seams, in both places: `where:state` and `where:switch`, below.
 ## The toolbar
 
 One toolbar (`.nx-bar`, in `bar`) at full size, on a page's board and on the site's. It says where one is, what a click does and how the page is
-shown. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark, Ask, New page | the board | Select, Browse (on a
-board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions | a line of words with one small button at most | Close.
+used. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark | Ask, Changes | Select, Board | Usage Data, New |
+Versions | a line of words with one small button at most | Close.
 
 - **None of its places moves under a pointer.** With nothing to say it ends after its places, in the middle of the window. The line and what divides it from
   them stand in a room (`.nx-room`) that opens to the right when something is said and closes 260 ms after the last word is gone, in one move of
@@ -170,10 +180,20 @@ board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions |
   is a toast. `nxBarFit()` measures: `span` is where it stands at full width; the panel, the chip and the ask are placed by that, so they stay too. The
   line gives way in a narrow window; where the panel would meet the toolbar the panel ends above it (`nxPlace`). A place that cannot work here stays, at 38%,
   is reached with the keyboard, and says why in its tooltip and on a press. Only Versions goes, where a site has turned versions off.
-- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Select to Browse and back, C, B, D, ⌘K, Escape. The key of a
-  place that is off says why, as the place does. "As it is used" is never off on a page: what is not known is said in the panel.
+- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V turns Select on or off, C, B, D, ⌘K, Escape. The key of a
+  place that is off says why, as the place does. "Usage Data" is never off on a page: what is not known is said in the panel.
 - **Ask** (`nxAskShow`) puts the cursor in the ask where it is (panel, part, above the toolbar, or a docked comment's line) and lights it for a
-  moment; a card about something out of sight is let go first. **New page** opens the ask's form for one, on a page, its board and the site's: the only one there is. The + of the ask holds only what is added.
+  moment; a card about something out of sight is let go first. The + of the ask holds only what is added.
+- **Select** is one button, on or off (`nxPointTurn`). On, a click chooses a part, of the page or inside a frame. Off, a page's links and menus work as for a
+  visitor and a board's frames are moved. Its tooltip says what a click does now and what a press changes (`nxPointSays`).
+- **New** opens two rows (`nxNewMenu`): Block, on a board of its own (`nxBlockOpen('')`), and Page, the ask's form for one (`nxAskNew`): on a page, its board, a
+  block's board and the site's. At a draft, and while a draft of the design is on, it is off and says why.
+- **Changes** carries the number of parts that are changed (`nxChanged`).
+- **Signed out** (`nxShut`, `nxGateOn`, `nxGateOff`), every place but the mark and Close is off and says who to sign in with; a press or a key lights the one
+  button, on the card above the toolbar (`nxGateLight`). There is no line to type in, the panel is closed, nothing can be chosen and a board is inert. What was typed,
+  open and chosen comes back with the sign-in, with no load.
+- **Usage Data without the site's key** says "No usage data yet" on the line with "Add Optel key", which opens the extension's own window (`nxUsageState`,
+  `nxSigKey`). It stands only while Usage Data is asked for, before what stands all the time (`NX_SETUP`).
 - **6 px between places, 10 px beside a rule.** `nxBarClose` sets `data-fit` in a small window: Ask without its word, then closer, then smaller.
 - **`nxBarSync()`** says what is lit, off, busy or changed, at every draw. It writes only what changed.
 - **`nxBarItem(name)`** is a place's button, for what opens from it, or null when it is not on the screen.
@@ -193,33 +213,9 @@ board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions |
 
 `window.__slNext.bar()` answers `{ items, lit, off, words, button, width, person }`.
 
-## The page at another width
-
-`nxWidth(390)` or `nxWidth(768)` shows the page as it is on a phone or a tablet, `nxWidth(null)` takes it away; true when it is as asked. It is a
-picture over the page (`.nx-width`, in the layer of the ask, under the ask, the panel and the toolbar): the page as text (`nxSnapPage`) in a frame of
-that width (`bdStill`), where the site's CSS lays it out again.
-
-- **The page is not touched**: not resized, not scrolled, no script of it hears anything. Its copy is made in a document that is not shown, so no
-  picture is asked for again in the page and no `onerror` runs twice. A picture of one pixel, which counts a visit, is not asked for again: an empty one
-  holds its place.
-- **Nothing in it runs or answers.** Scripts, frames and handlers are taken out, the frame takes no pointer. So what a site's script draws for a
-  narrow window is not there, and the words above the frame say so. What a script had drawn is: a sheet it filled, a canvas; and what the
-  site shows only as one scrolls to it is shown (`nxWidthBare`).
-- **A screen's height** in it is the device's (`pvHold`), and the frame is as tall as the page is there; the ground scrolls.
-- **A part that is chosen stays chosen**, with the words typed at it: the ask stands above the toolbar and names it. So a change can be asked for
-  while the page is seen on a phone. The frame is drawn again when `patchedAt` moved, where one had scrolled to.
-- **It goes** at Escape (first: `esc:first`, `nxWidthEsc`, also with the cursor in our own ask, after an open list of it), when the site makes another page
-  of this one with no load (the address, Back), at "As wide as the window", a step out, Stardust closed, Save mode, `shut`. It is out of the way while the
-  tab is pictured.
-
-`window.__slNext.width()` answers `{ w, drawn, late }`: the width or 0, whether a frame is shown, whether another is on its way.
-
-Beside "Phone" stands the share of the visits that come on one, once the page's visits have been read (`nxWidthVisits`); nothing beside a tablet,
-which is counted with neither.
-
 ## How the page is used
 
-"As it is used", D, or a request like "what should be better here?" shows how the page is used where one stands, at full size: marks on the page, and
+"Usage Data", D, or a request like "what should be better here?" shows how the page is used where one stands, at full size: marks on the page, and
 the panel's second face (`nxSigFace`). Nothing loads, nothing moves, nothing is said in passing, and it is never on by itself. On a board the same face
 stands in the panel (below).
 
@@ -362,6 +358,23 @@ Why in place, and why the board is taken down and put up again: measured in a tr
 board came up fast enough, while a hidden one would have made the 99 places that ask `CV.on` ask two things. A real consent manager was not
 tried: it is hidden by a style only and left as it was. Nor were browsers other than Chrome.
 
+## A variant does what it says
+
+A draft is made to be compared, so what its words say has to be there to see.
+
+- **Sizes** (`nxSizes(doc)`): of each section its height, largest heading, text, button and largest picture, and what stands on the first screen, as
+  drawn. The extension's look measures the page and each draft at 1440 and 390 px (`see` with `sizes`); without it the board's own frames are used.
+- **Before**: the sizes of today, at both widths, go with the request (`outline`). A request that speaks of phones brings a picture on a phone too.
+- **After**: `nxToldOf` reads the promises of size in the draft's words (its intent, its plan's changes) and holds them to the measures; a first screen
+  that is nearly the page's own is said to be. Both go to the review, which mends the draft or its words. What still is so at the end is kept on
+  the draft (`variants/told`, `v.told`) and stands on its card.
+- **For phones** (`nxOnPhone`: it says so, or its looks are all for phones): its frame is a phone's, and the page has a second frame, on a phone,
+  beside it (`original@phone`). Everything measured starts from the first frame. A person can turn any frame to the other width.
+- **Rotating parts** stand on their first slide in every frame of a page's board (`nxFrameHold`), and are turned to it before they are measured.
+- **What the person changed and did not save**: their words go into the content the drafts are made from (`nxOwnPlain`), where they are found
+  exactly once; a change's CSS is drawn on every draft, on its frame and at full size (`nxOwnFrames`, `nxOwnFull`), and is not part of the draft's
+  document: it is saved on its own. What cannot come along is named on the card (`set.own`).
+
 ## The site, as found
 
 The site's board (`?sl-system`) needs no draft. Its first card is the site's colours and type, read from its tokens and its CSS; beside it one
@@ -370,7 +383,7 @@ come from what the server keeps of the site (`design/site`), and the pages' map 
 
 - **`nxSiteMount(draft)`** puts the board up in place of what is shown: `null` as found, an id with that draft, nothing at all for the draft
   this browser had open last, else as found. The board says which in the top bar. It answers a promise of true or false. `nxSiteGo()` is a
-  person's way to it: the site's name in a board's address and in the chip.
+  person's way to it: the site's name in a board's address.
 - **A request there is a card** ("The design system's cards", below).
 - **The first change starts a draft.** What is typed on the board goes through `nxSiteSend(text, at)`: act or ask is read, a question of it is shown
   and answered here, and then every request goes through `nxSiteAsk(text, at)`, one after the other: `{ changed, why }`. With no draft it makes one,
@@ -387,7 +400,13 @@ come from what the server keeps of the site (`design/site`), and the pages' map 
   folder, the push and the prompt for the developers are the first card of the panel's list there (`nxSiteCard`).
 - **What the extension reads of the design system with the person's token comes first** (`designReady`): the board is drawn meanwhile and says it is reading
   (`NX.site.asking`), then the site is read again. Nothing is said of a token before that.
-- **A page the site refuses in a frame** (429, 5xx) is loaded again after a pause, three times (`nxSiteFrameIn`), keeping its turn, so a site that says no is
+- **A page is loaded once** (`nxSrcPump`, `nxSrcLoad`): out of sight, six pages at a time, and the picture of each part that is on the board is taken from
+  that one load as soon as the part stands still (`nxSrcStill`: its styles, fonts and images in view are there and its size does not move). A name that
+  is a section's own style, not a block, is drawn as that section. After a refusal the site is asked for two at a time.
+- **A board that is left keeps its frames** (`nxKeepSite`, `nxKeepPage`): they are moved, without a load, to a place out of sight and are put back on the way
+  in. One older than a minute is drawn again behind what is shown. After a load of the page the pictures of last time are shown first, in a draft too
+  (with the draft's CSS put in). A page's own frame is kept only while the changes on it are the same (`nxKeptSig`, `nxKeptOps`).
+- **A page the site refuses in a frame** (429, 5xx) is loaded again after a pause, three times (`nxSrcLoad`, `nxSiteFrameIn`), keeping its turn, so a site that says no is
   asked for nothing more; the standing line says so, then "Try again". The same for a page's own frame on its board (`nxPageRefused`): what is
   asked there (`nxPageSlow()`) waits with its words until the page is in its frame.
 - **State** is `NX.site`, made new at each mount; what answers later compares it. `nxSiteOff()` ends it, from `nxBoardLeave`.
@@ -473,7 +492,7 @@ a change needs none, in its own words only (`LOOK_WORDS`, acts.mjs). "Reset this
 
 ## The site's signals, and its work in progress
 
-On the site's board D, or "As it is used", opens the panel's face with what files and audits said of the site (`define/actions` with `site: true`), each
+On the site's board D, or "Usage Data", opens the panel's face with what files and audits said of the site (`define/actions` with `site: true`), each
 an action to tick. Nothing is read of it before, and nothing there calls a model but "Read what the files say", at a press (`findings/attachments`, `site: true`).
 
 - **The selected action marks its place** (`nxSiteSpot`): the block's frame, the page type's, or the item of the first card it names, else that card.
@@ -491,6 +510,10 @@ an action to tick. Nothing is read of it before, and nothing there calls a model
   the list's length; when it could not be read it says so. A row with no frame goes to where the thing was made.
 
 ## The navigator, and a block in place
+
+**Several at once.** ⌘-click (Ctrl on Windows) on a block or a page type takes one more, or takes it off; Shift-click takes every row up to it (`nxSomePress`). They stand
+side by side on the site's board, from whichever board they were chosen (`NX.site.some`, in the address as `sl-some`); the board's other frames are parked out of sight, not thrown
+away. "Put together" sets the chosen blocks one under the other in one frame. On a page's board the rows of its frames bring those frames into view together.
 
 One panel at the left of every board, `nxNav()` (`CV.nav`): the site in lists, an area each: Blocks, Page types, Foundations, then In progress and Signals. The
 same on the site's board, a page's and a block's; on the last two Blocks is told apart in "On this page" and "Not on this page" (two lists, `here` and
@@ -697,7 +720,7 @@ the real one (two functions of one name do not fail in this file: the later wins
 | `nxMove(m)` | 8d | says it is not here yet, false |
 
 `nxThreadOf(el)`, `nxUndoCard(t)`, `nxPanelOpen(why)`, `nxPanelClose(why)`, `nxPanelToggle(why)`, `nxTell`, `nxFail`, `nxWhere()` and
-`nxGone(words, { button, run })` are real, and so are the toolbar's ("The toolbar"), `nxWidth(w)`, `nxSiteMount(draft)`, `nxBlockOpen(name, o)`, `nxGoPage(path, { board })` (a path of this site only, else false), `nxStepOut(o)`, `nxStepIn(id)`, `nxStepsIn(n)`, `nxWhenUp(run, words)`, `nxNote`, `nxUnsaved()`, `nxSayFor(threadId)`,
+`nxGone(words, { button, run })` are real, and so are the toolbar's ("The toolbar"), `nxSiteMount(draft)`, `nxBlockOpen(name, o)`, `nxGoPage(path, { board })` (a path of this site only, else false), `nxStepOut(o)`, `nxStepIn(id)`, `nxStepsIn(n)`, `nxWhenUp(run, words)`, `nxNote`, `nxUnsaved()`, `nxSayFor(threadId)`,
 `nxFrameAct(n)`, `nxLabel(el, n)`, `nxMigrate(path)` and `nxSysSave(id)`. A part of `window.__slNext` that is not built
 answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One line of undo"). `nxSigOpen(from)` is real too ("How the page is used").
 
@@ -709,7 +732,6 @@ answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One 
 | next: the one ask | `NX.ask`, `NX_ASK_CSS`, `nxAsk…`, `nxPathPlace`, `window.__slNext.ask` | step 1 |
 | next: the card and the panel | `NX.panel`, `NX.q`, `NX.wait`, `NX.fail`, `NX.cmp`, `NX_CARD_CSS`, `nxCard`, `nxPanel…`, `nxMarks`, `nxTell`, `nxFail`, `window.__slNext.panel`, `.marks` | step 2 |
 | next: the toolbar | `NX.bar`, `NX_PLACES`, `NX_BAR_CSS`, `nxBar…`, `nxStanding`, `nxChanged`, `nxDock…`, `nxMenuOn`, `nxMenuOff`, `nxPerson…`, `nxMarkMenu`, `nxKeyCard`, `window.__slNext.bar` | step 3 |
-| next: another width | `NX.width`, `NX_WIDTH_CSS`, `nxSnapPage`, `nxWidth…`, `window.__slNext.width` | step 3 |
 | next: the first time | `NX.first`, `NX_FIRST_CSS`, `nxPointAtStart`, `nxFirst…`, `window.__slNext.first` | step 3 |
 | next: where you are | `NX.where`, `NX_WHERE_CSS`, `NX_WHERE_PAGE_CSS`, `nxWhere`, `nxAddress`, `nxSiteName`, `nxChip…`, `nxAt`, `nxGone`, `nxToBoard`, `window.__slNext.where` | step 5 |
 | next: stepping out and in | `NX.step`, `NX.moving`, `NX_STEP_CSS`, `NX_STEP_PAGE_CSS`, `nxStepOut`, `nxStepIn`, `nxStepsIn`, `nxBoardLeave`, `nxWhenUp`, `nxFollow`, `nxZoom`, `nxAskOut`, `window.__slNext.moving` | step 5 |
@@ -749,7 +771,7 @@ answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One 
 | `render`, `xrDismiss`, `xrAskBarScope`, `bdSelect` | the ask follows (`nxAskTick`) | step 1 |
 | `xrAskBar`; `bdAct`'s Ask and the Ask menu's choice | `nxAskFocus`: the cursor in the ask; a frame's Ask closes the open card first | step 1 |
 | `xrPin`, `xrLevel`; `onClick`, with shift | `nxAskAt`, `nxAskLevel`; `nxAskAdd` | step 1 |
-| `xrHover` | `nxPathPlace`: the path over the outline | step 1 |
+| `xrHover` | `nxHover`: the shape of a selected part, in blue (`nxRimOf`) | step 1 |
 | the presses that let a part go (`pointerdown`, `dblclick`) | not one in the ask (`nxAskKeep`) | step 1 |
 | `askHere`; `xrAct`, a new page | `nxAskHere`; `nxAskForm` | step 1 |
 | `fsugLoad` | no suggested requests asked for | step 1 |

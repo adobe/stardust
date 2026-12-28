@@ -300,9 +300,11 @@ export default async (h) => {
     const banner = (id) => x.page.evaluate((i) => { const b = document.createElement('div'); b.id = i; b.textContent = 'Cookies?'; b.style.cssText = 'position:fixed;left:0;bottom:0;padding:20px;background:#fff'; document.body.append(b); document.body.classList.add('ot-overflow-hidden'); document.body.style.overflow = 'hidden'; }, id);
     const state = () => x.page.evaluate(() => ({ banners: ['onetrust-banner-sdk', 'didomi-host'].map((i) => document.getElementById(i)?.offsetHeight > 0), lock: document.body.classList.contains('ot-overflow-hidden') && document.body.style.overflow === 'hidden' }));
     await banner('onetrust-banner-sdk');
-    await x.$('.nx-where .nx-stops button').click();
+    await x.page.keyboard.press('b'); await x.page.waitForFunction(() => window.__slNext.where().view === 'board' && !window.__slNext.moving()); await x.page.locator('.nx-crumbs [data-nx-site]').click();
     await x.is('site');
     must(same((await state()).banners, [false, false]), 'not over the board', await state());
+    await x.page.goBack();
+    await x.is('board');
     await x.page.goBack();
     await x.is('full');
     must(same(await state(), { banners: [true, false], lock: true }), 'after the site', await state());

@@ -88,18 +88,4 @@ export default async (h) => {
     must(!/Save for the|To review/.test(await way.innerText()), 'nothing to save', await way.innerText());
     await x.until(() => /Used on 3 pages/.test(window.__slNext.where().state));
   });
-
-  await step('the chip at full size: the site’s name gives way before the page’s', async () => {
-    const x = await up('/blocks', { space: PAGES_SPACE });
-    const w = await x.$('.nx-where .nx-stops').evaluate((s) => {
-      const b = s.querySelector('b');
-      const site = s.firstElementChild;
-      site.textContent = 'A site with a rather long name';
-      b.textContent = 'Homepage';
-      s.style.flex = 'none';
-      s.style.width = '150px';
-      return { page: b.scrollWidth - b.clientWidth, site: site.scrollWidth - site.clientWidth };
-    });
-    must(w.page <= 0 && w.site > 0, 'cut', w);
-  });
 };

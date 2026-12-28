@@ -192,7 +192,7 @@ export default async (h) => {
     must(/Blocks 4 On the 100 pages read/.test(await x.text('.nx-nav [data-g="here"]')) && /Page types 3 On the 100 pages read/.test(await x.text('.nx-nav [data-g="types"]')), 'of how many', await x.text('.nx-nl'));
   });
 
-  await step('a block, in place: from the navigator, another one, Back; ⌘-click puts one under it; a new one; a link\'s other clicks are the browser\'s', async () => {
+  await step('a block, in place: from the navigator, another one, Back; ⌘-click puts one beside it; a new one; a link\'s other clicks are the browser\'s', async () => {
     const x = await up(`${HOME}?sl-variants`);
     await x.is('board');
     await x.nav();
@@ -206,24 +206,22 @@ export default async (h) => {
     await x.page.goBack();
     await x.block('cards');
     must((await x.lists()).lit === 'Cards', 'lit after Back', await x.lists());
-    // under the one shown
-    const cells = () => x.page.$$eval('.sl-bd-node[data-id^="block:"] [data-block-name]', (l) => l.map((e) => e.dataset.blockName));
-    await x.page.locator('.nx-nav [data-g="here"] a', { hasText: 'Quote' }).click({ modifiers: ['ControlOrMeta'] });
-    await x.until(() => document.querySelectorAll('.sl-bd-node[data-id^="block:"] [data-block-name]').length === 2);
-    must(same(await cells(), ['cards', 'quote']) && x.ctx.pages().length === 1, 'assembled', await cells());
-    await x.page.locator('.nx-nav [data-g="here"] a', { hasText: 'Cards' }).click();
-    await x.until(() => document.querySelectorAll('.sl-bd-node[data-id^="block:"] [data-block-name]').length === 1);
-    must(same(await cells(), ['cards']), 'one again', await cells());
+    // beside the one shown (09e), and one again
+    await x.page.locator('.nx-nav [data-g="here"] a, .nx-nav [data-g="blocks"] a', { hasText: 'Quote' }).first().click({ modifiers: ['ControlOrMeta'] });
+    await x.until(() => /sl-some=/.test(location.href) && window.__slNext.where().crumbs.at(-1).name === '2 chosen' && !window.__slNext.moving());
+    must(x.ctx.pages().length === 1, 'in this tab', x.ctx.pages().length);
+    await x.page.locator('.nx-nav [data-n="block"]', { hasText: 'Cards' }).first().click();
+    await x.block('cards');
     // a new one
     await x.page.locator('.nx-nav [data-n="new"]').click();
     await x.until(() => new URLSearchParams(location.search).has('sl-new-block') && document.getElementById('sl-cv-new'));
     await x.page.goBack();
     await x.block('cards');
-    while (await x.page.evaluate(() => /sl-component/.test(location.search))) await x.page.goBack();
+    while (await x.page.evaluate(() => /sl-component|sl-some/.test(location.search))) { await x.page.goBack(); await x.until(() => !window.__slNext.moving()); }
     await x.is('board');
     must(await x.marked() && /\?sl-variants$/.test(x.page.url()), 'back on the page\'s board', x.page.url());
-    // on a page's board a ⌘-click is a new tab
-    const [tab] = await Promise.all([x.ctx.waitForEvent('page', { timeout: T(8) }), x.page.locator('.nx-nav [data-g="here"] a', { hasText: 'Quote' }).click({ modifiers: ['ControlOrMeta'] })]);
+    // the middle button is a new tab
+    const [tab] = await Promise.all([x.ctx.waitForEvent('page', { timeout: T(8) }), x.page.locator('.nx-nav [data-g="here"] a', { hasText: 'Quote' }).click({ button: 'middle' })]);
     await tab.waitForURL(/sl-component=quote/, { waitUntil: 'commit' });
     must(/sl-component=quote/.test(tab.url()) && (await x.where()).view === 'board' && !/sl-component/.test(x.page.url()), 'a new tab', tab.url());
     await tab.close();
@@ -558,7 +556,7 @@ export default async (h) => {
     await x.nav();
     await x.whole();
     must(!(await lit()), 'the lists alone are not the signals', null);
-    await x.row('signals', 'As it is used').click();
+    await x.row('signals', 'What is known of the page').click();
     await x.until(() => window.__slNext.signals().face === 'signals');
     must((await x.lists()).open && await lit(), 'from its row', await x.lists());
   });

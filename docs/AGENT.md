@@ -123,7 +123,7 @@ the same words run there, the first change going off as the new one goes on. The
 ## The moves
 
 Stardust may work its own interface in view, through a closed list (`moves.mjs`): `point` (a part), `view` (`site`, `board`, `full`,
-`used`: the page as it is used), `width`, `card`, `page`, `versions`, `undo`, `block` (a block's board). A move is sent three ways and checked each time by `moveOf`:
+`used`: its Usage Data), `card`, `page`, `versions`, `undo`, `block` (a block's board). A move is sent three ways and checked each time by `moveOf`:
 by act or ask, in code (`act.moves`); by an answer (`show`); by the agent, with the tool `move` on the engine or the tag `<move>` in the
 one call, as an entry of the thread (`move: {…}`) that the overlay runs and that stays as the record of what Stardust did in view. The
 agent is offered them only when the overlay says it runs them (`moves: true` in the reply's body): without it the tools and the prompt are
@@ -194,7 +194,7 @@ Shortcuts, never gates: the ask, wherever it is, can lead to every output.
   through act or ask, the one routing, so the define stage (above), else the Ask bar. Variants, a changed page and a new block are a request
   away; the page's board ("The page's board", in the menu) and New page stay shortcuts of their own.
   With the new interface (`docs/NEXT.md`) the page's board is a place on the toolbar (B), a new page is asked for in the ask, and
-  "As it is used" (D) took the place of "Improve this page" and of Real Usage Data's menu: "Read" is "Look closer at each section" there, what it finds is
+  "Usage Data" (D) took the place of "Improve this page" and of Real Usage Data's menu: "Read" is "Look closer at each section" there, what it finds is
   suggested with the rest, and "Fix the page" is not in it.
 - **Fix the page** (Real Usage Data's menu): on a page with a prepared redesign, the prepared run, which now keeps what it rests on as every
   output does: the issues kept to fix become the page's findings (source optel, kind friction, `fix.mjs` `issuesAsFindings`), its purpose a

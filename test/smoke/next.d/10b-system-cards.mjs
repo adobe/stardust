@@ -30,7 +30,7 @@ export default async (h) => {
     x.card = async () => (await x.$(OPEN).innerText()).replace(/\s+/g, ' ').trim();
     x.press = (words) => x.page.locator(`#stardust-host ${OPEN} button`, { hasText: words }).first().click();
     x.asked = () => x.s.of('design/draft/ask').filter((a) => !a.checked);
-    x.brand = () => x.page.evaluate(() => [...new Set([...document.querySelectorAll('.sl-bd-node iframe')].map((f) => f.contentDocument?.body && getComputedStyle(f.contentDocument.documentElement).getPropertyValue('--brand').trim()).filter(Boolean))].join());
+    x.brand = async () => { await x.until(() => !document.querySelector('.nx-src') && ![...document.querySelectorAll('.sl-bd-node')].some((e) => e._coming)); return x.page.evaluate(() => [...new Set([...document.querySelectorAll('.sl-bd-node iframe')].map((f) => f.contentDocument?.body && getComputedStyle(f.contentDocument.documentElement).getPropertyValue('--brand').trim()).filter(Boolean))].join()); };
     x.toasts = () => x.shadow((r) => r.querySelector('.toastwrap').innerText);
     x.reload = async (at = `${SITE}=ds_made01`) => { await x.visit(at); await x.read(); };
     if (where) { await x.visit(where); if (where !== HOME) { await x.read(); await x.drawn(); } }

@@ -38,10 +38,31 @@ export default async (h) => {
     await x.board();
     await x.page.waitForTimeout(400);
     const l = await over(x);
-    must(!l.handles && !l.box && !l.marks, 'nothing of the page over its board', l);
+    // (the open card's part is marked in the page's own frame, as large as it is there)
+    const inFrame = await x.shadow((root) => { const f = document.querySelector('.sl-bd-node[data-id^="page:"] .box').getBoundingClientRect(); return [...root.querySelectorAll('.pins .nx-on, .pins .nx-pn')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).every((r) => r.left >= f.left - 40 && r.right <= f.right + 40 && r.top >= f.top - 40 && r.bottom <= f.bottom + 40); });
+    must(!l.handles && !l.box && inFrame, 'nothing of the page over its board', { ...l, inFrame });
     await h.shot('board', x.page);
     await x.key('b');
     await x.until(() => window.__slNext.where?.()?.view !== 'board' && !window.__slNext.moving());
     await till(x, (y) => y.handles > 0 && y.box > 0 && y.marks > 0, 'back on the page');
+  });
+
+  await step('a pinch over the menu or the toolbar does not zoom the page while a board is up; on the page it is the browser\'s', async () => {
+    const x = await up('/blocks', { space: PAGES_SPACE });
+    const pinch = () => x.shadow((root) => { const e = new WheelEvent('wheel', { ctrlKey: true, deltaY: -20, bubbles: true, cancelable: true, composed: true }); root.querySelector('.bar button').dispatchEvent(e); return e.defaultPrevented; });
+    await x.key('b');
+    await x.board();
+    must(await pinch(), 'not over a board', true);
+  });
+
+  await step('why a value has no slider is not said in our own terms; the change\'s words stand whole', async () => {
+    const x = await up('/blocks', { space: PAGES_SPACE, data: async (y) => {
+      const tuners = [{ label: 'Size', selector: 'main h2', property: 'font-size', unit: 'px', min: 10, max: 90, step: 1, value: 40, from: 30 }];
+      y.world.threads.push({ id: 't_red', kind: 'designer', selector: 'main h2', offset: { x: 0.5, y: 0.5 }, label: 'The title', createdAt: at, entries: [{ id: 'e_1', author: 'designer', text: 'Make it red', at }, { id: 'e_2', author: 'stardust', text: 'Done.', at, tuners, tunote: 'No tuner for Red card colour: not a number or a colour.', proposal: { id: 'p_red', ops: [{ op: 'style', css: 'main h2{color:#d6001c;font-size:40px}' }], shown: true } }] }); } });
+    await x.open();
+    await x.$('.nx-card:has-text("Teaser · row") [data-k=open]').click();
+    await x.page.waitForTimeout(400);
+    const words = await x.$('.nx-card.open').innerText();
+    must(/Size/.test(words) && !/No tuner/.test(words), 'not said', words);
   });
 };

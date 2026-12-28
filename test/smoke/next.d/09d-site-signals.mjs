@@ -68,7 +68,7 @@ export default async (h) => {
     const s = await x.sig();
     must(s.on && s.reach === 'site' && same(s.sources, ['Audit, 12 December']) && same(x.def.map((d) => [d.route, d.site]), [['define/actions', true]]), 'read for the site', [s, x.def]);
     must(same(s.rows.map((r) => r.chip), ['Change the design system', 'Change the design system', 'Fix the cards block on every page', 'Change Goods rope', 'Change Harbour lost']), 'where each is made', s.rows);
-    must(await x.$('.nx-sub').innerText() === 'Signals' && !(await x.$('.nx-title').innerText()).includes('undefined') && !(await x.face('b b').count()), 'its head; words are words', await x.$('.nx-title').innerText());
+    must(await x.$('.nx-sub').innerText() === 'Usage Data' && !(await x.$('.nx-title').innerText()).includes('undefined') && !(await x.face('b b').count()), 'its head; words are words', await x.$('.nx-title').innerText());
     await h.shot('signals', x.page);
     await x.row('i_red');
     must(same(await x.marked(), ['colours:0']), 'the colour', await x.marked());
