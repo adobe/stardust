@@ -16,7 +16,7 @@ import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process'; import { promisify } from 'node:util';
 import { mkdtemp, rm } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createKeys } from '../keys.js';
+import { createKeys, liveOf, notLive } from '../keys.js';
 import { siteKey } from '../../server/src/eds-url.mjs';
 import { normalizePath } from '../../server/src/vendor/optel-client.js';
 
@@ -27,6 +27,16 @@ const area = (data = {}) => ({ data, async get(k) { if (k == null) return { ...d
 
 describe('the keys and the data sources this browser keeps', () => {
   let local; let keys; beforeEach(() => { local = area(); keys = createKeys({ storage: { local }, siteKey, normalizePath, now: () => Date.parse('2026-12-17T10:00:00Z') }); });
+  test('an address nobody visits is told from a live site; the live site is taken from a domain or from a whole address', () => {
+    for (const h of ['main--web--acme.aem.page', 'main--web--acme.aem.live', 'main--web--acme.preview.aem.new', 'main--web--acme.hlx.live', 'localhost', '127.0.0.1']) assert.equal(notLive(h), true, h);
+    for (const h of ['www.acme.example', 'acme.example', 'aem.page.example', 'notlocalhost', '']) assert.equal(notLive(h), false, h);
+    assert.deepEqual(liveOf(' WWW.Acme.example '), { domain: 'www.acme.example', path: null });
+    assert.deepEqual(liveOf('https://www.acme.example/global/en?x=1#top'), { domain: 'www.acme.example', path: '/global/en' });
+    assert.deepEqual(liveOf('www.acme.example/pricing'), { domain: 'www.acme.example', path: '/pricing' });
+    assert.deepEqual(liveOf('www.acme.example/'), { domain: 'www.acme.example', path: null });
+    assert.deepEqual(liveOf('https://www.acme.example/'), { domain: 'www.acme.example', path: null });
+    assert.equal(liveOf('').domain, '');
+  });
   test('a key is kept by its production domain, and only what looks like one', async () => {
     await keys.setKey('WWW.Acme.com', KEY); assert.equal(await keys.keyOf('www.acme.com'), KEY); assert.deepEqual(local.data.optelKeys, { 'www.acme.com': { key: KEY, at: '2026-12-17T10:00:00.000Z' } });
     assert.equal(await keys.keyOf('www.other.com'), null); await assert.rejects(keys.setKey('www.acme.com', 'short')); await assert.rejects(keys.setKey('not a domain', KEY));

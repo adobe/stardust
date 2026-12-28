@@ -63,7 +63,7 @@ async function keyWorks(domain, key, fetchImpl = fetch) { const d = new Date(Dat
 // domain, that site is added. { domain, sites }
 export async function shareKey(ctx, { url, domain, key, from = null, by = '' }) { const site = siteKey(url);
   if (!site || !DOMAIN.test(domain || '') || !KEY.test(key || '')) throw new Error('That does not look like a domain key.');
-  if (!(await keyWorks(domain, key, ctx.optelFetch || fetch))) throw new Error(`The key is not valid for ${domain}.`);
+  if (!(await keyWorks(domain, key, ctx.optelFetch || fetch))) throw new Error(`This key does not open ${domain}. Check the domain: a key opens one site only.`);
   const had = await ctx.store.get(keyOf(domain)); const sites = [...new Set([...(Array.isArray(had?.sites) ? had.sites : []), site])].slice(-50);
   await ctx.store.put(keyOf(domain), { key, at: new Date().toISOString(), sites, ...(by ? { by } : {}) });
   const g = givenSource(from); const own = dataSource(url); if (g && g.domain === domain.toLowerCase() && own && (g.domain !== own.domain || g.path !== own.path)) { const rec = (await ctx.store.get(fromOf(site))) || {};

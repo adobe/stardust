@@ -15,7 +15,7 @@
 // browser (keys.js); ticking "Share with everyone on this site" sends the server a copy (optel/key, with the session), which it reads with
 // itself. The tab is told when it is done, so its overlay reads again.
 import * as shared from './shared/shared.mjs';
-import { createKeys, DOMAIN, KEY, PATH } from './keys.js';
+import { createKeys, DOMAIN, KEY, PATH, liveOf, notLive } from './keys.js';
 
 const O = shared.optel; const $ = (id) => document.getElementById(id);
 const keys = createKeys({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey, normalizePath: O.normalizePath });
@@ -43,19 +43,25 @@ else {
   if (a?.error || !a?.domain) { $('lead').textContent = a?.error || 'Stardust did not say where this page\'s data comes from.'; }
   else {
     // (a page the server's own profiles map elsewhere: that is where it reads, whatever is typed here)
-    const fixed = !!a.mapped && !(kept && kept.domain === a.domain && kept.path === a.path); $('domain').value = a.domain; $('path').value = a.path; $('domain').disabled = $('path').disabled = fixed;
-    $('fromSay').textContent = fixed ? 'Set by this Stardust server for this page.' : 'Leave them as they are for a site that reads its own data.';
-    const state = async () => { const d = $('domain').value.trim().toLowerCase(); const has = DOMAIN.test(d) ? await keys.keyOf(d) : null;
+    const fixed = !!a.mapped && !(kept && kept.domain === a.domain && kept.path === a.path); const here = new URL(url).hostname.toLowerCase();
+    // (a preview or a copy has no visitors of its own: the live site is asked for, never filled in with an address no key opens)
+    const copy = !fixed && !a.shared && a.domain === here && notLive(here); $('domain').value = copy ? '' : a.domain; $('path').value = a.path; $('domain').disabled = $('path').disabled = fixed;
+    if (copy) { $('fromName').textContent = 'Which live site is this page from?'; $('fromHint').textContent = ''; }
+    $('fromSay').textContent = fixed ? 'Set by this Stardust server for this page.' : copy ? 'Visitors do not come to this address, so its data is under the live site\'s domain.' : 'Leave them as they are for a site that reads its own data.';
+    const state = async () => { const d = liveOf($('domain').value).domain; const has = DOMAIN.test(d) ? await keys.keyOf(d) : null;
       $('keySay').textContent = has ? `A key for ${d} is kept in this browser: leave this empty to keep it.` : a.shared && d === a.domain ? 'The Stardust server holds a copy shared for this site, and reads with it. A key given here is kept in this browser and read with here.' : '';
       $('drop').style.display = has ? '' : 'none'; $('share').checked = !!a.shared && d === a.domain; };
-    $('domain').oninput = state; await state(); $('form').style.display = '';
+    // an address pasted whole: its domain here, its path below
+    const whole = () => { const l = liveOf($('domain').value); if (!DOMAIN.test(l.domain)) return; $('domain').value = l.domain; if (l.path) $('path').value = O.normalizePath(l.path).replace(/\.html$/, ''); };
+    $('domain').onchange = async () => { whole(); await state(); };
+    $('domain').oninput = () => { say(''); state(); }; $('path').oninput = $('key').oninput = () => say(''); await state(); $('form').style.display = '';
     $('drop').onclick = async () => { const d = $('domain').value.trim().toLowerCase(); await keys.dropKey(d); if (a.shared && d === a.domain && !$('share').checked) await ask('optel/key', { url, domain: d, off: true }); done({ domain: d, removed: true }); };
     let busy = false;
-    $('yes').onclick = async () => { if (busy) return; say(''); const domain = $('domain').value.trim().toLowerCase(); const path = O.normalizePath($('path').value.trim() || '/').replace(/\.html$/, ''); const key = $('key').value.trim();
-      if (!DOMAIN.test(domain)) return say('Say the production domain, like www.example.com.'); if (!PATH.test(path)) return say('Say this page\'s path on that domain, like /pricing.');
+    $('yes').onclick = async () => { if (busy) return; say(''); whole(); const domain = $('domain').value.trim().toLowerCase(); const path = O.normalizePath($('path').value.trim() || '/').replace(/\.html$/, ''); const key = $('key').value.trim();
+      if (!DOMAIN.test(domain)) return say('Say the live site\'s domain, like www.example.com.'); if (!PATH.test(path)) return say('Say this page\'s path on that domain, like /pricing.');
       const had = await keys.keyOf(domain); if (!key && !had && !(a.shared && domain === a.domain)) return say('Paste the site\'s usage data key.'); if (key && !KEY.test(key)) return say('That does not look like a usage data key.');
       busy = true; $('yes').disabled = true;
-      try { if (key && !(await keyWorks(domain, key))) throw new Error(`The key is not valid for ${domain}.`);
+      try { if (key && !(await keyWorks(domain, key))) throw new Error(notLive(domain) ? `This key does not open ${domain}. Give the live site\'s domain, like www.example.com.` : `This key does not open ${domain}. Check the domain: a key opens one site only, and www.example.com and example.com can differ.`);
         if (key) await keys.setKey(domain, key); const from = fixed ? null : await keys.setFrom(url, { domain, path });
         // shared: the server gets a copy (checked there again); no longer shared: it lets this site's go
         const use = key || had;
@@ -63,6 +69,6 @@ else {
         else if (!$('share').checked && a.shared && domain === a.domain) { const r = await ask('optel/key', { url, domain, off: true }); if (r?.error) throw new Error(`Kept in this browser; the server's copy stays: ${r.error}`); }
         done({ domain }); }
       catch (e) { say(String(e?.message || e)); busy = false; $('yes').disabled = false; } };
-    setTimeout(() => $('key').focus(), 50);
+    setTimeout(() => $(copy ? 'domain' : 'key').focus(), 50);
   }
 }

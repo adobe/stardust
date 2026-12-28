@@ -20,6 +20,13 @@
 export const DOMAIN = /^(?=.{3,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 export const KEY = /^[A-Za-z0-9-]{20,80}$/;
 export const PATH = /^\/[^\s?#]{0,300}$/;
+// an address a site is built or previewed at (Edge Delivery's own hosts, this computer): not the one its visitors use, so its data is
+// almost always under another domain
+export const notLive = (host) => /(^|\.)((aem|hlx)\.(page|live)|preview\.aem\.new|localhost)$|^127\.0\.0\.1$/i.test(String(host || ''));
+// what a person gives as the live site: a domain, or an address copied from the browser, which says the page's path too. { domain, path }
+export function liveOf(text) { const t = String(text || '').trim(); const bare = t.replace(/^https?:\/\//i, '').split(/[/?#]/)[0].replace(/:\d+$/, '').toLowerCase();
+  let path = null; if (/^https?:\/\//i.test(t) || /^[^/?#]+\/./.test(t)) { try { path = new URL(/^https?:/i.test(t) ? t : `https://${t}`).pathname; } catch { /* not an address */ } }
+  return { domain: bare, path: path === '/' ? null : path }; } // (a site's front page says nothing of this page's path)
 
 export function createKeys({ storage, siteKey, normalizePath = (p) => p, now = () => Date.now() }) {
   const local = storage.local;
