@@ -48,5 +48,7 @@ test('a build for the store does not finish, and leaves no folder, when a file o
 test('what a build for the store must not hold: the two addresses, a test\'s function on the window, a test build\'s sources and hosts', () => {
   assert.deepEqual(storeLeftovers([{ file: 'a.js', text: 'ok' }, { file: 'config.json', text: '{"api":"https://stardust.example"}' }, { file: 'manifest.json', text: '{"host_permissions":["https://stardust.example/*"]}' }]), []);
   assert.deepEqual(storeLeftovers([{ file: 'overlay.js', text: 'window.__slPvSave = () => {};' }]), ["overlay.js: the tests' __slPvSave on the window"]);
+  // (an address is found in any letter case, and with or without what stands before it)
+  assert.deepEqual(storeLeftovers([{ file: 'a.js', text: "s.src = '//CC-Embed.Adobe.com/sdk/v4/CCEverywhere.js'" }, { file: 'b.js', text: 'API + "/api/Figma/Capture.js"' }]), ["a.js: the address of Adobe Express's SDK", "b.js: the address of Figma's capture script"]);
   assert.deepEqual(storeLeftovers([{ file: 'config.json', text: '{"skillsFrom":"http://127.0.0.1:1","optelEndpoint":"http://127.0.0.1:1","testHosts":"all"}' }]).length, 3);
   assert.deepEqual(storeLeftovers([{ file: 'manifest.json', text: '{"host_permissions":["<all_urls>"]}' }]), ['manifest.json: every site held from the start, as a test build has']); });

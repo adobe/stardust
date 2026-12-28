@@ -38,11 +38,16 @@ export const TEST_HOOKS = NAMES;
 // What a build for the store must not hold in any of its files, called or not (the store reads the package, not what runs): the address of
 // Adobe Express's SDK and of Figma's capture script, which an add-on loads into the page from elsewhere (such add-ons are for the builds we
 // run ourselves); and what only a test build has: the functions above on the window, the test sources and the test hosts.
-const NOT_IN_STORE = [['cc-embed.adobe.com', "the address of Adobe Express's SDK"], ['figma/capture.js', "the address of Figma's capture script"], ...NAMES.map((name) => [`window.${name} = `, `the tests' ${name} on the window`])];
+// It is there for a slip (an add-on folder or a test flag given to this build by mistake), and is no proof of what a package holds: it
+// looks for these words as they are written (the addresses in any letter case), so an address put together from pieces, another address,
+// or a file it does not read (a picture) passes it.
+const ADDRESSES = [['cc-embed.adobe.com', "the address of Adobe Express's SDK"], ['figma/capture.js', "the address of Figma's capture script"]];
+const ON_WINDOW = NAMES.map((name) => [`window.${name} = `, `the tests' ${name} on the window`]);
 const read = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 // files: [{ file, text }], every file of the built folder → what was found, a line each (none: the build may go)
 export function storeLeftovers(files) { const found = [];
-  for (const { file, text } of files) { for (const [mark, what] of NOT_IN_STORE) if (text.includes(mark)) found.push(`${file}: ${what}`);
+  for (const { file, text } of files) { const low = text.toLowerCase(); for (const [mark, what] of ADDRESSES) if (low.includes(mark)) found.push(`${file}: ${what}`);
+    for (const [mark, what] of ON_WINDOW) if (text.includes(mark)) found.push(`${file}: ${what}`);
     if (file === 'config.json') for (const k of ['skillsFrom', 'optelEndpoint', 'testHosts']) if (k in read(text)) found.push(`config.json: a test build's ${k}`);
     if (file === 'manifest.json' && (read(text).host_permissions || []).includes('<all_urls>')) found.push('manifest.json: every site held from the start, as a test build has'); }
   return found; }
