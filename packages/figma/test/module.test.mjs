@@ -91,3 +91,28 @@ test("a font the page names by its own alias is shown in Figma as the same famil
   assert.equal(fontMatch({ family: 'Gotham', style: 'Regular' }, figma, weight), null); // not in Figma: stays missing, named on the page
   assert.equal(fontMatch({ family: 'Roboto', style: 'Regular' }, figma, weight), null); // another family, not a near name
 });
+
+// what a stretch of Figma work is kept as: the parts the add-on writes, each checked; anything else and the stretch is not kept
+const keepOf = async (ops, seed = null) => { const ctx = makeCtx(); const th = await call(ctx, 'threads', { selector: '.hero h2', text: 'a greener title' }, { local: true }); const tid = th.body.thread.id;
+  if (seed) { const list = await ctx.store.get('threads:u_main_demo_example_aem_page_attend'); list.find((t) => t.id === tid).entries.push({ id: 'e_held1', author: 'stardust', text: 'Done.', proposal: { id: 'p_held1', ops: seed } }); await ctx.store.put('threads:u_main_demo_example_aem_page_attend', list); }
+  await ctx.store.put('figma:cabcdef14', { cap: 'cabcdef14', threadId: tid, edits: {} });
+  const r = await call(ctx, 'figma/keep', { cap: 'cabcdef14', entry: { id: 'fsabcd14', cap: 'cabcdef14', threadId: tid, lines: ['Title: restyled'], edits: 1 }, ops }, { local: true }); return { r, ctx, tid }; };
+const T = '[data-slp="cabcdef14-3"]';
+test('a stretch of Figma work keeps what the add-on writes: marks, a style, words, styled spans, an icon, a link, a picture, moves', async () => {
+  const ops = [{ op: 'attr', target: 'main > div > a.button', set: { 'data-slp': 'cabcdef14-3' } }, { op: 'style', css: `${T} { color: rgb(100, 199, 55) !important; }` },
+    { op: 'content', target: T, index: 0, text: 'New words' }, { op: 'content', target: T, index: 2, html: '<span data-sl-seg="" style="color: rgb(1, 2, 3) !important; font-family: &quot;Acme Sans&quot; !important;">New</span><span data-sl-seg=""> words</span>' },
+    { op: 'content', target: `${T} svg`, html: '<path d="M1 1L9 9" fill="none" stroke="currentColor" stroke-width="2"></path><circle cx="5" cy="5" r="2"></circle>', viewBox: '0 0 24 24' },
+    { op: 'attr', target: T, set: { href: 'https://www.example.com/tickets?a=1&b=2' } }, { op: 'attr', target: `${T} img`, set: { src: 'https://www.example.com/api/image/abc.png', style: 'object-fit: cover !important' }, remove: ['srcset'] },
+    { op: 'attr', target: `picture:has(> ${T}) > source`, set: { srcset: 'https://www.example.com/api/image/abc.png' } }, { op: 'move', target: T, parent: '[data-slp="cabcdef14-1"]', position: 'beforeend' }];
+  const { r } = await keepOf(ops); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.entry.proposal.ops, ops);
+});
+test("a part the page's comments already hold is kept again with a stretch of Figma work", async () => {
+  const held = [{ op: 'script', js: 'window.MARKER = 1' }]; const { r } = await keepOf([{ op: 'style', css: `${T} { color: red; }` }, ...held], held); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.entry.proposal.ops.length, 2);
+});
+for (const [what, part] of [['a script', { op: 'script', js: 'window.MARKER = 1' }], ['a click', { op: 'click', target: 'button' }], ['markup put in', { op: 'insert', parent: 'main', html: '<p data-marker="1">x</p>' }],
+  ['an event attribute', { op: 'attr', target: T, set: { onclick: 'window.MARKER = 1' } }], ['an address that is not a web address', { op: 'attr', target: T, set: { href: 'javascript:window.MARKER = 1' } }],
+  ['an icon with a part that runs', { op: 'content', target: `${T} svg`, html: '<path d="M1 1" onclick="window.MARKER = 1"></path>' }], ['a style that loads another', { op: 'style', css: '@import url(https://www.example.com/a.css);' }]]) {
+  test(`a stretch of Figma work with ${what} is not kept, and says why`, async () => {
+    const { r, ctx, tid } = await keepOf([{ op: 'style', css: `${T} { color: red; }` }, part]); assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, /^This stretch of Figma work cannot be kept: /);
+    const t = (await ctx.store.get('threads:u_main_demo_example_aem_page_attend')).find((x) => x.id === tid); assert.ok(!t.entries.some((e) => e.proposal)); });
+}

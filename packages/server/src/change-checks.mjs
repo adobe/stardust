@@ -29,6 +29,8 @@ export function cleanHtml(html) { if (typeof html !== 'string' || html.length > 
   return !/[<>]/.test(rest); } // every tag was one of ours, whole and well formed: nothing else with an angle bracket is left
 const CSS_AT = /^(media|supports|keyframes|-webkit-keyframes|container|layer|font-face|property|starting-style|scope)$/;
 export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
+// a link on the way to a picture (a > img, a picture img): the picture inside it is the target, never the link itself
+const VIA_LINK = /(^|[\s>])a(?![\w-])\s*(?::nth-(?:of-type|child)\(\d+\)\s*)?(?=>\s*[a-zA-Z]|(?<=\s)[a-zA-Z])/g;
 const OP_URL = (v) => /^(https?:\/\/|\/(?!\/)|\.\.?\/)[^\s"'<>`\\\u0000-\u001f]*$/.test(v);
 // A repair of a change that was only CSS presses nothing: a click it adds is there for the check to look at a slide or a tab, and would press
 // again wherever the change is written. A repair that is only clicks keeps them (the click is then the change)
@@ -44,10 +46,53 @@ export function cleanOps(raw, held = [], max = 200) { if (!Array.isArray(raw)) r
     if (o.op === 'content') { if (!OP_SEL(o.target) || !cleanHtml(o.html)) return { error: 'the words of the change cannot be kept' }; ops.push({ op: 'content', target: o.target, html: o.html }); continue; }
     // an image's attributes: the target is a picture's part by its selector (never a frame, a script or an embed), an address is a web address or a path
     if (o.op === 'attr') { const set = o.set && typeof o.set === 'object' ? o.set : {}; const rm = Array.isArray(o.remove) ? o.remove : []; const val = (k, v) => typeof v === 'string' && v.length <= 2000 && (k === 'src' ? OP_URL(v) : k === 'srcset' ? v.split(',').every((c) => OP_URL(c.trim().split(/\s+/)[0] || '') && /^[\w.]*$/.test(c.trim().split(/\s+/).slice(1).join(''))) : !/[<>"`\\\u0000-\u001f]/.test(v));
-      if (!OP_SEL(o.target) || /(^|[^\w-])(i?frame|embed|object|script|link|meta|base|form|input|a)($|[^\w-])/i.test(o.target.replace(/[.#][\w-]+|\[[^\]]*\]/g, ' ')) || !Object.entries(set).every(([k, v]) => OP_ATTR.test(k) && val(k, v)) || !rm.every((k) => typeof k === 'string' && OP_ATTR.test(k))) return { error: 'the image of the change cannot be kept' };
+      if (!OP_SEL(o.target) || /(^|[^\w-])(i?frame|embed|object|script|link|meta|base|form|input|a)($|[^\w-])/i.test(o.target.replace(/[.#][\w-]+|\[[^\]]*\]/g, ' ').replace(VIA_LINK, '$1')) || !Object.entries(set).every(([k, v]) => OP_ATTR.test(k) && val(k, v)) || !rm.every((k) => typeof k === 'string' && OP_ATTR.test(k))) return { error: 'the image of the change cannot be kept' };
       ops.push({ op: 'attr', target: o.target, set, ...(rm.length ? { remove: rm } : {}) }); continue; }
     return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; }
   return { ops }; }
+
+// Markup a change brings into a page (what an insert, a wrap or a placed block adds, an element's words, an icon redrawn), whoever wrote it:
+// read tag by tag as cleanHtml reads inline text, against a wider list (a layout's own tags, a picture, a list, a table, a field, an icon's
+// SVG), each attribute by its name, an address held to a web address, a path or an anchor (it must begin as one as written, so no character
+// reference can spell another scheme). Nothing that runs or loads by itself is on the list (a script, a frame, an embed, a form, a style
+// sheet, a handler, an animation of an attribute). '' when it may be kept, else what stands in the way, in a few words
+const MK_TAG = /^(a|abbr|address|article|aside|audio|b|bdi|bdo|blockquote|br|button|caption|cite|code|col|colgroup|dd|del|details|dfn|div|dl|dt|em|fieldset|figcaption|figure|footer|h[1-6]|header|hgroup|hr|i|img|input|ins|kbd|label|legend|li|main|mark|nav|ol|optgroup|option|p|picture|pre|q|s|samp|section|select|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|time|tr|track|u|ul|var|video|wbr|svg|g|path|circle|ellipse|rect|line|polyline|polygon|defs|lineargradient|radialgradient|stop|clippath|mask|symbol|use|text|tspan|title|desc)$/;
+const MK_ATTR = /^(class|id|title|lang|dir|role|tabindex|hidden|style|alt|src|srcset|sizes|width|height|loading|decoding|fetchpriority|href|target|rel|download|hreflang|type|name|value|placeholder|for|colspan|rowspan|scope|headers|span|start|reversed|datetime|open|controls|autoplay|muted|loop|playsinline|preload|poster|media|disabled|checked|selected|readonly|required|multiple|min|max|step|maxlength|minlength|rows|cols|autocomplete|label|draggable|inert|translate|itemprop|itemscope|itemtype|viewbox|xmlns|xmlns:xlink|xlink:href|version|d|fill|stroke|opacity|transform|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|dx|dy|points|offset|pathlength|focusable|preserveaspectratio|gradientunits|gradienttransform|spreadmethod|clip-path|clip-rule|fill-rule|fill-opacity|mask|stop-color|stop-opacity|stroke-[a-z]+|text-anchor|dominant-baseline|vector-effect|font-(?:size|family|weight|style)|letter-spacing|aria-[\w-]+|data-[\w-]+|daa-[\w-]+)$/;
+const MK_ADDR = /^(https?:\/\/|\/(?!\/)|\.\.?\/|#|\?|[a-zA-Z0-9_.~%-]+(?=$|[/?#]))[^\s"'<>`\\\u0000-\u001f]*$/; const MK_PIC = /^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/=]*$/;
+const NO_ADDR = 'an address that is not a web address, a path or an anchor';
+// one attribute of a tag, by its name and its value ('' : it may be kept)
+export function attrFinding(tag, name, value) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if (!MK_ATTR.test(k)) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 4000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
+  const src = (u) => MK_ADDR.test(u) || MK_PIC.test(u);
+  if (k === 'href') return v === '' || (tag === 'a' ? MK_ADDR.test(v) || /^(mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/.test(v) : /^#[\w.:-]*$/.test(v)) ? '' : NO_ADDR; // (a link goes anywhere on the web; an icon's part points inside its own drawing)
+  if (k === 'xlink:href') return /^#[\w.:-]*$/.test(v) ? '' : NO_ADDR;
+  if (k === 'src' || k === 'poster') return v === '' || src(v) ? '' : NO_ADDR;
+  if (k === 'srcset') return v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
+  if (k === 'style') return /expression|javascript|behavior|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
+  return ''; }
+export function markupFinding(html, max = 120000) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
+  const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag)) return m; if (close) return attrs ? m : '';
+    for (const a of attrs.matchAll(/\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'=<>`]+)))?/g)) { const no = attrFinding(tag, a[1], a[2] ?? a[3] ?? a[4] ?? ''); if (no) { why ||= `${no} on <${tag}>`; return m; } }
+    return ''; });
+  if (why) return why; const left = /<\s*\/?\s*([a-zA-Z][\w:-]*)?/.exec(rest); if (!left) return ''; // every tag was one of the list, whole and well formed: no other angle bracket opens anything
+  return left[1] && !MK_TAG.test(left[1].toLowerCase()) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
+// One part of a change, whoever wrote it, by its kind: a style by cleanCss, a script by the rules for generated scripts, markup by markupFinding,
+// an attribute by its name and value, a selector as text. '' when the part may be kept, else why not, as a phrase
+export function opFinding(o) { if (!o || typeof o !== 'object') return 'a part that is not an op'; const kind = String(o.op || 'part').slice(0, 20);
+  if (!['target', 'parent', 'into'].every((k) => o[k] == null || (typeof o[k] === 'string' && o[k].length <= 2000 && !o[k].includes('<')))) return `a ${kind} whose selector is not one`;
+  if (o.op === 'style') return cleanCss(o.css) ? '' : 'a style that runs or loads something (a script, an expression, a binding, an import)';
+  if (o.op === 'script') { const w = scriptFindings(o.js); return w.length ? `a script (${w.join('; ')})` : ''; }
+  if (o.op === 'insert' || o.op === 'wrap' || o.op === 'block' || o.op === 'content') { if (o.text != null && typeof o.text !== 'string') return `a ${kind} whose words are not text`; if (o.viewBox != null && !/^[\d\s.,-]{0,80}$/.test(String(o.viewBox))) return `a ${kind} whose view box is not numbers`; const w = o.html == null ? '' : markupFinding(o.html); return w ? `a ${kind} with ${w}` : ''; }
+  if (o.op === 'attr') { const set = o.set == null ? {} : o.set; if (typeof set !== 'object' || Array.isArray(set) || (o.remove != null && !Array.isArray(o.remove))) return 'an attr that sets nothing readable';
+    for (const [k, v] of Object.entries(set)) { const no = attrFinding('a', k, v); if (no) return `an attr with ${no}`; } for (const k of o.remove || []) if (typeof k !== 'string' || !MK_ATTR.test(k.toLowerCase())) return `an attr that removes ${String(k).slice(0, 30)}`; return ''; }
+  if (o.op === 'move' || o.op === 'click') return '';
+  return `a ${kind} (not a kind of change)`; }
+// The parts an add-on keeps for a person (a stretch of work in Figma): wider than what the overlay writes by hand (a mark on an element, a
+// link's address, an icon's markup, words by their place, a move), each read as opFinding reads it; a part the page already holds passes as it
+// is; never a new script, a click, or markup put in beside the page's own
+export function addonOps(raw, held = [], max = 400) { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > max) return { error: 'the change has too many parts to keep' }; const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o))); let size = 0;
+  for (const o of raw) { if (!o || typeof o !== 'object') return { error: 'the change has a part that is not an op' }; const js = JSON.stringify(o); size += js.length; if (size > 400000) return { error: 'the change is too large to keep' }; if (have.has(js)) continue;
+    if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = opFinding(o); if (no) return { error: `the change cannot be kept: ${no}` }; }
+  return { ops: raw }; }
 
 // a CSS that runs or loads something (a script, an expression, a binding, an import): never written into a site's code
 export const cssRuns = (css) => /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|@import\b/i.test(String(css || ''));

@@ -61,7 +61,7 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
 // reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
@@ -331,6 +331,13 @@ const sliderOf = (x) => { const key = String(x?.key || ''); const i = key.lastIn
   return tn && tn.value != null ? { entry: String(x.entry), key, value: tn.value, ...(tn.token ? { token: tn.token } : {}) } : null; };
 const viewPatches = (raw) => (Array.isArray(raw) ? raw : []).slice(0, 400).map((x) => { const sliders = (Array.isArray(x.sliders) ? x.sliders : []).slice(0, TUNERS_KEPT).map(sliderOf).filter(Boolean);
   return { id: clip(x.id, 60), ops: Array.isArray(x.ops) ? x.ops.slice(0, 200) : [], ...(reachOf(x.reach) ? { reach: reachOf(x.reach) } : {}), ...(sliders.length ? { sliders } : {}) }; });
+// What a page's comments hold as changes (each change's parts, and what a tuned one was made from): a route that keeps parts a client sends
+// keeps these again as they are (cleanOps's held), and checks every other part
+export const heldParts = (threads) => (Array.isArray(threads) ? threads : []).flatMap((t) => (t.entries || []).flatMap((e) => [...(e.proposal?.base || []), ...(e.proposal?.ops || [])]));
+// A version's changes as a client sends them: a part the page's comments, the site's list or the page's versions already hold is kept as it is;
+// any other part is checked as a change made by hand is (cleanOps: a style, words in place, a picture's attributes). One part refused: no
+// version, and the reason ({ error })
+const keptPatches = (raw, held) => { const patches = viewPatches(raw); for (const x of patches) { const cl = cleanOps(x.ops, held); if (cl.error) return { error: cl.error }; x.ops = cl.ops; } return { patches }; };
 // The value lines of a change, as the page sends them (proposal/values): 12 at most, each { sel, prop, label, from, to }. A line is known by
 // its selector and property (as a tuner is), so a selector is kept whole or its line left out; the rest is cut at 120 characters. Markup is
 // refused: these are values and words, never a piece of a page
@@ -1402,7 +1409,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (method !== 'GET' && pid && (TURNS.has(route) || modules.some((m) => m.comments?.includes(route)))) held.end = await turnOf(pageTurn(ctx.space, pid));
 
   // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
-  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, scopeOps, reachOf, siteEdit };
+  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, addonOps, heldParts, scopeOps, reachOf, siteEdit };
     for (const m of modules) { if (!m.route) continue; const r = await m.route(kit); if (r) return r; } }
   // edit on the page (EDIT.md): a stretch of the designer's own edits as one entry, the net change updated in place (lines), kept as a proposal
   // with the designer's ids (the live patch on the page is the proposal); no ops left means the stretch undid itself: the entry goes.
@@ -2350,7 +2357,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // versions (the overlay's Versions menu): named snapshots of which changes are on (and the redesign under them), saved as new or over the one
   // they came from; the work in progress is kept as one Unsaved entry when the designer opens another version. A new version is named by Stardust.
   if (route === 'views/save') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
-    const patches = viewPatches(body.patches); const runId = body.runId ? clip(body.runId, 80) : null;
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const runId = body.runId ? clip(body.runId, 80) : null;
     if (body.kind === 'unsaved') { let u = views.find((x) => x.kind === 'unsaved'); if (!u) { u = { id: mkId('v'), kind: 'unsaved', name: 'Unsaved' }; views.unshift(u); } Object.assign(u, { at: now(), patches, runId, base: body.base ? clip(body.base, 60) : null }); await saveViews(ctx, pid, views); return ok({ views, view: u }); }
     let v = body.viewId && views.find((x) => x.id === body.viewId && x.kind !== 'unsaved' && x.kind !== 'changed'); // (a changed page's version is its own: saving over it makes a new one)
     if (v) Object.assign(v, { at: now(), patches, runId: runId || v.runId || null }); else { v = { id: mkId('v'), kind: 'version', name: clip(body.name, 60) || await versionName(ctx, pid, patches, views), at: now(), patches, runId }; views.push(v); }
@@ -2362,9 +2370,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ views: kept, view: v }); }
   if (route === 'views/rename') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = views.find((x) => x.id === body.viewId); if (!v) return err('no such version', 404);
     v.name = clip(String(body.name || '').trim(), 60) || v.name; await saveViews(ctx, pid, views); return ok({ views, view: v }); }
-  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
+  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
       // the changes the designer kept stay on over the redesign
-      patches: viewPatches(body.patches) };
+      patches };
     views.push(v); await saveViews(ctx, pid, views); return ok({ views, view: v }); }
   if (route === 'thread/add') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404);
     for (const e of (body.entries || []).slice(0, 4)) t.entries.push({ id: mkId('e'), author: e.author === 'optel' ? 'optel' : 'stardust', kind: e.kind || null, text: clip(e.text, 400), basis: e.basis || null, at: now() });
