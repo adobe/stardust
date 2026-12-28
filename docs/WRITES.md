@@ -12,9 +12,9 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 
 | Operation | Writes | Sent to |
 |---|---|---|
-| `confirmWrites` | nothing: shows the person what will be written where, as whom, in the extension's own card; a yes gives a grant (these targets, this tab, ten minutes; with the new interface the plan hands over what each document holds, `html`, and the yes is for that content) | — |
-| `writeImages` | the page's attached images, into the site's DA media folder (`media/stardust-live/`, named by their content), read from the Stardust server or the page's own site only | `admin.da.live` |
-| `writeDocument` | one document at a path the grant names (a new page's only where no page is); where the grant holds its digest, that content only, once, its images where `writeImages` put them | `admin.da.live` |
+| `confirmWrites` | nothing: shows the person what will be written where, as whom, in the extension's own card; a yes gives a grant (these targets, this tab, ten minutes). The plan hands over what each document holds (`html`) and names its images (`pictures`), in every build; the card is shown a digest of each document and of the images' addresses (`sums`, `pictures`), and the yes is kept for those digests | — |
+| `writeImages` | the images the plan named (their addresses make the grant's digest), once, into the site's DA media folder (`media/stardust-live/`, named by their content), read from the Stardust server or the page's own site only | `admin.da.live` |
+| `writeDocument` | one document at a path the grant names (a new page's only where no page is): the content whose digest the card was shown, once, its images where `writeImages` put them | `admin.da.live` |
 | `preview` | the documents' preview, never published | `admin.hlx.page` |
 | `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
 | `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
