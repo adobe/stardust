@@ -132,7 +132,8 @@
   // reordered (EDS: one decorated .section per authored section; panels a block pulls in stay nested, in order)
   const stampSections = () => { if (stampSections.done) return; const all = [...document.querySelectorAll('main .section')]; if (!all.length) return; stampSections.done = true; all.forEach((x, i) => x.setAttribute('data-sl-n', String(i))); };
   const remeasure = () => { clearTimeout(remeasure.t); remeasure.t = setTimeout(() => window.dispatchEvent(new Event('resize')), 50); };
-  // the wall: a change applied or taken off in one of its frames (or the page under them) goes to the others (not the check's or the plan's own, nor one that came from there).
+  // the wall: a change applied or taken off in one of its frames (or the page under them) goes to the others (not the check's or the plan's own, nor one that came from there;
+  // one that comes from there is applied as wallPatch reads it).
   // It carries how far the change reaches (PROMPT-SCOPE-LEVELS.md) and the page it was made on: the extension sends an element-level change to the frames showing
   // the same page only (a selector by position would hit an unrelated section elsewhere), a block or style change to every frame
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
@@ -159,7 +160,8 @@
   function opAttr(el, o) { const kept = /^(script|iframe|frame|object|embed|base|meta|link|form)$/i.test(el.localName); const runs = (v) => /^(javascript:|vbscript:|data:text\/html)/.test(String(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase());
     const set = Object.entries(o.set || {}).filter(([k, v]) => (kept ? k === 'data-slp' : !/^on/i.test(k)) && !runs(v)); return kept && !set.length ? null : { set, remove: kept ? [] : (o.remove || []).filter((k) => typeof k === 'string') }; }
   // [/op-markup]
-  function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  // (a change that came from another frame of the wall with operations left out (less: wallPatch) gives way to the same change whole)
+  function applyPatch(patch, force) { if (P[patch.id]) { if (!P[patch.id].patch?.less || patch.less) return; removePatch(patch.id, true); } if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (NEXT && nxPut(patch, force)) return;
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level };
@@ -5338,6 +5340,14 @@
     const ended = await Promise.race([fin.then(() => true), sleep(4000).then(() => false)]); DR.finRes = null; if (forwardedOut) return;
     const r = await bridgeReq({ unsplit: true, single: true }); if (!r.error) { S.split = false; SY.partner = null; }
     if (!S.visible) toggle(); if (!ended) directFinish({}); render(); }
+  // A change that came by a message from another frame of the wall, as it is applied here. A script operation stays only where this overlay
+  // holds that change with that script from the server (a comment's proposal on this page, a change kept for the site); the others are left
+  // out and the change is marked (less), so that the same change as this overlay's own data holds it takes its place when it comes
+  // (applyPatch). What it brings as markup or attributes is read as any operation's (opMarkup, opAttr). Null: the message carries no change
+  function wallPatch(m) { const p = m.patch; if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id) return null;
+    const mine = [...proposals().filter((pr) => pr.id === p.id), ...S.site.filter((c) => c.proposalId === p.id)].flatMap((x) => (Array.isArray(x.ops) ? x.ops : [])).filter((o) => o?.op === 'script').map((o) => o.js);
+    const all = (Array.isArray(p.ops) ? p.ops : []).filter((o) => o && typeof o === 'object'); const ops = all.filter((o) => o.op !== 'script' || mine.includes(o.js));
+    const { less, ...rest } = p; return { ...rest, ops, level: m.level || p.level || 'element', ...(less === true || ops.length < all.length ? { less: true } : {}) }; }
   // the other pane of the split. With the extension its background passes a message on only as what it can be (packages/extension/panes.js:
   // its own fields, numbers in their range, short texts, names of the server's own files) and, from another site, only what the pair it
   // made itself needs; nothing of a message is ever written as markup here
@@ -5356,7 +5366,7 @@
     else if (m.type === 'picked') DR.pickRes?.();
     else if (m.type === 'gone') { SY.partner = null; S.barOff = false; render(); }
     else if (m.type === 'wall-sync') { for (const r of Object.values(P)) if (r.patch && !/^(chk|plan)_/.test(r.id)) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(r.patch)), level: r.level || levelOf(r.id) }); }
-    else if (m.type === 'wall-apply' || m.type === 'wall-remove') { WALL_IN = true; try { if (m.type === 'wall-apply') { applyPatch({ ...m.patch, level: m.level || m.patch.level || 'element' }); } else removePatch(m.id); } finally { WALL_IN = false; } }
+    else if (m.type === 'wall-apply' || m.type === 'wall-remove') { WALL_IN = true; try { if (m.type === 'wall-apply') { const p = wallPatch(m); if (p) applyPatch(p); } else removePatch(m.id); } finally { WALL_IN = false; } }
     // a reference dragged in was on the board already: the comment holds it under the id it is on the board under
     else if (m.type === 'ref-alias') { for (const k of Object.keys(S.attach)) S.attach[k] = (S.attach[k] || []).map((x) => (x === m.from ? m.to : x)); delete S.incoming[m.from]; render(); } }
   // Parallel scrolling: the two pages share their headings (the redesign keeps every word), so a position on one page is

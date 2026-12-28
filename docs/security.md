@@ -439,7 +439,11 @@ overlay**. What it can then do is held in the background:
   or a call in the receiving page. Between two sites only what the pair the background made itself needs, each way: a page and its draft
   (the page sends the build, the designs, the end, its headings and its scroll; the draft its steps), a page and a reference (the reference
   only says that a saved part was on the board already; nothing goes to it). Two sites it did not pair pass nothing, so a page's headings
-  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall.
+  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall:
+  from the page under the wall or a frame the wall made, to those of them that show the sender's site (`panes.js`, `wallTo`). The overlay
+  that gets one reads its markup and attributes as it reads any change's, and applies its script operations only where it holds that change
+  with that script from the server (a comment's change on the page, a change kept for the site: `overlay.js`, `wallPatch`); when it later
+  has the change from the server itself, that one takes the place of the one that came without its script.
   What a draft's address carries of a run (`#sl-run`, `#sl-direct`) is read the same way: titles as text, colours as colours, numbers in range.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
