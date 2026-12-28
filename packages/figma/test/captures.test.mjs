@@ -67,17 +67,17 @@ test('a picture over the size a deployment sets is not kept, on a Worker and on 
   const n = await node(env); try { assert.equal((await n.send({ hash: OWN, data: b64(big), cap: CAP })).status, 413); assert.deepEqual(await n.pictures(), []); assert.equal((await n.send({ hash: OWN, data: b64(A), cap: CAP })).status, 200); } finally { await n.end(); } });
 
 test('a capture keeps so many pictures and no more, on a Worker and on Node; one it already has is still answered', async () => {
-  const env = { SL_FIGMA_IMAGES_PER_CAPTURE: '2' };
-  const w = worker(env); const a = (await (await w.send({ data: b64(A), cap: CAP })).json()).url; assert.equal((await w.send({ data: b64(B), cap: CAP })).status, 200);
-  assert.equal((await w.send({ data: b64(C), cap: CAP })).status, 429); assert.equal(w.pictures().length, 2); assert.equal((await (await w.send({ data: b64(A), cap: CAP })).json()).url, a);
-  const n = await node(env); try { assert.equal((await n.send({ data: b64(A), cap: CAP })).status, 200); assert.equal((await n.send({ data: b64(B), cap: CAP })).status, 200);
-    assert.equal((await n.send({ data: b64(C), cap: CAP })).status, 429); assert.equal((await n.pictures()).length, 2); assert.equal((await n.send({ data: b64(A), cap: CAP })).status, 200); } finally { await n.end(); } });
+  const env = { SL_FIGMA_IMAGES_PER_CAPTURE: '2' }; const [ha, hb, hc] = ['1a', '2b', '3c'].map((x) => x.repeat(20)); // (the names the plugin gives them)
+  const w = worker(env); const a = (await (await w.send({ hash: ha, data: b64(A), cap: CAP })).json()).url; assert.equal((await w.send({ hash: hb, data: b64(B), cap: CAP })).status, 200);
+  assert.equal((await w.send({ hash: hc, data: b64(C), cap: CAP })).status, 429); assert.equal(w.pictures().length, 2); assert.equal((await (await w.send({ hash: ha, data: b64(A), cap: CAP })).json()).url, a);
+  const n = await node(env); try { assert.equal((await n.send({ hash: ha, data: b64(A), cap: CAP })).status, 200); assert.equal((await n.send({ hash: hb, data: b64(B), cap: CAP })).status, 200);
+    assert.equal((await n.send({ hash: hc, data: b64(C), cap: CAP })).status, 429); assert.equal((await n.pictures()).length, 2); assert.equal((await n.send({ hash: ha, data: b64(A), cap: CAP })).status, 200); } finally { await n.end(); } });
 
 test('what is sent as a picture is read whole: only a PNG, JPEG, GIF or WebP by its own first bytes, in base64 from end to end', async () => {
   const w = worker(); const not = [Buffer.from([0x89, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]), Buffer.from([0xff, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), Buffer.from('GIF8 and then words, not a picture')];
-  for (const x of not) assert.equal((await w.send({ data: b64(x), cap: CAP })).status, 400, x.toString('latin1').slice(0, 8));
-  assert.equal((await w.send({ data: `${b64(A)}<not base64>`, cap: CAP })).status, 400); assert.deepEqual(w.pictures(), []);
-  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]); assert.match((await (await w.send({ data: b64(jpg), cap: CAP })).json()).url, new RegExp(`${nameOf(jpg)}\\.jpg$`)); });
+  for (const x of not) assert.equal((await w.send({ hash: OWN, data: b64(x), cap: CAP })).status, 400, x.toString('latin1').slice(0, 8));
+  assert.equal((await w.send({ hash: OWN, data: `${b64(A)}<not base64>`, cap: CAP })).status, 400); assert.deepEqual(w.pictures(), []);
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]); assert.match((await (await w.send({ hash: OWN, data: b64(jpg), cap: CAP })).json()).url, new RegExp(`${nameOf(jpg)}\\.jpg$`)); });
 
 // ---------- a capture's id, its time, its sizes ----------
 const h = createHandler({ modules: [figmaModule()] });
