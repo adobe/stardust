@@ -58,13 +58,13 @@ test('relayOf: none without its settings; with them, calls the relay with the sh
   assert.deepEqual(seen, [{ url: 'https://relay.example/broadcast?key=sp%7Cpage', secret: 's3', body: { type: 'edits' } }]);
 });
 
-test('a Worker host keeps an image swapped in Figma by its hash and serves it; anything else is not its route', async () => {
-  const kv = new Map(); const env = { SL_STATE: { put: async (k, v) => kv.set(k, v), get: async (k) => (kv.has(k) ? JSON.parse(kv.get(k)) : null) } };
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]).toString('base64'); const hash = 'a'.repeat(32);
-  const up = await figmaWorkerRoutes(new Request('https://w.example/api/figma/image', { method: 'POST', body: JSON.stringify({ hash, data: png }) }), env, {});
-  assert.deepEqual(await up.json(), { url: `https://w.example/api/figma/img/${hash}.png` });
-  const got = await figmaWorkerRoutes(new Request(`https://w.example/api/figma/img/${hash}.png`), env, {}); assert.equal(got.headers.get('content-type'), 'image/png'); assert.equal((await got.arrayBuffer()).byteLength, 16);
-  const bad = await figmaWorkerRoutes(new Request('https://w.example/api/figma/image', { method: 'POST', body: JSON.stringify({ hash, data: Buffer.from('not an image at all').toString('base64') }) }), env, {}); assert.equal(bad.status, 400);
+test('a Worker host keeps an image swapped in Figma for its capture and serves it; anything else is not its route', async () => {
+  const cap = 'cabcdef03'; const kv = new Map([[`figma:${cap}`, JSON.stringify({ cap, url: URL_ATTEND, edits: {} })]]); const env = { SL_STATE: { put: async (k, v) => kv.set(k, v), get: async (k) => (kv.has(k) ? JSON.parse(kv.get(k)) : null) } };
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8]).toString('base64');
+  const up = await figmaWorkerRoutes(new Request('https://w.example/api/figma/image', { method: 'POST', body: JSON.stringify({ cap, data: png }) }), env, {});
+  const { url } = await up.json(); assert.match(url, /^https:\/\/w\.example\/api\/figma\/img\/[a-f0-9]{64}\.png$/);
+  const got = await figmaWorkerRoutes(new Request(url), env, {}); assert.equal(got.headers.get('content-type'), 'image/png'); assert.equal((await got.arrayBuffer()).byteLength, 16);
+  const bad = await figmaWorkerRoutes(new Request('https://w.example/api/figma/image', { method: 'POST', body: JSON.stringify({ cap, data: Buffer.from('not an image at all').toString('base64') }) }), env, {}); assert.equal(bad.status, 400);
   assert.equal(await figmaWorkerRoutes(new Request('https://w.example/api/other'), env, {}), null);
 });
 

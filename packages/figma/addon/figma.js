@@ -116,7 +116,9 @@
     pseudo: Object.fromEntries(Object.entries(n.pseudoElementNodes || {}).filter(([, p]) => p).map(([k, p]) => [k, { id: p.id, tag: p.tag, rect: p.rect, slShape: !!p.slShape }])), childNodes: (n.childNodes || []).map(treeOf) });
 
   /* ---------- the part, ready for Figma ---------- */
-  const newCap = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // a capture's id is what the plugin, which holds no session, names the part by: c and 20 letters or digits from the browser's random
+  // source, each drawn evenly (a byte of 252 and over is left out)
+  const newCap = () => { let id = 'c'; while (id.length < 21) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 252 && id.length < 21) id += (b % 36).toString(36); return id; };
   // one element through Figma's capture, rewritten, with the map of its nodes to the page
   // Motion would be captured mid-way: fade-ins and scroll-driven animations (animation-timeline: view(), as on scroll-revealed tiles)
   // leave a part off screen invisible. During the capture every animation and transition is off, so each element shows its
@@ -246,7 +248,12 @@
   // an image swapped in Figma: an IMG (or a PICTURE's IMG and its sources) takes the new source and fit; any other element
   // shows it as its background
   const imgIn = (el) => (el.tagName === 'IMG' ? el : el.tagName === 'PICTURE' ? el.querySelector('img') : null);
-  function setImg(cap, node, img) { const im = imgIn(node.el); const w = was(cap).img;
+  // a picture's address as it is written into a rule or an element: one that parses, http or https, with nothing in it that could end
+  // the url("…") it goes into (a quote, a bracket, a backslash, a space); any other counts as no picture
+  /* PICTURE-START */
+  const pictureAt = (v) => { if (typeof v !== 'string' || v.length > 500 || /["'()\\\s<>{}]/.test(v)) return null; let u; try { u = new URL(v); } catch (e) { return null; } return /^https?:$/.test(u.protocol) && !/["'()\\\s<>{}]/.test(u.href) ? u.href : null; };
+  /* PICTURE-END */
+  function setImg(cap, node, given) { const at = given ? pictureAt(given.src) : null; const img = at ? { ...given, src: at } : null; const im = imgIn(node.el); const w = was(cap).img;
     if (!im) { const key = ruleKey(cap, Object.keys(NODES[cap]).find((k) => NODES[cap][k] === node), node.pseudo); RULES[key] = { ...(RULES[key] || {}), 'background-image': img ? `url("${img.src}")` : null, 'background-size': img ? (img.fit === 'none' ? 'auto' : img.fit) : null, 'background-position': img ? 'center' : null, 'background-repeat': img ? (img.fit === 'none' ? 'repeat' : 'no-repeat') : null }; return true; }
     if (!w.has(im)) w.set(im, { src: im.getAttribute('src'), srcset: im.getAttribute('srcset'), fit: im.style.getPropertyValue('object-fit'), sources: [...(im.closest('picture')?.querySelectorAll('source') || [])].map((x) => [x, x.getAttribute('srcset')]) });
     const o = w.get(im); if (img == null) { im.setAttribute('src', o.src); if (o.srcset == null) im.removeAttribute('srcset'); else im.setAttribute('srcset', o.srcset); im.style.removeProperty('object-fit'); if (o.fit) im.style.setProperty('object-fit', o.fit); o.sources.forEach(([x, v]) => x.setAttribute('srcset', v)); return true; }
@@ -279,7 +286,7 @@
   const firstWords = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) { const v = t.nodeValue.trim(); if (v.length > 1) return `The “${v.length > 20 ? `${v.slice(0, 18)}…` : v}” box`; } return 'Box'; };
   function track(cap, node, e) { if (e.test || !BIND[cap] || (e.restored && !SESS[cap])) return; const now = Date.now(); let s = SESS[cap];
     if (!s || s.kept) s = SESS[cap] = { id: `fs${now.toString(36)}`, cap, threadId: BIND[cap], changes: new Map(), edits: 0, startedAt: now, lastAt: now };
-    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || {}; const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
+    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || kept(); const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
     for (const k of Object.keys(e.css || {})) { const key = `${e.n}|${k}`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: PROP[k] || k.replace(/-/g, ' '), from: cs.getPropertyValue(k), node, k }); }
     if ('text' in e && node.textNode) { const key = `${e.n}|text`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'words', from: node.textNode.nodeValue, node, k: '$text' }); }
     if ('removed' in e) { const key = `${e.n}|removed`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'removed', from: 'shown', node, n: e.n, cap, k: '$removed' }); }
@@ -383,7 +390,7 @@
     if (a.props?.length) { const cs = getComputedStyle(el, node.pseudo); out.values = Object.fromEntries(a.props.map((p) => [p, cs.getPropertyValue(p)])); }
     // the boxes of elements, each from its part's box: what the plugin compares with Figma (hidden: a zero box)
     // boxes as they rest: a scroll-driven or entrance animation would shift them (measured with motion off, put back at once)
-    if (a.rects) { out.rects = {}; const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
+    if (a.rects) { out.rects = kept(); const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
       const r = e.el.getBoundingClientRect(), ar = an.el.getBoundingClientRect(); const sc = scaleOf(an.el, (n) => getComputedStyle(n)); out.rects[x.n] = e.el.getClientRects().length ? { x: (r.left - ar.left) / sc.x, y: (r.top - ar.top) / sc.y, w: r.width / sc.x, h: r.height / sc.y } : { x: 0, y: 0, w: 0, h: 0 }; } moving(); }
     if (a.text) out.text = el.textContent; if (a.html) out.html = el.innerHTML.slice(0, 4000); if (a.src) { const im = imgIn(el); out.src = im ? im.currentSrc || im.src : getComputedStyle(el, node.pseudo).backgroundImage; if (im) out.values = { ...(out.values || {}), 'object-fit': getComputedStyle(im).objectFit }; }
     if (a.order) { const byEl = new Map(Object.entries(NODES[q.cap]).filter(([, x]) => x.kind === 'el').map(([n, x]) => [x.el, n])); out.order = [...el.children].map((c) => byEl.get(c)).filter(Boolean).join(','); }
