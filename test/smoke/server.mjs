@@ -86,8 +86,10 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
   // /walled: the same page behind a wall that lets a tab in and answers any frame with its sign-in (as a login whose cookie a frame of
   // another site's page does not carry)
   if (url.pathname === '/walled') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(req.headers['sec-fetch-dest'] === 'iframe' ? '<!doctype html><html><head><meta charset="utf-8"><title>Sign in</title></head><body><form><input name="user"><button>Sign in</button></form></body></html>' : BLOCKS_PAGE); return true; }
-  // /unframed: the same page from a site that refuses to be framed, both ways a site says so (the extension's hidden frames let it in)
-  if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
+  // /unframed: the same page from a site that refuses to be framed by X-Frame-Options (the extension's hidden frames let it in);
+  // /unframed-policy: from a site whose policy names who may frame it (the policy is kept, so the hidden frames do not show it)
+  if (url.pathname === '/unframed') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }); res.end(BLOCKS_PAGE); return true; }
+  if (url.pathname === '/unframed-policy') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "frame-ancestors 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (url.pathname === '/eds') { asked.push(Date.now()); if (asked.length > 50) asked.shift(); res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(EDS_PAGE); return true; }
   if (url.pathname === '/eds-site/refuse' && url.searchParams.has('peek')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }
   if (url.pathname === '/eds-site/refuse') { Object.assign(refuse, { css: Number(url.searchParams.get('css')) || 0, js: Number(url.searchParams.get('js')) || 0, skip: Number(url.searchParams.get('skip')) || 0, only: url.searchParams.get('only') || '', crowd: Number(url.searchParams.get('crowd')) || 0, refused: 0 }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(refuse)); return true; }

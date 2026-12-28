@@ -692,7 +692,7 @@ const OPS = {
     // another site's page is not looked at for this one; nor this one for a page of another site
     const other = await ask({ op: { name: 'see', url, job: { gate: true, made: { looks: [], blocks: [] }, drafts: [{ slug: 'x', url: 'https://www.example.com/' }] } } }); if (other.result?.error !== 'Nothing to look at.') throw new Error(`another site's page was taken: ${JSON.stringify(other).slice(0, 160)}`);
     const away = await ask({ op: { name: 'see', url: 'https://www.example.com/', job: { original: { pictures: 1 }, drafts: [] } } }); if (!/own site/.test(away.error || '')) throw new Error(`a look at another site was not refused: ${JSON.stringify(away).slice(0, 160)}`);
-    // a site that refuses frames: seen all the same in the extension's frames (first without its X-Frame-Options, then without its policy);
+    // a site that refuses frames by X-Frame-Options: seen all the same in the extension's frames (the rule takes that header off, and no other);
     // a page's own frame of it stays refused, during the look and after
     const no = `${API}/unframed`; await page.goto(no); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, no);
     const framed = async () => { await page.evaluate((u) => new Promise((ok) => { document.getElementById('probe')?.remove(); const f = document.createElement('iframe'); f.id = 'probe'; f.src = u; f.onload = ok; setTimeout(ok, 3000); document.body.append(f); }), `${no}?in-a-page`); return !!page.frames().find((f) => f.url().startsWith(`${no}?in-a-page`)); };
@@ -708,6 +708,10 @@ const OPS = {
     if (!/another page than the site's \("Sign in"\)/.test(lead) || refused.result?.via || refused.result?.asked !== 'no' || !/turned off.*looks at the screen instead/.test(refused.result?.left || '')) throw new Error(`a refusal: ${JSON.stringify(refused.result).slice(0, 240)} · ${lead.slice(0, 120)}`);
     const pagesNow = ctx.pages().length; const again = await ask(wjob); if (again.result?.asked !== '' || !/turned off/.test(again.result?.left || '') || ctx.pages().length !== pagesNow) throw new Error(`asked a second time: ${JSON.stringify(again.result).slice(0, 200)}`);
     if ((await sw.evaluate(async () => (await chrome.storage.local.get('seeAsked')).seeAsked)) !== 'no' || await sw.evaluate(() => chrome.permissions.contains({ permissions: ['debugger'] }))) throw new Error('the answer was not kept, or the permission is there without a yes');
+    // a site whose policy names who may frame it keeps its policy: the hidden frames do not show it, and without the permission the look says so
+    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
+    const unseen = await ask({ op: { name: 'see', url: kept, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } });
+    if (unseen.result?.via || !/did not open in a hidden frame/.test(unseen.result?.error || '') || !/turned off.*looks at the screen instead/.test(unseen.result?.left || '')) throw new Error(`a page whose policy refuses frames: ${JSON.stringify(unseen.result).slice(0, 240)}`);
     await page.close(); },
   // The same wall with Chrome's screenshot permission given (a copy of the build with it, as after a yes): the look runs in a background tab
   // of a window of its own, which a wall lets in as it lets the person in; the window is gone after and nothing stays attached
@@ -719,7 +723,12 @@ const OPS = {
     if (r.via !== 'a background tab' || !String(r.original?.[0]?.data || '').startsWith('/9j/')) throw new Error(`not seen in a background tab: ${JSON.stringify(r).slice(0, 240)}`);
     for (const dev of ['desktop', 'phone']) { const g = r.gate?.[dev]?.wide; if (!g || g.undrawn || g.sections.join() !== '1') throw new Error(`the gate in the tab on a ${dev}: ${JSON.stringify(g).slice(0, 200)}`); }
     // (attached counts what the test's own driver holds too: no more after than before)
-    await writeFile(path.join(OUT, 'see-tab.jpg'), Buffer.from(r.original[0].data, 'base64')); const after = await shape(); if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`left behind: ${JSON.stringify({ before, after })}`); await page.close(); },
+    await writeFile(path.join(OUT, 'see-tab.jpg'), Buffer.from(r.original[0].data, 'base64'));
+    // a site whose policy names who may frame it: not shown in the hidden frames (its policy is kept), so the look goes on in the background tab
+    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
+    const k = (await ask({ op: { name: 'see', url: kept, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } })).result || {};
+    if (k.via !== 'a background tab' || !String(k.original?.[0]?.data || '').startsWith('/9j/')) throw new Error(`a page whose policy refuses frames was not seen in a background tab: ${JSON.stringify(k).slice(0, 240)}`);
+    const after = await shape(); if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`left behind: ${JSON.stringify({ before, after })}`); await page.close(); },
   // a probe read in the background on the page's own visits (docs/MEASURES.md): only its counts come back, the server keeps the outcome
   async measure({ sw, ctx, fx }) { const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
     await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
