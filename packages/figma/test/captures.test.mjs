@@ -164,3 +164,10 @@ test('a capture last written longer ago than its time is ended when it is read, 
   // an edit is a write: the capture's time counts from it. The picture route reads a capture the same way
   assert.equal(Date.parse((await ctx.store.get(`figma:${live}`)).seen), now);
   const w = worker(); w.m.set(`figma:${old}`, JSON.stringify({ ...part, cap: old, at: new Date(Date.now() - 8 * DAY).toISOString() })); assert.equal((await w.send({ data: b64(A), cap: old })).status, 404); assert.equal((await w.send({ data: b64(A), cap: CAP })).status, 200); });
+
+test('a style value that leaves a bracket, a quote or a comment open is left out; one that closes them is kept as sent', async () => {
+  const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } });
+  const sound = { color: 'rgb(1, 2, 3)', 'font-family': '"Adobe Clean", \'Source Sans\', sans-serif', 'background-image': 'url("data:image/svg+xml,%3Csvg xmlns=\'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg\'%3E(a%3C%2Fsvg%3E")', width: 'calc(100% - (2 * 8px))', 'grid-template-areas': '"a b" "c d"', content: '"it\\"s"', 'grid-template-columns': '[full-start] 1fr [full-end]', 'z-index': null };
+  const open = { 'background-color': 'red /* and then', 'border-color': 'rgb(1, 2', 'outline-color': 'red)', 'font-variant': '"open', 'text-shadow': "'open", 'column-gap': 'calc(1px]', 'row-gap': '"a\\"', 'text-indent': '"a\nb"', 'letter-spacing': '[a' };
+  await call(ctx, 'figma/edit', { cap: CAP, edits: [{ n: '1', css: { ...sound, ...open }, segments: [{ text: 'a', css: { color: 'red', 'font-family': '"open' } }] }] }, { local: false });
+  const kept = (await ctx.store.get(`figma:${CAP}`)).edits['1']; assert.deepEqual(kept.css, sound); assert.deepEqual(kept.segments, [{ text: 'a', css: { color: 'red' } }]); });

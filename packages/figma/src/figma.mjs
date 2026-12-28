@@ -70,8 +70,15 @@ const NOT_A_NODE = new Set(['__proto__', 'constructor', 'prototype']);
 const nodeOk = (n) => typeof n === 'string' && /^[\w:.-]{1,60}$/.test(n) && !NOT_A_NODE.has(n);
 // an edit from the plugin: css (property → value, null to drop) and/or new text, for one payload node
 // null for any field: back to the page's own (the override dropped, the text, link or icon restored)
-const cssVal = (v) => (v == null ? null : String(v).replace(/[;{}<>]/g, '').slice(0, 20000)); // data: SVG backgrounds are long
-const cssOf = (o) => { const out = {}; for (const [k, v] of Object.entries(o || {})) if (CSS_PROP.test(k)) out[k] = cssVal(v); return out; };
+// A value goes into a rule of the page as text. One that leaves a bracket, a quote or a comment open would take the rules after it with
+// it: such a value is left out (undefined). null: the override is dropped
+const closed = (s) => { const open = []; let q = ''; for (let i = 0; i < s.length; i += 1) { const ch = s[i];
+  if (q) { if (ch === '\\') i += 1; else if (ch === q) q = ''; else if (ch === '\n' || ch === '\r' || ch === '\f') return false; continue; }
+  if (ch === '"' || ch === "'") q = ch; else if (ch === '\\') i += 1; else if (ch === '/' && s[i + 1] === '*') return false; else if (ch === '(' || ch === '[') open.push(ch);
+  else if (ch === ')' || ch === ']') { if (open.pop() !== (ch === ')' ? '(' : '[')) return false; } }
+  return !q && !open.length; };
+const cssVal = (v) => { if (v == null) return null; const s = String(v).replace(/[;{}<>]/g, '').slice(0, 20000); return closed(s) ? s : undefined; }; // data: SVG backgrounds are long
+const cssOf = (o) => { const out = {}; for (const [k, v] of Object.entries(o || {})) if (CSS_PROP.test(k)) { const val = cssVal(v); if (val !== undefined) out[k] = val; } return out; };
 // an icon redrawn in Figma: the whole <svg> read tag by tag by the server's reader with its list for an icon (markupFinding, handed over by
 // the module), not by patterns over its text; with no reader, or anything the reader does not know, no icon goes to the page
 const svgOk = (v, reader) => (typeof v === 'string' && /^\s*<svg[\s>]/i.test(v) && typeof reader === 'function' && !reader(v, 200000, true) ? v : null);
