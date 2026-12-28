@@ -26,9 +26,10 @@ const A = png(1), B = png(2), C = png(3); const b64 = (buf) => buf.toString('bas
 const CAP = 'cabcdef01'; const OWN = 'ab'.repeat(20); // (OWN: the name the plugin gives a picture, Figma's own hash of it)
 const part = { cap: CAP, url: URL_ATTEND, space: '', label: 'Hero', tree: { tag: 'div' }, map: {}, edits: {} };
 
+const later = () => new Promise((done) => { setImmediate(done); });
 // a Worker: its KV as a map; the capture is there when asked for
 const worker = (env = {}, { capture = true } = {}) => { const m = new Map(capture ? [[`figma:${CAP}`, JSON.stringify(part)]] : []);
-  const kv = { get: async (k, t) => (m.has(k) ? (t === 'json' ? JSON.parse(m.get(k)) : m.get(k)) : null), put: async (k, v) => { m.set(k, v); } };
+  const kv = { get: async (k, t) => { await later(); return m.has(k) ? (t === 'json' ? JSON.parse(m.get(k)) : m.get(k)) : null; }, put: async (k, v) => { await later(); m.set(k, v); } }; // (a read and a write each take a moment, as a store's do)
   const send = (body) => figmaWorkerRoutes(new Request('https://w.example/api/figma/image', { method: 'POST', body: JSON.stringify(body) }), { SL_STATE: kv, ...env }, {});
   return { m, send, read: (address) => figmaWorkerRoutes(new Request(address), { SL_STATE: kv, ...env }, {}), pictures: () => [...m.keys()].filter((k) => /^figma-img:[a-f0-9]+$/.test(k)) }; };
 // the Node host: its state in a folder of its own; the capture is a file of its store
@@ -78,6 +79,12 @@ test('what is sent as a picture is read whole: only a PNG, JPEG, GIF or WebP by 
   for (const x of not) assert.equal((await w.send({ hash: OWN, data: b64(x), cap: CAP })).status, 400, x.toString('latin1').slice(0, 8));
   assert.equal((await w.send({ hash: OWN, data: `${b64(A)}<not base64>`, cap: CAP })).status, 400); assert.deepEqual(w.pictures(), []);
   const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1]); assert.match((await (await w.send({ hash: OWN, data: b64(jpg), cap: CAP })).json()).url, new RegExp(`${nameOf(jpg)}\\.jpg$`)); });
+
+test('pictures sent at once for one capture take their turn: the count holds', async () => {
+  const w = worker({ SL_FIGMA_IMAGES_PER_CAPTURE: '3' }); const sent = await Promise.all(Array.from({ length: 12 }, (_, i) => w.send({ data: b64(png(100 + i)), cap: CAP })));
+  assert.deepEqual(sent.map((r) => r.status).sort(), [200, 200, 200, ...new Array(9).fill(429)]); assert.equal(w.pictures().length, 3); assert.equal(JSON.parse(w.m.get(`figma-img:of:${CAP}`)).length, 3);
+  const n = await node({ SL_FIGMA_IMAGES_PER_CAPTURE: '3' }); try { const all = await Promise.all(Array.from({ length: 12 }, (_, i) => n.send({ data: b64(png(100 + i)), cap: CAP })));
+    assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 200, ...new Array(9).fill(429)]); assert.equal((await n.pictures()).length, 3); } finally { await n.end(); } });
 
 // ---------- a capture's id, its time, its sizes ----------
 const h = createHandler({ modules: [figmaModule()] });
