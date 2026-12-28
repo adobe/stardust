@@ -12682,8 +12682,8 @@ ${FD_CSS}
       return g.kind === 'page' ? { ...nxGuideSend('Have a brief? Add the file with +. It takes about 3 minutes.', 2), do: 'Check the address, then press the arrow.' } : nxGuideSend(`It takes about 4 minutes.${nxTwinOn() ? ' “Two ways” makes two versions at once.' : ''}`, 2);
     }
     const wait = [...(nxGuideOff(4) || NX.first.done.includes(4) ? [] : [['data', 'Look at the usage data meanwhile', 'two']]), ['leave', 'Leave']];
-    if (g.kind === 'page') return { n: 3, do: 'Your page is being made beside this one.', sub: 'The card says what Stardust is doing. You can leave: it goes on without you.', run: g.sent, about: 'about 3 min', acts: wait };
-    if (!g.ready) return { n: 3, do: 'Your block is being made.', sub: 'You need not wait here. It goes on if you leave this board.', run: g.sent, about: 'about 4 min', acts: wait };
+    if (g.kind === 'page') return { n: 3, do: 'Your page is being made beside this one.', sub: 'The card says what Stardust is doing. You can go on working. Keep this tab open.', run: g.sent, about: 'about 3 min', acts: wait };
+    if (!g.ready) return { n: 3, do: 'Your block is being made.', sub: 'You can go on working, on this board or another. Keep this tab open.', run: g.sent, about: 'about 4 min', acts: wait };
     if (!nxOnBlock() || (!CV.fresh && CV.id !== g.name && !nxTwinPair())) return { n: 3, do: 'Your new block is ready.', acts: [['block', 'Show it', 'go']] };
     const warn = [...S.threads].reverse().find((t) => t.id === g.tid);
     if (!g.git && warn && nxTokenOf(warn) && NX.github !== 'none' && !NX.github) return { n: 3, warn: 'Made without the site’s design system', do: 'Stardust went by what the page shows. Connect GitHub and it can read the design system too.', sub: 'You can skip this. Everything else works.', acts: [['git', 'Skip', 'go']] };
@@ -12697,7 +12697,7 @@ ${FD_CSS}
     const G = NX.sig;
     if (nxOnBlock() || CV.system) return { n: 1, do: 'First go back to your page: press Board.', sub: 'The usage data of the page says more than that of one block.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] };
     if (NX.q) return { n: 2, do: 'Variants live on the board. Answer in the panel to go on.', sub: 'Your words come along.' };
-    if (g.asked) return { n: 2, do: 'Your variants are being made.', sub: 'You need not wait here. It goes on without you.', run: g.asked, about: 'about 2 min', acts: [['leave', 'Leave']] };
+    if (g.asked) return { n: 2, do: 'Your variants are being made.', sub: 'You can go on working. Keep this tab open.', run: g.asked, about: 'about 2 min', acts: [['leave', 'Leave']] };
     if (!G.on || (!g.see && !nxSigShows())) return { n: 1, do: 'Press Usage Data.', sub: 'It shows what real visitors do on this page.', marks: [{ el: nxBarItem('used'), says: 'Usage Data', tool: true }] };
     const saw = nxGuideSaw(G.data?.facts || G.crowd?.facts);
     if (!saw) {
