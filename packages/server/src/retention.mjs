@@ -23,7 +23,7 @@ import { versionPlaceOk } from './site-write.mjs';
 import { personOf, ownerOf, memoryFor, dropPerson } from './memorydb.mjs';
 import { usageStore, hashOwner } from './model-usage.mjs';
 import { sweepDrafts, draftSitesLike, dropDraftsLike } from './draft.mjs';
-import { personalId, personalSiteLike, OWN_SPACE, PERSONAL_ID } from './site-access.mjs';
+import { personalId, personalSiteLike, OWN_SPACE, PERSONAL_ID, releaseSpaces, spaceKey } from './site-access.mjs';
 
 const DAY = 86400;
 const secs = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
@@ -67,8 +67,8 @@ export async function markProtected(ctx, url, why = 'a run read it through the p
 
 // ---------- a store that gives the content of such a site its end ----------
 // What is not a site's content keeps no end: who is signed in, what is counted and bounded, access as checked, usage data keys and sources,
-// a site's skills, what is agreed for a site, a person's memory and taste, the engine's list of runs, uploads and the board (their own time).
-const NOT_CONTENT = /^(authsess|attempts|usage|access|optelkey|optelsite|skills|siteitems|siterecords|taste|engine|siteguard|img|board|ref|decisions|sitepages|findings|records|intents|probes|creator-site|creator-copy):/;
+// a site's skills, what is agreed for a site, a person's memory and taste, the engine's list of runs, uploads and the board (their own time), who has a browser's space.
+const NOT_CONTENT = /^(authsess|attempts|usage|access|optelkey|optelsite|skills|siteitems|siterecords|taste|engine|siteguard|img|board|ref|decisions|sitepages|findings|records|intents|probes|creator-site|creator-copy|space):/;
 export const isContentKey = (k) => !NOT_CONTENT.test(String(k));
 // guard: () => protectionOf(…), asked once, and only when something is written
 export function retainedStore(store, { guard, ttl }) { let known = null; const ask = () => (known ||= Promise.resolve().then(guard).catch(() => ({ protected: false })));
@@ -122,11 +122,13 @@ function spaceOfKey(name, ids, lossy, boards = ids) {
   for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) || (OWN_SPACE.test(id) && (name === `figma-file_${id}` || read.endsWith(`_${id}`)))) return id;
   for (const id of boards) if (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) return id; return null; }
 // A person's browsers: the spaces the memory says are theirs (a space is the first person's who signed in on it: the one this request came
-// from is claimed first, and is theirs only if nobody had it). Without a database nothing ties a space to a person but holding it: the
-// request's own space is then the person's.
+// from is claimed first, and is theirs only if nobody had it). Without a database the store keeps who has a space (site-access.mjs
+// spaceFor): the request's own space is the person's when they have it, else the name of their own they are given behind it.
 async function spacesOf(ctx, person) { const out = new Set(); const me = !!person && person === personOf(ctx.user);
   if (ctx.db && person) { try { if (me) await memoryFor(ctx).ready; for (const r of (await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ?').bind(ownerOf(person, '')).all())?.results || []) if (r.space) out.add(r.space); } catch (e) { console.error('[retention] spaces', e?.message || e); } }
-  else if (me && ctx.space) out.add(ctx.space);
+  else if (me) { if (ctx.space) out.add(ctx.space); // (and the browsers the store says are theirs: space:<name>, site-access.mjs)
+    try { const own = await personalId(person); const store = ctx.store; if (own && typeof store?.list === 'function') for (const name of (await store.list('')).filter((n) => familyOf(n) === 'space')) { const c = await store.get(name).catch(() => null); if (c?.me === own && c.space) { out.add(c.space); (out.held ||= []).push(c.space); } } }
+    catch (e) { console.error('[retention] spaces', e?.message || e); } }
   // (and their own id: what a request in a personal reach keeps is named with it, as a space's keys are with the space: site-access.mjs)
   if (person) { const own = await personalId(person); if (own) out.add(own); } return out; }
 // the part of a key between its family and its space, and whether it is of a site: a page of the site's hosts (a page's id is made from its
@@ -164,7 +166,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   // (their inspiration board, by the id the request names, when it is one a client makes at random: one that is another person's browser's
   // space is not theirs, and one named by a plain word is nobody's own)
   const spaces = await spacesOf(ctx, person); const boards = new Set(spaces);
-  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } } if (!others) boards.add(board); }
+  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } }
+    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c && c.me !== await personalId(person); } catch { others = true; } } // (the store's claim, where there is no database)
+    if (!others) boards.add(board); }
   const convs = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); return true; };
   if (can) { const names = await store.list('');
     // the keys of their browsers' spaces and of their board; a thread's engine conversation is noted before it goes
@@ -175,6 +179,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     // a person's own ':' so too: a realm's)
     { const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
       for (const name of names) if ((name.startsWith(pre) || name === taste) && (await drop(name))) removed.keys += 1; }
+    // the browsers' spaces the store says are theirs, where there is no database (site-access.mjs: space:<name>, read once, above): the
+    // names stay taken, by nobody, with nothing of who had them, so nobody else is ever given what a name once held or hid
+    for (const sp of spaces.held || []) { if (left <= 0) { more = true; break; } left -= 1; await store.put(spaceKey(sp), { space: sp }); removed.browsers += 1; } releaseSpaces(store, await personalId(person));
     // their captures (a capture names the space it was made in: one made in a space given any other name than a browser's is not taken as theirs)
     for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && ownForm(c.space) && (await drop(name))) removed.captures += 1; }
   }
@@ -187,7 +194,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   if (convs.size && typeof ctx.engine?.forget === 'function') { try { const r = await ctx.engine.forget([...convs]); removed.conversations = Number(r?.removed || 0); if (r?.waiting?.length || r?.queued) await queueForget(store, r.waiting?.length ? r.waiting : [...convs]); }
     catch (e) { console.error('[forget] engine', e?.message || e); await queueForget(store, [...convs]).catch(() => {}); } }
   // their memory, who they are, their browsers
-  const mem = memoryFor(ctx); if (mem.db) { const r = await mem.forget({ all: true }); removed.memory = Number(r?.deleted || 0); const p = await dropPerson(ctx.db, person, { store }); removed.memory += p.rows; removed.browsers = p.spaces;
+  const mem = memoryFor(ctx); if (mem.db) { const r = await mem.forget({ all: true }); removed.memory = Number(r?.deleted || 0); const p = await dropPerson(ctx.db, person, { store }); removed.memory += p.rows; removed.browsers += p.spaces;
     // what they kept of sites as their own, where their reach was personal (what is agreed "for the site" there, design drafts): theirs, so it goes
     try { const like = personalSiteLike(await personalId(person)); const r2 = await ctx.db.prepare('DELETE FROM site_items WHERE site LIKE ?').bind(like).run(); removed.memory += Number(r2?.meta?.changes || 0) + await dropDraftsLike(ctx.db, like); } catch (e) { console.error('[forget] personal', e?.message || e); } }
   // their model use: the rows go; the week's and the day's totals stay under a hash of who they are
