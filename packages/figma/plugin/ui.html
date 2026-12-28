@@ -44,8 +44,10 @@
   // edits go out one batch at a time, in order: a change and its undo must not cross. Each batch goes to the page live (nothing written), and
   // the edits pile up here, merged per layer, saved about once a second (a hosted server's store takes about one write a second per capture:
   // a dragged colour picker sends many more); a save the server could not make stays pending and goes again
-  let sent = 0; let chain = Promise.resolve(); const pending = {}; let saveTimer = null;
-  const merge = (cap, edits) => { const p = (pending[cap] ||= {}); for (const e of edits) { if (e.test) continue; const cur = p[e.n] || { n: e.n }; for (const [k, v] of Object.entries(e)) cur[k] = k === 'css' ? { ...(cur.css || {}), ...v } : v; p[e.n] = cur; } };
+  // (what is pending is kept by capture and, for a capture, by node, in objects with nothing behind them: each answers only to the names it
+  // was given, so an edit for a node named toString or constructor is that node's)
+  let sent = 0; let chain = Promise.resolve(); const pending = Object.create(null); let saveTimer = null;
+  const merge = (cap, edits) => { const p = (pending[cap] ||= Object.create(null)); for (const e of edits) { if (e.test) continue; const cur = p[e.n] || { n: e.n }; for (const [k, v] of Object.entries(e)) cur[k] = k === 'css' ? { ...(cur.css || {}), ...v } : v; p[e.n] = cur; } };
   const save = () => { saveTimer = null; for (const cap of Object.keys(pending)) { const edits = Object.values(pending[cap]); delete pending[cap]; if (!edits.length) continue;
     chain = chain.then(async () => { try { const r = await retry(() => postJson('figma/edit', { cap, edits })); if (r.error || r.saved === false) { merge(cap, edits); later(2000); } }
       catch { merge(cap, edits); later(3000); } }); } };
