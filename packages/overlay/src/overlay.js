@@ -12563,7 +12563,7 @@ ${FD_CSS}
     if (F.win === n && !behind) return;
     if (behind) F.behind = null; else F.win = n;
     if (!F.done.includes(n)) F.done = [...F.done, n];
-    if (behind) toast(g.kind === 'page' ? 'Your new page is ready: it is on the board, beside this one.' : 'Your new block is ready: it is under “What you made”.', 7000);
+    if (behind) nxNote(nxBarItem('new'), g.kind === 'page' ? 'Your new page is ready: it is on the board, beside this one.' : 'Your new block is ready: it is under “What you made”.', { ms: 9000, ok: true });
     g.end = words || { 1: g.took ? `Your first change: ${nxGuideTook(g.took)}, no model.` : g.saved ? 'A change, kept as a version.' : 'You changed the page, and undid it.',
       2: 'Your page and one of its blocks, each on a board.',
       3: g.kind === 'page' ? `A new page in ${nxGuideTook(g.took)}.` : g.count ? `A new block, and ${nxCount(g.count, 'variant')} of it.` : `A new block in ${nxGuideTook(g.took)}.`,

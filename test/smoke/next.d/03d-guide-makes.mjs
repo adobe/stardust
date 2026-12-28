@@ -77,6 +77,8 @@ export default async (h) => {
     x.held[0]('tides');
     x.held[1]('moon');
     await x.until(() => window.__slNext.first.done.includes(3));
+    await x.until(() => /Your new block is ready/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-hint')?.innerText || ''));
+    await h.shot('guide-block-ready-meanwhile', x.page);
     const f = await x.first();
     must(f.step.at === 4 && !f.step.behind && f.made.length === 1, 'still at the fourth', f);
   });
