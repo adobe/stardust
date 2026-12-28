@@ -61,6 +61,10 @@ async function* stream(url, onPush) {
   } finally { if (onPush) { if (plugin?.push === push) plugin.push = null; } else subs.get(url)?.delete(push); }
 }
 
+// a node of a part, as the add-on names it: letters, digits, - _ : . What is kept by node (an edit, a key of the map) is kept under such
+// a name only, and never under one that every object answers to
+const NOT_A_NODE = new Set(['__proto__', 'constructor', 'prototype']);
+const nodeOk = (n) => typeof n === 'string' && /^[\w:.-]{1,60}$/.test(n) && !NOT_A_NODE.has(n);
 // an edit from the plugin: css (property → value, null to drop) and/or new text, for one payload node
 // null for any field: back to the page's own (the override dropped, the text, link or icon restored)
 const cssVal = (v) => (v == null ? null : String(v).replace(/[;{}<>]/g, '').slice(0, 20000)); // data: SVG backgrounds are long
@@ -72,15 +76,15 @@ const svgOk = (v, reader) => (typeof v === 'string' && /^\s*<svg[\s>]/i.test(v) 
 // quote, a bracket, a backslash, a space; addon/figma.js pictureAt holds the same where it writes); any other is not kept
 const OUT_OF_URL = /["'()\\\s<>{}]/;
 const pictureAt = (v) => { if (typeof v !== 'string' || v.length > 500 || OUT_OF_URL.test(v)) return null; let u; try { u = new URL(v); } catch { return null; } return /^https?:$/.test(u.protocol) && !OUT_OF_URL.test(u.href) ? u.href : null; };
-const clean = (e, reader) => { const out = { n: String(e?.n || '').slice(0, 60) }; if (!out.n) return null;
+const clean = (e, reader) => { const out = { n: String(e?.n || '').slice(0, 60) }; if (!nodeOk(out.n)) return null;
   if (e.css && typeof e.css === 'object') out.css = cssOf(e.css);
   if ('text' in (e || {})) out.text = typeof e.text === 'string' ? e.text.slice(0, 4000) : null;
   if ('segments' in e) out.segments = Array.isArray(e.segments) ? e.segments.slice(0, 200).map((g) => ({ text: String(g?.text ?? '').slice(0, 4000), css: cssOf(g?.css) })) : null;
   if ('svg' in e) out.svg = svgOk(e.svg, reader);
   if ('attr' in e) out.attr = e.attr && /^(https?:|mailto:|tel:|\/|#)/i.test(String(e.attr.href || '')) ? { href: String(e.attr.href).slice(0, 2000) } : null;
   if ('img' in e) out.img = e.img && pictureAt(e.img.src) ? { src: pictureAt(e.img.src), fit: ['cover', 'contain', 'fill', 'none'].includes(e.img.fit) ? e.img.fit : 'cover' } : null;
-  if ('order' in e) out.order = Array.isArray(e.order) ? e.order.map((x) => String(x).slice(0, 60)).slice(0, 200) : null;
-  if (Array.isArray(e.kids)) out.kids = e.kids.map((x) => String(x).slice(0, 60)).slice(0, 40); // the elements a frame's children are (merged frames)
+  if ('order' in e) out.order = Array.isArray(e.order) ? e.order.map((x) => String(x).slice(0, 60)).filter(nodeOk).slice(0, 200) : null;
+  if (Array.isArray(e.kids)) out.kids = e.kids.map((x) => String(x).slice(0, 60)).filter(nodeOk).slice(0, 40); // the elements a frame's children are (merged frames)
   if ('removed' in e) out.removed = e.removed ? true : null; // deleted in Figma (null: back)
   if (e.test) out.test = true;
   return Object.keys(out).length > 1 ? out : null; };
@@ -93,6 +97,7 @@ export async function figmaReset(ctx, url, space) { const page = pageKey(url); c
 
 export async function figmaRoute(route, body, query, ctx, method = 'POST', { markupFinding } = {}) {
   if (route === 'figma/capture') { const { cap, url, label, tree, map } = body; if (!capOk(cap) || !url || !tree) return err('capture needs cap, url and tree'); const lim = figmaLimits(ctx.env);
+    if (map && typeof map === 'object' && !Object.keys(map).every(nodeOk)) return err('a capture\'s map is kept by the names of its nodes');
     if (sizeOf(tree) > lim.chars || sizeOf(map) > lim.chars) return err('this part is too large to send to Figma', 413);
     // an id that is already the capture of another space or page is not written over (a space sends its own again); a capture is kept
     // for a time from its last write (image.mjs figmaLimits): past it, it reads as no such capture
@@ -108,7 +113,8 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
     // the page and answers saved: false, for the plugin to save again
     const sent = await emit(ctx, lineKey(c.space, c.url), { type: 'edits', cap, edits });
     if (body.live) return ok({ applied: edits.length, listening: sent?.listening || 0, saved: false, live: true });
-    for (const e of edits) { const cur = c.edits[e.n] || {}; if (e.css) cur.css = { ...(cur.css || {}), ...e.css }; for (const k of FIELDS) if (k in e) cur[k] = e[k]; c.edits[e.n] = cur; }
+    for (const e of edits) { const cur = Object.hasOwn(c.edits, e.n) ? c.edits[e.n] : {}; // (the capture's own edit of that node, or a new one)
+      if (e.css) cur.css = { ...(cur.css || {}), ...e.css }; for (const k of FIELDS) if (k in e) cur[k] = e[k]; c.edits[e.n] = cur; }
     // (the edits a capture holds stay within a size: past it they have reached the page and are not saved)
     const lim = figmaLimits(ctx.env); if (sizeOf(c.edits) > lim.chars) return ok({ applied: edits.length, listening: sent?.listening || 0, saved: false, error: 'this part holds all the edits it can keep' }, 413);
     let saved = true; try { await ctx.store.put(`figma:${cap}`, c, { ttl: lim.capture }); } catch { saved = false; }

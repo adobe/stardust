@@ -486,7 +486,11 @@ function orderOf(p, arrived) { const pd = p && LINK.get(p.id); if (!pd || pd.n =
   stacked.forEach((c) => { const x = LINK.get(c.id); queueEdit(x.cap, { n: x.n, css: { 'z-index': moved ? String(all.indexOf(c) + 1) : null } }); }); }
 
 const queue = {}; let timer = null; let testing = false;
-function queueEdit(cap, e) { const q = (queue[cap] = queue[cap] || {}); const cur = q[e.n] || { n: e.n }; if (e.css) cur.css = Object.assign(cur.css || {}, e.css); for (const k of EXTRA.concat(['order', 'removed', 'kids'])) if (k in e) cur[k] = e[k]; if (testing) cur.test = true; q[e.n] = cur;
+/* OWN-START */
+// what is queued by node is looked up as the queue's own (a node named as every object is has nothing queued)
+const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+/* OWN-END */
+function queueEdit(cap, e) { const q = (queue[cap] = queue[cap] || {}); const cur = own(q, e.n) || { n: e.n }; if (e.css) cur.css = Object.assign(cur.css || {}, e.css); for (const k of EXTRA.concat(['order', 'removed', 'kids'])) if (k in e) cur[k] = e[k]; if (testing) cur.test = true; q[e.n] = cur;
   if (!timer) timer = setTimeout(flush, 40); }
 function flush() { if (timer) { clearTimeout(timer); timer = null; } for (const c of Object.keys(queue)) { const edits = Object.values(queue[c]); delete queue[c]; ui({ type: 'edits', cap: c, edits }); } }
 

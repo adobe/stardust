@@ -210,10 +210,15 @@
   // change remembers what it replaced, per part, so one part's live changes can give way to its kept patch.
   const ZPOS = new Set(); // rules given position: relative only so their z-index counts
   const LAYOUT_KEYS = new Set(['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'row-gap', 'column-gap', 'grid-template-columns', 'grid-template-rows']);
-  const MAPS = {}; const NODES = {}; const RULES = {}; const sheet = new CSSStyleSheet(); let adopted = false;
-  const WAS = {}; const was = (cap) => (WAS[cap] = WAS[cap] || { text: new Map(), segs: new Map(), svg: new Map(), href: new Map(), pos: new Map(), img: new Map() });
+  // what is kept by capture, by node and by rule answers only to the names it was given (an object with nothing behind it): a capture
+  // or a node named as every object is (__proto__, constructor) is then one that is not there
+  /* KEPT-START */
+  const kept = () => Object.create(null);
+  /* KEPT-END */
+  const MAPS = kept(); const NODES = kept(); const RULES = kept(); const sheet = new CSSStyleSheet(); let adopted = false;
+  const WAS = kept(); const was = (cap) => (WAS[cap] = WAS[cap] || { text: new Map(), segs: new Map(), svg: new Map(), href: new Map(), pos: new Map(), img: new Map() });
   const tok = (cap, n) => `${cap}:${n}`;
-  function load(cap, map) { MAPS[cap] = map; const nodes = (NODES[cap] = {}); const elOf = {}; for (const [n, m] of Object.entries(map)) if (m.tag) elOf[m.sel] = n;
+  function load(cap, map) { MAPS[cap] = map; const nodes = (NODES[cap] = kept()); const elOf = kept(); for (const [n, m] of Object.entries(map)) if (m.tag) elOf[m.sel] = n;
     for (const [n, m] of Object.entries(map)) { let el = null; try { el = (elOf[m.sel] && document.querySelector(`[data-slp="${cap}-${elOf[m.sel]}"]`)) || document.querySelector(m.sel); } catch {} if (!el) continue;
       const t = (el.dataset.slf || '').split(' ').filter(Boolean); if (!t.includes(tok(cap, n))) { t.push(tok(cap, n)); el.dataset.slf = t.join(' '); }
       nodes[n] = { el, pseudo: m.pseudo || null, textNode: m.text >= 0 ? el.childNodes[m.text] || null : null, kind: m.text != null ? 'text' : m.pseudo ? 'pseudo' : 'el', elN: elOf[m.sel] || null, shape: !!m.shape, tag: m.tag || null }; } }
@@ -255,7 +260,7 @@
     o.sources.forEach(([x]) => x.setAttribute('srcset', img.src)); im.removeAttribute('srcset'); im.setAttribute('src', img.src); im.style.setProperty('object-fit', img.fit, 'important'); return true; }
   // deleted in Figma: the element goes (display: none, so the layout closes up as in Figma); a text that shares its element
   // with other content is emptied instead. RMV keeps what is removed now, for the session, the pins and Restore.
-  const RMV = {}; const rmv = (cap) => (RMV[cap] = RMV[cap] || new Set());
+  const RMV = kept(); const rmv = (cap) => (RMV[cap] = RMV[cap] || new Set());
   const alone = (node) => node.kind !== 'text' || [...node.el.childNodes].every((c) => c === node.textNode || (c.nodeType === 3 && !c.nodeValue.trim()));
   function setRemoved(cap, n, node, on) { if (on) rmv(cap).add(n); else rmv(cap).delete(n);
     if (!alone(node)) return setText(cap, node, on ? '' : node.lastText ?? null);
@@ -271,7 +276,7 @@
   // For each property touched since the session started: its value then (read from the page before the first change) and now.
   // A property back where it started drops out. The entry updates in place; it is kept (a proposal) when the designer replies,
   // opens Figma again, resolves, or after two minutes without edits.
-  const SESS = {}; const IDLE = 120000; const BIND = {}; // cap → thread id
+  const SESS = kept(); const IDLE = 120000; const BIND = kept(); // cap → thread id
   const PROP = { 'font-size': 'size', 'font-weight': 'weight', 'font-family': 'font', 'line-height': 'line height', 'letter-spacing': 'letter spacing', 'background-color': 'fill', 'background-image': 'fill', color: 'colour', 'column-gap': 'gap', 'row-gap': 'row gap', 'border-top-left-radius': 'radius', 'text-transform': 'case', 'text-decoration-line': 'underline', 'box-shadow': 'shadow', 'mix-blend-mode': 'blend', 'grid-template-columns': 'columns', 'z-index': 'in front' };
   const hex = (v) => String(v).replace(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/g, (_, r, g, b, a) => `#${[r, g, b].map((x) => (+x).toString(16).padStart(2, '0')).join('')}${a != null && +a < 1 ? ` ${Math.round(a * 100)}%` : ''}`);
   const short = (v) => { const t = hex(String(v ?? '').trim()).replace(/(\d+)\.0+px/g, '$1px').replace(/(\d+\.\d)\d+px/g, '$1px'); return /^url\(/.test(t) ? 'new shape' : t.length > 28 ? `${t.slice(0, 26)}…` : t || 'none'; };
