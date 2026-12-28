@@ -9805,11 +9805,13 @@ ${FD_CSS}
   }
   // a run's words without the marks it writes them with (bold, code, a list's dashes)
   const nxNoMarks = (s, dot = '• ') => String(s).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^[ \t]*[-*•][ \t]+/gm, dot);
-  // its first whole sentences, within a length: never cut in the middle of one (one longer than that is cut at a word)
+  // its first whole sentences, within a length (one longer than that is cut at a comma, or at a word: never in the middle of one)
   const nxSentences = (s, n = 260) => {
     let end = 0;
     for (const m of String(s).matchAll(/[.!?](?=\s|$)/g)) if (m.index < n) end = m.index + 1;
-    return end ? s.slice(0, end) : nxCut(s, n);
+    if (end || s.length <= n) return end ? s.slice(0, end) : s;
+    const k = Math.max(s.lastIndexOf('; ', n), s.lastIndexOf(', ', n));
+    return `${s.slice(0, k > n / 2 ? k : Math.max(s.lastIndexOf(' ', n), 1))}…`;
   };
   // The looks and blocks the last request made on a block's board, each once: { id (its frame), name, says, mended (what the look changed) }
   function nxMadeOf(t) {
@@ -9818,12 +9820,12 @@ ${FD_CSS}
     const got = new Map();
     // (a block's note says what it is, in every version of it: what the look changed is then what it said at its end)
     const same = (a, b) => !!a && !!b && a.slice(0, 60) === b.slice(0, 60);
-    const tells = nxSentences(nxNoMarks(t.entries.slice(looked + 1).findLast((e) => e.author === 'stardust' && !e.proposal && !e.plan)?.text || '', '').replace(/\s+/g, ' ').trim());
+    const tells = nxSentences(nxNoMarks(t.entries.slice(looked + 1).findLast((e) => e.author === 'stardust' && !e.proposal && !e.plan)?.text || '', '').replace(/\s+/g, ' ').trim(), 420);
     t.entries.slice(from).forEach((e, i) => {
       if (!e.proposal || !/^(look|block):/.test(e.node || '')) return;
       const own = String(e.node).split(':').at(-1);
       const plan = t.entries.slice(from).findLast((x) => x.plan?.name === own)?.plan;
-      const says = nxCut(nxPlain(esc(plan?.what || e.proposal.note || '')), 140);
+      const says = nxSentences(nxPlain(esc(plan?.what || e.proposal.note || '')), 140);
       const was = got.get(e.node);
       const name = bdNode(e.node)?.name || plan?.title || cvWords(own);
       got.set(e.node, { id: e.node, name, says: was?.says || says, mended: from + i > looked ? (same(e.proposal.note, was?.note) ? tells : nxCut(e.proposal.note || e.did || '', 160)) || 'changed' : was?.mended || '', note: e.proposal.note || '', fill: e.proposal.fill || [], opens: e.proposal.opens || null });
@@ -9848,6 +9850,8 @@ ${FD_CSS}
   function nxMendedHtml(l) {
     const did = l.filter((m) => m.mended);
     if (!did.length) return '';
+    // (what it said of several at once is said once)
+    if (did.length > 1 && did.every((m) => m.mended === did[0].mended)) return `<p class="nx-note nx-mended"><b>After the check:</b> ${esc(did[0].mended)}</p>`;
     return `<p class="nx-note nx-mended"><b>After the check:</b> ${did.map((m) => (l.length > 1 ? `${esc(m.name)}: ${esc(m.mended)}` : esc(m.mended))).join(' ')}</p>`;
   }
   // What nobody could see from the drawing alone: a part of it that shows only after a click or on hover (with the way to open it here), and what
