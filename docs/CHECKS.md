@@ -16,21 +16,22 @@ module, `packages/server/src/change-checks.mjs`, shared: the server imports it, 
 
 ## On the server
 
-The server checks everything when no extension checked it first, and always checks what others see and what it writes:
+The server always makes its own check of what it keeps and what it writes, whoever sent it:
 
 | What | Checked by the server |
 |---|---|
-| A change kept in the person's own thread, vouched for by the extension | its shape only (an array of at most 200 ops of the kinds the background vouches for, 400 kB) |
-| The same without the extension (a page loading the overlay itself, any other client) | in full (`cleanOps`) |
-| A change the site's list takes (a block or site reach: every page and every person on the site sees it) | in full, always |
+| A change kept by hand (`edit/keep`, `proposal/tune`), in the person's own thread or with a block or site reach | in full, always (`cleanOps`) |
+| A version's changes (`views/save`, `views/redesign`) | each part the page's comments, the site's list or the page's versions already hold is kept as it is; any other part in full (`cleanOps`) |
+| A stretch of work an add-on keeps (`figma/keep`, a deployment's own such routes) | each part in full (`addonOps`, `cleanOps`) |
 | Code the server writes (`writeCode`, and a deployment's own write routes) | in full, always (`codeFindings`) |
 
-**How the server knows** a request was checked by the extension: the header `x-sl-checked: 1` and the request's `Origin` being an
-extension's (`chrome-extension://<id>`), which a page in a browser cannot claim (`browserChecked`). A client outside a browser could claim
-both; that is why the server skips its own check only on what is that caller's alone, never on what others see or the server writes.
+**What a request says of a check made elsewhere skips nothing.** The extension's background still adds `x-sl-checked: 1` after its own
+check, and its requests come from an extension's origin (`browserChecked` reads both), but a client outside a browser can send both, so the
+server runs `cleanOps` on every change all the same. For a person with the extension the check runs twice (well under a millisecond for a
+change of ordinary size, see below): once in the browser so they hear at once, once here.
 
 ## Measured
 
 Each check the server runs records its time on the request's context (`ctx.checks`: name and milliseconds; `cleanOps`,
-`cleanOps:browser` for a vouched change's shape, `codeFindings`), which a deployment can log per call to compare the server's work before
+`codeFindings`), which a deployment can log per call to compare the server's work before
 and after checks moved to the browser.

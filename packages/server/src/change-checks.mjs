@@ -10,8 +10,8 @@
  * governing permissions and limitations under the License.
  */
 // Checks on a change a client posts, and on code a write takes from a client, run by both paths (docs/CHECKS.md): the extension's background
-// before it sends (and vouches for what passed, browserChecked), and the server, always for what becomes visible to others (the site's
-// change list) and for every write it makes, and for everything when no extension checked first. Plain JavaScript, shared.
+// before it sends (so a person hears at once), and the server, always, for every change it keeps and every write it makes: what a request
+// says of a check made elsewhere skips nothing here. Plain JavaScript, shared.
 import { scriptFindings } from './checks.mjs';
 import { moduleFindings } from './block.mjs';
 
@@ -113,10 +113,9 @@ export function codeFindings({ blocks = [], looks = [], revisions = [] } = {}) {
     if (typeof l.js === 'string' && l.js.trim()) for (const w of scriptFindings(l.js)) out.push(`the ${n} look's script: ${w}`); }
   return out; }
 
-// The server knows a request came checked from the extension's background: the background adds x-sl-checked: 1 after running these checks on
-// the body it sends (a page cannot add it through the bridge), and its requests come from the extension's origin, which a page in a browser
-// cannot claim. Anything else could say so (a script outside a browser), so the server skips its own check only on what is the caller's
-// alone (a change kept in their own thread), never on what others see or the server writes.
+// A request that says the extension's background checked it: the background adds x-sl-checked: 1 after running these checks on the body it
+// sends, and its requests come from the extension's origin. A script outside a browser can send both, so this is read for the log only: the
+// server makes its own check of every change, whatever this answers.
 export const browserChecked = (req) => req?.checked === true && /^chrome-extension:\/\/[a-p]{32}$/.test(String(req?.from || ''));
 // a check's time, kept on the request's context (ctx.checks: { name, ms }), for the server's log (what the browser move saves, BROWSER.md step 7)
 export function timed(ctx, name, fn) { const t0 = performance.now(); try { return fn(); } finally { if (ctx) (ctx.checks ||= []).push({ name, ms: Math.round((performance.now() - t0) * 1000) / 1000 }); } }

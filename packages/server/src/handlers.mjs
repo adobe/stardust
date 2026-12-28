@@ -63,14 +63,10 @@ import { checkOps, scriptFindings } from './checks.mjs';
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
 import { cleanHtml, cleanCss, cleanOps, addonOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
-// The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
-// reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
-// checked it already (browserChecked), which then gets only its shape bounded. Each check's time on ctx.checks
-const OWN_KINDS = new Set(['style', 'content', 'attr']);
-function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(req)) return timed(ctx, 'cleanOps', () => cleanOps(raw, held));
-  return timed(ctx, 'cleanOps:browser', () => { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > 200 || JSON.stringify(raw).length > 400000) return { error: 'the change is too large to keep' };
-    const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
-    return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
+// The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
+// extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
+// nothing, since a script outside a browser can say the same. The check's time on ctx.checks
+function keptOps(ctx, req, raw, held) { return timed(ctx, 'cleanOps', () => cleanOps(raw, held)); }
 import { madeBlock, directionArgs, sampleOf, twinOf, apart, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
 import { inventoryOf, readSiteSheets, renameOf } from './design-inventory.mjs';

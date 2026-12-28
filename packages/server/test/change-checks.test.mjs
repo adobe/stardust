@@ -15,7 +15,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserChecked, codeFindings, cssRuns, cleanOps, markupFinding, opFinding, addonOps } from '../src/change-checks.mjs';
 import { writeCode } from '../src/site-write.mjs';
-import { makeCtx, post, seedThread, stored, THREADS_KEY, SITE_KEY } from './helpers.mjs';
+import { makeCtx, post, seedThread, stored, TUNERS, THREADS_KEY, SITE_KEY } from './helpers.mjs';
 
 const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 const RUNS = { op: 'content', target: '.ev-hero h1', html: 'Hi <img src=x onerror="alert(1)">' };
@@ -45,10 +45,14 @@ describe('the server\'s second check', () => {
     assert.equal(ctx.checks[0].name, 'cleanOps'); assert.ok(ctx.checks[0].ms >= 0); });
   test('a header a page sends, or one from a script outside the extension, changes nothing', async () => {
     for (const from of ['https://www.example.com', '']) { const ctx = seeded(); const r = await post(ctx, 'edit/keep', keepBody({ ops: [RUNS] }), { checked: true, from }); assert.equal(r.status, 400, from); } });
-  test('checked by the extension and the person\'s own (no reach): kept without the server\'s second check, only its shape bounded', async () => {
+  test('what a request says of a check made in the extension skips nothing: the server checks the person\'s own change itself', async () => {
     const ctx = seeded(); const r = await post(ctx, 'edit/keep', keepBody({ ops: [STYLE] }), { checked: true, from: EXT }); assert.equal(r.status, 200);
-    assert.deepEqual(r.body.entry.proposal.ops, [STYLE]); assert.equal(ctx.checks[0].name, 'cleanOps:browser');
-    const odd = await post(seeded(), 'edit/keep', keepBody({ ops: [{ op: 'script', js: 'alert(1)' }] }), { checked: true, from: EXT }); assert.equal(odd.status, 400, 'a kind the background never vouches for is checked'); });
+    assert.deepEqual(r.body.entry.proposal.ops, [STYLE]); assert.equal(ctx.checks[0].name, 'cleanOps');
+    const runs = seeded(); const no = await post(runs, 'edit/keep', keepBody({ ops: [RUNS] }), { checked: true, from: EXT }); assert.equal(no.status, 400); assert.match(no.body.error, /words of the change/); assert.ok(!JSON.stringify(await stored(runs)).includes('onerror'), 'nothing kept');
+    const odd = await post(seeded(), 'edit/keep', keepBody({ ops: [{ op: 'script', js: 'alert(1)' }] }), { checked: true, from: EXT }); assert.equal(odd.status, 400); });
+  test('a tune of the person\'s own change is checked here too, whatever the request says', async () => {
+    const ctx = seeded(); const r = await post(ctx, 'proposal/tune', { threadId: 't_seed1', entryId: 'e_star1', tuners: [{ ...TUNERS()[0], value: 71 }], tuned: ['Title size 64 to 71 px'], ops: [RUNS] }, { checked: true, from: EXT });
+    assert.equal(r.status, 400); assert.ok(!JSON.stringify(await stored(ctx)).includes('onerror'), 'nothing kept'); });
   test('a change the site\'s list takes (a block reach: others see it) is always checked here, even checked by the extension', async () => {
     const ctx = seeded(); const r = await post(ctx, 'edit/keep', keepBody({ ops: [RUNS], reach: { level: 'block', block: 'ev-hero' } }), { checked: true, from: EXT });
     assert.equal(r.status, 400); assert.equal(ctx.checks[0].name, 'cleanOps'); assert.ok(!String(ctx.store.raw(SITE_KEY) ?? '').includes('onerror'), 'nothing in the site\'s list'); });
