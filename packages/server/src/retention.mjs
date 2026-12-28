@@ -106,20 +106,24 @@ export function sweepSoon(ctx) { if (!ctx.db) return null; const now = Date.now(
 const IN_SPACE = new Set(['threads', 'views', 'fixes', 'variants', 'variantsdata', 'variantof', 'sitechanges', 'removed', 'probes', 'decisions', 'findings', 'intents', 'records', 'sitepages']);
 const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
 const ownForm = (id) => OWN_SPACE.test(id) || PERSONAL_ID.test(id); // a browser's space of the overlay's, or a person's own id
+// the space a person is given behind a name that is someone else's (<name>:<their own id>, site-access.mjs spaceFor): theirs alone, as
+// their own id is; every key written in it ends in that id, or has it before its device (a usage read)
+const behind = (space, own) => !!own && typeof space === 'string' && space.endsWith(`:${own}`);
 const endsAs = (fam, id) => PERSONAL_ID.test(id) || (OWN_SPACE.test(id) && IN_SPACE.has(fam));
 // A board is a person's by an id a client makes at random (the extension's: bd_ and 12 hex; a browser's space of the overlay's) or by their
 // own id (the board of a request that names neither). A board named any other way (the word a request without one falls to, a name from
 // an address) is no one person's: it is never matched
 export const BOARD_ID = /^bd_[0-9a-f]{12}$/i;
 const boardForm = (id) => BOARD_ID.test(id) || ownForm(id);
-// a usage read is kept per device, named after the space: optelread:<page>:<space>:<device>. Its space is the part before the device
+// a usage read is kept per device, named after the space: optelread:<page>:<space>:<device>. Its space is the part before the device (a
+// browser's own, or the person's own id: the end of a space they were given behind someone else's name)
 const DEVICE = /[:_](mobile|desktop)$/;
 function spaceOfKey(name, ids, lossy, boards = ids) {
   if (!lossy) { const seg = name.split(':'); const last = seg[seg.length - 1]; if (seg.length > 1 && ids.has(last) && endsAs(seg[0], last)) return last;
     if (['board', 'ref'].includes(seg[0]) && boardForm(seg[1]) && (ids.has(seg[1]) || boards.has(seg[1]))) return seg[1]; if (seg[0] === 'figma-file' && seg.length === 2 && ids.has(seg[1]) && OWN_SPACE.test(seg[1])) return seg[1];
-    const before = seg[seg.length - 2]; if (seg[0] === 'optelread' && seg.length > 3 && DEVICE.test(`:${last}`) && ids.has(before) && OWN_SPACE.test(before)) return before; return null; }
+    const before = seg[seg.length - 2]; if (seg[0] === 'optelread' && seg.length > 3 && DEVICE.test(`:${last}`) && ids.has(before) && ownForm(before)) return before; return null; }
   const fam = familyOf(name); const read = fam === 'optelread' && DEVICE.test(name) ? name.replace(DEVICE, '') : '';
-  for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) || (OWN_SPACE.test(id) && (name === `figma-file_${id}` || read.endsWith(`_${id}`)))) return id;
+  for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) || (OWN_SPACE.test(id) && name === `figma-file_${id}`) || (ownForm(id) && read.endsWith(`_${id}`))) return id;
   for (const id of boards) if (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) return id; return null; }
 // A person's browsers: the spaces the memory says are theirs (a space is the first person's who signed in on it: the one this request came
 // from is claimed first, and is theirs only if nobody had it). Without a database the store keeps who has a space (site-access.mjs
@@ -165,9 +169,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   const removed = { memory: 0, keys: 0, threads: 0, versions: 0, sets: 0, board: 0, uploads: 0, captures: 0, sessions: 0, conversations: 0, usage: 0, browsers: 0 }; let left = budget; let more = false;
   // (their inspiration board, by the id the request names, when it is one a client makes at random: one that is another person's browser's
   // space is not theirs, and one named by a plain word is nobody's own)
-  const spaces = await spacesOf(ctx, person); const boards = new Set(spaces);
+  const spaces = await spacesOf(ctx, person); const boards = new Set(spaces); const ownId = await personalId(person);
   if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } }
-    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c && c.me !== await personalId(person); } catch { others = true; } } // (the store's claim, where there is no database)
+    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c && c.me !== ownId; } catch { others = true; } } // (the store's claim, where there is no database)
     if (!others) boards.add(board); }
   const convs = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); return true; };
   if (can) { const names = await store.list('');
@@ -181,9 +185,10 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
       for (const name of names) if ((name.startsWith(pre) || name === taste) && (await drop(name))) removed.keys += 1; }
     // the browsers' spaces the store says are theirs, where there is no database (site-access.mjs: space:<name>, read once, above): the
     // names stay taken, by nobody, with nothing of who had them, so nobody else is ever given what a name once held or hid
-    for (const sp of spaces.held || []) { if (left <= 0) { more = true; break; } left -= 1; await store.put(spaceKey(sp), { space: sp }); removed.browsers += 1; } releaseSpaces(store, await personalId(person));
-    // their captures (a capture names the space it was made in: one made in a space given any other name than a browser's is not taken as theirs)
-    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && spaces.has(c.space) && ownForm(c.space) && (await drop(name))) removed.captures += 1; }
+    for (const sp of spaces.held || []) { if (left <= 0) { more = true; break; } left -= 1; await store.put(spaceKey(sp), { space: sp }); removed.browsers += 1; } releaseSpaces(store, ownId);
+    // their captures (a capture names the space it was made in: a browser's own that is theirs, or the one they were given behind someone
+    // else's, which ends in their own id; one made in a space given any other name is not taken as theirs)
+    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && ((spaces.has(c.space) && ownForm(c.space)) || behind(c.space, ownId)) && (await drop(name))) removed.captures += 1; }
   }
   // their uploads: an image goes when nobody else gave the same one; the account of what they uploaded goes
   const usage = usageStore({ db: ctx.db, store });
@@ -202,8 +207,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   // their sessions: the auth's own to end (this request's among them: they are signed out)
   if (typeof auth?.forget === 'function') { try { removed.sessions = Number(await auth.forget(ctx, ctx.user)) || 0; } catch (e) { console.error('[forget] sessions', e?.message || e); } }
   return { removed, kept: { site: 'What you made the site\'s stays the site\'s: what is agreed for a site, a draft design system, its skills.', usage: 'This week\'s totals of your model use stay, under a one-way hash, until the week is over: a delete does not free a limit.',
-    // (said when the request's space, or one of theirs, is not a browser's own: what such a space keeps is not one person's, so it was left)
-    ...([...spaces, ctx.space].some((s) => s && !ownForm(s)) ? { named: 'What is kept under a space named in an address stays: whoever uses that name shares it.' } : {}) },
+    // (said when the request's space, or one of theirs, has a name of its own choosing: what is kept under such a name is not matched by
+    // it, so it was left. A space they were given behind someone else's name ends in their own id: all of it went, and nothing is said)
+    ...([...spaces, ctx.space].some((s) => s && !ownForm(s) && !behind(s, ownId)) ? { named: 'What is kept under a space named in an address stays.' } : {}) },
     ...(can ? {} : { note: 'This server\'s store cannot list its keys: threads and versions kept in your browsers\' spaces were not deleted.' }) }; }
 // conversations to delete once their run has ended (or once the engine runs the code that can): kept in the store, taken up when the engine starts
 export const FORGET_KEY = 'engine:forget';
