@@ -12,7 +12,8 @@
 // The limits on model use when requests come at the same moment (model-usage.mjs): the hour's count and its check are one step, so a
 // limit of three admits three of twelve sent at once, with a database that answers after a few milliseconds (as one over the network
 // does) and with none inside one process. The day's cap holds for what is going on too: a request holds an estimate of its cost from
-// its admission until it ends (or the run it started settles), and what is held counts with what was spent.
+// its admission until it ends (or the run it started settles), and what is held counts with what was spent. A person's own week (and day,
+// when set): refused before the model is called, with when it starts again; their share in usage/mine; kept through a delete.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, engineSettle } from '../src/handlers.mjs';
@@ -85,4 +86,30 @@ describe('the day\'s cap, with what is going on', () => {
     const engine = { wait: async () => ({ status: 'done', answer: 9 }), answer: async () => 'Made.', usage: async () => [{ id: 1, at: T0 + 1000, model: 'claude-opus-5-5', usage: { input: 250000, output: 0, cacheRead: 0, cacheWrite: 0 } }] };
     await quiet(() => engineSettle({ store: ctx.store, env: ctx.env, space: '', db: ctx.db }, engine, { pageId: PID, threadId: 't_1', conv: 7, sub: 1, usage: tag }));
     assert.equal((await ask(ctx, 'cy')).no, null, '1 spent and 4 held by the other: 4 more fit'); });
+});
+
+describe('a person\'s own week', () => {
+  for (const db of [true, false]) { const where = db ? 'a database that answers after a few milliseconds' : 'no database, inside one process';
+    test(`${where}: a person at their week's limit is refused before the model is called, with the Monday it starts again; another is not, nor one with a limit of their own; their share is in usage/mine, said from 80%; a delete frees nothing`, async () => {
+      const llm = model(); const ctx = ctxOf({ db, llm, seed: { [THREADS_KEY]: [] }, env: { SL_WEEK_CAP_USD: '5', SL_WEEK_CAPS_USD: '{"cy@example.com":50}', SL_ESTIMATES_USD: '{"main":0.1,"light":0.01}' } });
+      const reply = (who) => as(ctx, who, 'reply', { threadId: 't_none', text: 'x' }); const mine = async (who) => (await as(ctx, who, 'usage/mine')).body.week;
+      const fresh = await mine('ben'); assert.deepEqual([fresh.share, fresh.left, fresh.warn, fresh.resets, fresh.note], [0, 1, false, '2026-12-21T00:00:00.000Z', undefined]);
+      for (const [who, dollars] of [['ana', 5], ['ben', 4.1], ['cy', 6]]) { const { u, no } = await ask(ctx, who); assert.equal(no, null); await spend(u, dollars); await u.release(); await u.settled(); }
+      const no = await reply('ana'); assert.equal(no.status, 429); assert.equal(no.body.code, 'week-cap'); assert.equal(no.body.retryAt, '2026-12-21T00:00:00.000Z'); assert.match(no.body.error, /used your share .* this week: it starts again on Monday 21 December/); assert.equal(llm.seen.length, 0);
+      assert.equal((await ask(ctx, 'ana', 'suggest', {}, 'light')).no?.code, 'week-cap', 'the helpers too');
+      assert.notEqual((await reply('ben')).status, 429, 'the week is each person\'s own'); assert.notEqual((await reply('cy')).status, 429, 'a person with a limit of their own');
+      const hers = await mine('ana'); assert.deepEqual([hers.share, hers.left, hers.warn, hers.resets], [1, 0, true, '2026-12-21T00:00:00.000Z']); assert.match(hers.note, /all of your share .* this week.*Monday 21 December/);
+      const his = await mine('ben'); assert.deepEqual([his.share, his.warn], [0.82, true]); assert.match(his.note, /82% of your share/); assert.equal((await mine('cy')).share, 0.12); assert.equal((await mine('cy')).warn, false);
+      assert.equal((await as(ctx, 'ana', 'memory/forget', { all: true })).status, 200); const again = await reply('ana'); assert.equal(again.status, 429, 'what she used this week still counts'); assert.equal(again.body.code, 'week-cap'); assert.equal((await mine('ana')).share, 1);
+      ctx.at = Date.UTC(2026, 11, 21, 0, 0, 1); assert.notEqual((await reply('ana')).status, 429, 'Monday, 00:00 UTC'); assert.equal((await mine('ana')).share, 0); });
+    test(`${where}: requests of one person started together hold their estimates against the week: no more are admitted than it has room for`, async () => {
+      const ctx = ctxOf({ db, env: { SL_WEEK_CAP_USD: '5', SL_ESTIMATES_USD: '{"fix":1}' } }); const first = await burst(12, () => ask(ctx, 'ana')); assert.equal(first.passed, 5);
+      assert.match(first.refused[0].no.error, /left of your share .* this week is less than this request may need/); assert.equal((await burst(3, () => ask(ctx, 'ben'))).passed, 3); });
+    test(`${where}: a person's own day, when one is set: refused until midnight UTC, the others are not`, async () => {
+      const ctx = ctxOf({ db, env: { SL_PERSON_DAY_CAP_USD: '2', SL_ESTIMATES_USD: '{"fix":0.5}' } }); assert.equal((await burst(12, () => ask(ctx, 'ana'))).passed, 4); const { u } = await ask(ctx, 'ben'); await spend(u, 2); await u.release(); await u.settled();
+      const { no } = await ask(ctx, 'ben'); assert.deepEqual([no.status, no.code, no.retryAt], [429, 'person-day', '2026-12-18T00:00:00.000Z']); assert.match(no.error, /used your share .* today: it is free again at midnight UTC, in 14 hours/); assert.equal((await ask(ctx, 'cy')).no, null);
+      ctx.at = Date.UTC(2026, 11, 18, 0, 0, 1); assert.equal((await ask(ctx, 'ben')).no, null); });
+  }
+  test('no week\'s limit and no day of one\'s own unless set: usage/mine says no share', async () => {
+    const ctx = ctxOf({ slow: false, env: {} }); const { u } = await ask(ctx, 'ana'); await spend(u, 900); assert.equal((await ask(ctx, 'ana')).no, null); const week = (await as(ctx, 'ana', 'usage/mine')).body.week; assert.equal(week.share, undefined); assert.equal(week.warn, undefined); });
 });
