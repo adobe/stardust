@@ -13,7 +13,7 @@
 (() => { if (window.__slBridge) return; window.__slBridge = true; let port = null; const open = new Set(); let ping = null;
   // Chrome stops the background's service worker after ~30 s without incoming messages, even mid-fetch (a model reply thinks for longer): ping it while a request is open
   const keepAlive = () => { if (ping) return; ping = setInterval(() => { if (!open.size) { clearInterval(ping); ping = null; return; } try { port?.postMessage({ ping: true }); } catch {} }, 20000); };
-  const connect = () => { port = chrome.runtime.connect({ name: 'stardust-live' }); port.onMessage.addListener((m) => { if (m.done) open.delete(m.id); window.postMessage({ __sl: 'res', ...m }, '*'); });
+  const connect = () => { port = chrome.runtime.connect({ name: 'stardust-live' }); if (navigator.webdriver) port.postMessage({ automated: true }); /* (a browser that a program drives says so from its first message: a tests' build alone listens, press.js) */ port.onMessage.addListener((m) => { if (m.done) open.delete(m.id); window.postMessage({ __sl: 'res', ...m }, '*'); });
     // if it is stopped anyway, every open request fails instead of waiting forever
     port.onDisconnect.addListener(() => { void chrome.runtime.lastError; port = null; for (const id of open) window.postMessage({ __sl: 'res', id, done: true, error: 'Lost the connection to Stardust. Try again.', lost: true }, '*'); open.clear(); }); };
   // A press of the person's on Stardust's own controls, told to the background, which lets a page's request take a draft away, start a run or

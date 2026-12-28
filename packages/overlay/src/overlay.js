@@ -278,6 +278,9 @@
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'res') return; const h = pending[e.data.id]; if (!h) return; if (e.data.ev) { try { h.onEvent?.(JSON.parse(e.data.ev)); } catch {} } if (e.data.done) { delete pending[e.data.id]; h.resolve(e.data); } });
   // the extension's sign-in: asked of the background, which holds the session; the page only learns who it is
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  // a run that leaves later than its press lasts (its board opens first, the page is looked at as drawn, the site is read): the extension is
+  // told its words at the press, and lets the request that carries them through, once (packages/extension/press.js). Today's interface
+  const pressKept = (words) => { const w = String(words || '').trim(); if (BR && w) extReq({ hold: w }); };
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
@@ -1721,6 +1724,7 @@
   async function pvRun(o) { if (NEXT) { const r = nxSeam('pvRun', o); if (r !== undefined) return r; } const { text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' } = o; if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     if (NEXT) NX.from0 = nxPageNow(); const kn = (NEXT ? NX.from0.know : PV.know?.()) || { context: '', refs: NEXT ? nxKeptFiles() : [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
     const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && (NEXT ? nxFrameThere(from) : bdNode(from)) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
+    if (!NEXT) pressKept(text);
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = { n: output === 'changed-page' ? 1 : told || pvCountSaid(text) ? n : 1, output }; const say = pvRunPanel(text); if (!NEXT) cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((NEXT ? nxTwinKept() : S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
@@ -2501,6 +2505,7 @@
   const npTallSay = (files) => { const tall = (files || []).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
   // from a page (or a block's board): the request is kept for the page's board, which opens and makes it
   function npStart(req) { if (forwardedOut) return; if (CV.on && CV.page) { npRun(req); return; } if (NEXT && nxNewPage(req)) return;
+    pressKept(req.intent);
     try { sessionStorage.setItem('sl:np-pending', JSON.stringify({ intent: req.intent, path: req.path || '', refs: req.refs || [], refsAs: req.refsAs || null, at: Date.now() })); } catch {}
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for', 'sl-np', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-variants', ''); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   function npPending() { let p = null; try { p = JSON.parse(sessionStorage.getItem('sl:np-pending') || 'null'); sessionStorage.removeItem('sl:np-pending'); } catch {} return p?.intent && Date.now() - (p.at || 0) < 120000 ? p : null; }
@@ -2564,7 +2569,7 @@
   // the blocks made in Stardust a page may use, each with the content it was made with
   const nxMadeForPage = () => [...new Map((NEXT ? nxTwinKept() : S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
   // the run, on the page's board
-  async function npRun(o) { if (NEXT) { const r = nxSeam('npRun', o); if (r !== undefined) return r; if (o.change) return nxPageChange(o); } let { intent } = o; const { path = '', refs = [], refsAs = null } = o; if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
+  async function npRun(o) { if (NEXT) { const r = nxSeam('npRun', o); if (r !== undefined) return r; if (o.change) return nxPageChange(o); } let { intent } = o; const { path = '', refs = [], refsAs = null } = o; if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return; if (!NEXT) pressKept(intent);
     let p = String(path || '').trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) p = `${npBase()}/${npSlug(intent.split(/\n/)[0])}`;
     PV.np = { path: p, key: `newpage:${p}`, bands: 3, images: [], threadId: null }; pvTodoAdd({ key: PV.np.key, run: -1, name: p, what: 'A new page' });
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = intent; PV.runFrom = null; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = null; PV.made = { looks: new Map(), blocks: new Map() }; const say = pvRunPanel(intent);
@@ -2739,6 +2744,7 @@
     if (CV.on) return false; pvHandTo(a.text, { output: 'changed-page', refs: o.refs, parts: a.parts }); return true; }
   // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
   function pvHandTo(text, { n = null, output = null, refs = [], parts = null } = {}) { if (NEXT) { const r = nxSeam('pvHandTo', text, { n, output, refs, parts }); if (r !== undefined) return r; } const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
+    if (output !== 'define') pressKept(String(text).trim().slice(0, 2000)); // (as the board reads them from its address)
     u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   /* ---------- suggested actions (define.mjs actionsOf): the page's usage data with what could be done about it ---------- */
   // One view, one way in. The page's data (all its visits) with its findings as suggested actions, in the Usage data panel beside the page on
@@ -2814,7 +2820,7 @@
     const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, tested against the page' }))
       : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
         : [{ key: `todo:block:${run.block}`, run: i, block: run.block, name: run.name, what: `The ${run.block} block, on every page that uses it: open its board to make it`, href: href(run) }]));
-    if (NEXT) for (const run of r.runs) if (run.output !== 'block') nxPressKept(run.text); /* (one press asked for them all: the second begins when the first is done, minutes later) */
+    for (const run of r.runs) if (run.output !== 'block') (NEXT ? nxPressKept : pressKept)(run.text); /* (one press asked for them all: the second begins when the first is done, minutes later) */
     PV.todo = [...(PV.todo || []).filter((t) => t.block && !fresh.some((f) => f.key === t.key)), ...fresh]; pvTodoKeep();
     for (const a of ticked) { a.tick = false; a.chosen = true; } AC.split = null; AC.sel = null; if (NEXT) NX.these = { runs: r.runs, group }; pvActMark(); pvActsDraw(); if (!NEXT) cvPropsSet(true); bdRender(); if (BD.fit) { bdFitTo(); bdApply(); }
     // (a beat with the new nodes in sight, before the first run looks at the page as it is drawn)
@@ -2834,7 +2840,7 @@
     if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
-    if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
+    if (a.output === 'design-system' && a.draft && !CV.on) { if (!NEXT) pressKept(String(a.text).trim().slice(0, 2000)); location.href = sysHref(a.draft, a.text); return true; }
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
     if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
     if (a.output === 'define') { if (CV.page) { xrAskBarClose(); usageOpen('ask'); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
@@ -2847,8 +2853,8 @@
     if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = '';
       // (a block this page does not have: its board opened on the most viewed page that uses it, as the server says, where its instances are)
       if (a.at && /^\/[^\s?#]{0,300}$/.test(a.at)) u.pathname = a.at; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
-      u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
-    if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
+      if (!NEXT) pressKept(String(a.text).trim().slice(0, 2000)); u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
+    if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); if (!NEXT) pressKept(String(a.text).trim().slice(0, 800)); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
     return false; }
   window.__slActOrAsk = { route: askRoute, act: xrAct, question: (q) => xrQuestion(q, () => {}) }; // for tests
@@ -3297,6 +3303,7 @@
       if (NEXT && r) { const x = nxSeam('reply:routed', t, text, refs, r); if (x !== undefined) return (await x) ?? true; }
       if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
+    if (!NEXT && text && !opts.review) pressKept(text); // (its part is pictured, and on a block's board its usage read, before it leaves)
     try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
     // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
     if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';

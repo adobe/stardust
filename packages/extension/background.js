@@ -39,21 +39,21 @@ import * as shared from './shared/shared.mjs';
 import { createOps } from './ops.js';
 import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
-import { createPress, NOT_PRESSED } from './press.js';
+import { createPress, pressAsked, refusalOf, NOT_PRESSED } from './press.js';
 import { uiFor } from './ui.js';
 import { pass as paneMessage, wallType, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
 // where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
 const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
-// a press of the person's before a page's request takes a draft away, starts a run or saves (press.js). In a build that has the new
-// interface's switch; one without it (today's interface alone) goes as it went. A test build driven by a program needs none, unless a test
-// asks for it (press:strict): its drivers call the overlay's own hooks
+// a press of the person's before a page's request takes a draft away, starts a run or saves (press.js). In every build, with the new
+// interface's switch or without it. A test build driven by a program needs none, unless a test asks for it (press:strict): its drivers
+// call the overlay's own hooks
 const press = createPress({ storage: chrome.storage.session, digest: async (w) => shared.siteWrite.sha1(new TextEncoder().encode(w)) });
 chrome.tabs.onRemoved.addListener((id) => { press.forget(id).catch(() => {}); }); const automated = new Set();
-async function mayAct(tab, a) { const c = await built; if (!a || !c.ui) return true; if (tab == null) return false;
-  if (c.testHosts && automated.has(tab) && !(await chrome.storage.session.get('press:strict'))['press:strict']) return true;
-  return press.admit(tab, a, { named: (await chrome.storage.sync.get('ui')).ui === 'next' || c.ui === 'next' }); }
-const notPressed = () => ({ status: 409, ct: 'application/json', text: JSON.stringify({ error: NOT_PRESSED, code: 'not_pressed' }) });
+async function mayAct(tab, a) { if (!a) return true; if (tab == null) return false;
+  const asked = pressAsked(await built, { automated: automated.has(tab), strict: !!(await chrome.storage.session.get('press:strict'))['press:strict'], ui: await ui() });
+  return asked ? press.admit(tab, a, asked) : true; }
+const notPressed = (a) => ({ status: 409, ct: 'application/json', text: JSON.stringify({ error: refusalOf(a), code: 'not_pressed' }) });
 // the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');
@@ -468,6 +468,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // (a tab on a site Stardust was not given shows no address once the click's leave is gone: the page's own, as its top frame sent it)
     const tab0 = port.sender?.tab; const me = tab0 && !tab0.url && !port.sender.frameId && port.sender.url ? { ...tab0, url: port.sender.url } : tab0;
     // (from the bridge's own world: a page's message cannot carry it)
+    if (m.automated && !m.pressed) { if (me) automated.add(me.id); return; }
     if (m.pressed) { if (me) { if (m.automated) automated.add(me.id); press.pressed(me.id, m.pressed).catch(() => {}); } return; }
     if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold).slice(0, 20000)).catch(() => false) : false }); return; }
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
@@ -547,7 +548,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
         req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
         let said = {}; try { said = JSON.parse(init?.body || '{}'); } catch {} const a2 = shared.acts.actOf(decodeURIComponent(rt), said);
-        if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed() }); return; } acted = a2; }
+        if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed(a2) }); return; } acted = a2; }
         if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});
         const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; }
         // (an address or a body a plugin made is held to the gate as the page's was: what leaves is what the gate read)

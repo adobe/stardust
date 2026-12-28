@@ -27,14 +27,27 @@ export const RUN_ROUTES = [...RUN]; export const SAVE_ROUTES = [...SAVE]; export
 
 // Stardust's own look at what a run made (the overlay's cvReview): a request of the comment, in these words, and nobody's
 export const LOOK_WORDS = 'Look at the result as drawn and fix what is off.';
-// the words a run was asked with; '' when the request carries none of a person's (a look, a repair)
-export const wordsOf = (b) => { const w = b?.text ?? b?.followUp ?? b?.intent; return typeof w !== 'string' || (b.review && w.trim() === LOOK_WORDS) ? '' : w.trim(); };
-// actOf('variants/remove', body) → { act: 'remove' | 'run' | 'save', subject } or null
+// the one field each run takes the person's words from: the server reads them there and nowhere else (handlers.mjs), so what is written in
+// another field of the request is not what was asked. A run in none of these carries no words of a person's
+export const WORDS_IN = { reply: 'text', 'variants/make': 'followUp', 'page/new': 'intent', 'page/change': 'text', 'design/draft/ask': 'text' };
+// the words a run was asked with; '' when the request carries none of a person's (a look, a repair); null when what is there is not text,
+// which is never taken for none (the server refuses it)
+export const wordsOf = (route, b) => { const w = Object.hasOwn(WORDS_IN, route) ? b?.[WORDS_IN[route]] : null; if (w == null) return ''; if (typeof w !== 'string') return null; return b.review && w.trim() === LOOK_WORDS ? '' : w.trim(); };
+// what else of the person's a run carries beside its words: compared with them when the same words come again. Not text there: as for the words
+const BESIDE = { 'variants/make': ['context', 'constraints'] };
+const besideOf = (route, b) => { let all = ''; for (const f of (Object.hasOwn(BESIDE, route) ? BESIDE[route] : [])) { const v = b[f]; if (v == null) continue; if (typeof v !== 'string') return null; if (v.trim()) all += `\n${f}: ${v.trim()}`; } return all; };
+// what follows a run by itself and carries no words of a person's, as the overlay marks it: its look at what was made, a repair, a review
+const followsRun = (route, b) => route === 'variants/review' || route === 'page/review' || (route === 'reply' && !!(b.review || b.repair));
+// a request of files alone: no words, the files given (the new interface sends one that waited behind a working card by itself, later)
+const filesAlone = (route, b) => route === 'reply' && Array.isArray(b.refs) && b.refs.length > 0;
+// actOf('variants/remove', body) → { act: 'remove' | 'run' | 'save', subject } or null; a run also: many (a migration, whose next pages go
+// with it), more (what goes beside its words), and when it carries no words: follows (it follows a run by itself), files (files alone)
 export function actOf(route, body) {
   const r = String(route || '').replace(/\/{2,}/g, '/').replace(/^\/?(api\/)?/, '').replace(/\/+$/, '');
   const b = body && typeof body === 'object' ? body : {};
   if (Object.hasOwn(REMOVE, r)) return { act: 'remove', subject: REMOVE[r](b) };
-  if (RUN.has(r)) return { act: 'run', subject: wordsOf(b), many: r === 'design/draft/migrate' };
+  if (RUN.has(r)) { const subject = wordsOf(r, b); const more = besideOf(r, b);
+    return { act: 'run', subject: more === null ? null : subject, many: r === 'design/draft/migrate', ...(more ? { more } : {}), ...(subject === '' && followsRun(r, b) ? { follows: true } : subject === '' && filesAlone(r, b) ? { files: true } : {}) }; }
   if (SAVE.has(r)) return { act: 'save', subject: '' };
   return null;
 }

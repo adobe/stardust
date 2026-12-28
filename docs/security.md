@@ -393,15 +393,25 @@ overlay**. What it can then do is held in the background:
   said back to the page (`stardust:extension-declined`), where the site's own copy then mounts.
 - **Taking a draft away, starting a run and saving need a press of the person's** (`packages/extension/press.js`; which requests these are:
   `packages/server/src/acts.mjs`). The bridge, in its isolated world, sees real presses (`isTrusted`) on Stardust's own controls and tells
-  the background, which lets one act through for each: a removal within 10 seconds and only of the draft the control named, a run within 60,
-  a save within 120. Otherwise it answers `409 not_pressed`, whether the request came from the overlay or straight from the page. In a build
-  with the new interface's switch; one without it is as it was.
+  the background, which lets one act through for each: a removal within 10 seconds and only of the draft the control named (where the
+  interface's controls name one: the new interface's), a run within 60, a save within 120. Otherwise it answers `409 not_pressed`,
+  whether the request came from the overlay or straight from the page. In every build, with the new interface's switch or without it.
   - It proves a press, not what the person believed they pressed: the page can draw over the control. So a removed draft is kept a week
     (`removed.mjs`; not a plain comment, nor a page drawn for a redesign, which can be drawn again), a save ends in the extension's own card, and its yes is for the content it was asked with, each document once.
   - A script can use a press meant for one run for another, within the minute. Reading threads and changing them needs none.
+  - A run's words are read from the one field its route takes them from (`acts.mjs`, `WORDS_IN`), by the extension and by the server
+    alike; words that are not text are refused by both (the server: 400). Once a run has gone, a few more requests go without a press
+    of their own: the same words again, with the same beside them (what variants are given as context and constraints), while the run
+    is open and two minutes after, and so does a request of files alone; what follows a run by itself and carries no words
+    (Stardust's look at what it made, a review, a repair), for ten minutes after, as long as the overlay may take for it; a
+    migration's next pages. Other words, and anything else without words, wait for a press of their own. A look that comes later
+    still is skipped, and the person is told so.
+  - A request that leaves later than its press lasts (its board opens first, the page is looked at as drawn) is told to the background
+    at the press, as a digest of its words: it then goes once, within the hour. Both interfaces do so.
   - Only the extension has this witness. Where a site mounts the overlay itself (its own loader, a forwarded host), a script of that page
     can do what the person can there: the site vouches for its scripts.
-- **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`).
+- **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`): every build is made without
+  them but a tests' one (`build.mjs --test-hosts`).
   - **"Always on this site"** is the person's own switch, in the icon's menu (right-click the icon) and in the options page ("Always on
     these sites", with Remove), kept in `chrome.storage.local`. Neither place can be reached by a page.
   - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site
