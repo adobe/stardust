@@ -536,6 +536,12 @@ its own; both comments hold the pair, `twin: { set, n }`, and so does each block
   picked one first and marks both; the other stays as its alternative, and can be picked later. An alternative is not offered to a new page, a
   variant or the navigator.
 - "Two ways" in the ask turns it off, for good (`sl:nx-one-way`); it shows on the board of a new block, before the request.
+- Each way is drawn when it is made, its own run going on and the other still being made.
+- The run is given what the page and the site say (`site-about.mjs`), and every value of a custom property with its window size (`site-css.mjs`).
+  The same block sent again is not made twice; an attempt that left nothing keeps its reason in the server's log and on its thread
+  (`refused`, the last ten).
+- The card says what the drawing cannot (`nxRestHtml`): how to see a part that shows only after a click or on hover (`proposal.opens`, with
+  "Show it", which clicks that control in the frame), and what the sample content leaves to fill in (`proposal.fill`).
 - One only: words that hold a count, a question, and a block a page's comment asks for, which is made for a place on that page.
 
 ## A board's conversation

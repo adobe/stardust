@@ -92,14 +92,14 @@ export function directionArgs(args, { seen, of = seen } = {}) { const slug = keb
   if (!BLOCK_NAME.test(String(of || '')) || !BLOCK_NAME.test(String(seen || ''))) return { error: 'There is no block here to make a direction of.' };
   if (!slug || slug === of || slug === 'default') return { error: 'The direction needs a name of its own (slug): lowercase words joined by hyphens, for what makes it different.' };
   const name = directionName(of, slug); const sample = renameRoot(args.sample, seen, name);
-  return { slug, of, name, args: { name, title: args.title, note: args.note, css: renameBlock(args.css, seen, name), js: renameInJs(args.js, seen, name), contract: args.contract, sample } }; }
+  return { slug, of, name, args: { name, title: args.title, note: args.note, css: renameBlock(args.css, seen, name), js: renameInJs(args.js, seen, name), contract: args.contract, sample, ...(args.opens ? { opens: args.opens } : {}), ...(args.opens_at ? { opens_at: renameBlock(args.opens_at, seen, name) } : {}) } }; }
 // Two ways of a new block (the new interface): the same words given to two runs at once, each making a block in a comment of its own; the
 // person picks one, the other stays beside it as its alternative. The pair is a key of its own on both comments: { set, n: 1 | 2 }.
 export const twinOf = (raw) => (raw && typeof raw === 'object' && /^w_[a-z0-9]{6,20}$/.test(raw.set || '') && [1, 2].includes(raw.n) ? { set: raw.set, n: raw.n } : null);
 // two runs may well think of the same name: the later one is written under a name of its own, its rules, its module and its content with it
 export function apart(args, others) { const name = kebab(args?.name || ''); if (!others.includes(name) || !BLOCK_NAME.test(name)) return args;
   let k = 2; while (others.includes(`${name.slice(0, 57)}-${k}`)) k += 1; const own = `${name.slice(0, 57)}-${k}`;
-  return { ...args, name: own, css: renameBlock(args.css, name, own), js: renameInJs(args.js, name, own), sample: renameRoot(args.sample, name, own), contract: typeof args.contract === 'string' ? args.contract.replace(new RegExp(`("name"\\s*:\\s*")${reEsc(name)}"`), `$1${own}"`) : args.contract }; }
+  return { ...args, name: own, ...(args.opens_at ? { opens_at: renameBlock(args.opens_at, name, own) } : {}), css: renameBlock(args.css, name, own), js: renameInJs(args.js, name, own), sample: renameRoot(args.sample, name, own), contract: typeof args.contract === 'string' ? args.contract.replace(new RegExp(`("name"\\s*:\\s*")${reEsc(name)}"`), `$1${own}"`) : args.contract }; }
 // a direction as the block's own code, for its save: under the block's name again (its rules, its module's selectors, its contract, its
 // reference document); anything else is returned as it is
 export function directionAsBlock(made, day = new Date().toISOString().slice(0, 10)) { const of = made?.direction?.of; if (!of || !BLOCK_NAME.test(of) || !BLOCK_NAME.test(made.name || '') || made.name === of) return made;

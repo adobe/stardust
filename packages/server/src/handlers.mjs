@@ -78,7 +78,8 @@ import { foundationOf } from './foundation.mjs';
 import { askDraft, fixDraft, drawnRead, drawnSays, reachSays } from './design-ask.mjs';
 import { SAYS, onOf, askedAt, sayOf, reachesOf } from './says.mjs';
 import { siteBlockList, madeAsText, consideredOf, pageDocOf, pageLookOf, cleanMarkup, outlineBands, PAGE_PATH, sitePictures } from './newpage.mjs';
-import { materialOf, withMaterial, checkLinks, rulesOf, notesOf, materialCoverage, coverageAsk, COVERAGE_ASK, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
+import { siteAbout, siteAboutText } from './site-about.mjs';
+import { materialOf, withMaterial, checkLinks, rulesOf, notesOf, materialCoverage, coverageAsk, COVERAGE_ASK, placeholdersIn, resultsOf, resultLines, earlierLine } from './newpage-checks.mjs';
 import { dataView, dataViewOf } from './signals.mjs';
 import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findContent, contentText, usageRecordOf, usageRecordCheck, withPage, mapKey, listKey, keepMap, indexCheck, pagesKnown, findPages } from './usage.mjs';
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf, sectionName } from './variant.mjs';
@@ -585,9 +586,16 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     const [rec, ...pages] = await Promise.all([record(), ...paths.map(read)]); const all = doc.ownPlain || own?.join('\n');
     return { own, record: rec, usage: variants && all ? withPage(rec?.usage || null, all) : rec?.usage || null, pages: new Map([[doc.path, own], ...paths.map((x, n) => [x, pages[n]])]) }; };
   const made = async (doc, kind, args, callId) => make(doc, kind, args, callId, await readAhead(doc, kind, args));
+  // An attempt that left nothing (refused by a check, or sent again as it was) says why in the server's log and on its thread, the last ten:
+  // what a run lost its time on can be read afterwards.
   const make = (doc, kind, args, callId, had) => locked(pageTurn(doc.space, doc.pageId), async () => {
+    const seq = () => feed.get(keyOf(doc))?.seq || 0; const was = seq(); const r = await makeOne(doc, kind, args, callId, had); if (seq() !== was || r.dup) return r;
+    const why = clip(r.text, 600); const what = clip(args?.name || args?.class || args?.block || args?.title || '', 60); console.log(`[engine] ${kind}${what ? ` ${what}` : ''}: nothing made. ${why}`);
+    const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (t) { t.refused = [...(t.refused || []), { at: now(), kind, ...(what ? { what } : {}), why }].slice(-10); await saveThreads(ctx, doc.pageId, threads); }
+    return r; });
+  const makeOne = async (doc, kind, args, callId, had) => {
     const ctx = ctxOf(doc); const threads = await loadThreads(ctx, doc.pageId); const t = threads.find((x) => x.id === doc.threadId); if (!t) return { text: 'The thread is gone: nothing was made.' };
-    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId ?? (e.move && e.callId)) === callId); if (dup) return { text: dup.move ? 'Already asked for. Go on.' : `Already made: ${dup.text}` };
+    const dup = t.entries.find((e) => (e.proposal?.callId ?? e.newPage?.callId ?? e.handoff?.callId ?? e.variant?.callId ?? e.plan?.callId ?? e.plans?.callId ?? (e.move && e.callId)) === callId); if (dup) return { dup: true, text: dup.move ? 'Already asked for. Go on.' : `Already made: ${dup.text}` };
     // something shown in Stardust's own interface (moves.mjs): an entry of the thread, which the overlay runs and which stays as the record of it
     if (kind === 'move') { if (doc.moves !== true) return { text: 'Moves are not available here.' }; const m = moveEntry(t, args, { callId, list: had.list || null }); if (m.no) return { text: m.no };
       t.entries.push(m.entry); await saveThreads(ctx, doc.pageId, threads); wrote(doc, m.entry, t); return { text: m.entry.move.move === 'page' && !m.entry.move.known ? 'Offered as a button: the person goes there if they want. Go on.' : 'Asked for. Go on.' }; }
@@ -757,9 +765,17 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
+    // (the same block sent again, to the letter: it is there already, nothing is made a second time and no version is added)
+    if (made && !asLook) { const last = same.filter((x) => x.proposal?.block?.name === made.name && x.proposal.shown !== false).at(-1)?.proposal; const said = (b, o) => JSON.stringify([b.js || '', b.sample || '', b.contract || null, (o || []).map((x) => x.css || x.js || '')]);
+      if (last && said(last.block, last.ops) === said(made, ck.ops)) return { text: `This is the block "${made.name}" as it already is on the canvas: nothing changed, so nothing was made again. Do not send it once more; end with your closing line, or send it only with something changed.` }; }
     const nt = kind === 'page' ? noteOf(clip(args.note, 2000)) : { text: words(kind === 'look' ? `${reach.look.class}: ${note}` : asLook ? `${asLook.class}: ${asLook.note}` : made ? `${made.name}: ${made.note || note}` : note, 45) }; const did = kind === 'page' || kind === 'place' ? didOf(args.did) : '';
     const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...(did ? { did } : {}), ...(nt.over ? { over: nt.over } : {}),
       proposal: { id: mkId('p'), ops: ck.ops, note: words(made?.note || note, 30), ...(reach ? { reach } : {}), ...(made ? { block: made } : {}), callId, shown: true }, ...(ck.fixed.length || ck.findings.length ? { checks: { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) } } : {}) };
+    // what the card says of it: what its sample content leaves to fill in (the placeholders in brackets), and how to see a part of it that shows
+    // only after a click or on hover (kept through a revision that says nothing of it, "none" takes it away)
+    if (doc.kind !== 'newpage' && doc.kind !== 'variants' && (made || kind === 'look')) { const fill = made ? placeholdersIn(made.sample || '').map((x) => clip(x.slice(1, -1).trim(), 80)).filter(Boolean).slice(0, 12) : []; if (fill.length) e.proposal.fill = fill;
+      const says = clip(args.opens, 160).trim(); const at = clip(args.opens_at, 160).trim(); const prev = [...same].reverse().find((x) => x.proposal?.opens)?.proposal.opens;
+      const opens = says ? (/^none\b/i.test(says) ? null : { says, ...(at && !/[<>{}]/.test(at) ? { at } : {}) }) : prev || null; if (opens) e.proposal.opens = opens; }
     // lineage (elements.mjs): each made element names itself (node) and the element it was made from (from): the node selected on the board
     // when it was asked, else the block of a look, else the page a handed-over block was asked from (a new block made on its own board has none);
     // a block keeps the lineage it was first made with through its revisions, and a look of it its own
@@ -778,9 +794,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     if (reach && /^(block|variant|style)$/.test(reach.level) && doc.kind !== 'variants') { const off = new Set([...same.map((x) => x.proposal.id), ...(elsewhere ? [elsewhere] : [])]);
       await siteEdit(ctx, doc.url, (l) => [...l.map((c) => (off.has(c.proposalId) ? { ...c, shown: false } : c)), { proposalId: e.proposal.id, threadId: t.id, page: doc.pageId, pageUrl: clip(doc.url, 400), ...siteReach(reach), ops: e.proposal.ops, ...(made ? { block: made } : {}), ...(made ? { node: `block:${made.name}`, from: made.from } : e.node ? { node: e.node, from: e.from } : {}), note: e.proposal.note, shown: true, at: now() }]); }
     if (asLook) return { text: `Look "${asLook.class}" ${same.some((x) => (x.proposal.block?.contract?.looks || []).some((l) => (l.class || l.name) === asLook.class)) ? 'revised' : 'added'} to ${made.name}, drawn beside its other looks.${ck.findings.length ? ` Check: ${ck.findings.join('; ')}.` : ''}` };
-    if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}.` : ''}` };
+    if (made) return { text: `Block "${made.name}" ${same.length ? 'revised' : 'made'} and drawn on the canvas.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...more].length ? ` Check: ${[...ck.findings, ...more].join('; ')}. This is a note on a block that is made: call again only if you change something.` : ''}` };
     const what = kind === 'look' ? `Look "${reach.look.class}" ${same.length ? 'revised' : 'made'}, scoped to .${reach.block}.${reach.look.class}${doc.kind === 'variants' ? `: put it on the ${reach.block} of a variant's section with "look": {"block": "${reach.block}", "class": "${reach.look.class}"}` : ''}` : `Change made${same.length ? `, taking the place of ${same.length} earlier change${same.length === 1 ? '' : 's'}` : ''}`;
-    return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...(made ? [] : more)].length ? ` Check: ${[...ck.findings, ...(made ? [] : more)].join('; ')}.` : ''}` }; });
+    return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...(made ? [] : more)].length ? ` Check: ${[...ck.findings, ...(made ? [] : more)].join('; ')}.` : ''}` }; };
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
   let engine = null;
   const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), ...ids };
@@ -937,7 +953,9 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     const lookFrom = made ? [...new Set((Array.isArray(body.reach.newBlock.from) ? body.reach.newBlock.from : []).filter((c) => typeof c === 'string' && LOOK.test(c) && c !== made.name && c.length <= 40))].slice(0, 6) : [];
     // what the site's own CSS gives every page (its custom properties, its button, its fonts): what a block is written on and checked
     // against, whether or not its design system was read; where it was not, said before anything is made, once in the thread (F38)
-    const site = await siteCssFor(body.url, ctx.fetch || globalThis.fetch, typeof body.reach.newBlock.vars === 'string' ? body.reach.newBlock.vars.slice(0, 12000) : '').catch(() => null);
+    // (and what the page and the site are about, for the words of a block that is not there yet: read at the same time)
+    const get = ctx.fetch || globalThis.fetch;
+    const [site, about] = await Promise.all([siteCssFor(body.url, get, typeof body.reach.newBlock.vars === 'string' ? body.reach.newBlock.vars.slice(0, 12000) : '').catch(() => null), made ? null : siteAbout(body.url, get).catch(() => null)]);
     const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread === true);
     // (read now, and said not to be before: what was said stays in the thread, and is no longer how it is)
     const read = (l) => { let was = false; for (const e of l || []) if (e.designUnread === true) { e.designUnread = 'was'; was = true; } return was; };
@@ -947,7 +965,7 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     yield { ...designEvent(ds, { made: 'This block' }), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };
     const doc = { kind: 'canvas', threadId: t.id, pageId: pid, url: clip(body.url, 400), space: ctx.space || '', ...relayOf(body), newBlock: true, block: made?.name || '', blocks, made, reach: null, ...packOf(ctx, ds), site, ...(!made && t.twin ? { twin: t.twin } : {}), ...(forT ? { for: forT } : {}), ...(nodeId(body.from) ? { from: body.from } : {}), ...(lookFrom.length ? { lookFrom } : {}) };
     // what it would read first, given now (fewer round trips before it makes anything): the design system, and the block so far
-    const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
+    const given = [ds.pack ? `The site's design system (already read for you):\n${designFor(ds.pack, { task: 'generate' })}` : '', siteCssText(site), siteAboutText(about), made ? `The block so far, ${made.name} ("${made.title}"), its looks: ${(made.contract?.looks || []).map((l) => l.class || l.name).join(', ')}.\nIts CSS:\n${clip(made.css, 9000)}\nIts contract: ${clip(JSON.stringify(made.contract), 3000)}\nIts sample content:\n${clip(made.sample, 3000)}` : ''].filter(Boolean).join('\n\n');
     const on = lookFrom.length ? ` The request is about its look ${lookFrom.join(' + ')} (selected on the board): a new look asked for here is a variant of that look, drawn with its classes (.${made.name}.${lookFrom.join('.')}) and the new look's together; write only what the new look changes from it, every selector at .${made.name}.<new class>. A change to that look itself is make_look with its class.` : '';
     const brief = await memoryBrief(ctx, page, body.url, { reach: 'block', blocks: [made?.name || asked].filter(Boolean) });
     const input = `${text}\n\n(This is the canvas of a new block${made ? `: the block made here is ${made.name}; a new look of it is make_look, a change of the block itself make_block.${on}` : `: make it with make_block.${t.twin ? TWIN_SAYS[t.twin.n] : ''}`})${t.about && !made ? `\n\n${aboutText(t.about)}` : ''}${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;

@@ -29,9 +29,26 @@ function declsOf(body) { const out = []; let depth = 0, q = '', cur = '';
   return out.map((d) => { const i = d.indexOf(':'); return i < 0 ? null : { prop: d.slice(0, i).trim(), value: d.slice(i + 1).trim() }; }).filter((d) => d && d.prop); }
 // every innermost rule of a stylesheet: { selector, decls } (a rule inside @media comes with its own selector; an at-rule's own block,
 // @font-face, is one too)
-export function rulesOf(css) { const out = []; const re = /([^{}]*)\{([^{}]*)\}/g; let m; const s = strip(css);
-  while ((m = re.exec(s))) out.push({ selector: m[1].replace(/\s+/g, ' ').trim(), decls: declsOf(m[2]) });
+export function rulesOf(css) { return rulesIn(css).map(({ selector, decls }) => ({ selector, decls })); }
+// the same, each with the @media queries it stands in
+function rulesIn(css) { const out = []; const re = /([^{}]*)\{([^{}]*)\}/g; let m; const s = strip(css); const inside = mediaOf(s);
+  while ((m = re.exec(s))) { const at = m.index + m[0].indexOf('{'); out.push({ selector: m[1].replace(/\s+/g, ' ').trim(), decls: declsOf(m[2]), media: inside.filter((x) => at > x.from && at < x.to).map((x) => x.query) }); }
   return out; }
+function mediaOf(s) { const out = []; for (const m of s.matchAll(/@media\b([^{};]*)\{/gi)) { const from = m.index + m[0].length - 1; let depth = 0, to = s.length;
+  for (let i = from; i < s.length; i += 1) { if (s[i] === '{') depth += 1; else if (s[i] === '}' && (depth -= 1) === 0) { to = i; break; } } out.push({ from, to, query: m[1].trim() }); } return out; }
+// a media query as the widths it is for, { min, max } in px; null for one that is about something else too (print, dark, a pointer), or a list
+export function widthsOf(query) { let min = 0, max = Infinity; const n = (v, unit) => Number(v) * (/^r?em$/i.test(unit) ? 16 : 1); const least = (v) => { min = Math.max(min, v); }, most = (v) => { max = Math.min(max, v); };
+  for (const part of String(query).replace(/^\s*(only\s+)?(screen|all)\s*(and\s+)?/i, '').split(/\s+and\s+/i)) { const p = part.trim(); let m; if (!p) continue;
+    if ((m = /^\(\s*(min|max)-width\s*:\s*([\d.]+)(px|r?em)\s*\)$/i.exec(p))) (/min/i.test(m[1]) ? least : most)(n(m[2], m[3]));
+    else if ((m = /^\(\s*width\s*(>=|<=|>|<)\s*([\d.]+)(px|r?em)\s*\)$/i.exec(p))) { const v = n(m[2], m[3]); if (m[1] === '>=') least(v); else if (m[1] === '>') least(v + 1); else if (m[1] === '<=') most(v); else most(v - 0.02); }
+    else if ((m = /^\(\s*([\d.]+)(px|r?em)\s*(<=?)\s*width\s*(<=?)\s*([\d.]+)(px|r?em)\s*\)$/i.exec(p))) { least(n(m[1], m[2]) + (m[3] === '<' ? 1 : 0)); most(n(m[5], m[6]) - (m[4] === '<' ? 0.02 : 0)); }
+    else return null; }
+  return { min, max }; }
+// what a property is at each width, from its declarations in the order they come ({ min, max, value }): [{ from, value }], from the narrowest;
+// null when it is the same at every width
+function bySize(l) { const edges = [...new Set([0, ...l.flatMap((d) => [d.min, d.max === Infinity ? 0 : Math.floor(d.max) + 1])])].sort((a, b) => a - b); const out = [];
+  for (const from of edges) { const value = l.findLast((d) => d.min <= from && from <= d.max)?.value; if (value != null && value !== out.at(-1)?.value) out.push({ from, value }); }
+  return out.length > 1 ? out.slice(0, 6) : null; }
 // where a custom property reaches every block of a page: the root, the body, the main
 const GLOBAL = /(^|[\s,>])(:root|html|body|main|\*)(?![\w-])/;
 const FAMILY = (v) => String(v || '').split(',')[0].trim().replace(/^["']|["']$/g, '');
@@ -44,11 +61,12 @@ const hex6 = (h) => { const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(h).t
 export const SITE_CSS_V = 1;
 // files: [{ path, css }], in the order the page loads them
 export function siteCssOf(files = []) {
-  const vars = {}, faces = [], kinds = new Set(); let button = false;
-  for (const f of files) for (const r of rulesOf(f.css)) {
+  const vars = {}, all = {}, faces = [], kinds = new Set(); let button = false;
+  for (const f of files) for (const r of rulesIn(f.css)) {
     if (/^@font-face\b/i.test(r.selector)) { const get = (p) => r.decls.find((d) => d.prop.toLowerCase() === p)?.value; const family = FAMILY(get('font-family')); if (family) faces.push({ family, weight: weightOf(get('font-weight')), real: /url\(/i.test(get('src') || '') }); continue; }
-    // the first value a page gets (a later rule in a media query narrows it: the name is what matters, the value is a hint)
-    if (GLOBAL.test(r.selector)) for (const d of r.decls) if (d.prop.startsWith('--') && !(d.prop in vars)) vars[d.prop] = d.value;
+    // the first value a page gets, and every one with the widths it is for (`sizes`): what is built on a property has to hold at all of them
+    if (GLOBAL.test(r.selector)) { const at = r.media.map(widthsOf); const w = at.every(Boolean) ? { min: Math.max(0, ...at.map((x) => x.min)), max: Math.min(Infinity, ...at.map((x) => x.max)) } : null;
+      for (const d of r.decls) if (d.prop.startsWith('--')) { if (!(d.prop in vars)) vars[d.prop] = d.value; if (w) (all[d.prop] = all[d.prop] || []).push({ ...w, value: d.value }); } }
     // the button the site's pages share: a rule on .button that draws it (its ground, its border or its padding)
     { const own = r.selector.split(',').map((x) => x.trim()).filter((x) => /^((main|body)\s+)?(a|button)?\.button(?![\w-])/.test(x));
       if (own.length && r.decls.some((d) => /^(background(-color)?|border|padding(-[a-z]+)?)$/i.test(d.prop))) button = true;
@@ -56,7 +74,8 @@ export function siteCssOf(files = []) {
   const real = faces.filter((f) => f.real); const families = new Set(real.map((f) => f.family.toLowerCase()));
   // the properties that are one of the site's own font files, by name: where the site has no bold weight, its heavier cuts are these
   const cuts = Object.keys(vars).filter((k) => families.has(FAMILY(resolved(vars[k], vars)).toLowerCase()));
-  return { v: SITE_CSS_V, vars, button: button ? { selector: 'a.button', kinds: [...kinds].slice(0, 8) } : null,
+  const sizes = Object.fromEntries(Object.entries(all).map(([k, l]) => [k, bySize(l)]).filter(([, l]) => l));
+  return { v: SITE_CSS_V, vars, sizes, button: button ? { selector: 'a.button', kinds: [...kinds].slice(0, 8) } : null,
     fonts: { faces: real.length, bold: real.some((f) => f.weight >= 600), cuts }, files: files.map((f) => f.path) };
 }
 // the same shape from the custom properties a browser saw on the page's root ("--name: value" a line): the names, as far as they go
@@ -89,7 +108,8 @@ export function siteTokens(site) { const out = []; const fonts = new Set(site?.f
   return out; }
 
 const list = (names, n = 8) => `${names.slice(0, n).join(', ')}${names.length > n ? ` and ${names.length - n} more` : ''}`;
-const varsLines = (site, n = 90) => { const all = Object.entries(site?.vars || {}); return `${all.slice(0, n).map(([k, v]) => `${k}: ${String(v).slice(0, 110)}`).join('\n')}${all.length > n ? `\n… and ${all.length - n} more` : ''}`; };
+const sizesSay = (l) => l.map((x, i) => `${i || x.from ? `from ${x.from}px wide ` : ''}${String(x.value).slice(0, 60)}`).join(', ');
+const varsLines = (site, n = 90) => { const all = Object.entries(site?.vars || {}); return `${all.slice(0, n).map(([k, v]) => `${k}: ${site.sizes?.[k] ? sizesSay(site.sizes[k]) : String(v).slice(0, 110)}`).join('\n')}${all.length > n ? `\n… and ${all.length - n} more` : ''}`; };
 // A change to a block's layout that leaves the old layout's sizing in place (FEEDBACK F46): the new CSS makes a part of the block a grid
 // (or sets its columns) while the block's own CSS still sizes the items for the layout it had (a width in per cent, a flex basis, a
 // float): each item is then drawn at that share of its new column (a third of a third). What is left, as a sentence for the model that
@@ -136,5 +156,6 @@ const boldSays = (site) => `heavier text is one of its font families${site.fonts
 // What the model gets: the names it may use and how the site draws a call to action and heavier text. '' when nothing was read.
 export function siteCssText(site) { if (!site || !Object.keys(site.vars || {}).length) return '';
   return [`The custom properties this site's own CSS defines for every page${site.from === 'browser' ? ' (as the page has them)' : ''}. A var() in a block is one of these, by name: no other name draws anything on this site, and a colour or a font one of them already has is written as that property, never as a literal.\n${varsLines(site)}`,
+    Object.keys(site.sizes || {}).length ? `A property with several values above changes with the width of the window. The block has to be right with every one of them: before a room or a column is made of such a property (a multiple of it above all), work out what it comes to on a desktop, and give the block a length of its own where that is too wide.` : '',
     site.button ? `A call to action is the site's own button: ${buttonSays(site)}. The module gives its link that class (and the kind it is), and the block's CSS places it; it never draws a button of its own.` : '',
     site.fonts?.faces && !site.fonts.bold ? `This site's fonts have no bold weight: ${boldSays(site)}.` : ''].filter(Boolean).join('\n\n'); }

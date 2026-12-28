@@ -133,7 +133,7 @@ export const rulesOf = (raw) => { let l = raw; if (typeof l === 'string') { try 
 // links whose words the material gives no target for, and the page has one: Stardust chose where they lead
 export function chosenLinks(html, { material = null, base = null } = {}) { const given = new Set((material?.links || []).filter((l) => !l.had).map((l) => linkKey(l.href, base))); const seen = new Set();
   return anchorsOf(html).filter((a) => { if (!a.href || a.href.startsWith('#') || /^(tel|mailto):/i.test(a.href)) return false; const k = linkKey(a.href, base); const s = `${k}|${labelKey(a.label)}`; if (given.has(k) || seen.has(s)) return false; seen.add(s); return true; }).slice(0, 40); }
-const placeholdersIn = (html) => [...new Set([...textOf(html).matchAll(/\[[^\[\]]{2,80}\]/g)].map((m) => m[0]).concat((/lorem ipsum/i.test(html) ? ['lorem ipsum'] : [])))].slice(0, 60);
+export const placeholdersIn = (html) => [...new Set([...textOf(html).matchAll(/\[[^\[\]]{2,80}\]/g)].map((m) => m[0]).concat((/lorem ipsum/i.test(html) ? ['lorem ipsum'] : [])))].slice(0, 60);
 // { links: { given, kept, plain: [{ label, href }] }, parts: { total, placed, missing: [] }, placeholders: [], images: { given, unused: [labels] },
 //   cut: [{ file, left }] }: every list whole (capped only against runaway input), for the page to show as lists
 export function resultsOf({ html, material = null, images = [], used = [], base = null, siteOk = () => false, rules = [], notes = [] } = {}) { const m = material || { text: '', links: [], cut: [] };

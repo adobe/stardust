@@ -9338,6 +9338,7 @@ ${FD_CSS}
     ${H} .nx-sum>p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     ${H} .nx-sum b{font-weight:600;color:var(--nx-ink)}
     ${H} .nx-panel .nx-quiet{flex:none;height:26px;padding:0 7px;border-radius:8px;font-size:12px;line-height:26px;color:var(--nx-ink-2)}
+    ${H} .nx-panel .nx-more1 .nx-quiet{display:inline;height:auto;padding:0 3px;font-size:inherit;line-height:inherit;color:var(--nx-ink);text-decoration:underline;text-underline-offset:2px}
     ${H} .nx-panel .nx-quiet:hover{background:var(--nx-hover);color:var(--nx-ink)}
     ${H} .nx-panel .nx-quiet.on{background:var(--nx-hover);color:var(--nx-ink);box-shadow:inset 0 0 0 1px var(--nx-line-2)}
     ${H} .nx-card:not(.away) .nx-show{display:none}
@@ -9811,7 +9812,7 @@ ${FD_CSS}
       const says = nxCut(nxPlain(esc(plan?.what || e.proposal.note || '')), 140);
       const was = got.get(e.node);
       const name = bdNode(e.node)?.name || plan?.title || cvWords(own);
-      got.set(e.node, { id: e.node, name, says: was?.says || says, mended: from + i > looked ? nxCut(e.proposal.note || e.did || '', 160) || 'changed' : was?.mended || '' });
+      got.set(e.node, { id: e.node, name, says: was?.says || says, mended: from + i > looked ? nxCut(e.proposal.note || e.did || '', 160) || 'changed' : was?.mended || '', fill: e.proposal.fill || [], opens: e.proposal.opens || null });
     });
     return [...got.values()].map((x) => ({ ...x, says: x.says.toLowerCase().startsWith(`${x.name.toLowerCase()}: `) ? x.says.slice(x.name.length + 2) : x.says }));
   }
@@ -9834,6 +9835,28 @@ ${FD_CSS}
     const did = l.filter((m) => m.mended);
     if (!did.length) return '';
     return `<p class="nx-note nx-mended"><b>After the check:</b> ${did.map((m) => (l.length > 1 ? `${esc(m.name)}: ${esc(m.mended)}` : esc(m.mended))).join(' ')}</p>`;
+  }
+  // What nobody could see from the drawing alone: a part of it that shows only after a click or on hover (with the way to open it here), and what
+  // its sample content leaves to fill in (the placeholders in brackets)
+  function nxRestHtml(l) {
+    const of = (m, words) => `${l.length > 1 ? `${esc(m.name)}: ` : ''}${words}`;
+    const opens = l.filter((m) => m.opens?.says);
+    const fill = l.filter((m) => m.fill?.length);
+    const names = (x) => `${x.slice(0, 6).map(esc).join(', ')}${x.length > 6 ? ` and ${x.length - 6} more` : ''}`;
+    const see = opens.map((m) => of(m, esc(m.opens.says)) + (m.opens.at && nxPartToOpen(m) ? ` <button type="button" class="nx-quiet" data-k="open-part" data-i="${esc(m.id)}">Show it</button>` : '')).join(' ');
+    return `${see ? `<p class="nx-note nx-more1"><b>To see all of it:</b> ${see}</p>` : ''}${fill.length ? `<p class="nx-note nx-more1"><b>Still to fill in:</b> ${fill.map((m) => of(m, `${names(m.fill)}.`)).join(' ')}</p>` : ''}`;
+  }
+  // the control that opens it, where it is drawn now: its frame on a board, the page otherwise
+  function nxPartToOpen(m) {
+    const root = CV.on ? bdEl(m.id) : document;
+    try { return (root && m.opens?.at && [...root.querySelectorAll(m.opens.at)].find((x) => x.getClientRects().length)) || null; } catch { return null; }
+  }
+  function nxOpenPart(t, id) {
+    const m = nxMadeOf(t).find((x) => x.id === id);
+    const el = m && nxPartToOpen(m);
+    if (!el) { toast('It is not on this screen. Open its board first.'); return; }
+    if (CV.on && bdNode(id)) nxPickFrame(id);
+    el.click();
   }
   // the bold first words, the value lines, the note, at most one grey line
   function nxAnswer(t) {
@@ -10043,7 +10066,7 @@ ${FD_CSS}
     const conf = NX.sure === t.id ? `<div class="nx-sure"><p>${ons.length || t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete these requests?'}</p><div class="nx-acts">${nxBtn('Cancel', 'keep')}${nxBtn('Delete', 'delete', { rm: t.id })}</div></div>` : '';
     const cmp = NX.cmp === t.id;
     const first = t.kind === 'issue' ? `<p class="nx-issue"><i style="background:${COL[t.status] || COL.grey}"></i><b>${esc(t.title || '')}</b> <span>${devName(t.device || 'mobile')}</span></p>` : '';
-    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${busy || !ons.length ? '' : nxNoDesignHtml(nxTokenOf(t), Math.max(1, made.length), { again: nxAgainWords(Math.max(1, made.length)) })}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
+    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${busy || !ons.length ? '' : nxRestHtml(made)}${busy || !ons.length ? '' : nxNoDesignHtml(nxTokenOf(t), Math.max(1, made.length), { again: nxAgainWords(Math.max(1, made.length)) })}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
     el._vals = a.lines; // (for the tests: the values that stand folded)
     q('ans').classList.toggle('off', a.off);
     nxSliders(t, q('tun'), !answering);
@@ -10729,6 +10752,7 @@ ${FD_CSS}
         delete: () => { NX.sure = null; if (NX.cmp === t.id) nxCompare(null); if (NX.q?.key === t.id) xrQuestionClose(); deleteThread(t); },
         fold: () => { const f = `${t.id}:${i}`; if (NX.folds.has(f)) NX.folds.delete(f); else NX.folds.add(f); render(); },
         need: () => { (NX.first ||= {})[t.id] = i; render(); },
+        'open-part': () => nxOpenPart(t, i),
         'design-token': tokenFix,
         'design-again': () => { const n = Math.max(1, nxMadeOf(t).length); nxAskReply(t, `Make ${n === 1 ? 'it' : 'them'} again, now with the site’s design system.`); render(); },
         leave: () => nxLeave(t),

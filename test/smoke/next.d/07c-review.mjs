@@ -179,14 +179,14 @@ export default async (h) => {
     await x.live().say({ type: 'design', state: 'no-source' }, { type: 'thread', thread: r.thread }, { type: 'result', entry: r.plans }, { type: 'result', entry: r.made[0] }, { type: 'set', set: r.set });
     x.world.sets.push(r.set);
     x.world.threads.push(r.done());
-    const miss = x.$('.nx-card.open .nx-sorry').filter({ hasText: 'design system could not be read' });
+    const miss = x.$('.nx-card.open .nx-github').filter({ hasText: 'Made without the site’s design system' });
     await x.until(() => window.__slNext.run('t_miss01'));
     await x.visit('/blocks?sl-variants');
     await x.board();
     await x.open();
     await x.pick('variant:/drafts/stardust/blocks/variants/set-miss01/one');
     await miss.waitFor();
-    must(await miss.count() === 1 && /These variants are made without it\./.test(await miss.innerText()) && !(await miss.locator('b').count()), 'once, as plain words', await x.$('.nx-card.open').innerText());
+    must(await miss.count() === 1 && !(await miss.locator('[data-k]').count()), 'once, and no button where there is no extension to connect with', await x.$('.nx-card.open').innerText());
     await x.ctx.close();
   });
 };
