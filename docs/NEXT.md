@@ -173,7 +173,7 @@ board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions |
 - **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Select to Browse and back, C, B, D, ⌘K, Escape. The key of a
   place that is off says why, as the place does. "As it is used" is never off on a page: what is not known is said in the panel.
 - **Ask** (`nxAskShow`) puts the cursor in the ask where it is (panel, part, above the toolbar, or a docked comment's line) and lights it for a
-  moment; a card about something out of sight is let go first. **New page** opens the ask's form for one. The + of the ask holds only what is added.
+  moment; a card about something out of sight is let go first. **New page** opens the ask's form for one, on a page, its board and the site's: the only one there is. The + of the ask holds only what is added.
 - **6 px between places, 10 px beside a rule.** `nxBarClose` sets `data-fit` in a small window: Ask without its word, then closer, then smaller.
 - **`nxBarSync()`** says what is lit, off, busy or changed, at every draw. It writes only what changed.
 - **`nxBarItem(name)`** is a place's button, for what opens from it, or null when it is not on the screen.
@@ -552,6 +552,17 @@ its own; both comments hold the pair, `twin: { set, n }`, and so does each block
 - The card says what the drawing cannot (`nxRestHtml`): how to see a part that shows only after a click or on hover (`proposal.opens`, with
   "Show it", which clicks that control in the frame), and what the sample content leaves to fill in (`proposal.fill`).
 - One only: words that hold a count, a question, and a block a page's comment asks for, which is made for a place on that page.
+
+## From a block's looks to the page
+
+**What is selected is what a request means.** With a part selected, "3 variants" is of the block it is in, on that block's board, with the part told to
+who makes them (`intake.mjs` `variantsOf`, `variantsAct`). Of the page only when the words speak of the page. A part in no block has no board: its
+variants are of the page and change that part alone, and the card says so.
+
+**"Make page variants with these"** stands on a finished card that made looks, on the board of a block that is on this page (`nxLooksFor`,
+`nxLooksGo`). It opens the page's board and starts a run with one variant for each look. `variants/make` takes them by their nodes (`looks:
+['look:<block>:<class>']`); `looksGiven` puts copies in the run's own thread (`given: true`), so its variants use them, and they are drawn, checked and
+saved, as looks the run made. The board's own stay as they are. A look that is gone: 409, nothing is made. The run is told to keep the rest of the page.
 
 ## A board's conversation
 

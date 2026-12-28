@@ -12,6 +12,7 @@
 // What a card says of several things made: a line each, kept while Stardust looks at them, with what that look changed after it. The steps stand
 // folded once the work is over; warnings are gold; a block's board asks for a change of that block; a card's name never runs under its buttons.
 import { boardKit, must, same, sse } from '../next-board.mjs';
+import { PAGES_SPACE } from '../harness.mjs';
 
 export default async (h) => {
   const { step, up } = boardKit(h);
@@ -23,11 +24,12 @@ export default async (h) => {
   const LOOK = { id: 'e_rv', author: 'designer', text: 'Look at the result as drawn and fix what is off.', at, review: true };
   const MEND = [made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, note: 'the link is white now, it could not be read.', replaces: ['p_night'] }), { id: 'e_say2', author: 'stardust', text: 'One thing mended.', at }];
   const T = (entries, more = {}) => ({ id: 't_cd1', kind: 'designer', selector: 'main .teaser', offset: { x: 0.5, y: 0 }, label: 'Teaser', title: 'Teaser', createdAt: at, entries, ...more });
-  const board = async (entries, both = true) => {
-    const x = await up('/blocks?sl-component=teaser', { data: async (y) => { y.world.threads.push(T(entries)); await y.ctx.route('**/api/reply', (r) => r.fulfill(sse({ type: 'done' }))); await y.ctx.route('**/api/route', (r) => r.fulfill({ json: { agent: 'stardust' } })); } });
+  const board = async (entries, both = true, more = {}) => {
+    const x = await up('/blocks?sl-component=teaser', { ...more, data: async (y) => { y.world.threads.push(T(entries)); await y.ctx.route('**/api/reply', (r) => r.fulfill(sse({ type: 'done' }))); await y.ctx.route('**/api/route', (r) => r.fulfill({ json: { agent: 'stardust' } })); } });
     await x.until((l) => l.every((c) => window.__slBoard?.nodes().some((n) => n.id === `look:teaser:${c}`)), both ? ['night', 'dawn'] : ['night']);
     await x.open();
-    if (!(await x.$('.nx-card.open').count())) await x.$('.nx-card [data-k=open]').first().click();
+    const mine = await x.shadow((root) => [...root.querySelectorAll('.nx-card')].findIndex((n) => n._tid === 't_cd1'));
+    if (!(await x.$('.nx-card').nth(mine).evaluate((n) => n.classList.contains('open')))) await x.$('.nx-card').nth(mine).locator('[data-k=open]').click();
     await x.page.waitForTimeout(300);
     return x;
   };
@@ -43,6 +45,26 @@ export default async (h) => {
     await x.$('.nx-card.open .nx-fr').first().click();
     await x.until(() => window.__slNext.board().sel === 'look:teaser:night');
     must((await x.nx('board')).sel === 'look:teaser:night', 'its frame', (await x.nx('board')).sel);
+  });
+
+  await step('"Make page variants with these": the page\'s board, one variant for each look, the looks given as they are', async () => {
+    const x = await board(TWO, true, { space: PAGES_SPACE });
+    const go = x.$('.nx-card.open [data-k=looks-pages]');
+    must(await go.innerText() === 'Make page variants with these', 'the button', await x.$('.nx-card.open').innerText());
+    await go.scrollIntoViewIfNeeded();
+    await h.shot('20c-page-variants', x.page);
+    await go.click();
+    const live = x.live();
+    await live.up();
+    const b = await live.body();
+    must(b.followUp === 'Make 2 variants of this page, one with each of these looks of Teaser: Night, Dawn.' && b.n === 2 && same(b.looks, ['look:teaser:night', 'look:teaser:dawn']), 'what the run is given', { followUp: b.followUp, n: b.n, looks: b.looks });
+    must(await x.page.evaluate(() => /sl-variants/.test(location.search) && !/sl-component/.test(location.search)), 'on the page\'s board', x.page.url());
+    await live.end();
+    // (a block that is not on this page: there is no page to put its looks in)
+    const y = await board(TWO, true, { space: PAGES_SPACE });
+    await y.page.evaluate(() => { [...document.querySelectorAll('main .teaser')].filter((n) => !n.closest('.sl-cv-stage')).forEach((n) => n.remove()); window.Stardust.use({ name: 'next-draw', setup: (kit) => { kit.render(); return {}; } }); });
+    await y.page.waitForTimeout(300);
+    must(!(await y.$('.nx-card.open [data-k=looks-pages]').count()), 'none for a block that is not on this page', null);
   });
 
   await step('while Stardust looks at them the card keeps what it says, with one line under it; after, what the look changed is added', async () => {

@@ -217,9 +217,16 @@ describe('a block pointed at goes with the request', () => {
   test('variants of the page stay the page\'s, with the block told; both at once: the page\'s, and it says so', () => {
     const p = at('make 3 variants of this page'); assert.equal(p.act.output, 'variants'); assert.deepEqual(p.act.about, { selector: '#how .accordion', block: 'accordion', label: 'How to apply' }); assert.deepEqual(p.act.assumed, []);
     const both = at('make 2 variants of this block in its canvas and then build 2 new variants of this page each using each of the variants of this block'); assert.equal(both.act.output, 'variants'); assert.equal(both.act.n, 2); assert.equal(both.act.about.block, 'accordion'); assert.match(both.act.assumed.join(' '), /Accordion block and variants of the page: made as variants of the page/);
-    assert.equal(at('three takes on this title', inside).act.output, 'variants'); assert.equal(at('three variants of this', inside).act.output, 'variants', 'a part of it: not the block'); });
+  });
+  test('what is selected is what is meant, whatever the words, unless they speak of the page', () => {
+    for (const t of ['3 variants', 'make 3 variants', '3 variants for members', 'two calmer versions', 'three takes, bolder each time']) { const d = at(t); assert.deepEqual([d.act.output, d.act.block, d.act.looks, d.act.about], ['block', 'accordion', true, undefined], t); assert.deepEqual(d.act.assumed, [], t); }
+    for (const t of ['three takes on this title', 'three variants of this', '3 variants']) { const d = at(t, inside); assert.equal(d.act.output, 'block', t); assert.equal(d.act.about.selector, '#how .accordion h3', 'the part of it goes too'); }
+    for (const t of ['3 variants of the page', '3 page variants', 'two versions of this whole page', '3 variants of the home page', 'three variants for these pages', 'make this page calmer, in 3 variants', '2 page versions']) assert.equal(at(t).act.output, 'variants', t);
+    const both = decide(readInput({ text: 'Make it calmer or bolder', outsideQuotes: true }), { where: 'comment', selected: sel }, { base: '/', answer: { key: 'competing', id: 'o1' } }); assert.deepEqual([both.act.output, both.act.block, both.act.n], ['block', 'accordion', 2]);
+    assert.equal(decide(readInput({ text: '3 variants', outsideQuotes: true }), { where: 'page' }, {}).act.output, 'variants', 'nothing selected: the page'); });
   test('a new block asked for beside it knows it; with no block known nothing is new', () => { assert.equal(at('Make a new block that says the same in one row').act.about?.block, 'accordion');
-    const old = at('make 2 variants of this block', { kind: 'element', selector: '#a' }); assert.equal(old.act.output, 'variants'); assert.deepEqual(old.act.about, { selector: '#a' }); });
+    const old = at('make 2 variants of this block', { kind: 'element', selector: '#a' }); assert.equal(old.act.output, 'variants'); assert.deepEqual(old.act.about, { selector: '#a', only: true }); assert.match(old.act.assumed.join(' '), /not in a block.*change only that part/); assert.match(aboutText(aboutFrom(old.act.about)), /of that part alone/);
+    assert.deepEqual(at('3 variants of this page', { kind: 'element', selector: '#a' }).act.about, { selector: '#a' }); });
   test('told to who makes it, and only as it should be', () => { assert.match(aboutText({ selector: '#how .accordion', block: 'accordion', label: 'How to apply' }), /the accordion block \(“How to apply”\), at `#how \.accordion`/); assert.equal(aboutText(null), '');
     assert.deepEqual(aboutFrom({ selector: '#a', block: 'Not A Name', label: ' x  y ' }), { selector: '#a', label: 'x y' }); assert.equal(aboutFrom({ block: 'cards' }), null); assert.equal(aboutFrom('x'), null); });
 });

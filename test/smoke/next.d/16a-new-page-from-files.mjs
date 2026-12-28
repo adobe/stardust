@@ -89,10 +89,11 @@ export default async (h) => {
     await x.until(() => /cannot read old\.doc: save it as \.docx or PDF first/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask .nx-ask-note').innerText));
   });
 
-  await step('"New page" on the board and in the toolbar: its form at once; the + is for files', async () => {
+  await step('"New page" in the toolbar, over the page and over its board: its form at once; the + is for files', async () => {
     const x = await up('/blocks?sl-variants', { space: PAGES_SPACE });
     await x.board();
-    await x.page.locator('.sl-cv-bar .nx-newpage').click();
+    must(!/New page/.test(await x.page.locator('.sl-cv-bar').innerText()), 'the board has no second one', null);
+    await x.$('.nx-bar [data-n=newpage]').click();
     await x.until(() => window.__slNext.ask().form === 'new-page');
     await h.shot('16a-new-page', x.page);
     await x.key('Escape');

@@ -156,19 +156,33 @@ const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output
 // one question: a key (its kind where it was asked: the memory's), one sentence, options with their acts, the likely one first
 const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(0, 4).map((o, i) => ({ ...o, id: o.id || `o${i + 1}`, likely: i === 0 })) } });
 
-// What variants are asked of, with a part pointed at that is in a block (scope.selected: block, its name; whole: the block itself is what was
-// pointed at; label): 'block', the words say this block ("this block", "in its canvas", its name, "of this" with the block itself pointed at);
-// 'both', they speak of the page too; '', neither. The part pointed at goes with the request whatever they say (about: aboutOf)
+// What variants are asked of, with a part pointed at (scope.selected: block, its name; whole: the block itself is what was pointed at; label).
+// A request means what is selected, unless its words speak of the page. 'block': the block the part is in; 'part': a part in no block, which
+// has no board of its own; 'both': the words say this block and the page too; '': the page (or nothing is pointed at). The part pointed at
+// goes with the request whatever they say (about: aboutOf)
 const ITS_BOARD = /\b(?:in|on)\s+(?:its|the block'?s?)\s+(?:own\s+)?(?:canvas|board)\b/i;
 const PAGE_TOO = /\b(?:of|for)\s+(?:this|the|my|our|that)\s+(?:whole\s+|entire\s+|same\s+)?page\b|\bpage\s+variants?\b/i;
-export function variantsOf(text, sel) { if (!sel?.block) return ''; const t = String(text || ''); const name = sel.block.split('-').map(esc).join('[ -]').replace(/s$/, '');
+const PAGE_SAID = /\b(?:of|for)\s+(?:(?:this|the|my|our|that|these|those)\s+)?(?:whole\s+|entire\s+|same\s+|home\s*|landing\s+)?pages?\b|\bpage\s+(?:variants?|versions?|variations?|drafts?|takes?|options|alternatives?)\b|\b(?:whole|entire)\s+page\b|\b(?:make|change|try|show|redesign|rework|rethink|improve|turn)\s+(?:me\s+)?(?:this|the|my|our)\s+(?:home\s*|landing\s+)?page\b/i;
+export function variantsOf(text, sel) { if (!sel?.selector && !sel?.block) return ''; const t = String(text || ''); if (!sel.block) return PAGE_SAID.test(t) ? '' : 'part'; const name = sel.block.split('-').map(esc).join('[ -]').replace(/s$/, '');
   const block = new RegExp(`\\b(?:this|that|the|these|those)\\s+(?:[a-z-]+\\s+){0,2}?(?:blocks?|components?|${name}s?)\\b`, 'i').test(t) || ITS_BOARD.test(t) || (!!sel.whole && /\b(?:of|for|on|to)\s+(?:this|it|that|these|them)\b(?!\s+[a-z]*\s*pages?\b)/i.test(t));
-  return !block ? '' : PAGE_TOO.test(t) ? 'both' : 'block'; }
+  return block ? (PAGE_TOO.test(t) ? 'both' : 'block') : PAGE_SAID.test(t) ? '' : 'block'; }
 const blockWords = (b) => { const w = String(b || '').replace(/-/g, ' '); return cap(w); };
+// (a client that does not say what stands outside quotes, the interface before, names no block: a part in none stays the page's there)
+const ofSelected = (i, el) => { const of = variantsOf(i.outside ?? i.text, el); return of === 'part' && i.outside === undefined ? '' : of; };
+// variants of one of the site's blocks are looks of it, made on its own board, with the part of it that was pointed at
+function variantsAct(i, s, el, of, count = i.signals.n) {
+  if (of === 'block') return act('block', i, s, { block: el.block, named: true, looks: true, ...(count ? { n: count } : {}), ...(el.whole ? {} : aboutOf(el)) });
+  const about = aboutOf(el);
+  if (of === 'part' && about.about) about.about.only = true;
+  return act('variants', i, s, { n: count, from: s.selected?.kind === 'variant' ? s.selected.id : null, ...about }, [
+    of === 'both' ? `both were asked for, new looks of the ${blockWords(el.block)} block and variants of the page: made as variants of the page, with the block's new looks in them`
+      : of === 'part' ? 'what you selected is not in a block, so it has no board of its own: made as variants of the page that change only that part'
+        : count ? '' : 'one variant for each intent in what you gave']);
+}
 const aboutOf = (sel) => (sel?.selector ? { about: { selector: sel.selector, ...(sel.block ? { block: sel.block } : {}), ...(sel.label ? { label: sel.label } : {}) } } : {});
 // the same, told to who makes it: "this block" in the request is this one, never a guess
-export const aboutText = (a) => (a?.selector ? `The creator had pointed at a part of the page when they asked: ${a.block ? `the ${a.block} block` : 'a part'}${a.label ? ` (“${a.label}”)` : ''}, at \`${a.selector}\`. “This block”, “this part”, “it” in the request are that one: never guess another.` : '');
-export const aboutFrom = (a) => (a && typeof a === 'object' && typeof a.selector === 'string' && a.selector.trim() ? { selector: clip(a.selector, 300), ...(/^[a-z][a-z0-9-]{0,59}$/.test(a.block || '') ? { block: a.block } : {}), ...(typeof a.label === 'string' && a.label.trim() ? { label: clip(a.label.replace(/\s+/g, ' ').trim(), 120) } : {}) } : null);
+export const aboutText = (a) => (a?.selector ? `The creator had pointed at a part of the page when they asked: ${a.block ? `the ${a.block} block` : 'a part'}${a.label ? ` (“${a.label}”)` : ''}, at \`${a.selector}\`. “This block”, “this part”, “it” in the request are that one: never guess another.${a.only ? ' The variants are of that part alone: each shows it another way, and every other part of the page stays as it is.' : ''}` : '');
+export const aboutFrom = (a) => (a && typeof a === 'object' && typeof a.selector === 'string' && a.selector.trim() ? { selector: clip(a.selector, 300), ...(/^[a-z][a-z0-9-]{0,59}$/.test(a.block || '') ? { block: a.block } : {}), ...(typeof a.label === 'string' && a.label.trim() ? { label: clip(a.label.replace(/\s+/g, ' ').trim(), 120) } : {}), ...(a.only === true ? { only: true } : {}) } : null);
 
 // The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
 // does not have], base: the page's path, part: what the words name on the page (place.mjs partOf), when the page came with the request }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
@@ -203,12 +217,9 @@ export const RULES = [
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
     when: (i) => !!i.signals.competing,
     then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
-  { id: 'variants', says: 'Variants asked for (a count, or the word): made as drafts of the page (or of the variant selected).',
+  { id: 'variants', says: 'Variants asked for (a count, or the word): made of what is selected (its block, on its board; a variant), else as drafts of the page.',
     // (with a part pointed at: only where new ones are asked for, never where the words speak of the ones it has)
-    when: (i, s) => (s.where === 'comment' || s.selected?.kind === 'element' ? i.signals.fresh : i.signals.variants || i.signals.n != null), then: (i, s) => { const el = s.selected?.kind === 'element' ? s.selected : null; const of = variantsOf(i.outside ?? i.text, el);
-      // (of the block pointed at: made on its own board, as looks of it)
-      if (of === 'block') return act('block', i, s, { block: el.block, named: true, looks: true, ...(i.signals.n ? { n: i.signals.n } : {}) });
-      return act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null, ...aboutOf(el) }, [of === 'both' ? `both were asked for, new looks of the ${blockWords(el.block)} block and variants of the page: made as variants of the page, with the block's new looks in them` : i.signals.n ? '' : 'one variant for each intent in what you gave']); } },
+    when: (i, s) => (s.where === 'comment' || s.selected?.kind === 'element' ? i.signals.fresh : i.signals.variants || i.signals.n != null), then: (i, s) => { const el = s.selected?.kind === 'element' ? s.selected : null; return variantsAct(i, s, el, ofSelected(i, el)); } },
   { id: 'system', says: 'The site\'s design system named (tokens, every page): for the redesign project open, written into its draft; else made for every page, in the site\'s shared styles, this page first.',
     when: (i) => i.signals.system, then: (i, s) => (s.project ? act('design-system', i, s, { draft: s.project }, ['for the redesign you have open: written into its draft design system, the site untouched'])
       : act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project'])) },
@@ -260,5 +271,6 @@ function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
     return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
   const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
   const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;
-  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
+  const el = scope.selected?.kind === 'element' ? scope.selected : null; // (both of two ways, as variants: of what is selected)
+  const r = a.output === 'variants' && el && ofSelected(input, el) ? variantsAct(ins, scope, el, ofSelected(input, el), a.n) : act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
 }

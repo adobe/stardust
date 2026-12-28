@@ -1704,12 +1704,12 @@
     try {
       const outline = base ? [] : NEXT ? NX.from0.outline : pvOutline(); const pictures = await pvSeeOriginal(say, baseKey).catch(() => []);
       await Promise.race([Promise.all([PV.siteRead, PV.friction, designReady()]), pause(20000)]); const plain = base || SERVER_ONLY ? '' : (await pvGet(pvPlain(location.pathname))) || ''; // the page's own content, as this browser reads it
-      PV.made = { looks: new Map(), blocks: new Map() };
+      PV.made = { looks: new Map((o.looks || []).map((l) => [`${l.block} ${l.class}`, l])), blocks: new Map() }; /* (o.looks: made on a block's board, chosen for these variants) */
       const allRefs = [...new Set([...(kn.refs || []), ...more])];
       // (a changed page is a plain change for everyone: what the usage data put in the box, untouched, is not sent as what the person gave;
       // the run has the data as its findings. What they wrote there is sent; for variants the box is where their groups start, as shown)
       const given = [output === 'changed-page' && kn.own === false ? '' : kn.context, ...(parts?.findings || []), parts?.content || ''].filter(Boolean).join('\n\n'); const keep = [kn.constraints, parts?.constraints].filter(Boolean).join('\n'); // (the request read in parts: act or ask)
-      await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(audience ? { audience } : {}), ...(NEXT ? { titled: true } : {}), ...(base ? { from: base } : {}), ...(NEXT && o.group ? { group: o.group } : {}), ...(NEXT && o.about ? { about: o.about } : {}), ...(NEXT && o.assumed?.length ? { assumed: o.assumed } : {}), blocks: NEXT ? NX.from0.blocks : cvSiteBlocks(), made, pageMeta, rendered: NEXT ? NX.from0.rendered : pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (NEXT) nxRunHears(ev);
+      await stream('variants/make', { followUp: text, context: given, ...(keep ? { constraints: keep } : {}), refs: allRefs, refsAs: { ...refsAsOf(allRefs, 'variants'), ...(kn.refsAs || {}) }, findings: kn.findings || [], ...(n ? { n } : {}), ...(output === 'changed-page' ? { output } : {}), ...(intents?.length ? { intents } : {}), ...(only ? { only } : {}), ...(audience ? { audience } : {}), ...(NEXT ? { titled: true } : {}), ...(base ? { from: base } : {}), ...(NEXT && o.group ? { group: o.group } : {}), ...(NEXT && o.about ? { about: o.about } : {}), ...(o.looks?.length ? { looks: o.looks.map((l) => l.id) } : {}), ...(NEXT && o.assumed?.length ? { assumed: o.assumed } : {}), blocks: NEXT ? NX.from0.blocks : cvSiteBlocks(), made, pageMeta, rendered: NEXT ? NX.from0.rendered : pvRendered(), outline, pictures, ...(plain ? { plain } : {}) }, (ev) => { if (NEXT) nxRunHears(ev);
         if (ev.type === 'thread') { PV.tid = ev.thread.id; (S.runs ||= []).push({ ...ev.thread }); /* (a run's thread: the board's, not one of the page's comments) */ say('Reading the page, the site and its design system…'); xrAskBarScope(); }
         else if (ev.type === 'draft' && ev.tool === 'make_variant') pvDraft(ev.callId, ev.slug, ev.sections, false);
         else if (ev.type === 'result' && ev.entry.plans) { PV.planned = ev.entry.plans.items.map((v) => ({ ...v, key: v.slug, state: 'making' })); PV.asked = PV.planned.map((v) => ({ ...v })); say(`Planned: ${esc(ev.entry.plans.items.map((v) => v.title || v.slug).join(' · '))}`);
@@ -10105,7 +10105,7 @@ ${FD_CSS}
     const conf = NX.sure === t.id ? `<div class="nx-sure"><p>${ons.length || t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete these requests?'}</p><div class="nx-acts">${nxBtn('Cancel', 'keep')}${nxBtn('Delete', 'delete', { rm: t.id })}</div></div>` : '';
     const cmp = NX.cmp === t.id;
     const first = t.kind === 'issue' ? `<p class="nx-issue"><i style="background:${COL[t.status] || COL.grey}"></i><b>${esc(t.title || '')}</b> <span>${devName(t.device || 'mobile')}</span></p>` : '';
-    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${busy || !ons.length ? '' : nxRestHtml(made)}${busy || !ons.length ? '' : nxNoDesignHtml(nxTokenOf(t), Math.max(1, made.length), { again: nxAgainWords(Math.max(1, made.length)) })}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
+    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${busy || !ons.length ? '' : nxRestHtml(made)}${busy || !ons.length ? '' : nxNoDesignHtml(nxTokenOf(t), Math.max(1, made.length), { again: nxAgainWords(Math.max(1, made.length)) })}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${busy || looks ? '' : nxLooksWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
     el._vals = a.lines; // (for the tests: the values that stand folded)
     q('ans').classList.toggle('off', a.off);
     nxSliders(t, q('tun'), !answering);
@@ -10793,6 +10793,7 @@ ${FD_CSS}
         need: () => { (NX.first ||= {})[t.id] = i; render(); },
         'open-part': () => nxOpenPart(t, i),
         'design-token': tokenFix,
+        'looks-pages': () => nxLooksGo(t),
         'design-again': () => { const n = Math.max(1, nxMadeOf(t).length); nxAskReply(t, `Make ${n === 1 ? 'it' : 'them'} again, now with the site’s design system.`); render(); },
         leave: () => nxLeave(t),
         fix: () => { ckHide(); nxAskReply(t, `Fix what the check found: ${nxFinding(t)}`, []); },
@@ -14187,7 +14188,6 @@ ${FD_CSS}
     const pct = size ? Math.round((BD.view.s / bdReal(bdRef())) * 100) : 0;
     return `<button type="button" class="ib sl-cv-navtg${navOn ? ' on' : ''}" aria-label="Navigator" data-tip="Navigator" data-tip-align="start" data-key="${CV_MAC ? '⌘' : 'Ctrl'}\\" aria-expanded="${navOn}">${bdSvg('panelL')}</button>
       <nav class="crumbs nx-crumbs" aria-label="Where you are">${w.crumbs.map(one).join(`<span class="sep" aria-hidden="true">${bdSvg('chev')}</span>`)}</nav>${state}${nxSeam('where:switch', w) ?? ''}<span class="sp"></span>
-      ${(CV.page || CV.system) && nxPageMay() ? `<button type="button" class="nx-hb nx-newpage" data-nx-newpage aria-label="New page">${bdSvg('plus')}<span>New page</span></button>` : ''}
       ${size && !BD.fit ? '<button type="button" class="nx-hb" data-size="fit" title="See the whole board">Fit</button>' : ''}
       ${size ? `<button type="button" class="nx-hb nx-size" data-size="menu" data-t="size" aria-haspopup="menu" aria-label="Size: ${pct}%"><span class="pct">${pct}%</span>${bdSvg('down')}</button>` : ''}`;
   }
@@ -14458,7 +14458,6 @@ ${FD_CSS}
     nxPageRules(NX_WHERE_PAGE_CSS);
     nxOn('bdBar:html', (o) => { NX.where.bar = o; return nxHeadHtml(o); });
     nxOn('bdBar:drawn', nxHeadWire);
-    nxOn('bdBar:drawn', (el) => { el.querySelector('[data-nx-newpage]')?.addEventListener('click', () => { track('newpage', { button: true }); nxAskForm(); }); });
     nxOn('drawn', () => { if (CV.on) bdBar(); nxChip(); });
     nxOn('shut', () => { nxGoneOff(); nxChip(); });
     nxOn('esc', () => { if (!NX.where.gone) return undefined; nxGoneOff(); return true; });
@@ -14760,8 +14759,8 @@ ${FD_CSS}
     return true;
   }
   // asked at full size: one question, and the board only on a yes. From a block's board: the page's board, in place or over a load
-  function nxHandTo(text, { n = null, output = null, refs = [], parts = null, about = null, assumed = null } = {}) {
-    const run = { text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}), ...(about ? { about } : {}), ...(assumed?.length ? { assumed } : {}) };
+  function nxHandTo(text, { n = null, output = null, refs = [], parts = null, about = null, assumed = null, looks = null } = {}) {
+    const run = { ...(looks?.length ? { looks } : {}), text, refs: refs || [], ...(n ? { n } : {}), ...(parts ? { parts } : {}), ...(output ? { output } : {}), ...(about ? { about } : {}), ...(assumed?.length ? { assumed } : {}) };
     if (CV.on) {
       if (output !== 'define' && nxMaking()) return nxRunWait('variants', run); // (the page is at work: in its line, and this board stays)
       if (output !== 'define' && nxPageBoard(() => pvRun(run))) return null;
@@ -16326,6 +16325,7 @@ ${FD_CSS}
           for (const c of (v.changes || []).slice(0, 5)) put(`<b>${name}</b> · ${kind(c)}: ${esc(c.what)}${c.choice ? ' <span class="muted">a design choice</span>' : ''}`);
         }
       } else if (e.variant) put(`Variant <b>${esc(e.variant.slug)}</b>: ${esc(e.variant.intent || '')}`);
+      else if (look && e.given) put(`The look <b>${esc(look.look.class)}</b> of ${esc(look.block)}, made on its board: ${esc(look.look.note || e.proposal.note || '')}`);
       else if (look) put(`New look <b>${esc(look.look.class)}</b> of ${esc(look.block)}: ${esc(look.look.note || e.proposal.note || '')}`);
       else if (e.proposal?.block) block(e.proposal.block);
       else if (e.text) put(esc(e.text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'));
@@ -17678,8 +17678,6 @@ ${FD_CSS}
     ${H} .sl-bd-port.out{right:calc(-25px * var(--bdp,var(--bdi,1)) - 13px)}
     ${H} .sl-cv-bar .nx-switch{display:inline-flex;flex:none;box-sizing:border-box;height:28px;margin-left:8px;padding:2px;border-radius:8px;box-shadow:inset 0 0 0 1px #5a729a}
     ${H} .sl-cv-bar .nx-switch button{all:unset;box-sizing:border-box;padding:0 9px;border-radius:8px;font:400 12px/24px var(--bd-font);color:#9cabbd;white-space:nowrap;cursor:pointer}
-    @media (max-width:1100px){${H} .sl-cv-bar .nx-newpage{padding:0 9px} ${H} .sl-cv-bar .nx-newpage span{display:none}}
-    @media (max-width:760px){${H} .sl-cv-bar .nx-newpage{display:none}}
     ${H} .sl-cv-bar .nx-switch button:hover{color:#f5f5f5}
     ${H} .sl-cv-bar .nx-switch button[aria-pressed=true]{background:rgba(90,114,154,.45);color:#f5f5f5;font-weight:600}
     ${H} .sl-cv-bar .nx-switch button:focus-visible{outline:2px solid #f5f5f5;outline-offset:1px}`)('html.sl-nx');
@@ -19141,6 +19139,36 @@ ${FD_CSS}
     const e = t.entries.slice(t.entries.findLastIndex(nxAsks) + 1).findLast((x) => x.move?.move === 'page');
     const u = e && nxOwnPath(e.move.path);
     return u ? `<div class="nx-acts">${nxBtn(`Go to ${nxCut(u.pathname, 48)}`, 'go-page', { i: u.pathname, fill: true })}</div>` : '';
+  }
+
+  /* The looks a card made, on the board of a block that is on this page: variants of the page, one with each. A run of the page like any
+     other, with these looks given to it as they are */
+  function nxLooksFor(t) {
+    if (!nxOnBlock() || CV.fresh || CV.data || NX.in || NX.draft || !CV.b || CV.b.made || S.off?.has('variants')) return [];
+    // (a block of the page's own, not one inside another, nor a copy the board draws)
+    const mine = (el) => cvIsBlock(el, CV.id) && !el.closest('.sl-cv-stage, .is-clone') && !el.parentElement.closest('.block, [data-block-status], [data-block]');
+    if (![...document.querySelectorAll(`main .${CSS.escape(CV.id)}`)].some(mine)) return [];
+    return nxMadeOf(t).filter((m) => m.id.startsWith(`look:${CV.id}:`) && bdNode(m.id)).slice(0, 6);
+  }
+  function nxLooksWay(t) {
+    const n = nxLooksFor(t).length;
+    return n ? `<div class="nx-acts">${nxBtn(n === 1 ? 'Make a page variant with this' : 'Make page variants with these', 'looks-pages', { fill: true, tip: n === 1 ? 'A draft of this page with this look in it' : `${n} drafts of this page, each with one of these looks` })}</div>` : '';
+  }
+  async function nxLooksGo(t) {
+    await nxTurns1(); // (what the hand tuned is with the server first: the run takes the looks from there)
+    if (forwardedOut) return;
+    const all = nxLooksFor(t);
+    const looks = all.map((m) => {
+      const pr = t.entries.findLast((e) => e.node === m.id && e.proposal && !e.proposal.replacedBy)?.proposal;
+      const [, block, cls] = m.id.split(':');
+      const code = (op, k) => (pr?.ops || []).filter((x) => x.op === op).map((x) => x[k]).join('\n');
+      return { id: m.id, block, class: cls, note: pr?.reach?.look?.note || m.note, css: code('style', 'css'), js: code('script', 'js') };
+    });
+    if (!looks.length) { render(); return; }
+    const names = all.map((m) => m.name).join(', ');
+    const n = looks.length;
+    track('looks-pages', { n });
+    nxHandTo(n === 1 ? `Make a variant of this page with this look of ${cvWords(CV.id)}: ${names}.` : `Make ${n} variants of this page, one with each of these looks of ${cvWords(CV.id)}: ${names}.`, { n, looks });
   }
 
   /* a part found from words */

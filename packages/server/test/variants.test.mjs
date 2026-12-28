@@ -127,6 +127,27 @@ describe('variants made from what the creator knows', () => {
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
 });
 
+describe('variants of the page from looks made on a block\'s board', () => {
+  const look = (cls, css, more = {}) => ({ id: `e_${cls}`, author: 'stardust', text: `${cls}: a look`, at: '2026-12-28T00:00:00.000Z', node: `look:cards:${cls}`, from: 'block:cards', proposal: { id: `p_${cls}`, callId: 'c0', note: `The ${cls} look`, shown: true, ops: [{ op: 'style', css }], reach: { level: 'variant', block: 'cards', classes: [cls], look: { class: cls, note: `The ${cls} look` } }, ...more } });
+  const seedT = () => ({ ...thread(), id: 't_board', entries: [look('night', '.cards.night { color: white; }'), look('dawn', '.cards.dawn { color: black; }')] });
+  const run = async (ctx, calls, body) => { const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const said = [];
+    const engine = { async start(o) { calls.push(o); said.push(await host.made(o.doc, 'plans', { variants: JSON.stringify(['night', 'dawn'].map((slug) => ({ slug, title: slug, intent: 'x', changes: [{ kind: 'design', what: 'the look', block: 'cards', name: slug }], parts: [{ from: 0 }, { from: 1 }] }))) }, 'pl'));
+      for (const c of ['night', 'dawn']) said.push(await host.made(o.doc, 'variant', { slug: c, title: c, intent: 'x', signals: 's', sections: JSON.stringify([{ from: 0 }, { from: 1, look: { block: 'cards', class: c } }]) }, `v_${c}`)); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Two variants.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    return quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one with each', n: 2, blocks: ['hero', 'cards'], rendered: DRAWN, ...body }); if (!r.stream) return { r, said }; const ev = []; for await (const x of r.stream) ev.push(x); await r.job; return { ev, said }; }); };
+  test('the looks are given to the run as they are: their code told and drawn, none made again; the board\'s own stay', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [seedT()] } }); const calls = []; const { ev, said } = await run(ctx, calls, { looks: ['look:cards:night', 'look:cards:dawn'] });
+    const input = String(calls[0].input?.[0]?.text || calls[0].input); assert.match(input, /1\. the look "night" of the cards block: The night look\nIts CSS:\n\.cards\.night \{ color: white; \}\n2\. the look "dawn"/); assert.match(input, /do not make, rename or change it/);
+    assert.match(said[0].text, /^Shown/, 'two pages with the same parts: what was asked'); assert.doesNotMatch(said[1].text, /Nothing was written/);
+    const { set } = ev.at(-1); assert.deepEqual(set.variants.map((v) => v.looks.map((l) => l.class)), [['night'], ['dawn']]); assert.deepEqual(set.made.looks.map((l) => [l.class, l.css]), [['night', '.cards.night { color: white; }'], ['dawn', '.cards.dawn { color: black; }']]);
+    const [board, mine] = await stored(ctx); assert.deepEqual(board.entries.map((e) => e.proposal.id), ['p_night', 'p_dawn'], 'the board\'s own'); assert.ok(board.entries.every((e) => !e.proposal.replacedBy));
+    const given = mine.entries.filter((e) => e.given); assert.equal(given.length, 2); assert.ok(given.every((e) => !e.proposal.callId && !/^p_(night|dawn)$/.test(e.proposal.id)), 'copies, with ids of their own'); });
+  test('one that is not there any more: nothing is made', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [seedT()] } }); const calls = [];
+    for (const looks of [['look:cards:gone'], ['look:cards:night', 'nonsense'], []]) { const { r } = await run(ctx, calls, { looks }); assert.equal(r.status, 409); } assert.equal(calls.length, 0); assert.equal((await stored(ctx)).length, 1); });
+});
+
 // Creative variants: each shows its intent through new design at one or two signature moments (a new look of a site's block, or a new block),
 // made in the run and checked as the canvas checks them; the rest of the page stays the page's own.
 describe('variant.mjs: a signature moment, a look made in the run', () => {

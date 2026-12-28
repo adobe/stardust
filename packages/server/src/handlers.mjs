@@ -272,6 +272,15 @@ const blockChange = (b) => ({ on: `block:${b.name}`, what: `the new block ${b.na
 // behaviour a behaviour change; one per block, the latest (on: block:<name>, as its save is recorded, block/written)
 const runRevisions = (entries) => { const m = new Map(); for (const e of entries || []) { const pr = e.proposal; if (!pr || pr.replacedBy || pr.block || pr.reach?.look || pr.reach?.level !== 'block' || !pr.reach.block) continue;
   const b = pr.reach.block; m.set(b, { on: `block:${b}`, what: `the ${b} block, revised${pr.note ? `: ${clip(pr.note, 200)}` : ''}`, kind: (pr.ops || []).some((o) => o.op === 'script') ? 'behaviour' : 'design', block: b, proposal: pr.id }); } return [...m.values()]; };
+// Looks made on a block's board and chosen for the variants of a page ("Make page variants with these"): named by their nodes, look:<block>:<class>.
+// The run has copies of them in its own thread, as if it had made them (so its variants can use them, and their code is drawn, checked and
+// saved with them): what the run changes of one is the copy, and the board's stays as it was. null: one of them is not here any more
+function looksGiven(threads, nodes) { const out = [];
+  for (const id of [...new Set((Array.isArray(nodes) ? nodes : []).filter((x) => typeof x === 'string'))].slice(0, 6)) { const m = /^look:([a-z][a-z0-9-]{0,59}):([a-z0-9][a-z0-9-]{0,60})$/.exec(id); const e = m && liveLook(threads, m[1], m[2]).at(-1); if (!e) return null;
+    const { callId, base, replaces, ...pr } = e.proposal; const note = pr.reach.look.note || pr.note || '';
+    out.push({ id: mkId('e'), author: 'stardust', text: clip(e.text || note, 400), at: now(), given: true, node: e.node || id, from: e.from ?? null, proposal: { ...JSON.parse(JSON.stringify(pr)), id: mkId('p'), shown: true } }); }
+  return out; }
+const givenText = (list) => (list.length ? `The creator made ${list.length === 1 ? 'this look' : 'these looks'} on the board of the block, saw ${list.length === 1 ? 'it' : 'them'} there and chose ${list.length === 1 ? 'it' : 'them'} for these variants, one in each, in this order:\n${list.map((e, i) => { const { block, look } = e.proposal.reach; return `${i + 1}. the look "${look.class}" of the ${block} block: ${clip(look.note || e.proposal.note, 400)}\nIts CSS:\n${clip(e.proposal.ops.filter((o) => o.op === 'style').map((o) => o.css).join('\n'), 3000)}`; }).join('\n')}\nThey are ready, as if you had made them in this run: put each on that block's section by its class ("look"), and do not make, rename or change it. What the variants differ in is that look: keep the page's other sections as they are, in their order, and change one only where the look needs it. Make no other look and no new block.\n\n` : '');
 const canvasMade = (entries) => [...runLooks(entries).map(lookChange), ...runBlocks(entries).map(blockChange), ...runRevisions(entries)];
 
 // The memory brief (records.mjs briefText): one for every action, built here from this person's records on the site, filtered by the
@@ -480,7 +489,7 @@ async function pageSections(url, path, get = globalThis.fetch) { let u; try { co
   SECTIONS.set(u.href, { at: Date.now(), sections }); if (SECTIONS.size > 200) SECTIONS.delete(SECTIONS.keys().next().value); return sections; }
 // the looks made in a variants run (make_look), each its last version: { block, class, note, css, js }
 const runLooks = (entries) => { const m = new Map(); for (const e of entries || []) { const pr = e.proposal; if (!pr?.reach?.look?.class || pr.replacedBy || !pr.reach.block) continue;
-  m.set(`${pr.reach.block} ${pr.reach.look.class}`, { block: pr.reach.block, class: pr.reach.look.class, note: pr.reach.look.note || pr.note || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), js: (pr.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n') }); }
+  m.set(`${pr.reach.block} ${pr.reach.look.class}`, { block: pr.reach.block, class: pr.reach.look.class, note: pr.reach.look.note || pr.note || '', css: (pr.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n'), js: (pr.ops || []).filter((o) => o.op === 'script').map((o) => o.js).join('\n'), ...(e.given ? { given: true } : {}) }); }
   return [...m.values()]; };
 // the blocks made in a variants run (make_block), each its last version: { name, title, note, css, js, contract, md, sample }
 const runBlocks = (entries) => { const m = new Map(); for (const e of entries || []) { const pr = e.proposal; if (!pr?.block?.name || pr.replacedBy) continue;
@@ -603,8 +612,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
       t.entries.push(m.entry); await saveThreads(ctx, doc.pageId, threads); wrote(doc, m.entry, t); return { text: m.entry.move.move === 'page' && !m.entry.move.known ? 'Offered as a button: the person goes there if they want. Go on.' : 'Asked for. Go on.' }; }
     // the variants it is about to write, all at once (the page canvas sets a frame for each)
     if (kind === 'plans') { const pl = planOf(args, { findings: (doc.findings || []).map((id) => ({ id, says: doc.says?.[id] || '' })), n: doc.n || null }); if (pl.error) return { text: pl.error };
-      // (variants that would read as one page are planned again, once; asked for as they are, they are taken the second time)
-      const one = doc.output === 'changed-page' || t.variants?.planAsked ? '' : sameSkeleton(args, { total: had.total || 0 });
+      // (variants that would read as one page are planned again, once; asked for as they are, they are taken the second time. Those made to
+      // show looks of a block the creator chose are one page with each of them: that is what was asked)
+      const one = doc.output === 'changed-page' || t.variants?.planAsked || t.entries.some((e) => e.given) ? '' : sameSkeleton(args, { total: had.total || 0 });
       if (one) { t.variants = { ...t.variants, planAsked: true }; await saveThreads(ctx, doc.pageId, threads); return { text: `Not shown yet: ${one}. Seen small beside each other they would look like one page. Give each its own opening, order and form for its intent, then call plan again with all of them (as they are, if the creator asked for exactly this).` }; }
       // (who a variant is for is the request's to say, designer.mjs whoOf: for everyone, no group; a group the request names, that group)
       const { items } = pl; if (doc.forAll) for (const v of items) v.for = ''; else if (doc.for) for (const v of items) v.for = doc.for;
@@ -915,8 +925,8 @@ function engineReply(ctx, page, body, t, text, o) { const pid = page.id;
     const on = goOnWords(body.partial); // (an answer that stopped, gone on with)
     const ask = o.reach?.level === 'new' ? `${text}\n\n(The designer chose "New variant" on the card: make new looks.)` : text;
     const input = blk ? `${blk.text}${o.reach?.level === 'new' ? '\n\n(The designer chose "New variant" on the card: make new looks.)' : ''}${given ? `\n\nThe block as it is, the material:\n${given}` : ''}` : `${ask}${given ? `\n\n${given}` : ''}${brief ? `\n\n${brief}` : ''}`;
-    const rv = reviewOf(body.review);
-    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input: rv ? reviewInput(input, rv) : `${input}${on}`, target: { selector: t.selector, html: doc.html, css: '' } });
+    const rv = reviewOf(body.review); const part = aboutText(aboutFrom(body.about)); // (the part of the block that was pointed at)
+    yield* engineStream(ctx, pid, t, text, { kind: 'canvas', doc: { ...doc, kind: 'canvas' }, input: rv ? reviewInput(input, rv) : `${input}${part ? `\n\n${part}` : ''}${on}`, target: { selector: t.selector, html: doc.html, css: '' } });
   })() };
 }
 // The block output's brief: the request kept as an intent at block reach (the block, the site), resting on the block's findings across the site
@@ -1072,7 +1082,8 @@ async function variantsMake(ctx, page, body) {
   const findings = [...(kept.length ? kept : data ? findingsOfData(data) : []), ...fromFiles];
   // (the run's first entry is what the person asked, in their words only: what they gave with it, the usage data's box, their notes, is kept
   // beside it as given, never added to their words: a run's title is its request)
-  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(groupOf(body.group) ? { group: groupOf(body.group) } : {}), ...(saidOf(body.assumed) ? { assumed: saidOf(body.assumed) } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }] };
+  const given = body.looks === undefined ? [] : looksGiven(threads, body.looks); if (!given || (body.looks !== undefined && !given.length)) return err('A look chosen for these variants is not here any more. Nothing was made.', 409);
+  const t = { id: mkId('t'), kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: changed ? 'A changed page' : 'Variants of this page', title: changed ? 'A changed page' : 'Variants of this page', createdAt: at, variants: { setId, ...(changed ? { output } : {}), ...(groupOf(body.group) ? { group: groupOf(body.group) } : {}), ...(saidOf(body.assumed) ? { assumed: saidOf(body.assumed) } : {}) }, entries: [{ id: mkId('e'), author: 'designer', text: followUp, ...(more ? { given: more } : {}), at, ...(pk?.refs.length ? { refs: pk.refs.map((r) => ({ id: r.id, label: r.label, kind: r.kind, ...(r.thumb ? { thumb: r.thumb } : {}) })) } : {}) }, ...given] };
   await onThreads(ctx, page.id, (list) => saveThreads(ctx, page.id, [...list, t])); const dsP = designOf(ctx, sourceFor(ctx, body.url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message }));
   let done; const job = new Promise((res) => { done = res; }); // the run's record, written after the stream (the response's job)
   return { stream: (async function* () { try { yield* run(); } finally { done(null); } })(), job };
@@ -1119,7 +1130,7 @@ async function variantsMake(ctx, page, body) {
       content: more, files: pk?.refs.length || 0, constraints: clip(body.constraints, 3000), memory: brief,
       output: changed ? { what: `a changed page: one draft of the page ${doc.path} that answers the request (one variant in the plan, its intent the request's; not competing intents), a whole page, under ${doc.variantsBase}/; saved later as a version of the page. ${doc.forAll ? `It is for every visitor of the page${doc.oneDevice ? '' : ', on any device'}: the request names no group, so the plan's "for" and the draft's audience stay empty${doc.oneDevice ? '' : ' and no look is for one device'}. What the findings, the content given or the memory say of a group of visitors is evidence for the change, never who it is for` : `It is for ${doc.for}, as the request says`}${doc.titled ? ". The plan's title is what the creator will see it called: two to six words that name the change (\"A calmer opening\"), not the request repeated, and no group of visitors" : ''}`, reach: 'this page, as a version of it: no block\'s code for every page, no other page, no design system' }
         : { what: `${n ? `${n} variant${n === 1 ? '' : 's'}` : 'one variant for each intent (at most 6)'} of the page ${doc.path}, each a whole page and a draft, under ${doc.variantsBase}/`, reach: 'this page, as its variants: no block\'s code for every page, no other page, no design system' } });
-    const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${aboutFrom(body.about) ? `${aboutText(aboutFrom(body.about))}\n\n` : ''}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
+    const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${aboutFrom(body.about) ? `${aboutText(aboutFrom(body.about))}\n\n` : ''}${givenText(given)}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
     const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
@@ -1147,7 +1158,7 @@ async function variantsMake(ctx, page, body) {
       const inner = st.variants.flatMap((v) => (planned.find((x) => x.slug === v.slug)?.changes || []).filter((c) => !c.name || (c.kind !== 'block' && !c.block)).map((c) => ({ what: c.what, kind: c.kind, in: `variant:${v.path}`, intent: of(v), cites: c.cites, choice: c.choice, block: c.block })));
       return keepRun(ctx, page, url, { action: changed ? 'changed-page' : 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
         changes: [...st.variants.map((v) => ({ ...variantChange(v), ...(changed && v.name ? { named: true } : {}), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
-          ...st.made.looks.map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
+          ...st.made.looks.filter((l) => !l.given).map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
           ...st.made.blocks.map((b) => { const p = byBlock.get(b.name); return { ...blockChange(b), ...(p ? { intent: of(p.v), cites: p.c.cites } : {}) }; })] }); };
     done(keep().catch((e) => console.error('[records]', e?.message || e)));
     yield { type: 'set', set: st }; }

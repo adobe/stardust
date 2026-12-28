@@ -30,6 +30,15 @@ export default async (h) => {
     await h.shot('block', x.page);
   });
 
+  await step('"3 variants" with a part of a block pointed at: of that block, with the part told; never of the page unless the words say so', async () => {
+    const x = await up('/blocks', { space: PAGES_SPACE, data: async (y) => { y.sent = []; await y.ctx.route('**/api/reply', (r) => { y.sent.push(r.request().postDataJSON()); return r.fulfill(sse({ type: 'done' })); }); } });
+    await point(x, 'main .teaser h2');
+    await x.ask('make 3 variants');
+    await x.until(() => /sl-component=teaser/.test(location.href));
+    for (let i = 0; i < 120 && !x.sent.length; i += 1) await x.page.waitForTimeout(100);
+    must(x.sent.length === 1 && x.sent[0].text === 'make 3 variants' && x.sent[0].reach?.canvas === 'teaser' && x.sent[0].about?.block === 'teaser' && /h2/.test(x.sent[0].about.selector), 'on its board, with the part', x.sent.map((b) => [b.text, b.about, b.reach && Object.keys(b.reach)]));
+  });
+
   await step('the same asked later, in the comment of a change that block has: its board and a comment of its own; the change stays, with nothing added', async () => {
     const at = new Date().toISOString();
     let go = null;
