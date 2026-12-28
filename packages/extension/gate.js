@@ -57,8 +57,10 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
     if (site && await isAlways(site)) { await mark(tabId, site); return { opts: {} }; }
     if (m) await session.remove(onKey(tabId));
     return null; }
-  // a frame of a tab (the wall's): the overlay only where it shows the tab's own site, or a site turned on
-  async function frameOk(tabId, tabUrl, frameUrl) { const f = siteOf(frameUrl); if (!f) return false; const m = await markOf(tabId); return f === (m?.site || siteOf(tabUrl)) || isAlways(f); }
+  // the site a tab's overlay is on: its mark's, else its address's
+  const tabSite = async (tabId, tabUrl) => (await markOf(tabId))?.site || siteOf(tabUrl);
+  // a frame of a tab (the wall's): the overlay only where it shows the tab's own site. A site the person turned on gets it in its own tabs
+  async function frameOk(tabId, tabUrl, frameUrl) { const f = siteOf(frameUrl); return !!f && f === await tabSite(tabId, tabUrl); }
 
   // ---------- what a page may ask of the server ----------
   // the site a sender stands for: its own; a hosted copy on the server's own origin (/s/<host>/…) stands for that host
@@ -85,5 +87,5 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
     for (const n of named) { const s = typeof n === 'string' ? siteOf(n) : null; if (!s || s !== mine) return OTHER_SITE; }
     return null; }
 
-  return { siteOf, always, isAlways, setAlways, markOf, mark, unmark, pass, wants, frameOk, senderSite, apiScope };
+  return { siteOf, always, isAlways, setAlways, markOf, mark, unmark, pass, wants, tabSite, frameOk, senderSite, apiScope };
 }

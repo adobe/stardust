@@ -53,9 +53,13 @@ describe('where the overlay comes without a click', () => {
   test('a mark without a site takes the site of the first page it meets', async () => {
     await session.set({ 'on:4': true }); assert.deepEqual(await gate.wants(4, SITE), { opts: {} }); assert.deepEqual(await gate.markOf(4), { site: 'eds:acme/web' }); assert.equal(await gate.wants(4, OTHER), null); });
   test('a page that is no web page never gets it', async () => { await gate.mark(1, siteKey(SITE)); await session.set({ 'on:2': true }); for (const u of ['chrome://extensions', 'about:blank', '']) { assert.equal(await gate.wants(2, u), null); } });
-  test('a frame gets it only where it shows the tab\'s own site, or a site turned on', async () => {
+  test('a frame gets it only where it shows the tab\'s own site', async () => {
     await gate.mark(1, siteKey(SITE)); assert.equal(await gate.frameOk(1, SITE, BRANCH), true); assert.equal(await gate.frameOk(1, SITE, OTHER), false); assert.equal(await gate.frameOk(1, SITE, 'about:blank'), false);
-    await gate.setAlways(siteKey(OTHER), true); assert.equal(await gate.frameOk(1, SITE, OTHER), true);
+    // a site the person turned on gets the overlay in its own tabs: a frame of it in a tab of another site does not
+    await gate.setAlways(siteKey(OTHER), true); assert.equal(await gate.frameOk(1, SITE, OTHER), false, 'a frame of a site turned on, in another site\'s tab');
+    assert.deepEqual(await gate.wants(2, OTHER), { opts: {} }); assert.equal(await gate.frameOk(2, OTHER, OTHER), true); assert.equal(await gate.frameOk(2, OTHER, SITE), false);
+    // the tab's own site is its mark's, whatever address the tab is said to show
+    assert.equal(await gate.frameOk(1, OTHER, OTHER), false); assert.equal(await gate.frameOk(1, '', BRANCH), true);
     // a tab without a mark: its own address decides
     assert.equal(await gate.frameOk(9, SITE, SITE), true); assert.equal(await gate.frameOk(9, SITE, 'https://www.example.com/'), false); });
 });

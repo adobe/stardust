@@ -41,7 +41,7 @@ import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
 import { createPress, pressAsked, refusalOf, NOT_PRESSED } from './press.js';
 import { uiFor } from './ui.js';
-import { pass as paneMessage, wallType, createDrafts } from './panes.js';
+import { pass as paneMessage, wallTo, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
 // where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
 const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
@@ -269,16 +269,14 @@ globalThis.stardustAlways = alwaysOn;
 // the four around (0, 1 left; 2, 3 right; top first): the designer's page in each, to be followed to other pages from there
 function wallUrls(url) { const u = new URL(url); u.hash = ''; return [u.href, u.href, u.href, u.href]; }
 // the wall's frames on a tab, one key each (wall:<tab>:<name> → { id: frame id, url: the page it shows }; kept for the session, the service worker
-// forgets between events). The page a frame shows decides which changes reach it (wallcast below)
+// forgets between events). The page a frame shows decides which changes reach it (wallcast below, panes.js wallTo)
 const wallKey = (tabId) => `wall:${tabId}:`; const wallFrames = async (tabId) => Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith(wallKey(tabId))).map(([k, v]) => [k, typeof v === 'number' ? { id: v, url: '' } : v]);
 const wallForget = async (tabId) => chrome.storage.session.remove((await wallFrames(tabId)).map(([k]) => k)); chrome.tabs.onRemoved.addListener((tabId) => { wallForget(tabId); });
-// a page's path, as two frames compare theirs: no host, hash or query, no .html or trailing index
-const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1')) || '/'; } catch { return String(u || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; } };
 // a frame of the wall has loaded (also after a link followed in it): found by its name, given the overlay, and sent the page's changes
 async function wallFrame(tabId, f) { const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, url: location.href }) }).catch(() => []);
   const hit = all.find((x) => x.frameId && x.result?.name === f.name); if (!hit) throw new Error('That frame of the wall is not there.');
-  // (the overlay only where the frame shows the tab's own site, or a site turned on)
-  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) throw new Error('That frame shows another site.');
+  // (the overlay only where the frame shows the tab's own site; a frame that went on to another site is no longer held for the wall)
+  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) { await chrome.storage.session.remove(wallKey(tabId) + f.name); throw new Error('That frame shows another site.'); }
   await chrome.storage.session.set({ [wallKey(tabId) + f.name]: { id: hit.frameId, url: hit.result.url } });
   await inject(tabId, { restore: true, frameId: hit.frameId, wall: { role: f.role, s: f.s } });
   chrome.tabs.sendMessage(tabId, { __slRelay: { type: 'wall-sync' } }, { frameId: 0 }).catch(() => {}); }
@@ -485,11 +483,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
-    // a change in one window of the wall, to the others: one made for this element goes to the frames showing the same page only (the middle frame
-    // and the page under the wall), one made for every block of a name or for the site's shared styles to every frame (PROMPT-SCOPE-LEVELS.md)
-    if (m.wallcast) { if (!wallType(m.wallcast)) return; const w = me ? (await wallFrames(me.id)).map(([, f]) => f) : []; if (!w.length) return; const fromId = port.sender.frameId || 0; const level = m.wallcast.level || 'element';
-      const here = pathOf(fromId ? m.wallcast.from || '' : me.url); const all = [{ id: 0, url: me.url }, ...w];
-      for (const f of all) { if (f.id === fromId) continue; if (level === 'element' && pathOf(f.url) !== here) continue; chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: f.id }).catch(() => {}); } return; }
+    // a change in one window of the wall, to the others: from the page under the wall or a frame the wall made, to those of them that show the
+    // sender's site. One made for this element goes to the frames showing the same page only (the middle frame and the page under the wall),
+    // one made for every block of a name or for the site's shared styles to every frame (panes.js wallTo, PROMPT-SCOPE-LEVELS.md)
+    if (m.wallcast) { const w = me ? (await wallFrames(me.id)).map(([, f]) => ({ ...f, site: gate.siteOf(f.url) })) : []; if (!w.length) return;
+      const all = [{ id: 0, url: me.url, site: await gate.tabSite(me.id, me.url) }, ...w];
+      for (const to of wallTo(m.wallcast, { from: port.sender.frameId || 0, frames: all })) chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: to }).catch(() => {}); return; }
     // To the other pane of the split: a run's steps, the scroll, a reference's id, each passed on only as what it can be (panes.js: its own
     // fields, read as numbers, short texts and names of the server's own files), and between two sites only what the pair this background
     // made needs, each way. A change to the page never passes between tabs: those go between the frames of one tab's wall only, above
