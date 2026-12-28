@@ -445,6 +445,48 @@ describe('everything of a person deleted: what they gave is gone from the store,
       assert.deepEqual({ listed: w.body.unseen?.listed, from: w.body.unseen?.from }, { listed: 50, from: 'designfiles' }); } });
 });
 
+// A server may get its database after uploads were counted: those are in the store's accounts (usage:up:<owner>, and who gave an image,
+// usage:gave:img:<hash>, where that was kept), not in the database's. With a database the store's accounts are read too.
+describe('a server given its database after uploads were counted reads the store\'s accounts of them too', () => {
+  // the same store and clock, without the database (before) and with it (now)
+  const twice = () => { const now = ctxOf({ db: true }); const before = { ...now }; delete before.db; return { now, before }; };
+  const X = 'e'.repeat(32); const storeNames = async (ctx, re) => (await ctx.store.list('')).filter((k) => re.test(k));
+  test('an image someone gave before the database stays when a later giver deletes everything of theirs, and goes when the last who has it does', async () => {
+    const { now, before } = twice(); assert.equal((await as(before, 'ana', 'image', { hash: X, data: png(900, 5) })).status, 200); assert.deepEqual((await now.db.prepare('SELECT COUNT(*) n FROM sqlite_master WHERE name = \'usage_uploads\'').first()).n, 0, 'the database has no account yet');
+    now.at += DAY; assert.equal((await as(now, 'ben', 'image', { hash: X, data: png(900, 5) })).status, 200);
+    const r = await as(now, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(await now.store.get(`img:${X}`), 'she still has it'); assert.equal(r.body.removed.uploads, 0); assert.match(r.body.kept.uploads || '', /^1 upload stays/);
+    const r2 = await as(now, 'ana', 'memory/forget', { all: true }); assert.equal(r2.status, 200, JSON.stringify(r2.body)); assert.equal(await now.store.get(`img:${X}`), null, 'gone with the last who had it'); assert.equal(r2.body.removed.uploads, 1); assert.equal(r2.body.kept.uploads, undefined);
+    assert.deepEqual(await storeNames(now, /^(img|usage:up|usage:gave):/), [], 'no upload and no account of one is left in the store'); });
+  test('where the store kept no account of who gave an image, one that was there before its first giver in the database is not taken as theirs alone: it stays for its time', async () => {
+    const { now, before } = twice(); assert.equal((await as(before, 'ana', 'image', { hash: X, data: png(900, 5) })).status, 200); await now.store.delete(`usage:gave:img:${X}`); // (as a server kept it before who gave an image was kept)
+    now.at += DAY; assert.equal((await as(now, 'ben', 'image', { hash: X, data: png(900, 5) })).status, 200);
+    const r = await as(now, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(await now.store.get(`img:${X}`), 'it stays'); assert.equal(r.body.removed.uploads, 0); assert.match(r.body.kept.uploads || '', /^1 upload stays/);
+    // her own delete: her account of it in the store goes; the image, given since by someone the accounts cannot name, is left to its time
+    const r2 = await as(now, 'ana', 'memory/forget', { all: true }); assert.equal(r2.status, 200, JSON.stringify(r2.body)); assert.match(r2.body.kept.uploads || '', /^1 upload stays/); assert.deepEqual(await storeNames(now, /^usage:up:/), []);
+    assert.ok(!JSON.stringify(await now.store.get(`usage:gave:img:${X}`)).includes('U_'), 'the store names nobody as having given it'); now.at += 30 * DAY; assert.equal(await now.store.get(`img:${X}`), null, 'past its time'); assert.deepEqual(await storeNames(now, /^usage:gave:/), []); });
+  test('where the store kept each person\'s account of uploads only: an image two people gave before the database stays when one of them deletes everything of theirs, and goes with the other\'s delete', async () => {
+    const { now, before } = twice(); for (const who of ['ana', 'ben']) assert.equal((await as(before, who, 'image', { hash: X, data: png(900, 5) })).status, 200); await now.store.delete(`usage:gave:img:${X}`); now.at += DAY;
+    const r = await as(now, 'ana', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(await now.store.get(`img:${X}`), 'he still has it'); assert.equal(r.body.removed.uploads, 0); assert.match(r.body.kept.uploads || '', /^1 upload stays/);
+    assert.equal((await storeNames(now, /^usage:up:/)).length, 1, 'her account in the store is gone, his is there');
+    const r2 = await as(now, 'ben', 'memory/forget', { all: true }); assert.equal(r2.status, 200, JSON.stringify(r2.body)); assert.equal(await now.store.get(`img:${X}`), null); assert.equal(r2.body.removed.uploads, 1); assert.deepEqual(await storeNames(now, /^(img|usage:up|usage:gave):/), []); });
+  for (const gave of [true, false]) test(`their own delete finds what they gave before the database: the file they attached and the image only they gave go, and their account in the store with them (the store ${gave ? 'kept' : 'did not keep'} who gave an image)`, async () => {
+    const { now, before } = twice(); assert.equal((await as(before, 'ana', 'image', { hash: X, data: png(900, 5) })).status, 200); if (!gave) await now.store.delete(`usage:gave:img:${X}`);
+    assert.equal((await as(before, 'ben', 'image', { hash: 'b'.repeat(32), data: png(700, 2) })).status, 200); // (someone else's account in the store, of another image)
+    const att = await as(before, 'ana', 'board/save', { board: 'bd_a00000000001', ref: { attach: true, label: 'notes.txt', mime: 'text/plain', text: 'ana\'s notes' } }); assert.equal(att.status, 200, JSON.stringify(att.body)); const file = `ref:bd_a00000000001:${att.body.entry.id}`;
+    assert.equal((await storeNames(now, /^usage:up:/)).length, 2); now.at += DAY; assert.equal((await as(now, 'ana', 'usage/mine')).status, 200);
+    const exported = await as(now, 'ana', 'memory/export', {}); assert.deepEqual(exported.body.uploads.map((u) => u.id).sort(), [`img:${X}`, file].sort(), 'her export names them'); assert.equal(exported.body.keys[file]?.text, 'ana\'s notes');
+    const r = await as(now, 'ana', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.removed.uploads, 2); assert.equal(r.body.kept.uploads, undefined);
+    assert.equal(await now.store.get(`img:${X}`), null); assert.equal(await now.store.get(file), null); assert.ok(await now.store.get(`img:${'b'.repeat(32)}`), 'the other person\'s image stays');
+    assert.deepEqual((await storeNames(now, /^(img|ref|usage:up|usage:gave):/)).filter((k) => !/bbbb|U_BEN/.test(k)), [], 'no upload of hers and no account of one is left in the store'); });
+  test('the store\'s account of a person\'s uploads ends with them: at the hourly look an upload past its time leaves it, the last one takes the account with it; one counted with no time is taken as given then', async () => {
+    const { now, before } = twice(); assert.equal((await as(before, 'ana', 'image', { hash: X, data: png(900, 5) })).status, 200); now.at += 10 * DAY; assert.equal((await as(before, 'ana', 'image', { hash: 'f'.repeat(32), data: png(800, 6) })).status, 200); // (the clock is the one of both)
+    const [name] = await storeNames(now, /^usage:up:/); assert.ok(name); await now.store.put('usage:up:p:U_OLD', { 'img:0000000000000000': 512 }); // (an account from before an upload's time was kept: its size only)
+    now.at = T0 + 20 * DAY; await sweepRetention(now); assert.deepEqual(Object.keys(await now.store.get(name)).sort(), [`img:${X}`, `img:${'f'.repeat(32)}`].sort(), 'both within their time');
+    now.at = T0 + 31 * DAY; await sweepRetention(now); assert.deepEqual(Object.keys(await now.store.get(name)), [`img:${'f'.repeat(32)}`], 'the first is past its time');
+    now.at = T0 + 41 * DAY; await sweepRetention(now); assert.equal(await now.store.get(name), null, 'the account went with its last upload'); assert.ok(await now.store.get('usage:up:p:U_OLD'), 'the one with no time: 30 days from when it was first looked at');
+    now.at = T0 + 51 * DAY; await sweepRetention(now); assert.deepEqual(await storeNames(now, /^usage:up:/), []); });
+});
+
 // The export reads what a delete of everything would remove: the same walk over the store's names (memory/export, everythingOf).
 describe('everything of a person, exported', () => {
   for (const db of [true, false]) test(`the export holds each key that a delete of everything then removes from the store, with its value, and their account of uploads; nothing of the other person; in parts when it is large (${db ? 'with' : 'without'} a database)`, async () => {

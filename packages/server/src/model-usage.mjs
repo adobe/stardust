@@ -173,6 +173,8 @@ function sqlUsage(db) {
     async noteUpload(owner, id, bytes, kind, at) { await ensure(db); await q('INSERT INTO usage_uploads (owner, id, bytes, kind, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, id) DO UPDATE SET bytes = excluded.bytes, at = excluded.at', owner, clip(id, 120), int(bytes), clip(kind, 40), iso(at)).run(); },
     async dropUpload(owner, id) { await ensure(db); await q('DELETE FROM usage_uploads WHERE owner = ? AND id = ?', owner, clip(id, 120)).run(); },
     async uploadsOf(owner) { await ensure(db); return rows(q('SELECT id, bytes, kind, at FROM usage_uploads WHERE owner = ? ORDER BY at', owner)); },
+    // anyone gave this upload, since
+    async givenSince(id, since = 0) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE id = ? AND at >= ? LIMIT 1', clip(id, 120), iso(since)).first()); },
     // somebody else gave the same upload, since (an image is kept once, by its content)
     async sharedUpload(owner, id, since = 0) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE id = ? AND owner != ? AND at >= ? LIMIT 1', id, owner, iso(since)).first()); },
     // a person's own: this week (by kind of output), today, and their uploads
@@ -224,7 +226,16 @@ function kvUsage(store) {
   const heldNow = async (now) => Object.fromEntries(Object.entries(await get(HELD_KEY, {})).filter(([, h]) => h.u > now)); const heldSum = (all, owners = null) => Object.values(all).reduce((a, h) => a + (!owners || owners.includes(h.o) ? Number(h.c || 0) : 0), 0);
   const both = (owner, who) => [owner, ...(who ? [who] : [])]; const weekDays = (now) => days(now, 7).filter((d) => d >= weekOf(now));
   const ownSum = async (owners, ds) => { let n = 0; for (const o of owners) for (const d of ds) n += Number((await get(ownKey(o, d), {})).cost || 0); return n; };
-  return { db: false,
+  // a person's account of uploads goes whole, and they are no longer among those who gave its images. → how many it named
+  const dropUploads = async (owner, { now = Date.now() } = {}) => { const ups = await store.get(upKey(owner)); if (!ups) return 0; for (const id of Object.keys(ups)) await ungave(owner, id, { now }); await gone(upKey(owner)); return Object.keys(ups).length; };
+  // every person's account of uploads the store keeps, looked over (a store that lists its names): an upload past its time leaves the
+  // account, an account with none left goes; one counted before its time was kept is taken as given now. → the uploads that left
+  const sweepUploads = async ({ now = Date.now(), uploadsBefore = now - UPLOAD_KEEP } = {}) => { if (typeof store.list !== 'function') return 0; let n = 0;
+    for (const name of await store.list(upKey(''))) { const all = await store.get(name); if (!all || typeof all !== 'object') continue; let changed = false;
+      for (const [id, v] of Object.entries(all)) { const u = upOf(v); if (!Number.isFinite(u.at)) { all[id] = { bytes: u.bytes, at: now, kind: u.kind }; changed = true; } else if (u.at < uploadsBefore) { delete all[id]; changed = true; n += 1; } }
+      if (!Object.keys(all).length) await gone(name); else if (changed) await store.put(name, all); }
+    return n; };
+  return { db: false, dropUploads, sweepUploads,
     // (the day's sums and the person's are each read and written again: one call after the other inside a process)
     note: (c) => inTurn('usage:note', async () => { const day = dayOf(c.at); const all = await get(dayKey(day), {}); await store.put(dayKey(day), { ...add(all, c), byKind: { ...(all.byKind || {}), [c.kind || '']: add(all.byKind?.[c.kind || ''], c) } }, { ttl: KEEP });
       if (c.owner) { const k = ownKey(c.owner, day); const o = await get(k, {}); await store.put(k, { ...add(o, c), byKind: { ...(o.byKind || {}), [c.kind || '']: add(o.byKind?.[c.kind || ''], c) } }, { ttl: KEEP }); } return true; }),
@@ -264,13 +275,44 @@ function kvUsage(store) {
         if (d >= week) { const had = await get(ownKey(who, d), {}); const sum = plus(had, v); await store.put(ownKey(who, d), { ...sum, byKind: { 'before-delete': plus(had.byKind?.['before-delete'], v) } }, { ttl: 8 * 86400 }); } await gone(k); }
       const reqs = await store.get(reqKey(owner)); if (reqs) { if (reqs.length) await store.put(reqKey(who), [...(await get(reqKey(who), [])), ...reqs].slice(-2000), { ttl: 3 * 3600 }); await gone(reqKey(owner)); }
       await inTurn(HELD_KEY, async () => { const all = await get(HELD_KEY, {}); if (Object.values(all).some((h) => h.o === owner)) await store.put(HELD_KEY, Object.fromEntries(Object.entries(all).map(([id, h]) => [id, h.o === owner ? { ...h, o: who } : h])), { ttl: 86400 }); });
-      const ups = await store.get(upKey(owner)); if (ups) { for (const id of Object.keys(ups)) await ungave(owner, id, { now }); await gone(upKey(owner)); } return n + Object.keys(ups || {}).length; },
+      return n + await dropUploads(owner, { now }); },
     async sweep() { return 0; }, // (each person's uploads are looked over when they upload: a store cannot be asked for everyone's)
     // (no rows to group without a database: the last 30 days' sums, as kept)
     async report({ now = Date.now() } = {}) { const list = await Promise.all(days(now, 30).map(async (day) => ({ day, ...(await get(dayKey(day), null) || { none: true }) })));
       return { since: dayOf(now - 29 * DAY), perPerson: [], perKind: [], perDay: list.filter((d) => !d.none).map(({ byKind, ...d }) => round(d)), unpriced: [], note: 'No database on this server: only each day\'s sums are kept.' }; } };
 }
-export const usageStore = ({ db = null, store }) => (db ? sqlUsage(db) : kvUsage(store));
+// A server may get its database after uploads were counted. Those are then in the store's accounts (a person's: usage:up:<owner>; who
+// gave an image: usage:gave:img:<hash>, where that was kept), and the database's account begins without them. So with a database the
+// store's accounts are read too, wherever an upload is looked for as a person's own or as somebody else's too; no new upload is counted
+// there, and the sizes a person may give are read from the database alone.
+//   uploadsOf     the database's rows, and what the store's account of the person names beside them
+//   sharedUpload  somebody else gave it by the database, or by the store's account of who gave the image; where the store keeps none
+//                 for it, by the other people's accounts of uploads there (a store that lists its names: read once). When those
+//                 cannot be read, an image the person's own account in the store names is left to its own time
+//   noteUpload    an image already in the store that nobody is counted as having given, here or there, was given by someone neither
+//                 account can name ('?' in the store's, for the image's time): it is never taken as one person's alone
+//   dropUpload, forget   from both; the store's account of a person goes with them
+//   sweep         the store's accounts are looked over with the database's rows: an upload past its time leaves, the last takes its
+//                 account with it
+function withEarlier(sql, store) { if (typeof store?.get !== 'function' || typeof store?.put !== 'function') return sql; const kv = kvUsage(store);
+  const had = new Map(); const earlier = async (owner) => { if (!had.has(owner)) had.set(owner, (await store.get(upKey(owner))) || null); return had.get(owner); }; // (a person's account in the store, read once here; null: none)
+  const nameOf = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); let all = null; // (every account of uploads the store keeps, by its name there)
+  const accounts = async () => { if (all) return all; const m = new Map(); for (const name of await store.list(upKey(''))) { const v = await store.get(name); if (v && typeof v === 'object') m.set(name, v); } all = m; return m; };
+  return { ...sql,
+    async uploadsOf(owner) { const rows = await sql.uploadsOf(owner); const mine = await earlier(owner); if (!mine) return rows; const ids = new Set(rows.map((r) => r.id));
+      return [...Object.entries(mine).filter(([id]) => !ids.has(id)).map(([id, v]) => { const u = upOf(v); return { id, bytes: u.bytes, kind: u.kind, at: Number.isFinite(u.at) ? iso(u.at) : null }; }), ...rows]; },
+    async sharedUpload(owner, id, since = 0) { if (await sql.sharedUpload(owner, id, since)) return true; if (!IMAGE.test(id)) return false;
+      const by = await store.get(gaveKey(id)); if (by && typeof by === 'object') return Object.entries(by).some(([o, at]) => o !== owner && Number(at) >= since);
+      if (typeof store.list === 'function') { try { const own = nameOf(upKey(owner)); for (const [name, acc] of await accounts()) if (name !== own && id in acc && upOf(acc[id]).at >= since) return true; return false; } catch (e) { console.error('[usage] accounts', e?.message || e); return true; } }
+      const mine = await earlier(owner); return !!mine && id in mine; },
+    async noteUpload(owner, id, bytes, kind, at, keep = UPLOAD_KEEP) {
+      if (IMAGE.test(id)) await inTurn(gaveKey(id), async () => { if ((await sql.givenSince(id, at - keep)) || (await store.get(gaveKey(id))) || !(await store.get(id))) return; await store.put(gaveKey(id), { '?': at }, { ttl: Math.max(60, Math.round(keep / 1000)) }); });
+      return sql.noteUpload(owner, id, bytes, kind, at); },
+    async dropUpload(owner, id, o) { await sql.dropUpload(owner, id); const mine = await earlier(owner); if (mine && id in mine) { had.delete(owner); await kv.dropUpload(owner, id, o); } },
+    async forget(owner, o) { const n = await sql.forget(owner, o); had.delete(owner); return n + await kv.dropUploads(owner, o); },
+    async sweep(o) { return (await sql.sweep(o)) + await kv.sweepUploads(o); } };
+}
+export const usageStore = ({ db = null, store }) => (db ? withEarlier(sqlUsage(db), store) : kvUsage(store));
 
 // ---------- a request's use ----------
 // The routes a person starts model work with: each counts as one request of theirs, whatever it calls inside. Any other route that reaches

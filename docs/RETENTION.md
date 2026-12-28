@@ -90,6 +90,15 @@ removed, in counts:
   how many (`kept.uploads`): an image somebody else gave too (or one already there when the store's account of it began), a file on a
   board named by a plain word or that is someone else's browser, a file counted before its board was kept with it (`ref:<id>`) that did
   not go with a board of theirs.
+- **A server given its database after uploads were counted.** What was counted before is in the store's accounts (a person's uploads:
+  `usage:up:<owner>`; who gave an image: `usage:gave:img:<hash>`, where that was kept), and the database's account begins without it.
+  With a database both are read (`model-usage.mjs`, `usageStore`): a person's uploads are the database's rows and what the store's
+  account names beside them, in the delete and in the export; somebody else gave an image when the database says so, or the store's
+  account of who gave it, or, where the store keeps none for it, another person's account of uploads there. An image that is already
+  in the store when its first giver is counted in the database, and of which neither account names a giver, was given by someone they
+  cannot name: it is never taken as one person's alone and stays for its time. The store's account of a person goes with their delete;
+  at the hourly look an upload past its time leaves it, and the last one takes the account with it (one counted with no time is
+  taken as given at the first look). No new upload is counted in the store, and the sizes a person may give are read from the database.
 - **A store that lists only so many names.** A Worker's store lists 100,000 names at most, in the order of the alphabet (`kvStore`,
   `listMax`). When a listing stopped there, the answer says that not everything was looked at: `unseen: { listed, from, families }` (how
   many names were listed, the family the listing ended in, the families of a person's own keys it did not reach) and `note`, the same in
