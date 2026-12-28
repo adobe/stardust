@@ -20,7 +20,7 @@ import { CAP_ID, figmaLimits, captureEnded, captureOf } from './image.mjs';
 const subs = new Map(); // space|page → Set of push(ev)
 const ok = (body, status = 200) => ({ status, body });
 const err = (message, status = 400) => ({ status, body: { error: message } });
-const capOk = (c) => CAP_ID.test(String(c || ''));
+const capOk = (c) => typeof c === 'string' && CAP_ID.test(c);
 // how much is kept, as the JSON it is kept in
 const sizeOf = (x) => { try { return JSON.stringify(x ?? null).length; } catch { return Infinity; } };
 const SELFTEST_MAX = 300000;
@@ -98,6 +98,8 @@ const clean = (e, reader) => { const out = { n: String(e?.n || '').slice(0, 60) 
   if ('removed' in e) out.removed = e.removed ? true : null; // deleted in Figma (null: back)
   if (e.test) out.test = true;
   return Object.keys(out).length > 1 ? out : null; };
+// (an edit with a part that cannot be read as a word, an object with no text of its own where a name or a value goes, is not an edit)
+const edit = (e, reader) => { try { return clean(e, reader); } catch { return null; } };
 const FIELDS = ['text', 'segments', 'svg', 'attr', 'order', 'img', 'removed', 'kids'];
 
 // "Reset this page": the parts sent to Figma from it and their edits are forgotten
@@ -117,7 +119,7 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
     return ok({ cap }); }
   if (route === 'figma/cap') { const c = await capFor(ctx, query.cap); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
   if (route === 'figma/edit') { const cap = body.cap; const c = await capFor(ctx, cap); if (!c) return err('no such capture', 404);
-    const edits = (Array.isArray(body.edits) ? body.edits : []).map((e) => clean(e, markupFinding)).filter(Boolean).slice(0, 200); if (!edits.length) return ok({ applied: 0 });
+    const edits = (Array.isArray(body.edits) ? body.edits : []).map((e) => edit(e, markupFinding)).filter(Boolean).slice(0, 200); if (!edits.length) return ok({ applied: 0 });
     // live (body.live): to the page at once, nothing written; the plugin saves the merged edits apart, about once a second (a store such as
     // Workers KV takes about one write a second per key: a dragged colour picker sends many more). A save the store refuses still reaches
     // the page and answers saved: false, for the plugin to save again

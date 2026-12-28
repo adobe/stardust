@@ -14,7 +14,8 @@
 // and no picture is ever written over), within a size, and so many for one capture. Also: the form of a capture's id, and the limits a
 // deployment may set.
 export const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
-// a capture's id: c and 20 letters or digits from the browser's random source (addon/figma.js); the ids made before were shorter
+// a capture's id: c and 20 letters or digits from the browser's random source (addon/figma.js); the ids made before were shorter. A
+// request names its capture with that word: anything else it sends there (a list, an object, a number) names no capture
 export const CAP_ID = /^c[a-z0-9]{6,32}$/;
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 // What a deployment (or a test) sets, and what holds without it:
@@ -28,7 +29,7 @@ export const figmaLimits = (env = {}) => ({ bytes: num(env?.SL_FIGMA_IMAGE_MAX_B
 // A capture is ended when its last write (seen; one kept before that was noted: its making, at) is longer ago than its time, whatever the
 // store still holds of it: it then reads as no such capture. (now: the request's clock, in ms)
 export const captureEnded = (c, env, now = Date.now()) => { const t = Date.parse(c?.seen || c?.at || ''); return Number.isFinite(t) && now - t > figmaLimits(env).capture * 1000; };
-export const captureOf = async (store, env, cap, now = Date.now()) => { const c = CAP_ID.test(String(cap || '')) ? await store.get(`figma:${cap}`) : null; return c && !captureEnded(c, env, now) ? c : null; };
+export const captureOf = async (store, env, cap, now = Date.now()) => { const c = typeof cap === 'string' && CAP_ID.test(cap) ? await store.get(`figma:${cap}`) : null; return c && !captureEnded(c, env, now) ? c : null; };
 const base64Chars = (bytes) => Math.ceil(bytes / 3) * 4;
 // a request's body is not read at all when it says it is longer than a picture of that size can be (the JSON around it: 4,096 more)
 export const imageBodyTooLong = (length, env) => Number(length) > base64Chars(figmaLimits(env).bytes) + 4096;
@@ -48,7 +49,7 @@ const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart
 // store: get(key), put(key, value, { ttl }); body: { cap, data } (data: the picture in base64; a name the caller gives it is not used)
 // keep({ name, ext, type, bytes, data, ttl }): the host writes the picture where it serves it from
 // → { name, ext } or { status, error }
-export async function takeImage(store, env, body, keep) { const lim = figmaLimits(env); const cap = String(body?.cap || '');
+export async function takeImage(store, env, body, keep) { const lim = figmaLimits(env); const cap = typeof body?.cap === 'string' ? body.cap : '';
   if (!CAP_ID.test(cap)) return { status: 400, error: 'an image is kept for a part sent to Figma: the request names its capture (cap)' };
   if (typeof body.data !== 'string' || !body.data) return { status: 400, error: 'image needs data' };
   if (body.data.length > base64Chars(lim.bytes)) return tooLarge(lim);

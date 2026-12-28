@@ -11,6 +11,7 @@
  */
 // What the Figma plugin's own calls (no session) may keep: a picture only for a capture that exists, under a name the server makes from its
 // content, within a size and so many for one capture; a capture's id, its time and its sizes; an edit's picture address; the self-test.
+// And what such a call sends where a word is expected: a part of it that cannot be read as one is left out, or answered as not there.
 import { test } from 'node:test'; import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
@@ -171,3 +172,25 @@ test('a style value that leaves a bracket, a quote or a comment open is left out
   const open = { 'background-color': 'red /* and then', 'border-color': 'rgb(1, 2', 'outline-color': 'red)', 'font-variant': '"open', 'text-shadow': "'open", 'column-gap': 'calc(1px]', 'row-gap': '"a\\"', 'text-indent': '"a\nb"', 'letter-spacing': '[a' };
   await call(ctx, 'figma/edit', { cap: CAP, edits: [{ n: '1', css: { ...sound, ...open }, segments: [{ text: 'a', css: { color: 'red', 'font-family': '"open' } }] }] }, { local: false });
   const kept = (await ctx.store.get(`figma:${CAP}`)).edits['1']; assert.deepEqual(kept.css, sound); assert.deepEqual(kept.segments, [{ text: 'a', css: { color: 'red' } }]); });
+
+// (a part of a request with no text of its own: an object whose toString is not one)
+const NO_WORD = () => JSON.parse('{ "toString": 1 }');
+test('an edit with a part that cannot be read as a word (its node, a style value, the words of a run, a link, a node it orders or holds) is left out; the other edits of the request are kept', async () => {
+  const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } });
+  const edits = { 'its node': { n: NO_WORD(), text: 'a' }, 'a style value': { n: '2', css: { color: NO_WORD(), gap: '4px' } }, 'the words of a run': { n: '2', segments: [{ text: NO_WORD() }] }, 'a link': { n: '2', attr: { href: NO_WORD() } }, 'a node it orders': { n: '2', order: ['1', NO_WORD()] }, 'a node it holds': { n: '2', kids: ['1', NO_WORD()], css: { gap: '4px' } } };
+  for (const [what, e] of Object.entries(edits)) { const r = await call(ctx, 'figma/edit', { cap: CAP, edits: [e, { n: '9', text: what }] }, { local: false }); assert.equal(r.status, 200, what); assert.equal(r.body.applied, 1, what); assert.equal(r.body.saved, true, what); }
+  assert.equal((await call(ctx, 'figma/edit', { cap: CAP, edits: [{ n: NO_WORD(), text: 'a' }] }, { local: false })).body.applied, 0);
+  assert.deepEqual((await ctx.store.get(`figma:${CAP}`)).edits, { 9: { text: 'a node it holds' } }); });
+
+test('a request of the plugin that names its capture with anything but a word is answered as one for a capture that is not there: an edit, the self-test, a part linked or closed, a question to the page, a picture', async () => {
+  const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } }); const w = worker();
+  for (const cap of [NO_WORD(), [CAP], { cap: CAP }, 5, true, null]) { const as = JSON.stringify(cap);
+    for (const [route, body] of [['figma/edit', { edits: [{ n: '1', text: 'a' }] }], ['figma/selftest', { summary: { pass: 1 }, rows: [] }], ['figma/linked', { linked: 1, total: 1 }], ['figma/closed', {}], ['figma/probe', { n: '1' }]]) assert.equal((await call(ctx, route, { cap, ...body }, { local: false })).status, 404, `${route} ${as}`);
+    assert.equal((await call(ctx, 'figma/capture', { cap, tree: { tag: 'div' } })).status, 400, `figma/capture ${as}`); assert.equal((await w.send({ cap, data: b64(A) })).status, 400, `figma/image ${as}`); }
+  assert.deepEqual((await ctx.store.get(`figma:${CAP}`)).edits, {}); assert.equal(await ctx.store.get('figma-selftest'), null); assert.deepEqual(w.pictures(), []);
+  assert.equal((await call(ctx, 'figma/edit', { cap: CAP, edits: [{ n: '1', text: 'a' }] }, { local: false })).body.saved, true); });
+
+test("the self-test's rows are kept as the list they came as; anything else is kept as no rows", async () => {
+  const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } });
+  for (const rows of ['rows', { length: 3 }, 7, true, null, undefined]) { assert.equal((await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1 }, rows }, { local: false })).status, 200, JSON.stringify(rows)); assert.deepEqual((await ctx.store.get('figma-selftest')).rows, [], JSON.stringify(rows)); }
+  await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1 }, rows: [{ name: 'TEXT', status: 'pass' }] }, { local: false }); assert.deepEqual((await ctx.store.get('figma-selftest')).rows, [{ name: 'TEXT', status: 'pass' }]); });
