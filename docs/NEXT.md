@@ -144,6 +144,10 @@ One address and one state, said the same in a board's top bar, in the chip at fu
 - **`state`** starts with one of `Live page`, `Draft`, `Saved`; then the changes on the page and what the board holds, each kind by its name
   ("Live page · 2 changes · 1 changed page · 2 variants, 1 saved").
 - **`on`**: the id of the frame this is on the board, or null.
+- **The page's frame shows what its name counts.** The frame loads the page as it is saved; the page's changes that are on are put on it there
+  (`nxFrameChanges`: what is seen of them, not their scripts or presses), and come off, all at once, while a run or the check reads the page its
+  drafts are made from (`nxFrameBare`). Drafts are made from the page as it is saved, and their card says which of its changes are not in them
+  (`nxRunWithout`).
 - **The page's name** is one function too, `nxPageName()`: the frame, the address, the panel and the tag say the same.
 - **The chip** stands at the left of the window on the toolbar's line and follows it when it is dragged; at the right when the toolbar stands
   at the left; over the toolbar and the ask when there is no room beside them. Under 720 px, or with too little room, the state alone.
@@ -157,8 +161,8 @@ Two more shared seams, in both places: `where:state` and `where:switch`, below.
 ## The toolbar
 
 One toolbar (`.nx-bar`, in `bar`) at full size, on a page's board and on the site's. It says where one is, what a click does and how the page is
-shown. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark, the board | Point, Use | As it
-is used, Width | Changes, Versions | a line of words with one small button at most | Close.
+shown. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark, Ask, New page | the board | Select, Browse (on a
+board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions | a line of words with one small button at most | Close.
 
 - **None of its places moves under a pointer.** With nothing to say it ends after its places, in the middle of the window. The line and what divides it from
   them stand in a room (`.nx-room`) that opens to the right when something is said and closes 260 ms after the last word is gone, in one move of
@@ -166,8 +170,11 @@ is used, Width | Changes, Versions | a line of words with one small button at mo
   is a toast. `nxBarFit()` measures: `span` is where it stands at full width; the panel, the chip and the ask are placed by that, so they stay too. The
   line gives way in a narrow window; where the panel would meet the toolbar the panel ends above it (`nxPlace`). A place that cannot work here stays, at 38%,
   is reached with the keyboard, and says why in its tooltip and on a press. Only Versions goes, where a site has turned versions off.
-- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Point to Use and back, C, B, D, ⌘K, Escape. The key of a
+- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Select to Browse and back, C, B, D, ⌘K, Escape. The key of a
   place that is off says why, as the place does. "As it is used" is never off on a page: what is not known is said in the panel.
+- **Ask** (`nxAskShow`) puts the cursor in the ask where it is (panel, part, above the toolbar, or a docked comment's line) and lights it for a
+  moment; a card about something out of sight is let go first. **New page** opens the ask's form for one, on a page, its board and the site's: the only one there is. The + of the ask holds only what is added.
+- **6 px between places, 10 px beside a rule.** `nxBarClose` sets `data-fit` in a small window: Ask without its word, then closer, then smaller.
 - **`nxBarSync()`** says what is lit, off, busy or changed, at every draw. It writes only what changed.
 - **`nxBarItem(name)`** is a place's button, for what opens from it, or null when it is not on the screen.
 - **The line** (`nxBarWords`) shows the first that holds: a state that stands, what just happened, a way of clicking or showing that is on,
@@ -264,7 +271,7 @@ waits for no name.
   else, and with an extension from before it, by `localStorage['sl:first']` on the site. When something else takes its place it is not marked.
 - **A name** is asked for only where there is no extension and none is known, and is kept whichever way the card goes.
 - **Its words are true today.** Each piece that makes more of them true changes them: moving a part by hand, finding the place by itself.
-- **Point is on** when Stardust opens in a tab (`nxPointAtStart`), and after that as it was left.
+- **Select is on** when Stardust opens in a tab (`nxPointAtStart`), and after that as it was left.
 
 `window.__slNext.first`: `{ on, show(), away() }`.
 
@@ -278,7 +285,7 @@ What is typed with nothing pointed at may name a part, or be a question. The ser
   says "chosen from your words"; after it, one grey line does, with "Not this part?": the others that were possible, else a press on the page (`NX.aim`). The request that
   was found so (`t._chose`, kept for the tab) is made again there with its files, and only what it changed goes off, as the new change goes on (`nxRePart`). The card
   goes with it when it held nothing before; else, or when the other part has a card, this card stays. `NX.left` says which card's next change takes the place of each
-  change left behind: `nxAskReply` sends them as `replaces`, also after a failure. The waiting ends with Escape, Point, the card or the panel.
+  change left behind: `nxAskReply` sends them as `replaces`, also after a failure. The waiting ends with Escape, Select, the card or the panel.
 - **Several fit**: the question `which-part`, its parts dashed and lettered on the page (`nxCandidates`, drawn from `NX.q`). A letter, a number, a press on an option or on
   any part answers it; nothing is asked of the server again. While it waits a letter is an answer, not a key of the toolbar.
 - **None fits**: the words stay in the ask with a note, and the next press on a part sends them there (as long as they are the same words).
@@ -290,6 +297,19 @@ What is typed with nothing pointed at may name a part, or be a question. The ser
   press (`pressed`). At a draft only the board and the site can be shown. Several of one answer are said in one line; each is listed in the card's folded work; one that comes
   when the person is no longer where they asked is not made (`nxStillAt`), and is a button on an answer's card; none is made twice
   (`NX.ran`, kept over a reload). What Stardust presses goes through `nxOurPress`.
+
+**What was asked of a part stays with it.** A part's request that led to a question keeps its part (`NX.q.part`): an answer in words that hold on to
+it ("No, just these, here") goes there with both the words (`nxOfPart`). "Take" as what something does ("these cards take too much room") asks for
+no variants (`intake.mjs`, `TAKES`), and at a part only new ones asked for do (`signals.fresh`).
+
+**What is made is measured, and measured again.** Beside a picture, a look sends what the hidden frames measure: a button cut off at the edge of the
+screen (`pvCut`), boxes and tags a little out of line (`pvLined`), a new block's heading beside the line the page's other headings begin on, at two
+desktop widths (`pvEdges`, `WIDER`), and a last button against the footer, on a phone too (`pvTight`). After a fix the page is measured again, once
+more mended when something measured is still so, and what stays then is said as it is, whatever the answer said (`nxFirm`, `nxNotRight`).
+
+**A brief speaks to two readers.** Its words for the page's readers go on the page; its lines to who makes it (who it is for, its tone, what a part
+is for) are named in `make_page`'s `notes`, stay off the page, and are listed apart, folded. Its own `Page: /address` line names the new page
+(`nxPathIn`).
 
 ## Out to the board and in again
 
@@ -304,7 +324,7 @@ window stops scrolling: `body` is left able to overflow, or it would become a bo
   page's own, a draft's, a new page's. `still`: without the motion.
 - **One move at a time.** `NX.moving` is the move's promise, also while a board opened by its address comes up. A press during it is dropped with
   "One moment."; Back or Forward during it is followed after it (`NX.late`).
-- **What the page had** is in `NX.step`: its scroll, whether Point was on, the part with the ask at it, where the keyboard was. The words typed are the ask's, an open
+- **What the page had** is in `NX.step`: its scroll, whether Select was on, the part with the ask at it, where the keyboard was. The words typed are the ask's, an open
   card stays open, and what was typed under "What you know" and ticked in the suggestions is on the next board again. All of it survives a
   reload on the board (`kept.nxStep`).
 - **The ways in**: a press on the page's frame when it is the selected one, Enter, the page's name in the address, its Open tool, B. **Out**: B,
@@ -506,6 +526,15 @@ A block's board (`?sl-component=<block>`, `?sl-new-block`) is put over the page,
 
 `window.__slNext.nav()` answers `{ open, data, reading, lit, rows: [{ group, label, count }] }`; a row with no label is a list's title. Null without a board.
 
+## How text reads
+
+- A row of the first card opens in its place (`nxReadsHtml`, `NX.site.reads`): both colours, how the text reads while they are chosen, where
+  each is written. `foundation.mjs` says where (`contrast[].fgOf`, `bgOf`: the rules that give it; `path`, its token, only when nothing else uses
+  it). "Change it" is one change by hand (`nxSiteAsk` with `set`): the token, or a token of its own and overrides of those rules. No model.
+- Before the first change the card, the open row and the ask say that it goes into a draft of this design (`nxFdWhere`, `nxNewDraft`).
+- An override acts as if the site's rule were edited where it stands (`tiedAfter`): the site's later rules of the same weight, on what may be the
+  same element, are put after it as they were. A text colour for every button leaves the second kind of button its own.
+
 ## Two ways of a new block
 
 A new block asked for alone is made twice at once, for the person to pick one (`nxTwin…`). The same words go to two runs, each in a comment of
@@ -516,7 +545,24 @@ its own; both comments hold the pair, `twin: { set, n }`, and so does each block
   picked one first and marks both; the other stays as its alternative, and can be picked later. An alternative is not offered to a new page, a
   variant or the navigator.
 - "Two ways" in the ask turns it off, for good (`sl:nx-one-way`); it shows on the board of a new block, before the request.
+- Each way is drawn when it is made, its own run going on and the other still being made.
+- The run is given what the page and the site say (`site-about.mjs`), and every value of a custom property with its window size (`site-css.mjs`).
+  The same block sent again is not made twice; an attempt that left nothing keeps its reason in the server's log and on its thread
+  (`refused`, the last ten).
+- The card says what the drawing cannot (`nxRestHtml`): how to see a part that shows only after a click or on hover (`proposal.opens`, with
+  "Show it", which clicks that control in the frame), and what the sample content leaves to fill in (`proposal.fill`).
 - One only: words that hold a count, a question, and a block a page's comment asks for, which is made for a place on that page.
+
+## From a block's looks to the page
+
+**What is selected is what a request means.** With a part selected, "3 variants" is of the block it is in, on that block's board, with the part told to
+who makes them (`intake.mjs` `variantsOf`, `variantsAct`). Of the page only when the words speak of the page. A part in no block has no board: its
+variants are of the page and change that part alone, and the card says so.
+
+**"Make page variants with these"** stands on a finished card that made looks, on the board of a block that is on this page (`nxLooksFor`,
+`nxLooksGo`). It opens the page's board and starts a run with one variant for each look. `variants/make` takes them by their nodes (`looks:
+['look:<block>:<class>']`); `looksGiven` puts copies in the run's own thread (`given: true`), so its variants use them, and they are drawn, checked and
+saved, as looks the run made. The board's own stay as they are. A look that is gone: 409, nothing is made. The run is told to keep the rest of the page.
 
 ## A board's conversation
 
@@ -546,8 +592,14 @@ each request, with the page's other cards, in one order and one sequence of numb
 - **A correction stays the same look.** A request with a look selected goes on in the card that made it (`nxLookCard`), at that look's reach; the server keeps its class
   (`make_look` of the look the request is about revises it, whichever thread made it). Another look is made only when another is asked for. Compare shows it as it was
   before the last request (`nxLookWas`). The frame selected and the open card are always the same thing (`nxOpen`, `nxFreshIn`).
-- **A save that wants a GitHub token has the way to it** (`nxTokenWay`, `nxTokenGo`): "Add your GitHub token", or "Use another GitHub token" where the one it has cannot,
-  opens the extension's options at its GitHub part. In the card of a draft at full size it is the filled button until it is pressed, then "Save again" is.
+- **GitHub is connected in one way, wherever it is missed** (`tokenFix`, `nxConnected`): the button "Connect GitHub" on the toolbar's state, on a save that wants a token
+  (`nxTokenWay`, `nxTokenGo`), on the site's board and on the card of what was made without the site's design system (`nxNoDesignHtml`: one gold line; a comment's entry
+  marked `designUnread`, or a run's line that names the token). It asks the extension with `{ github: 'here' }`: a build whose plugin has a window for it (`connectGithub`)
+  shows it over the page, for the repository of the tab's address, and answers `connected`; the card then says "GitHub connected" and offers "Make them again with it". Any
+  other extension opens its options at their GitHub part, and what is asked is read again when the person comes back to the tab.
+- **Of the two ways of a new block none is saved unasked** (`nxVersTwins`): Versions asks which one, and a save waits; the other one is in no version.
+- **A save's lines are short** (`nxSaveWhat`): a part and what was changed of it, no values.
+- In the card of a draft at full size "Connect GitHub" is the filled button until it is pressed, then "Save again" is.
 - **"Replace <the look it was made from>"** (`nxReplaces`, `nxReplace`, `elements/replace`): on a look made from another look of this page, among its frame's tools and on its
   card. One change that holds what both did takes the place of both: the first keeps its class, name, place and number, the other is off the board, Undo brings both back.
   Not offered where a third look is made from the one that would go.

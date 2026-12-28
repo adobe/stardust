@@ -160,3 +160,20 @@ describe('a run on a new block\'s canvas says first what it is made on', () => {
       const again = await ask('make it wider'); assert.equal(again.find((x) => x.type === 'design').said, undefined, 'once in a thread'); assert.equal((await stored(ctx, `threads:${pid}`))[0].entries.filter((e) => e.designUnread).length, 1);
     } finally { globalThis.fetch = real; } });
 });
+
+test('a property that changes with the window is told with every value and its width, not the first alone', async () => {
+  const { widthsOf } = await import('../src/site-css.mjs');
+  const css = `:root { --gutter: 8px; --band: 40px; --ink: #111; --far: 10px }
+    @media (width >= 768px) { :root { --gutter: 16px; --band: 40px } }
+    @media (min-width: 80em) { @supports (display: grid) { body, :root { --gutter: 40px } } }
+    @media (max-width: 599px) { :root { --far: 4px } }
+    @media print { :root { --ink: #000 } }
+    @media (prefers-color-scheme: dark) { :root { --ink: #fff } }
+    @media (width >= 768px) { .cards { --gutter: 99px } }`;
+  const site = siteCssOf([{ path: '/styles/styles.css', css }]);
+  assert.equal(site.vars['--gutter'], '8px'); assert.equal(site.vars['--ink'], '#111');
+  assert.deepEqual(site.sizes, { '--gutter': [{ from: 0, value: '8px' }, { from: 768, value: '16px' }, { from: 1280, value: '40px' }], '--far': [{ from: 0, value: '4px' }, { from: 600, value: '10px' }] });
+  const text = siteCssText(site); assert.match(text, /--gutter: 8px, from 768px wide 16px, from 1280px wide 40px\n/); assert.match(text, /--band: 40px\n/); assert.match(text, /changes with the width of the window/);
+  assert.doesNotMatch(siteCssText(siteCssOf([{ path: '/a.css', css: ':root { --ink: #111 }' }])), /width of the window/);
+  assert.deepEqual([widthsOf('screen and (min-width: 48em) and (max-width: 1023px)'), widthsOf('(600px <= width < 900px)'), widthsOf('print'), widthsOf('(hover: hover)')], [{ min: 768, max: 1023 }, { min: 600, max: 899.98 }, null, null]);
+});

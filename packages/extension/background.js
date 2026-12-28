@@ -478,8 +478,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.carry) { let ok = false; try { const t = me && !port.sender.frameId ? await chrome.tabs.get(me.id) : null; const to = String(m.carry); if (t && await goesWith(t.url, to)) { await gate.pass(me.id, gate.siteOf(to)); ok = true; } } catch {} port.postMessage({ id, done: true, ok }); return; }
     // everything of the person's (to see, export, delete): on the extension's own page, opened here; a page never gets it through the bridge
     if (m.yours) { try { await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#yours'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
-    // the GitHub token replaced or given: on the extension's own page too (its GitHub part), opened here. Opening it gives a page nothing
-    if (m.github) { try { await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#github'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
+    // the GitHub token given or replaced. Asked for on the page ('here', the new interface), a plugin that has a window for it opens it over this
+    // page, for the repository this tab shows (its address, never the page's word), and the answer says whether it is connected. Otherwise on the
+    // extension's own page, at its GitHub part. Opening either gives a page nothing
+    if (m.github) { try { const by = m.github === 'here' && !port.sender.frameId ? plugins.find((p) => p.connectGithub) : null; const at = by && me ? shared.edsUrl.edsOf((await chrome.tabs.get(me.id).catch(() => null))?.url || me.url) : null; const repo = at ? `${at.org}/${at.site}` : null;
+      if (repo) { const r = await by.connectGithub({ repo, sender: port.sender }); port.postMessage({ id, done: true, connected: !!r?.ok }); return; }
+      await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#github'), ...(me ? { openerTabId: me.id, index: me.index + 1 } : {}) }); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }

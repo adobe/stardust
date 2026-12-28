@@ -13,7 +13,7 @@
 // left out as lists; then the host: a link in neither refused, the missing parts sent back once, the lists kept with the page.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkKey, linksIn, pdfLinks, materialOf, checkLinks, sentencesOf, materialCoverage, coverageAsk, resultsOf, resultLines, textOf, COVERAGE_ASK } from '../src/newpage-checks.mjs';
+import { linkKey, linksIn, pdfLinks, materialOf, checkLinks, sentencesOf, materialCoverage, coverageAsk, notesOf, resultsOf, resultLines, textOf, COVERAGE_ASK } from '../src/newpage-checks.mjs';
 import { siteLinks } from '../src/variant.mjs';
 import { engineHost, handle } from '../src/handlers.mjs';
 import { save as boardSave, pack as boardPack, FILE_TEXT } from '../src/board.mjs';
@@ -84,6 +84,17 @@ describe('what the material says and the page must carry', () => {
     const c = materialCoverage(TEXT, page); assert.deepEqual(c.missing, ['Call the kitchen', 'Write to the chef', 'Learn more', 'Day', 'Hours', 'See www.example.org/news for news.']); assert.equal(c.total, 14); assert.equal(c.placed, 8);
     assert.ok(c.share < COVERAGE_ASK); assert.match(coverageAsk(c), /^6 parts of the creator's material are not on the page \(8 of 14 are\): "Call the kitchen"; .*Call make_page once more/);
     assert.deepEqual(materialCoverage('', page), { total: 0, placed: 0, missing: [], share: 1 }); assert.equal(textOf('<p>a<b>b</b> c</p><p>d</p>'), 'ab c d'); });
+  const BRIEF = `# Brief: a page about our workshop\n\nPage: /workshop\nOwner: the shop team.\n\n## Who it is for\nPeople with an old bicycle. They think a repair takes weeks.\n\n## The content\n\n### Opening\nMessage: Your bicycle, fixed by Friday.\nAction: Book a repair.\n\n### How it goes\nThe most important part of the page.\n- Day 1: You bring it in.\n- Day 3 to [the shop team to confirm]: You ride it home.\nWhat you do:\n- Bring the lock key.`;
+  const SHOP = '<div><h1>Your bicycle, fixed by Friday.</h1><p><a href="/x">Book a repair</a></p></div><div><h2>How it goes</h2><div class="steps"><div><div>Day 1</div><div>You bring it in.</div></div><div><div>Day 3 to [the shop team to confirm]</div><div>You ride it home.</div></div></div><h3>What you do</h3></div>';
+  test('a brief\'s line is on the page in the form the page gives it: its two halves apart, a button without its stop, a heading without its colon', () => {
+    const { missing } = materialCoverage(BRIEF, SHOP); for (const s of ['Day 1: You bring it in.', 'Day 3 to [the shop team to confirm]: You ride it home.', 'Action: Book a repair.', 'What you do:']) assert.ok(!missing.includes(s), s);
+    assert.ok(missing.includes('Bring the lock key.')); assert.ok(materialCoverage('Day 2: We call you.', SHOP).missing.length, 'one half alone is not enough'); });
+  test('what a brief says to who makes the page is no missing word: named in notes, a heading for all under it, and shown apart', () => {
+    const notes = notesOf(JSON.stringify(['Brief: a page about our workshop', 'Page: /workshop', 'Owner: the shop team.', 'Who it is for', 'The content', 'Opening', 'The most important part of the page.']));
+    const c = materialCoverage(BRIEF, SHOP, notes); assert.deepEqual(c.missing, ['Bring the lock key.'], 'a word for the reader that is not there is still said, though its heading was named'); assert.ok(c.notes.includes('They think a repair takes weeks.'));
+    const lines = resultLines(resultsOf({ html: SHOP, material: { text: BRIEF, links: [], cut: [] }, base: SITE, notes })); assert.deepEqual(lines.find((l) => l.kind === 'parts').items, ['Bring the lock key.']);
+    assert.match(lines.find((l) => l.kind === 'notes').title, /^\d+ lines of your files read as notes to Stardust, not words for the page$/); assert.match(coverageAsk(c), /name it in notes/);
+    assert.deepEqual(notesOf('nonsense'), ['nonsense']); assert.deepEqual(notesOf(undefined), []); assert.equal(materialCoverage(BRIEF, SHOP, ['something the brief does not say']).notes, undefined); });
   test('what was left out, as lists: the links not kept, the parts not placed, the placeholders, the images not used, the files cut', () => {
     const page = '<div><h1>Visit us</h1><p>We are open every day.</p><p><a href="https://bookings.example.net/demo?from=site">Book a table</a> Our menu [Opening date] [Phone number]</p><img src="attachment:1" alt=""></div>';
     const m = materialOf({ intent: 'x', files: [{ label: 'visit.md', text: TEXT, role: 'content', left: 3303 }] });

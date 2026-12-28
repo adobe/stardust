@@ -108,6 +108,24 @@ async function sectionOf(entry, i, { original, read, made, looks, used, linkOk }
   return { html, looked };
 }
 
+// The targets inside a page: an id in its markup, a section's own (its section-metadata), a heading's (the site makes it from its words)
+const headingId = (h) => plainText(h).toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s+/g, '-');
+const idsIn = (html) => { const h = String(html || ''); return new Set([...[...h.matchAll(/\sid\s*=\s*"([^"]+)"/gi)].map((m) => m[1]), ...[...h.matchAll(/<div>\s*id\s*<\/div>\s*<div>([^<]+)<\/div>/gi)].map((m) => m[1].trim()),
+  ...[...h.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)].map((m) => headingId(m[1]))]); };
+const target = (href) => { try { return decodeURIComponent(href.slice(1)); } catch { return href.slice(1); } };
+// A menu that links to the page's own parts ("#…"), where some of those parts are not in it any more: their items go with them. secs: its
+// sections; before: the page they were made from. Returns { secs, touched: [index], out: [the items' words], left: [{ href, label }] }, left:
+// a dead link that is no item of its own (in a sentence, a button, or a whole menu), for who writes the page to put right
+export function menusOf(secs, before) { const had = idsIn([].concat(before).join('\n')); const has = idsIn(secs.join('\n')); const dead = (href) => /^#./.test(href) && had.has(target(href)) && !has.has(target(href)); const touched = [], out = [], left = [];
+  const next = secs.map((sec, i) => { let s = sec;
+    if (hrefsOf(s).some(dead)) s = s.replace(/<(ul|ol)\b[^>]*>(?:(?!<\/?(?:ul|ol)\b)[\s\S])*<\/\1>/gi, (list) => { const gone = [];
+      const cut = list.replace(/\s*<li\b[^>]*>\s*(?:<p>\s*)?(?:<(strong|em)>\s*)?<a\b[^>]*\shref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a>\s*(?:<\/\1>\s*)?(?:<\/p>\s*)?<\/li>/gi, (all, _t, href, words) => { if (!dead(href)) return all; gone.push(plainText(words)); return ''; });
+      if (!gone.length || !/<li\b/i.test(cut)) return list; out.push(...gone); return cut; });
+    if (s !== sec) touched.push(i);
+    for (const m of s.matchAll(/<a\b[^>]*\shref\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) if (dead(m[1])) left.push({ href: m[1], label: plainText(m[2]).slice(0, 60) });
+    return s; });
+  return { secs: next, touched, out, left }; }
+
 // the plan (JSON: an array of sections, or { sections }) → { html: the page's sections, each a <div>, sections, kept, copied } or { error }.
 // original: the page's sections (sectionsOf); read(path): another page's sections, or null; made: the blocks made in this run; looks: the
 // looks made in this run ({ block, class })
@@ -118,12 +136,14 @@ export async function composeVariant(plan, { original = [], read = async () => n
   if (list.length > 30) return { error: 'At most 30 sections.' };
   const used = new Set(); const out = []; const looked = [];
   for (const [i, entry] of list.entries()) { const s = await sectionOf(entry || {}, i, { original, read, made, looks, used, linkOk }); if (s.error) return s; out.push(`<div>\n${s.html}\n</div>`); looked.push(...s.looked.map((x) => ({ ...x, section: i }))); }
+  // (the page's menu goes with its parts: an item whose part is cut goes too; another link to it is the agent's to put right)
+  const menu = menusOf(out, original); if (menu.left.length) return { error: `The variant links to parts of the page it leaves out: ${menu.left.slice(0, 8).map((x) => `"${x.label}" (${x.href})`).join(', ')}. Keep the part, or change or take out the link (edits).` };
   const kept = list.filter((e) => Number.isInteger(e?.from)).map((e) => e.from); const cut = original.map((_, k) => k).filter((k) => !kept.includes(k));
   // each section's source on the page (its index), or null for a section made new or copied from another page: the gate compares like with like
   const from = list.map((e) => (Number.isInteger(e?.from) ? e.from : null));
   // each section changed or not, for the board's change marks: one with no source, or with words, items or a look of its own, is changed
-  const changed = list.map((e) => !Number.isInteger(e?.from) || [].concat(e?.edits || [], e?.rows || [], e?.look || [], e?.looks || []).length > 0);
-  return { html: out.join('\n'), sections: out.length, kept, cut, from, changed, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
+  const changed = list.map((e) => !Number.isInteger(e?.from) || [].concat(e?.edits || [], e?.rows || [], e?.look || [], e?.looks || []).length > 0); for (const i of menu.touched) changed[i] = true;
+  return { html: menu.secs.join('\n'), unlinked: menu.out, sections: out.length, kept, cut, from, changed, copied: list.filter((e) => typeof e?.page === 'string').map((e) => `${e.page} ${e.section}`),
     looked, newBlocks: [...new Set(list.filter((e) => typeof e?.html === 'string').flatMap((e) => blocksOfSection(e.html).map((c) => c.split(/\s+/)[0])).filter((n) => made.includes(n)))] };
 }
 
@@ -165,5 +185,6 @@ export function revertVariant(html, { looks = [], blocks = [], sections = [], pl
     if (hit) done.push(`the ${cls} look of ${block} removed`); }
   const left = Array.isArray(from) ? from.filter((_, i) => !drop.has(i)) : null; const still = Array.isArray(changed) ? changed.filter((_, i) => !drop.has(i)) : null;
   secs = secs.filter((_, i) => !drop.has(i)); if (meta && secs.length) secs[secs.length - 1] = secs.at(-1).replace(/<\/div>\s*$/, `${meta}</div>`);
+  if (drop.size) { const menu = menusOf(secs, m[1]); secs = menu.secs; if (menu.out.length) done.push(`its menu without ${menu.out.map((x) => `"${x}"`).join(', ')}`); }
   const gone = new Set(looks.map((l) => `${l.block} ${l.class}`));
   return { html: String(html).replace(m[0], `<main>${secs.join('')}</main>`), gone, blocks: [...new Set(blocks)], done, from: left, changed: still }; }

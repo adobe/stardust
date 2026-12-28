@@ -43,7 +43,7 @@ export default async (h) => {
     const x = await up(SITE);
     await red(x).click();
     must(await x.$('.nx-ask [data-k=reach]').getAttribute('data-tip') === 'The change reaches the whole site', 'the reach, fixed', null);
-    must(await x.$(FIELD).getAttribute('placeholder') === 'Ask for a change to Red…', 'the grey words', null);
+    must(await x.$(FIELD).getAttribute('placeholder') === 'Ask for a change to Red, in a draft…', 'the grey words', null);
     await x.page.keyboard.type('A deeper red');
     let said = '';
     x.page.on('request', async (r) => { if (/design\/draft\/ask/.test(r.url())) said += await x.toasts().catch(() => ''); });

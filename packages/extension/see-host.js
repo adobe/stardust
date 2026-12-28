@@ -33,7 +33,7 @@ async function open(url, dev) { const el = document.createElement('iframe'); con
   if (!(await load())) { await close(); throw new Blocked('the page did not open in a hidden frame (it refuses frames, or was sent to another address)', true); }
   const call = (fn, args = {}, ms = 30000) => new Promise((ok, no) => { const id = `c${++seq}`; const t = setTimeout(() => { pending.delete(id); no(new Error(`the page in the hidden frame did not answer (${fn})`)); }, ms);
     pending.set(id, { ok, no, t }); try { el.contentWindow.postMessage({ see: 'call', id, fn, args }, fr.origin); } catch (e) { clearTimeout(t); pending.delete(id); no(e); } });
-  return { call, close, grow: async (h) => { el.style.height = `${Math.max(HEIGHTS[dev], Math.round(h))}px`; el.getBoundingClientRect(); await pause(80); },
+  return { call, close, grow: async (h, w = 0) => { el.style.height = `${Math.max(HEIGHTS[dev], Math.round(h))}px`; el.style.width = `${w || WIDTHS[dev]}px`; el.getBoundingClientRect(); await pause(80); },
     picture: (rects, max) => call('picture', { rects, max }, 180000).catch(() => []),
     reload: async () => { if (!(await load())) throw new Blocked('the page did not open in a hidden frame (it refuses frames, or was sent to another address)', true); } }; }
 

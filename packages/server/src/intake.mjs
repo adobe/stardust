@@ -29,8 +29,14 @@ const NUMBERS = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, a: 1, an: 1 };
 
 // ---------- reading the input ----------
-const VARIANTS = /\b(variants?|versions?|alternatives?|options|takes|explorations?|a\/b(?: test)?)\b/i;
-const COUNT = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+// ("take" is a word for a variant only as a noun, by its count: "three takes", "another take"; in "these three cards take too much room" and "the
+// title takes two lines" it is what they do)
+const TAKES = String.raw`(?:(?<=\b(?:an?|one|another|1)\s+(?:[a-z-]+\s+){0,2})take|(?<=\b(?:[2-9]|two|three|four|five|six|some|few|several|different|more|new|fresh)\s+(?:[a-z-]+\s+){0,2})takes)\b(?!\s+(?:\d|an?|the|this|that|its?|too|so|up|off|out|over|away|all|more|less|most|much|long|one|two|three|half|place|you|us|me|them|people|visitors)\b)`;
+const VARIANTS = new RegExp(String.raw`\b(?:variants?|versions?|alternatives?|options|${TAKES}|explorations?|a\/b(?: test)?)\b`, 'i');
+const COUNTED = (more = '') => new RegExp(String.raw`\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|${more}versions?|alternatives?|options|${TAKES}|explorations?)\b`, 'i');
+const COUNT = COUNTED();
+// the ones that are there already ("these three options are too close together"): with a part pointed at, words about it, not a request for some
+const THERE = new RegExp(String.raw`\b(?:the|these|those|this|that|both|all|its|their)\s+(?:(?:\d|one|two|three|four|five|six)\s+)?(?:[a-z-]+\s+)?(?:variants?|variations?|versions?|alternatives?|options|takes?|explorations?)\b`, 'gi');
 const EXPLORE = /\b(try|trying|explore|ideas?|what if|different ways?|play with|experiment|options for)\b/i;
 const NEW_PAGE = /\b(?:new|landing)\s+page\b|\b(?:create|make|build|add|write)\s+(?:me\s+)?an?\s+(?:[a-z-]+\s+){0,3}page\b/i;
 const NEW_BLOCK = /\b(?:new|another)\s+block\b|\b(?:create|make|build|design)\s+an?\s+(?:[a-z-]+\s+){0,3}block\b/i;
@@ -38,7 +44,7 @@ const SYSTEM = /\bdesign system\b|\btokens?\b|\bsite-?wide\b|\b(?:on |across )?(
 // (the next interface's: "variation" too; and what it is asked to change, from the part of the sentence that asks: "now that you can see the design
 // system, build …" and "in line with the design system" only speak of it)
 const VARIATION = /\bvariations?\b/i;
-const COUNT_NX = /\b(\d|one|two|three|four|five|six|an?)\s+(?:[a-z-]+\s+){0,2}(?:variants?|variations?|versions?|alternatives?|options|takes?|explorations?)\b/i;
+const COUNT_NX = COUNTED('variations?|');
 const LEAD_IN = /^(?:and |but |so |ok(?:ay)?,? )?(?:now that|since|because|as|given that|seeing that|if|when|after|once|while)\b[^,;]*[,;]\s*/i;
 const REASON = /[,;]?\s+(?:because|since|now that|so that|as (?:you|we|it|they))\b.*$/i;
 const OF_SYSTEM = /\b(?:follow(?:s|ing)?|match(?:es|ing)?|per|within|according to|in line with|consistent with|respect(?:s|ing)?|with|based on|keep(?:ing)? to|stick(?:ing)? to|us(?:e|ing)|as in|like|see|read|know|from)\s+(?:(?:the|our|my|this|its|your|site's)\s+)*design system\b/gi;
@@ -78,7 +84,8 @@ export function readInput({ text = '', refs = [], outsideQuotes = false } = {}) 
   const quoted = [...t.matchAll(QUOTED)].map((m) => m[1]); if (quoted.length) parts.content.push(...quoted.map((q) => `"${q}"`)); if (table) parts.content.push(table);
   const first = sentencesOf(a)[0] || ''; const c = (outsideQuotes ? COUNT_NX : COUNT).exec(a); const files = (Array.isArray(refs) ? refs : []).slice(0, 20);
   const pathFor = NEW_PAGE.test(a) ? ([...t.matchAll(PATHS)].map((m) => m[1].toLowerCase().replace(/\/+$/, ''))[0] || null) : null;
-  const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(a) || (outsideQuotes && VARIATION.test(a)), explore: EXPLORE.test(a) && !c,
+  const some = a.replace(THERE, ' '); const signals = { n: c ? Math.min(6, Math.max(1, Number(c[1]) || NUM[c[1].toLowerCase()] || 1)) : null, variants: VARIANTS.test(a) || (outsideQuotes && VARIATION.test(a)), explore: EXPLORE.test(a) && !c,
+    fresh: VARIANTS.test(some) || (outsideQuotes && VARIATION.test(some)) || (outsideQuotes ? COUNT_NX : COUNT).test(some),
     newPage: NEW_PAGE.test(a) && !/\bvariants? of (?:this|the) page\b/i.test(a), path: pathFor, newBlock: NEW_BLOCK.test(a), system: outsideQuotes ? systemAsked(a) : SYSTEM.test(a), ...(outsideQuotes ? { data: DATA.test(a), audiences: AUDIENCES.test(a) } : {}),
     question: (a.endsWith('?') || ASKING.test(first)) && !/^what if\b/i.test(first) && !POLITE.test(first) && !(DOING.test(first) && /^(should|can|could)\b/i.test(first)) && !c,
     competing: sentencesOf(outsideQuotes ? outsideOf(body) : body).map(competingOf).find(Boolean) || null, links: [...t.matchAll(LINKS)].map((m) => m[0]).slice(0, 6),
@@ -149,6 +156,34 @@ const act = (output, input, scope, extra = {}, assumed = []) => ({ act: { output
 // one question: a key (its kind where it was asked: the memory's), one sentence, options with their acts, the likely one first
 const ask = (key, says, options) => ({ ask: { key, says, options: options.slice(0, 4).map((o, i) => ({ ...o, id: o.id || `o${i + 1}`, likely: i === 0 })) } });
 
+// What variants are asked of, with a part pointed at (scope.selected: block, its name; whole: the block itself is what was pointed at; label).
+// A request means what is selected, unless its words speak of the page. 'block': the block the part is in; 'part': a part in no block, which
+// has no board of its own; 'both': the words say this block and the page too; '': the page (or nothing is pointed at). The part pointed at
+// goes with the request whatever they say (about: aboutOf)
+const ITS_BOARD = /\b(?:in|on)\s+(?:its|the block'?s?)\s+(?:own\s+)?(?:canvas|board)\b/i;
+const PAGE_TOO = /\b(?:of|for)\s+(?:this|the|my|our|that)\s+(?:whole\s+|entire\s+|same\s+)?page\b|\bpage\s+variants?\b/i;
+const PAGE_SAID = /\b(?:of|for)\s+(?:(?:this|the|my|our|that|these|those)\s+)?(?:whole\s+|entire\s+|same\s+|home\s*|landing\s+)?pages?\b|\bpage\s+(?:variants?|versions?|variations?|drafts?|takes?|options|alternatives?)\b|\b(?:whole|entire)\s+page\b|\b(?:make|change|try|show|redesign|rework|rethink|improve|turn)\s+(?:me\s+)?(?:this|the|my|our)\s+(?:home\s*|landing\s+)?page\b/i;
+export function variantsOf(text, sel) { if (!sel?.selector && !sel?.block) return ''; const t = String(text || ''); if (!sel.block) return PAGE_SAID.test(t) ? '' : 'part'; const name = sel.block.split('-').map(esc).join('[ -]').replace(/s$/, '');
+  const block = new RegExp(`\\b(?:this|that|the|these|those)\\s+(?:[a-z-]+\\s+){0,2}?(?:blocks?|components?|${name}s?)\\b`, 'i').test(t) || ITS_BOARD.test(t) || (!!sel.whole && /\b(?:of|for|on|to)\s+(?:this|it|that|these|them)\b(?!\s+[a-z]*\s*pages?\b)/i.test(t));
+  return block ? (PAGE_TOO.test(t) ? 'both' : 'block') : PAGE_SAID.test(t) ? '' : 'block'; }
+const blockWords = (b) => { const w = String(b || '').replace(/-/g, ' '); return cap(w); };
+// (a client that does not say what stands outside quotes, the interface before, names no block: a part in none stays the page's there)
+const ofSelected = (i, el) => { const of = variantsOf(i.outside ?? i.text, el); return of === 'part' && i.outside === undefined ? '' : of; };
+// variants of one of the site's blocks are looks of it, made on its own board, with the part of it that was pointed at
+function variantsAct(i, s, el, of, count = i.signals.n) {
+  if (of === 'block') return act('block', i, s, { block: el.block, named: true, looks: true, ...(count ? { n: count } : {}), ...(el.whole ? {} : aboutOf(el)) });
+  const about = aboutOf(el);
+  if (of === 'part' && about.about) about.about.only = true;
+  return act('variants', i, s, { n: count, from: s.selected?.kind === 'variant' ? s.selected.id : null, ...about }, [
+    of === 'both' ? `both were asked for, new looks of the ${blockWords(el.block)} block and variants of the page: made as variants of the page, with the block's new looks in them`
+      : of === 'part' ? 'what you selected is not in a block, so it has no board of its own: made as variants of the page that change only that part'
+        : count ? '' : 'one variant for each intent in what you gave']);
+}
+const aboutOf = (sel) => (sel?.selector ? { about: { selector: sel.selector, ...(sel.block ? { block: sel.block } : {}), ...(sel.label ? { label: sel.label } : {}) } } : {});
+// the same, told to who makes it: "this block" in the request is this one, never a guess
+export const aboutText = (a) => (a?.selector ? `The creator had pointed at a part of the page when they asked: ${a.block ? `the ${a.block} block` : 'a part'}${a.label ? ` (“${a.label}”)` : ''}, at \`${a.selector}\`. “This block”, “this part”, “it” in the request are that one: never guess another.${a.only ? ' The variants are of that part alone: each shows it another way, and every other part of the page stays as it is.' : ''}` : '');
+export const aboutFrom = (a) => (a && typeof a === 'object' && typeof a.selector === 'string' && a.selector.trim() ? { selector: clip(a.selector, 300), ...(/^[a-z][a-z0-9-]{0,59}$/.test(a.block || '') ? { block: a.block } : {}), ...(typeof a.label === 'string' && a.label.trim() ? { label: clip(a.label.replace(/\s+/g, ' ').trim(), 120) } : {}), ...(a.only === true ? { only: true } : {}) } : null);
+
 // The rules, in order; each { id, when(input, scope, ctx) → bool, then(input, scope, ctx) → { act } | { ask } }. ctx: { unread: [paths the site
 // does not have], base: the page's path, part: what the words name on the page (place.mjs partOf), when the page came with the request }. Written as a table so the tests read like it (designer.test.mjs, intake.test.mjs).
 export const RULES = [
@@ -170,7 +205,7 @@ export const RULES = [
     then: (i, s, c) => (i.signals.path ? act('new-page', i, s, { path: i.signals.path })
       : ask('new-page-path', 'Where should the new page go?', [{ title: under(c.base, slugOf(i.parts.intent || i.text)), sub: 'Under this page', act: { output: 'new-page', path: under(c.base, slugOf(i.parts.intent || i.text)) } }, { title: `/${slugOf(i.parts.intent || i.text)}`, sub: 'At the top of the site', act: { output: 'new-page', path: `/${slugOf(i.parts.intent || i.text)}` } }])) },
   { id: 'new-block', says: 'A new block asked for: made on its board.',
-    when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true }) },
+    when: (i) => i.signals.newBlock, then: (i, s) => act('block', i, s, { fresh: true, ...aboutOf(s.selected?.kind === 'element' ? s.selected : null) }) },
   { id: 'named-block', says: 'One of the site\'s blocks named, with words for every page that uses it: a change of that block, on its board.',
     when: (i, s, c) => !!namedBlock(i.outside ?? i.text, c.blocks), then: (i, s, c) => act('block', i, s, { block: namedBlock(i.outside ?? i.text, c.blocks), named: true }) },
   { id: 'board-block', says: 'On a block\'s board, a request is about that block (its looks, its directions).',
@@ -182,8 +217,9 @@ export const RULES = [
   { id: 'competing', says: 'Two intents in one request, leading to different pages: asked which, or both as variants (likely).',
     when: (i) => !!i.signals.competing,
     then: (i, s) => { const [a, b] = i.signals.competing; return ask('competing', `${cap(a)}, or ${b}?`, [{ title: 'Both, as two variants', sub: 'To compare them', act: { output: 'variants', n: 2 } }, { title: cap(a), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: a } }, { title: cap(b), sub: 'One draft', act: { output: s.selected?.kind === 'element' ? 'element' : 'changed-page', intent: b } }]); } },
-  { id: 'variants', says: 'Variants asked for (a count, or the word): made as drafts of the page (or of the variant selected).',
-    when: (i) => i.signals.variants || i.signals.n != null, then: (i, s) => act('variants', i, s, { n: i.signals.n, from: s.selected?.kind === 'variant' ? s.selected.id : null }, [i.signals.n ? '' : 'one variant for each intent in what you gave']) },
+  { id: 'variants', says: 'Variants asked for (a count, or the word): made of what is selected (its block, on its board; a variant), else as drafts of the page.',
+    // (with a part pointed at: only where new ones are asked for, never where the words speak of the ones it has)
+    when: (i, s) => (s.where === 'comment' || s.selected?.kind === 'element' ? i.signals.fresh : i.signals.variants || i.signals.n != null), then: (i, s) => { const el = s.selected?.kind === 'element' ? s.selected : null; return variantsAct(i, s, el, ofSelected(i, el)); } },
   { id: 'system', says: 'The site\'s design system named (tokens, every page): for the redesign project open, written into its draft; else made for every page, in the site\'s shared styles, this page first.',
     when: (i) => i.signals.system, then: (i, s) => (s.project ? act('design-system', i, s, { draft: s.project }, ['for the redesign you have open: written into its draft design system, the site untouched'])
       : act('design-system', i, s, { via: 'comment' }, ['made on this page first: its card takes it to every block of its kind; the design system itself is changed with the redesign project'])) },
@@ -235,5 +271,6 @@ function fromOption(o, input, scope, ctx, { rule, key, remembered, question }) {
     return { ...again, answered: { key, id: o.id, title: o.title, question, remembered } }; }
   const a = o.act || { output: 'changed-page' }; const said = remembered ? `as you chose before ("${o.title}")` : '';
   const ins = a.intent ? { ...input, text: `${input.text} (The creator chose: ${a.intent}.)`, parts: { ...input.parts, intent: a.intent } } : input;
-  const r = act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
+  const el = scope.selected?.kind === 'element' ? scope.selected : null; // (both of two ways, as variants: of what is selected)
+  const r = a.output === 'variants' && el && ofSelected(input, el) ? variantsAct(ins, scope, el, ofSelected(input, el), a.n) : act(a.output, ins, scope, { ...(a.n ? { n: a.n } : {}), ...(a.path ? { path: a.path } : {}), ...(a.part ? { selector: a.selector, ...(a.selectors ? { selectors: a.selectors } : {}), part: a.part, moves: a.moves } : {}) }, [said]); return { ...r, rule, answered: { key, id: o.id, title: o.title, question, remembered } };
 }

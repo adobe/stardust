@@ -57,7 +57,7 @@ describe('the host: make_block in a thread', () => {
     const e = (await stored(ctx))[0].entries.at(-1); assert.deepEqual(e.proposal.reach, { level: 'block', block: 'recipe-strip' }); assert.equal(e.proposal.ops[0].op, 'style'); assert.match(e.proposal.ops[0].css, /\.recipe-strip ul/);
     assert.equal(e.proposal.block.name, 'recipe-strip'); assert.equal(e.proposal.block.css, undefined); assert.match(e.proposal.block.js, /export default/); assert.equal(e.text, 'recipe-strip: The three most read recipes, in a row.');
     const site = await ctx.store.get(SITE_KEY); assert.equal(site[0].block.name, 'recipe-strip'); assert.equal(site[0].level, 'block');
-    const r2 = await host.made(DOC, 'block', { ...ARGS, note: 'Four now.' }, 'c2'); assert.match(r2.text, /revised/);
+    const r2 = await host.made(DOC, 'block', { ...ARGS, note: 'Four now.', css: ARGS.css.replace('24px', '16px') }, 'c2'); assert.match(r2.text, /revised/);
     const ps = (await stored(ctx))[0].entries.filter((x) => x.proposal).map((x) => x.proposal); assert.equal(ps[0].replacedBy, ps[1].id); assert.equal(ps[0].shown, false);
     assert.equal((await ctx.store.get(SITE_KEY)).find((c) => c.proposalId === ps[0].id).shown, false); });
   test('revised from another thread of the page: the block made there is replaced there and in the site\'s list', async () => {
@@ -66,6 +66,20 @@ describe('the host: make_block in a thread', () => {
     const r = await host.made({ ...DOC, threadId: 't_2', made: { id: first.id, name: 'recipe-strip' } }, 'block', { ...ARGS, note: 'Outlined.' }, 'c2'); assert.match(r.text, /revised/);
     const [t1, t2] = await stored(ctx); const p1 = t1.entries.at(-1).proposal, p2 = t2.entries.at(-1).proposal; assert.equal(p1.replacedBy, p2.id); assert.equal(p1.shown, false); assert.deepEqual(p2.replaces, [p1.id]);
     assert.deepEqual((await ctx.store.get(SITE_KEY)).map((c) => [c.proposalId === p1.id ? 'first' : 'second', c.shown]), [['first', false], ['second', true]]); });
+  test('what the card says of it: the placeholders its sample leaves to fill in, and how to see a part that opens; kept through a revision that says nothing of it', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const last = async () => (await stored(ctx))[0].entries.at(-1).proposal;
+    const sample = '<div class="recipe-strip"><div><div>[the name of the cook]</div><div>[the address the form is sent to]</div></div></div>';
+    await host.made(DOC, 'block', { ...ARGS, sample, opens: 'Pick a recipe to see its steps.', opens_at: '.recipe-strip-item' }, 'c1');
+    assert.deepEqual((await last()).fill, ['the name of the cook', 'the address the form is sent to']); assert.deepEqual((await last()).opens, { says: 'Pick a recipe to see its steps.', at: '.recipe-strip-item' });
+    await host.made(DOC, 'block', { ...ARGS, css: ARGS.css.replace('24px', '16px') }, 'c2'); assert.equal((await last()).fill, undefined); assert.equal((await last()).opens.says, 'Pick a recipe to see its steps.');
+    await host.made(DOC, 'block', { ...ARGS, opens: 'none' }, 'c3'); assert.equal((await last()).opens, undefined); });
+  test('the same block sent again to the letter: answered at once, no second version; a refusal keeps its reason on the thread', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const lines = []; const log = console.log; console.log = (...a) => lines.push(a.join(' '));
+    try { await host.made(DOC, 'block', ARGS, 'c1'); const n = (await stored(ctx))[0].entries.length; const again = await host.made(DOC, 'block', { ...ARGS, note: 'The same, said another way.' }, 'c2');
+      assert.match(again.text, /as it already is on the canvas: nothing changed/); const t = (await stored(ctx))[0]; assert.equal(t.entries.length, n, 'no second version'); assert.equal(t.entries.at(-1).proposal.replacedBy, undefined);
+      const no = await host.made(DOC, 'block', { ...ARGS, js: 'nothing exported' }, 'c3'); const last = (await stored(ctx))[0].refused; assert.equal(last.length, 2); assert.equal(last[1].kind, 'block'); assert.equal(last[1].what, 'recipe-strip'); assert.equal(last[1].why, no.text); assert.match(no.text, /Nothing was made/);
+      assert.ok(lines.some((l) => /^\[engine\] block recipe-strip: nothing made\. .*cannot run/.test(l)), lines.join('\n'));
+      assert.match((await host.made(DOC, 'block', { ...ARGS, css: ARGS.css.replace('24px', '16px') }, 'c4')).text, /revised/, 'something changed: a version'); assert.equal((await stored(ctx))[0].refused.length, 2, 'what is made is no refusal'); } finally { console.log = log; } });
   test('a name the site has is refused, nothing written', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
     assert.match((await host.made(DOC, 'block', { ...ARGS, name: 'hero' }, 'c1')).text, /already has a block named "hero"/); assert.equal((await stored(ctx))[0].entries.length, 1); });
@@ -176,12 +190,12 @@ describe('two ways of a new block', () => {
     const blocks = async () => (await stored(ctx)).flatMap((t) => t.entries).filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal);
     assert.deepEqual((await blocks()).map((p) => [p.block.name, p.shown, p.block.twin.n]), [['recipe-strip', true, 1], ['recipe-strip-2', true, 2]]); assert.match((await blocks())[1].ops[0].css, /\.recipe-strip-2 ul/);
     // the second says the name it thought of again: its own block, revised, never the first one's
-    const r = await host.made(D('t_2', 2), 'block', { ...ARGS, note: 'Four now.' }, 'c3'); assert.match(r.text, /Block "recipe-strip-2" revised/); assert.deepEqual((await blocks()).map((p) => p.block.name), ['recipe-strip', 'recipe-strip-2']); });
+    const r = await host.made(D('t_2', 2), 'block', { ...ARGS, note: 'Four now.', css: ARGS.css.replace('24px', '16px') }, 'c3'); assert.match(r.text, /Block "recipe-strip-2" revised/); assert.deepEqual((await blocks()).map((p) => p.block.name), ['recipe-strip', 'recipe-strip-2']); });
   test('one is picked: said on both, here and in the site\'s list, both still there; the other can be picked later, and a version keeps it', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: two() } }); const host = engineHost(ctx.store); await host.made(D('t_1', 1), 'block', ARGS, 'c1'); await host.made(D('t_2', 2), 'block', { ...ARGS, name: 'top-recipes', css: '.top-recipes { color: red; }' }, 'c2');
     const picks = async () => [...(await stored(ctx)).flatMap((t) => t.entries).filter((e) => e.proposal?.block && !e.proposal.replacedBy).map((e) => e.proposal), ...(await ctx.store.get(SITE_KEY)).filter((c) => c.shown)].map((x) => [x.shown, x.block.twin.pick]);
     for (const name of ['top-recipes', 'recipe-strip']) { await quiet(() => post(ctx, 'block/pick', { url: URL_ATTEND, name })); assert.deepEqual(await picks(), Array(4).fill([true, name])); }
-    await host.made(D('t_1', 1), 'block', { ...ARGS, note: 'Four now.' }, 'c3'); assert.ok((await picks()).every(([, p]) => p === 'recipe-strip'));
+    await host.made(D('t_1', 1), 'block', { ...ARGS, note: 'Four now.', css: ARGS.css.replace('24px', '16px') }, 'c3'); assert.ok((await picks()).every(([, p]) => p === 'recipe-strip'));
     const no = await quiet(() => post(ctx, 'block/pick', { url: URL_ATTEND, name: 'hero' })); assert.equal(no.status, 404); });
   test('each run is told there is another, the second to go another way; a later request in it is not', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: two().map((t) => ({ ...t, entries: [] })) } }); const host = engineHost(ctx.store); const calls = [];

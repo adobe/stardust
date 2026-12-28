@@ -40,6 +40,8 @@ export default async (h) => {
       const tw = x.made.find((t) => t.twin?.n === (i ? 2 : 1))?.twin;
       const entry = { id: `e_${name}`, author: 'stardust', at, text: 'Made.', proposal: { id: `p_${name}`, ops: [], shown: true, reach: { level: 'block', block: name }, block: { name, title: name[0].toUpperCase() + name.slice(1), ...(tw ? { twin: tw } : {}), js: 'export default function decorate() {}', sample: `<div class="${name}"><div><div>The ${name}</div></div></div>`, contract: {} } } };
       const thread = { id: b.threadId, kind: 'designer', selector: '#sl-cv-new', createdAt: at, ...(tw ? { twin: tw } : {}), entries: [{ id: `d_${name}`, author: 'designer', at, text: b.text }, entry] };
+      Object.assign(entry, o.entry?.(name) || {});
+      Object.assign(entry.proposal, o.proposal?.(name) || {});
       await r.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'result', thread, entry })}\n\n` }).catch(() => {});
     });
     x.sent = async (n) => { for (let i = 0; i < 100 && x.held.filter(Boolean).length < n; i += 1) await x.page.waitForTimeout(50); return x.replies.length; };
@@ -90,7 +92,7 @@ export default async (h) => {
     must(x.picks.join() === 'tides,moon', 'the other, later', x.picks);
   });
 
-  await step('what the second way plans, while the first is there already, is its own frame\'s name: never a look of the first', async () => {
+  await step('the first way made is shown while its run goes on and the other is being made; what the second plans is its own frame\'s name: never a look of the first', async () => {
     const x = await up();
     await x.page.evaluate(() => {
       const real = window.fetch;
@@ -105,14 +107,20 @@ export default async (h) => {
     await x.ask('A block with the tides');
     await x.until(() => window.t_streams.length === 2);
     const at = new Date().toISOString();
-    const made = (i, name) => x.page.evaluate(([n, k, when, tw]) => {
+    const made = (i, name, over = true) => x.page.evaluate(([n, k, when, tw, end]) => {
       const l = window.t_streams[n];
       const entry = { id: `e_${k}`, author: 'stardust', at: when, text: 'Made.', proposal: { id: `p_${k}`, ops: [], shown: true, reach: { level: 'block', block: k }, block: { name: k, title: k, twin: tw, js: 'export default function decorate() {}', sample: `<div class="${k}"><div><div>The ${k}</div></div></div>`, contract: {} } } };
       l.say({ type: 'result', entry, thread: { id: l.body.threadId, kind: 'designer', selector: '#sl-cv-new', createdAt: when, twin: tw, entries: [{ id: `d_${k}`, author: 'designer', at: when, text: l.body.text }, entry] } });
-      l.end();
-    }, [i, name, at, x.made[i].twin]);
-    await made(0, 'tides');
+      if (end) l.end();
+    }, [i, name, at, x.made[i].twin, over]);
+    // the first is drawn when it is made, its own run still going on (it looks at it yet) and the other not begun
+    await made(0, 'tides', false);
     await x.node('block:tides');
+    await x.until(() => [...document.querySelectorAll('[data-id="block:tides"]')].some((e) => e.textContent.includes('The tides')));
+    const early = await x.nodes();
+    must(early.length === 2 && early[0].id === 'block:tides' && early[1].state === 'making', 'the first is there, the other being made', early);
+    await h.shot('first-ready', x.page);
+    await x.page.evaluate(() => window.t_streams[0].end());
     await x.page.evaluate(([when, tw]) => {
       const l = window.t_streams[1];
       const entry = { id: 'e_plan', author: 'stardust', at: when, text: 'Planned.', plan: { name: 'moon-line', title: 'Moon line', what: 'The tides as a line.' } };
@@ -148,6 +156,26 @@ export default async (h) => {
     await x.sent(2);
     await x.page.waitForTimeout(700);
     must(x.replies.length === 2 && !x.made.at(-1).twin, 'a count in the words is what is made', x.made);
+  });
+
+  await step('a part that shows only after a click: the card says how and opens it on the board; what its sample content leaves to fill in is listed', async () => {
+    const x = await up({ entry: (n) => ({ node: `block:${n}`, from: null }), proposal: (n) => ({ ops: [{ op: 'style', css: `.${n} { padding: 24px; }` }], opens: { says: 'Pick a harbour to see its tides.', at: '.harbour' }, fill: ['the harbour master\u2019s name', 'the address the form is sent to'] }) });
+    await x.page.locator('.nx-ask-twin').click();
+    await x.ask('A block with the tides');
+    await x.sent(1);
+    x.held[0]('tides');
+    await x.node('block:tides');
+    const frame = x.page.locator('.sl-cv-stage [data-id="block:tides"]');
+    await frame.evaluate((e) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'harbour'; b.textContent = 'North'; const p = document.createElement('p'); p.hidden = true; p.className = 'open-tides'; p.textContent = 'High at noon'; b.addEventListener('click', () => { p.hidden = false; }); e.querySelector('.tides').append(b, p); });
+    await x.page.waitForTimeout(600);
+    const card = x.page.locator('.nx-card.open');
+    if (!(await card.count())) await x.page.locator('.nx-card [data-k=open]').first().click();
+    const said = (await card.locator('.nx-more1').allInnerTexts()).map((l) => l.replace(/\s+/g, ' ').trim());
+    must(/^To see all of it: Pick a harbour to see its tides\./.test(said[0]) && /^Still to fill in: the harbour master’s name, the address the form is sent to\.$/.test(said[1]), 'both said', said);
+    await h.shot('rest', x.page);
+    await card.locator('[data-k=open-part]').click();
+    await x.until(() => [...document.querySelectorAll('.open-tides')].some((p) => !p.hidden));
+    await h.shot('opened', x.page);
   });
 
   await step('a pick that is not kept says so, and neither is marked', async () => {

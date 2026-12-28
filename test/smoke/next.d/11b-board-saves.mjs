@@ -17,7 +17,7 @@ import { EXT, extension } from '../next-ext.mjs';
 import { SEEDED_NEWPAGE } from '../seed-pages.mjs';
 
 const REACH = {
-  site: 'Others will be able to open it. It goes to the site’s preview, not to the public site.',
+  site: 'Others can open it in the site’s preview. It does not go to the public site.',
   developers: 'The site’s developers get it to review. Nothing on the site changes until they take it in.',
   page: 'It is kept as the page’s next version, in the site’s preview. The page people see stays as it is until the site’s developers publish it.',
 };
@@ -394,19 +394,19 @@ export default async (h) => {
     await versions(x);
     let words = await cardSays(x, 'Not saved to the site');
     must(/until it is saved with your GitHub token\./.test(words) && /Nothing was written\./.test(words) && !/extension's options/.test(words) && !x.ops.some((o) => o.name === 'writeDocument'), 'refused', [words, x.ops.map((o) => o.name)]);
-    must(await filled('Add your GitHub token') && !(await filled('Save again')), 'the token first', words);
+    must(await filled('Connect GitHub') && !(await filled('Save again')), 'the token first', words);
     await h.shot('11b-token', x.page);
-    await go('Add your GitHub token').click({ timeout: 6000 });
+    await go('Connect GitHub').click({ timeout: 6000 });
     await x.until(() => window.t_github === 1);
-    must(!(await filled('Add your GitHub token')) && await filled('Save again'), 'then the save', await card(x).innerText());
+    must(!(await filled('Connect GitHub')) && await filled('Save again'), 'then the save', await card(x).innerText());
     code = { branch: null, left: ['your GitHub token cannot change the site'] };
     await go('Save again').click({ timeout: 6000 });
-    await go('Use another GitHub token').waitFor({ timeout: h.T(10) });
-    must(!(await go('Add your GitHub token').count()), 'another one', await card(x).innerText());
+    await card(x).getByText('cannot change the site').first().waitFor({ timeout: h.T(10) });
+    must(await filled('Connect GitHub'), 'the same way again', await card(x).innerText());
     code = { error: 'GitHub did not answer.' };
     await go('Save again').click({ timeout: 6000 });
     words = await cardSays(x, /GitHub did not answer\./);
-    must(!(await card(x).getByRole('button', { name: /GitHub token/ }).count()) && await filled('Save again'), 'not about a token', words);
+    must(!(await card(x).getByRole('button', { name: /GitHub/ }).count()) && await filled('Save again'), 'not about a token', words);
     code = { branch: 'sl-winter', left: [] };
     await x.ctx.route('**/api/page/written', (q) => q.fulfill({ json: { written: { url: q.request().postDataJSON().href, at: new Date().toISOString() } } }));
     await go('Save again').click({ timeout: 6000 });

@@ -44,7 +44,7 @@ export function jobOf(raw, url, siteKey) { if (!raw || typeof raw !== 'object') 
   const job = { url: page.href.split('#')[0], made: madeOf(raw.made), base, drafts };
   if (raw.next === true) job.next = true; // (the new interface asks: its measures)
   if (raw.gate === true && drafts.length) job.gate = true;
-  if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4) };
+  if (raw.review && typeof raw.review === 'object' && drafts.length) job.review = { pieces: int(raw.review.pieces, 0, 12, 12), total: int(raw.review.total, 0, 18, 18), each: int(raw.review.each, 0, 4, 4), ...(raw.review.joins === true ? { joins: true } : {}) };
   if (raw.original && typeof raw.original === 'object') job.original = { pictures: int(raw.original.pictures, 1, 4, 3), ...(raw.original.phone === true ? { phone: true } : {}) };
   // a block's change checked on its pages (Save code): the pages on this site only, at most three
   if (raw.block && typeof raw.block === 'object' && NAME.test(raw.block.name || '')) { const pages = []; for (const pg of (Array.isArray(raw.block.pages) ? raw.block.pages : []).slice(0, 3)) { const u = pg?.url ? mine(pg.url) : null; if (!u) return null; pages.push({ url: u, label: str(pg.label, 120) }); }
@@ -82,7 +82,7 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
     const tabId = win.tabs[0].id; owned.add(tabId); const target = { tabId }; const send = (method, params = {}) => api.debugger.sendCommand(target, method, params); let attached = false;
     const loaded = (ms) => new Promise((ok) => { const t = setTimeout(end, ms); function end() { clearTimeout(t); api.debugger.onEvent.removeListener(on); ok(); } function on(src, method) { if (src.tabId === tabId && method === 'Page.loadEventFired') end(); } api.debugger.onEvent.addListener(on); });
     try { await api.debugger.attach(target, '1.3'); attached = true; await send('Page.enable'); await send('Page.addScriptToEvaluateOnNewDocument', { source });
-      const open = async (url, dev) => { const size = (h) => send('Emulation.setDeviceMetricsOverride', { width: WIDTHS[dev], height: Math.max(HEIGHTS[dev], Math.round(h || 0)), deviceScaleFactor: 1, mobile: false });
+      const open = async (url, dev) => { const size = (h, w = 0) => send('Emulation.setDeviceMetricsOverride', { width: w || WIDTHS[dev], height: Math.max(HEIGHTS[dev], Math.round(h || 0)), deviceScaleFactor: 1, mobile: false });
         const go = async () => { await size(0); const w = loaded(30000); await send('Page.navigate', { url }); await w; }; await go();
         const call = async (fn, args = {}, ms = 30000) => { const r = await Promise.race([send('Runtime.evaluate', { expression: `window.__slSee ? window.__slSee.call(${JSON.stringify(fn)}, ${JSON.stringify(args)}) : { error: 'the page is not ready' }`, awaitPromise: true, returnByValue: true }), new Promise((ok) => setTimeout(() => ok(null), ms))]);
           const v = r?.result?.value; if (!v) throw new Error(`the page in the background tab did not answer (${fn})`); if (v.error) throw new Error(v.error); return v.result; };

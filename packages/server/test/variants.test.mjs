@@ -14,7 +14,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataView, blockOfSource, signalsText } from '../src/signals.mjs';
 import { engineHost } from '../src/handlers.mjs';
-import { sectionsOf, composeVariant, siteLinks, drawnOf, sectionName } from '../src/variant.mjs';
+import { sectionsOf, composeVariant, revertVariant, siteLinks, drawnOf, sectionName } from '../src/variant.mjs';
 import { contentOf, findContent, contentText, offPattern, usageRecordOf, usageRecordCheck } from '../src/usage.mjs';
 import { pageDocOf } from '../src/newpage.mjs';
 import { makeCtx, post, stored, quiet, THREADS_KEY, PID, URL_ATTEND } from './helpers.mjs';
@@ -110,6 +110,7 @@ describe('variants made from what the creator knows', () => {
     const r = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'Young Families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2 }] }, { slug: '', title: 'nameless' }]) }, 'p1');
     assert.match(r.text, /^Shown/); const e = (await stored(ctx))[0].entries.at(-1);
     assert.deepEqual(e.plans.items, [{ slug: 'young-families', title: 'Young families', for: 'parents of young children', intent: 'Parents find life insurance basics first.', what: 'Parents find life insurance basics first.', cites: [], changes: [{ kind: 'structure', what: 'The basics section moves up.', section: 2, cites: [], choice: true }], moments: [] }], 'no findings: a design choice');
+    const g = await host.made(DOC, 'plans', { variants: JSON.stringify([{ slug: 'calm', title: 'Calm', intent: 'It reads calmly.', changes: [{ kind: 'design', what: 'more air', choice: true }] }]), assumed: ' the hero is  the block meant ' }, 'p1g'); assert.match(g.text, /^Shown/); assert.equal((await stored(ctx))[0].entries.at(-1).plans.assumed, 'the hero is the block meant');
     assert.match((await host.made(DOC, 'plans', { variants: 'not json' }, 'p2')).text, /not a JSON array/);
     // (two that would read as one page: sent back once and nothing is shown; asked for as they are, they are taken)
     const twins = { variants: JSON.stringify(['a', 'b'].map((slug) => ({ slug, intent: 'x', changes: [{ kind: 'content', what: 'x' }], parts: [{ from: 0 }, { from: 1 }] }))) }; const n = (await stored(ctx))[0].entries.length;
@@ -120,7 +121,31 @@ describe('variants made from what the creator knows', () => {
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per group', context: 'Group A: 40% of members', n: 2 }); for await (const _ of res.stream); });
     assert.match(calls[0].input, /Content and context the creator gave[^\n]*:\nGroup A: 40% of members/); assert.match(calls[0].input, /The findings it rests on: none/); assert.equal(calls[0].doc.n, 2);
     // no count given: Stardust makes one for each audience it finds in what the creator gave
+    // what was pointed at, and what was guessed of the request: told to the run, and kept with it
+    await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'two of this page', n: 2, about: { selector: '#how .accordion', block: 'accordion', label: 'How to apply' }, assumed: ['of the page, not of the block', 7, ' '] }); for await (const _ of res.stream); });
+    assert.match(String(calls.at(-1).input?.[0]?.text || calls.at(-1).input), /pointed at a part of the page when they asked: the accordion block \(“How to apply”\)/); assert.deepEqual((await ctx2.store.get('threads:u_main_demo_example_aem_page_attend') || []).at(-1)?.variants.assumed, ['of the page, not of the block']); calls.length = 1;
     await quiet(async () => { const res = await post(ctx2, 'variants/make', { followUp: 'one per audience', context: 'Group A; Group B' }); for await (const _ of res.stream); }); assert.equal(calls[1].doc.n, null); });
+});
+
+describe('variants of the page from looks made on a block\'s board', () => {
+  const look = (cls, css, more = {}) => ({ id: `e_${cls}`, author: 'stardust', text: `${cls}: a look`, at: '2026-12-28T00:00:00.000Z', node: `look:cards:${cls}`, from: 'block:cards', proposal: { id: `p_${cls}`, callId: 'c0', note: `The ${cls} look`, shown: true, ops: [{ op: 'style', css }], reach: { level: 'variant', block: 'cards', classes: [cls], look: { class: cls, note: `The ${cls} look` } }, ...more } });
+  const seedT = () => ({ ...thread(), id: 't_board', entries: [look('night', '.cards.night { color: white; }'), look('dawn', '.cards.dawn { color: black; }')] });
+  const run = async (ctx, calls, body) => { const host = engineHost(ctx.store, {}, { fetch: plainFetch }); const said = [];
+    const engine = { async start(o) { calls.push(o); said.push(await host.made(o.doc, 'plans', { variants: JSON.stringify(['night', 'dawn'].map((slug) => ({ slug, title: slug, intent: 'x', changes: [{ kind: 'design', what: 'the look', block: 'cards', name: slug }], parts: [{ from: 0 }, { from: 1 }] }))) }, 'pl'));
+      for (const c of ['night', 'dawn']) said.push(await host.made(o.doc, 'variant', { slug: c, title: c, intent: 'x', signals: 's', sections: JSON.stringify([{ from: 0 }, { from: 1, look: { block: 'cards', class: c } }]) }, `v_${c}`)); host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; },
+      tools: async () => [], wait: async () => ({ status: 'done', answer: 1 }), answer: async () => 'Two variants.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; ctx.waitUntil = () => {};
+    return quiet(async () => { const r = await post(ctx, 'variants/make', { followUp: 'one with each', n: 2, blocks: ['hero', 'cards'], rendered: DRAWN, ...body }); if (!r.stream) return { r, said }; const ev = []; for await (const x of r.stream) ev.push(x); await r.job; return { ev, said }; }); };
+  test('the looks are given to the run as they are: their code told and drawn, none made again; the board\'s own stay', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [seedT()] } }); const calls = []; const { ev, said } = await run(ctx, calls, { looks: ['look:cards:night', 'look:cards:dawn'] });
+    const input = String(calls[0].input?.[0]?.text || calls[0].input); assert.match(input, /1\. the look "night" of the cards block: The night look\nIts CSS:\n\.cards\.night \{ color: white; \}\n2\. the look "dawn"/); assert.match(input, /do not make, rename or change it/);
+    assert.match(said[0].text, /^Shown/, 'two pages with the same parts: what was asked'); assert.doesNotMatch(said[1].text, /Nothing was written/);
+    const { set } = ev.at(-1); assert.deepEqual(set.variants.map((v) => v.looks.map((l) => l.class)), [['night'], ['dawn']]); assert.deepEqual(set.made.looks.map((l) => [l.class, l.css]), [['night', '.cards.night { color: white; }'], ['dawn', '.cards.dawn { color: black; }']]);
+    const [board, mine] = await stored(ctx); assert.deepEqual(board.entries.map((e) => e.proposal.id), ['p_night', 'p_dawn'], 'the board\'s own'); assert.ok(board.entries.every((e) => !e.proposal.replacedBy));
+    const given = mine.entries.filter((e) => e.given); assert.equal(given.length, 2); assert.ok(given.every((e) => !e.proposal.callId && !/^p_(night|dawn)$/.test(e.proposal.id)), 'copies, with ids of their own'); });
+  test('one that is not there any more: nothing is made', async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [seedT()] } }); const calls = [];
+    for (const looks of [['look:cards:gone'], ['look:cards:night', 'nonsense'], []]) { const { r } = await run(ctx, calls, { looks }); assert.equal(r.status, 409); } assert.equal(calls.length, 0); assert.equal((await stored(ctx)).length, 1); });
 });
 
 // Creative variants: each shows its intent through new design at one or two signature moments (a new look of a site's block, or a new block),
@@ -558,4 +583,17 @@ describe('what a variant leaves out, named for a person', () => {
   test('a part by its first heading, else its first words, else its block', () => {
     assert.equal(sectionName('<div class="cards"><div><div><h3>Where <em>we</em> fly</h3><p>x</p></div></div></div>'), 'Where we fly'); assert.equal(sectionName('<p>Track your shipment here.</p><div class="section-metadata"><div><div>Style</div><div>dark</div></div></div>'), 'Track your shipment here.');
     assert.equal(sectionName('<div class="route-finder wide"><div><div><img src="/media_1.png"></div></div></div>'), 'route finder'); assert.equal(sectionName('', 3), 'part 4'); });
+});
+
+describe('the page\'s own menu goes with its parts', () => {
+  const page = sectionsOf('<div><h1>Rooms</h1><p><a href="#prices">See prices</a></p></div><div><div class="menu"><div><div><ul><li><a href="#prices">Prices</a></li><li><p><a href="#rooms">Rooms</a></p></li><li><a href="#dialog-help">Help</a></li></ul></div></div></div></div><div class="wide" id="prices"><p>From here.</p></div><div><h2>Rooms</h2></div>');
+  test('a part cut takes its item out of the menu, and the section counts as changed; the others, and what never was on the page, stay', async () => {
+    const v = await composeVariant([{ from: 1 }, { from: 3 }], { original: page }); assert.equal(v.error, undefined); assert.deepEqual(v.unlinked, ['Prices']); assert.ok(!v.html.includes('#prices')); assert.ok(v.html.includes('#rooms') && v.html.includes('#dialog-help')); assert.deepEqual(v.changed, [true, false]);
+    const all = await composeVariant([0, 1, 2, 3].map((n) => ({ from: n })), { original: page }); assert.deepEqual(all.unlinked, []); assert.deepEqual(all.changed, [false, false, false, false]); });
+  test('a link in a sentence or a button to a part that is cut is refused, with its words; so is a menu that would be left empty', async () => {
+    assert.match((await composeVariant([{ from: 0 }, { from: 1 }], { original: page })).error, /links to parts of the page it leaves out: "See prices" \(#prices\)/);
+    assert.match((await composeVariant([{ from: 1 }], { original: sectionsOf('<div><p>x</p></div><div><ul><li><a href="#a">A</a></li></ul></div><div id="a"><p>y</p></div>') })).error, /"A" \(#a\)/); });
+  test('a new block\'s section taken back takes its menu item with it', () => {
+    const r = revertVariant('<body><main><div><ul><li><a href="#new">New</a></li><li><a href="/x">X</a></li></ul></div><div><div class="fresh"><div><div><h2>New</h2></div></div></div></div></main></body>', { blocks: ['fresh'] });
+    assert.ok(!r.html.includes('#new')); assert.ok(r.done.some((d) => d === 'its menu without "New"')); });
 });

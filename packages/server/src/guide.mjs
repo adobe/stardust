@@ -17,19 +17,19 @@
 export const GUIDE = `
 ## What Stardust is, and what it never touches {#what}
 
-Stardust works on the page you have open. You say what you want, or point at a part, and it changes the page in front of you. It can also make a variant, a new page or a block, and answer questions about the page, the site and itself.
+Stardust works on the page you have open. You say what you want, or select a part, and it changes the page in front of you. It can also make a variant, a new page or a block, and answer questions about the page, the site and itself.
 
 What you see is a draft in your browser. The site stays as it is until you save to it yourself.
 
 ## Asking {#asking}
 
-There is one place to ask, and it moves with you. Nothing chosen: it is above the toolbar. A part chosen: it is at the part, or in the part's card when the panel is open. Press ⌘K to put the cursor in it.
+There is one place to ask, and it moves with you. Nothing chosen: it is above the toolbar. A part chosen: it is at the part, or in the part's card when the panel is open. Press Ask on the toolbar, or ⌘K, and it lights up with the cursor in it.
 
 Write as you would to a colleague. Enter sends; Shift+Enter starts a new line. Attach a picture, a PDF or a text file with the plus. When two things could be meant, Stardust asks one short question first.
 
-## Pointing at a part, or letting Stardust find it {#pointing}
+## Selecting a part, or letting Stardust find it {#pointing}
 
-With Point on, click a part of the page to choose it. Shift-click adds a second part to the same request. Use, beside it, gives the page its own clicks back: links, menus, forms. The key V switches between the two.
+With Select on, click a part of the page to choose it. Shift-click adds a second part to the same request. Browse, beside it, gives the page its own clicks back: links, menus, forms. The key V switches between the two. On a board they are Select, for a part inside a frame, and Move, for a whole frame.
 
 You can also just say which part: "the links under the hero", "the last title". Stardust finds it, points at it and works there. If it chose the wrong one, press "Not this part?" on the card and choose another.
 
@@ -75,7 +75,7 @@ If you are asked to sign in again, do that first: your changes stay where they a
 
 The board shows the page with everything made from it, side by side: variants, a changed page, new pages. Press B, or The board on the toolbar, to step out to it. Press B again to come back.
 
-Ask for "three variants for returning visitors" or "a new page about delivery" and the drafts appear there. Choose a frame to ask about it, open it at full size, keep it or discard it. A draft is only a draft until you save it.
+Ask for "three variants for returning visitors" or "a new page about delivery" and the drafts appear there. New page on the toolbar opens the form for one. Choose a frame to ask about it, open it at full size, keep it or discard it. A draft is only a draft until you save it.
 
 ## The whole site {#site}
 

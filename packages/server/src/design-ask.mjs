@@ -20,10 +20,12 @@
 // What was drawn is said in numbers; a request that changed nothing visible says so.
 import { parsePack } from './design-pack.mjs';
 import { askContent, askAnswerOf, SYSTEM_ASK, SYSTEM_ASK_IN_PLACE } from './draft.mjs';
-import { inventoryIndex, inventoryFor, overridesOf, mergeOverrides, walkCss, nameProblem, straysOf } from './design-inventory.mjs';
+import { inventoryIndex, inventoryFor, overridesOf, tiedAfter, mergeOverrides, walkCss, nameProblem, straysOf } from './design-inventory.mjs';
 
 const clip = (s, n) => String(s ?? '').slice(0, n);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+// the overrides, and after them the site's later rules of the same weight as the site has them (400 rules at most in one change)
+export const withTied = (inv, list) => [...list, ...tiedAfter(inv, list)].slice(0, 400);
 // the answer's changes checked against the draft and the inventory: { changes (as changeDraft takes them), overrides, problems, touched }
 // (ground: { vars, text } from the new interface, where a colour is changed where it stands and the other colours stay; null: today's, a new token)
 function taken(d, inv, a, shown, ground = null) { const pack = parsePack(new Map(Object.entries(d.files || {})), ''); const byPath = new Map(pack.tokens.map((t) => [t.path, t])); const problems = []; const changes = [];
@@ -37,7 +39,7 @@ function taken(d, inv, a, shown, ground = null) { const pack = parsePack(new Map
   if (ground) { const at = new Map(inv.map((e) => [e.at, e])); const from = coloursBefore(pack, a.changes, ground.vars);
     a.overrides = a.overrides.filter((x) => { const e = at.get(Number(x?.at)); const lost = e && x.set && typeof x.set === 'object' ? straysOf(e, x.set, { ...ground, from }) : []; if (lost.length) problems.push(`#${e.at} (${e.prop}: ${clip(e.value, 120)}) also has ${lost.join(' and ')}, which nobody asked to change: keep ${lost.length > 1 ? 'them' : 'it'} exactly as written, or leave the declaration`); return !lost.length; }); }
   const o = overridesOf(inv, a.overrides, { shown }); problems.push(...o.problems);
-  if (o.overrides.length) changes.push({ overrides: o.overrides.map(({ file, media, selector, set }) => ({ file, media, selector, set })) });
+  if (o.overrides.length) changes.push({ overrides: withTied(inv, o.overrides.map(({ file, media, selector, set }) => ({ file, media, selector, set }))) });
   // the tokens it changes, as the custom properties the site's CSS reads
   const touched = new Set(a.changes.filter((c) => c.token != null).map((c) => byPath.get(String(c.token))?.css || `--${String(c.token).replace(/\./g, '-')}`));
   return { changes, overrides: o.overrides, problems, touched }; }

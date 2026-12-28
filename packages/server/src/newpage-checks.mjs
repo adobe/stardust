@@ -103,13 +103,28 @@ export function sentencesOf(text) { const out = []; const seen = new Set();
     for (const cell of (/^\s*\|.*\|\s*$/.test(raw) ? raw.split('|') : [raw])) { const line = norm(decode(plainOf(cell))); if (!line) continue;
       for (const s of line.split(/(?<=[.!?])\s+(?=["'(A-Z0-9$])/)) { const x = s.trim(); if (x.length < 2 || !/[A-Za-z0-9]/.test(x) || /^[a-z0-9]+([-_][a-z0-9]+)+$/.test(x)) continue; const k = squeeze(x); if (seen.has(k)) continue; seen.add(k); out.push(x); } } }
   return out; }
-// the material's sentences that are not on the page, word for word (a label before the words, "Button: …", is the material's own note)
-export function materialCoverage(materialText, pageHtml) { const all = sentencesOf(materialText); if (!all.length) return { total: 0, placed: 0, missing: [], share: 1 };
-  const page = squeeze(textOf(pageHtml)); const on = (s) => page.includes(squeeze(s)) || (/^[A-Z][A-Za-z ]{1,20}:\s+\S/.test(s) && page.includes(squeeze(s.replace(/^[^:]+:\s+/, ''))));
-  const missing = all.filter((s) => !on(s)); return { total: all.length, placed: all.length - missing.length, missing, share: (all.length - missing.length) / all.length }; }
+// The lines of the material that speak to who makes the page, as the agent named them (make_page's notes): a list of words
+export const notesOf = (raw) => { let l = raw; if (typeof l === 'string') { try { l = JSON.parse(l); } catch { l = l.split(/\n+/); } } return (Array.isArray(l) ? l : []).map((x) => one(typeof x === 'string' ? x : '', 600)).filter(Boolean).slice(0, 120); };
+const isHeading = (raw) => /^\s{0,3}(#{1,6})\s+\S/.exec(raw)?.[1].length || 0;
+// Which of the material's sentences those are: the ones named, and all that stands under a heading named, up to the next heading of its size or
+// larger, where no word under it is on the page (a heading over parts that are on it stands for itself alone)
+function notedIn(materialText, notes, on) { const said = notes.flatMap((n) => sentencesOf(n)).map(squeeze).filter(Boolean); if (!said.length) return () => false;
+  const named = new Set(said); const lines = String(materialText || '').split(/\n+/);
+  for (const [i, raw] of lines.entries()) { const level = isHeading(raw); if (!level || !sentencesOf(raw).every((s) => named.has(squeeze(s)))) continue; const under = [];
+    for (let k = i + 1; k < lines.length && !(isHeading(lines[k]) && isHeading(lines[k]) <= level); k += 1) under.push(...sentencesOf(lines[k])); if (!under.some(on)) for (const s of under) named.add(squeeze(s)); }
+  return (s) => named.has(squeeze(s)); }
+// the material's sentences that are not on the page, word for word (a label before the words, "Button: …", is the material's own note; a line of
+// two halves, "Day 1: You call.", is on it when both are, wherever each stands). notes: what the agent read as said to it, counted apart
+export function materialCoverage(materialText, pageHtml, notes = []) { const every = sentencesOf(materialText); if (!every.length) return { total: 0, placed: 0, missing: [], share: 1 };
+  const page = squeeze(textOf(pageHtml)); const has = (s) => page.includes(squeeze(s)) || bare(s); const on = (s) => has(s) || (/^[A-Z][A-Za-z ]{1,20}:\s+\S/.test(s) && has(s.replace(/^[^:]+:\s+/, ''))) || halves(s);
+  // (a button or a small heading drops the stop or the colon a brief ends it with)
+  const bare = (s) => { const x = s.replace(/[.:]$/, ''); return x !== s && x.length > 5 && x.split(' ').length <= 8 && page.includes(squeeze(x)); };
+  const halves = (s) => { const h = /^([^:]{2,80}):\s+(\S.*)$/.exec(s); return !!h && page.includes(squeeze(h[1])) && has(h[2]); };
+  const noted = notedIn(materialText, notes, on); const told = every.filter((s) => !on(s) && noted(s)); const all = every.filter((s) => !told.includes(s)); if (!all.length) return { total: 0, placed: 0, missing: [], share: 1, notes: told };
+  const missing = all.filter((s) => !on(s)); return { ...(told.length ? { notes: told } : {}), total: all.length, placed: all.length - missing.length, missing, share: (all.length - missing.length) / all.length }; }
 // below this share of the material's sentences on the page, the missing ones go back to the agent (once)
 export const COVERAGE_ASK = 0.98;
-export const coverageAsk = (cov) => `${cov.missing.length} part${cov.missing.length === 1 ? '' : 's'} of the creator's material ${cov.missing.length === 1 ? 'is' : 'are'} not on the page (${cov.placed} of ${cov.total} are): ${cov.missing.slice(0, 60).map((s) => `"${one(s, 160)}"`).join('; ')}${cov.missing.length > 60 ? `; and ${cov.missing.length - 60} more, further down the material` : ''}. Call make_page once more with the whole page and these placed where they belong, word for word (it takes this page's place); leave one out only when it cannot be part of the page, and say which in your answer. The creator is shown what is still missing.`;
+export const coverageAsk = (cov) => `${cov.missing.length} part${cov.missing.length === 1 ? '' : 's'} of the creator's material ${cov.missing.length === 1 ? 'is' : 'are'} not on the page (${cov.placed} of ${cov.total} are): ${cov.missing.slice(0, 60).map((s) => `"${one(s, 160)}"`).join('; ')}${cov.missing.length > 60 ? `; and ${cov.missing.length - 60} more, further down the material` : ''}. Call make_page once more with the whole page and these placed where they belong, word for word (it takes this page's place); one that speaks to you about the page and is no words for its readers stays off it: name it in notes (a heading of the material stands for all under it). The creator is shown what is still missing.`;
 
 // ---- what was left out, for the creator ------------------------------------------------------------------------------------------------------
 // the rules the creator's material sets for the page (how a part behaves, what it must never do), as the agent went through them: the ones not
@@ -118,15 +133,15 @@ export const rulesOf = (raw) => { let l = raw; if (typeof l === 'string') { try 
 // links whose words the material gives no target for, and the page has one: Stardust chose where they lead
 export function chosenLinks(html, { material = null, base = null } = {}) { const given = new Set((material?.links || []).filter((l) => !l.had).map((l) => linkKey(l.href, base))); const seen = new Set();
   return anchorsOf(html).filter((a) => { if (!a.href || a.href.startsWith('#') || /^(tel|mailto):/i.test(a.href)) return false; const k = linkKey(a.href, base); const s = `${k}|${labelKey(a.label)}`; if (given.has(k) || seen.has(s)) return false; seen.add(s); return true; }).slice(0, 40); }
-const placeholdersIn = (html) => [...new Set([...textOf(html).matchAll(/\[[^\[\]]{2,80}\]/g)].map((m) => m[0]).concat((/lorem ipsum/i.test(html) ? ['lorem ipsum'] : [])))].slice(0, 60);
+export const placeholdersIn = (html) => [...new Set([...textOf(html).matchAll(/\[[^\[\]]{2,80}\]/g)].map((m) => m[0]).concat((/lorem ipsum/i.test(html) ? ['lorem ipsum'] : [])))].slice(0, 60);
 // { links: { given, kept, plain: [{ label, href }] }, parts: { total, placed, missing: [] }, placeholders: [], images: { given, unused: [labels] },
 //   cut: [{ file, left }] }: every list whole (capped only against runaway input), for the page to show as lists
-export function resultsOf({ html, material = null, images = [], used = [], base = null, siteOk = () => false, rules = [] } = {}) { const m = material || { text: '', links: [], cut: [] };
+export function resultsOf({ html, material = null, images = [], used = [], base = null, siteOk = () => false, rules = [], notes = [] } = {}) { const m = material || { text: '', links: [], cut: [] };
   const on = new Set(anchorsOf(html).filter((a) => a.href && a.href !== '#').map((a) => linkKey(a.href, base))); const onTel = [...on].filter((k) => k.startsWith('tel:')).map(digits);
   const seen = new Set(); const targets = (m.links || []).filter((l) => !l.soft && !l.had).filter((l) => { const k = linkKey(l.href, base); if (!k || seen.has(k)) return false; seen.add(k); return true; });
   const has = (l) => { const k = linkKey(l.href, base); return on.has(k) || (k.startsWith('tel:') && onTel.some((d) => d.endsWith(digits(k).slice(-8)) || digits(k).endsWith(d.slice(-8)))); };
-  const plain = targets.filter((l) => !has(l)).map((l) => ({ label: l.label, href: l.href })); const cov = materialCoverage(m.text, html);
-  return { links: { given: targets.length, kept: targets.length - plain.length, plain: plain.slice(0, 300) }, parts: { total: cov.total, placed: cov.placed, missing: cov.missing.slice(0, 300).map((s) => one(s, 300)) },
+  const plain = targets.filter((l) => !has(l)).map((l) => ({ label: l.label, href: l.href })); const cov = materialCoverage(m.text, html, notes);
+  return { links: { given: targets.length, kept: targets.length - plain.length, plain: plain.slice(0, 300) }, parts: { total: cov.total, placed: cov.placed, missing: cov.missing.slice(0, 300).map((s) => one(s, 300)), ...(cov.notes?.length ? { notes: cov.notes.slice(0, 300).map((s) => one(s, 300)) } : {}) },
     placeholders: placeholdersIn(html), images: { given: images.length, unused: images.filter((im) => !im.parts && !used.includes(im.n)).map((im) => one(im.label, 80)) }, cut: (m.cut || []).slice(0, 20), rules: rules.filter((r) => !r.kept), chosen: chosenLinks(html, { material: m, base }) }; }
 // the same as the lines the creator reads (the dialog, the thread, a run panel): [{ title, items: [] }], none when nothing was left out
 export function resultLines(r) { if (!r) return []; const out = []; const n = (k, a, b) => `${k} ${k === 1 ? a : b}`;
@@ -137,6 +152,7 @@ export function resultLines(r) { if (!r) return []; const out = []; const n = (k
   if (r.placeholders?.length) out.push({ kind: 'placeholders', title: `${n(r.placeholders.length, 'placeholder', 'placeholders')} to fill in`, items: r.placeholders });
   if (r.chosen?.length) out.push({ kind: 'chosen', title: `Stardust chose where ${n(r.chosen.length, 'link leads', 'links lead')}`, items: r.chosen.map((l) => `${l.label || 'A link'}: ${l.href}`) });
   if (r.images?.unused?.length) out.push({ kind: 'images', title: `${n(r.images.unused.length, 'image', 'images')} you attached ${r.images.unused.length === 1 ? 'is' : 'are'} not on the page`, items: r.images.unused });
+  if (r.parts?.notes?.length) out.push({ kind: 'notes', title: `${n(r.parts.notes.length, 'line', 'lines')} of your files read as notes to Stardust, not words for the page`, items: r.parts.notes });
   return out; }
 // blocks the page uses that another draft made and the site's code does not have yet: the creator is told, and saving the page writes their
 // code too (a page is never written with a block the site lacks)

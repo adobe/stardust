@@ -225,7 +225,7 @@ export default async (h) => {
     must(await x.words() === 'Make it blue' && !x.work.length && !/sl-ask/.test(x.page.url()), 'unsent', [await x.words(), x.work, x.page.url()]);
     await x.$(FIELD).fill('');
     await x.page.locator('[data-fd="colours:1"]').click();
-    must((await x.site()).sel === '#1f2430' && (await x.$('.nx-ask-labs').innerText()).trim() === '#1f2430' && await x.$(FIELD).getAttribute('placeholder') === 'Ask for a change to #1f2430…', 'at the colour', await x.site());
+    must((await x.site()).sel === '#1f2430' && (await x.$('.nx-ask-labs').innerText()).trim() === '#1f2430' && await x.$(FIELD).getAttribute('placeholder') === 'Ask for a change to #1f2430, in a draft…', 'at the colour', await x.site());
     await x.page.keyboard.type('Darker');
     await h.shot('item', x.page);
     await x.page.keyboard.press('Enter');

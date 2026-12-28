@@ -21,7 +21,7 @@
 //   remedies  the usual remedies for friction findings (decided 4): a catalogue by default; a site's instruction skill replaces or extends it.
 //   who     whoOf, requestName: who a request is for and what its output is called, read from the request in code (docs/AGENT.md, "Who a
 //           request is for"): never from the findings, the memory or the agent.
-import { cutFindings, MEASURES } from './findings.mjs';
+import { cutFindings, withoutIds, MEASURES } from './findings.mjs';
 
 export const KINDS = ['content', 'structure', 'design', 'behaviour', 'block'];
 export const KIND_WORDS = { content: 'content', structure: 'structure', design: 'design', behaviour: 'behaviour', block: 'a new block' };
@@ -121,13 +121,13 @@ const MOMENT = (c) => (c.kind === 'block' ? { section: c.section, kind: 'block',
   : (c.kind === 'design' || c.kind === 'behaviour') && c.name && c.block ? { section: c.section, kind: 'look', block: c.block, name: c.name, what: c.what, why: c.why || '' } : null);
 // a change as planned: its kind (an older "look" is design), what it does, where (a section, a block, the look's class or new block's name),
 // the findings it cites (the run's only), and whether it is a design choice (answering no intent)
-function changeOf(c, known, said) {
+function changeOf(c, known, said, plain) {
   if (!c || typeof c !== 'object') return null; const kind = KINDS.includes(c.kind) ? c.kind : c.kind === 'look' ? 'design' : c.kind === 'new block' ? 'block' : null;
-  const what = clip(c.what, 300).trim(); if (!kind || !what) { if (c.what || c.kind) said.push(`a change needs a kind (${KINDS.join(', ')}) and what it does: "${clip(c.what || c.kind, 60)}" left out`); return null; }
+  const what = clip(plain(c.what || ''), 300).trim(); if (!kind || !what) { if (c.what || c.kind) said.push(`a change needs a kind (${KINDS.join(', ')}) and what it does: "${clip(c.what || c.kind, 60)}" left out`); return null; }
   const cites = [...new Set((Array.isArray(c.cites) ? c.cites : []).map(String))]; const bad = cites.filter((x) => !known.has(x)); if (bad.length) said.push(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not among the findings: not cited`);
   return { kind, what, ...(Number.isInteger(c.section) ? { section: c.section } : {}), ...(c.block ? { block: slugOf(c.block, 60) } : {}), ...(c.name ? { name: slugOf(c.name) } : {}),
     // (with no findings at all, a change rests on nothing measured: it is a design choice, and says so)
-    cites: cites.filter((x) => known.has(x) && FID.test(x)).slice(0, 12), ...(c.choice === true || !known.size ? { choice: true } : {}), ...(c.why ? { why: clip(c.why, 300) } : {}) };
+    cites: cites.filter((x) => known.has(x) && FID.test(x)).slice(0, 12), ...(c.choice === true || !known.size ? { choice: true } : {}), ...(c.why ? { why: clip(plain(c.why), 300) } : {}) };
 }
 // The plan of a variants run (the plan tool): { items, said } or { error }. findings: the run's (their ids are what may be cited); n: how many
 // the creator asked for. Each item keeps what the board and the card read today (slug, title, for, what, moments) and adds its intent, the
@@ -135,22 +135,22 @@ function changeOf(c, known, said) {
 export function planOf(args, { findings = [], n = null } = {}) {
   let list; try { list = typeof args?.variants === 'string' ? JSON.parse(args.variants || '[]') : args?.variants; } catch { return { error: 'The plan is not a JSON array: nothing was shown.' }; }
   if (!Array.isArray(list)) return { error: 'The plan is not a JSON array: nothing was shown.' };
-  const known = new Set((findings || []).map((f) => f.id)); const said = [];
+  const known = new Set((findings || []).map((f) => f.id)); const said = []; const plain = (x) => withoutIds(x, findings); // (its words: no id in them)
   const items = list.slice(0, 6).map((v) => { const slug = slugOf(v?.slug); const mine = [];
-    const changes = (Array.isArray(v?.changes) ? v.changes : []).slice(0, 12).map((c) => changeOf(c, known, mine)).filter(Boolean)
+    const changes = (Array.isArray(v?.changes) ? v.changes : []).slice(0, 12).map((c) => changeOf(c, known, mine, plain)).filter(Boolean)
       .map((c, i) => ({ c, i })).sort((a, b) => KINDS.indexOf(a.c.kind) - KINDS.indexOf(b.c.kind) || a.i - b.i).map((x) => x.c);
     const cites = [...new Set([...(Array.isArray(v?.cites) ? v.cites : []).map(String).filter((x) => known.has(x)), ...changes.flatMap((c) => c.cites)])].slice(0, 20);
     const bad = (Array.isArray(v?.cites) ? v.cites : []).map(String).filter((x) => !known.has(x)); if (bad.length) mine.push(`${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not among the findings: not cited`);
     if (!changes.length) mine.push('no change planned: say what changes, each with its kind');
     for (const c of changes) { if (c.kind === 'block' && !c.why) mine.push(`the new block ${c.name || ''} says why no block of the site can carry it`.replace('  ', ' '));
       if (known.size && !c.cites.length && !c.choice) mine.push(`"${clip(c.what, 50)}" cites no finding: cite the ones behind it, or mark it a design choice (choice: true)`); }
-    const intent = clip(v?.intent || v?.what, 600).trim();
+    const intent = clip(plain(v?.intent || v?.what || ''), 600).trim();
     // the goal its intent is judged by, when the plan gives one (a measure of measures.mjs, where); else the measures take one from its findings
     const g = v?.goal && typeof v.goal === 'object' ? v.goal : null; const gk = typeof g?.measure === 'string' ? g.measure : g?.measure?.kind;
     const goal = g && MEASURES.includes(gk) ? { measure: { kind: gk, locate: { ...(g.block || g.measure?.locate?.block ? { block: slugOf(g.block || g.measure.locate.block, 60) } : {}) }, ...(g.target ? { target: clip(g.target, 200) } : {}) }, ...(['up', 'down'].includes(g.aim) ? { aim: g.aim } : {}) } : null;
     if (g && !goal) mine.push(`its goal's measure is one of ${MEASURES.join(', ')}`);
     if (mine.length && slug) said.push(`${slug}: ${[...new Set(mine)].join('; ')}`);
-    return { slug, title: clip(v?.title, 80), for: clip(v?.for, 160), intent, what: clip(v?.what || intent, 300), cites, ...(goal ? { goal } : {}), changes, moments: changes.map(MOMENT).filter(Boolean).slice(0, 3) }; })
+    return { slug, title: clip(plain(v?.title), 80), for: clip(plain(v?.for), 160), intent, what: clip(plain(v?.what) || intent, 300), cites, ...(goal ? { goal } : {}), changes, moments: changes.map(MOMENT).filter(Boolean).slice(0, 3) }; })
     .filter((v) => /^[a-z]/.test(v.slug));
   if (!items.length) return { error: 'The plan names no variant: nothing was shown.' };
   if (items.some((v) => !v.intent)) said.push(`${items.filter((v) => !v.intent).map((v) => v.slug).join(', ')}: say the intent each answers`);

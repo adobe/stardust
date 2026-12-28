@@ -110,6 +110,13 @@ describe('the steps of a look', () => {
     // (the same page for both in this fake, so nothing is on the draft alone)
     assert.deepEqual(r.review.measured, { a: [], b: [] }); assert.equal(r.gate, undefined);
     assert.ok(!env.log.some((l) => /^gate/.test(l)) && env.log.filter((l) => l === 'measured phone').length === 0); });
+  test('asked for the joins: they reach the frame through the extension\'s own copy of the job, with the new blocks\' names; the phone is measured too, for how its parts end', async () => {
+    const job = jobOf({ drafts: [{ ...draft('a'), blocks: ['promo'] }], review: { pieces: 2, total: 4, each: 1, joins: true } }, PAGE, siteKey); assert.equal(job.review.joins, true); assert.ok(!('joins' in jobOf({ drafts: [draft('a')], review: { joins: 'yes' } }, PAGE, siteKey).review));
+    const env = fakeEnv(() => ({})); const open = env.open; const asked = []; let n = 0;
+    env.open = async (u, d) => { n += 1; const k = n; const f = await open(u, d); const call = f.call; f.call = async (fn, a) => { if (fn === 'edges') { asked.push([d, 'pressed']); return [`${a.label}: ${a.news} is off`]; } if (fn === 'pressed') { asked.push([d, 'pressed']); return ['a: a control does nothing']; } if (fn !== 'measured') return call(fn, a); asked.push([d, a]); return { [a.labels[0]]: [`${a.labels[0]}: the site's own`, ...(k % 2 ? [] : [`${a.labels[0]}: the draft's`])] }; }; return f; };
+    const r = await runSee(job, env); assert.deepEqual(r.review.measured, { a: ["a: the draft's", 'a (on a window 1680px wide): promo is off', "a (phone): the draft's"] });
+    assert.deepEqual(asked.filter(([, x]) => x !== 'pressed').map(([d, x]) => [d, x.labels[0], !!x.tight, x.news || null]), [['desktop', 'a', false, null], ['desktop', 'a', false, ['promo']], ['phone', 'a (phone)', true, null], ['phone', 'a (phone)', true, ['promo']]]);
+    assert.ok(r.review.pieces.some((x) => x.what === 'its controls')); });
   test('what is measured on a draft and not on the page it was made from; pictures that fail leave the measures', async () => {
     const env = fakeEnv((url) => ({ noPictures: true })); const open = env.open; let n = 0; env.open = async (u, d) => { n += 1; const k = n; const f = await open(u, d); const call = f.call; f.call = async (fn, a) => { const r = await call(fn, a); return fn === 'measured' && k > 1 ? { [a.labels[0]]: [...r[a.labels[0]], `${a.labels[0]}: only on the draft`] } : r; }; return f; };
     const r = await runSee({ url: PAGE, made, base: null, drafts: [draft('a')], review: { pieces: 12, total: 18, each: 4 } }, env);

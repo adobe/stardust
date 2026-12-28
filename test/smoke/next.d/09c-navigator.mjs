@@ -448,6 +448,15 @@ export default async (h) => {
     must(!(await x.page.evaluate(() => window.__slBoard.nodes().some((y) => y.state === 'making'))), 'it does not wait any more', null);
   });
 
+  await step('a draft that was removed is let go: the lists are read without it, and it is not asked for again', async () => {
+    const x = await up(null, { local: { 'sl:project:127.0.0.1': 'ds_removed01' }, as: { 'design/foundation': (b) => (b.id ? { status: 404, json: { error: 'No such draft.' } } : null) } });
+    await x.visit('/blocks?sl-component=teaser');
+    await x.nav();
+    for (let i = 0; i < 100 && x.s.of('design/foundation').length < 2; i += 1) await x.page.waitForTimeout(50);
+    must(same(x.s.of('design/foundation').map((b) => b.id || ''), ['ds_removed01', '']), 'asked once, then as found', x.s.of('design/foundation'));
+    must(await x.page.evaluate(() => localStorage.getItem('sl:project:127.0.0.1')) === null, 'let go', null);
+  });
+
   await step('ten rounds leave nothing behind; a block being read when its board is left draws nothing', async () => {
     const x = await up(`${HOME}?sl-variants`);
     await x.is('board');

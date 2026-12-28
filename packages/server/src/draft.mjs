@@ -102,9 +102,9 @@ export function applyChange(files, css, c) {
       const sel = String(o.selector || '').trim(); if (!sel || sel.length > 400 || /[{};]|<\//.test(sel) || /(^|,)\s*\*\s*(,|$)/.test(sel)) return { error: 'an override names one rule of the site by its selector' };
       if (/[{};]|<\//.test(String(o.media || '')) || !o.set || typeof o.set !== 'object' || !Object.keys(o.set).length) return { error: 'an override sets a rule\'s properties' };
       for (const [k, v] of Object.entries(o.set)) if (!groupOf(String(k)) || typeof v !== 'string' || !v.trim() || v.length > 320 || /[;{}<>]|url\s*\(|expression\s*\(|@import/i.test(v)) return { error: `an override sets a design property to one plain value (${line(k, 40)})` };
-      by.set(f, [...(by.get(f) || []), { media: String(o.media || ''), selector: sel, set: o.set }]); }
+      by.set(f, [...(by.get(f) || []), { media: String(o.media || ''), selector: sel, set: o.set, ...(o.keep === true ? { keep: true } : {}) }]); }
     for (const [f, rules] of by) { const t = mergeOverrides(css[f] || '', rules); if (!cleanCss(t)) return { error: `${f} has CSS that runs or loads something` }; css[f] = t; }
-    return { said: `${list.length} rule${list.length === 1 ? '' : 's'} of ${[...by.keys()].length === 1 ? [...by.keys()][0] : `${by.size} stylesheets`} overridden` }; }
+    const said = list.filter((o) => o.keep !== true); const files2 = new Set(said.map((o) => o.file)); return { said: `${said.length} rule${said.length === 1 ? '' : 's'} of ${files2.size === 1 ? [...files2][0] : `${files2.size} stylesheets`} overridden` }; }
   if (c.pageTypes != null) { const list = pageTypesForContext(c.pageTypes); if (!list.length) return { error: 'page types are a list of { name, example } (a path of the site)' }; let j = {};
     try { j = files['context.json'] ? JSON.parse(files['context.json']) : {}; } catch { return { error: 'context.json is not JSON' }; } files['context.json'] = `${JSON.stringify({ ...j, pageTypes: list }, null, 2)}\n`;
     return { said: `the page types: ${list.map((t) => t.name).join(', ')}` }; }
@@ -131,7 +131,7 @@ export function restoreDraft(d, n, { by = '', at = new Date().toISOString() } = 
 export function draftCss(d) {
   const pack = parsePack(new Map(Object.entries(d.files || {})), ''); const vars = pack.tokens.filter((t) => t.css && t.value !== '' && !/[;{}<>]/.test(t.value)).map((t) => `  ${t.css}: ${t.value};`);
   return [`/* ${nameLine(d.name)}, version ${d.version} (Stardust Live, a draft design system) */`, vars.length ? `:root {\n${vars.join('\n')}\n}` : '',
-    ...Object.entries(d.css || {}).sort(([a], [b]) => a.localeCompare(b)).map(([p, t]) => `/* ${p} */\n${t.trim()}`)].filter(Boolean).join('\n\n');
+    ...Object.entries(d.css || {}).sort(([a], [b]) => (/^blocks\//.test(a) ? 1 : 0) - (/^blocks\//.test(b) ? 1 : 0) || a.localeCompare(b)).map(([p, t]) => `/* ${p} */\n${t.trim()}`)].filter(Boolean).join('\n\n');
 }
 // what a draft holds, in numbers (the list, the node's label)
 export function draftCounts(d) { const pack = parsePack(new Map(Object.entries(d.files || {})), ''); return { tokens: pack.tokens.length, contracts: Object.keys(pack.components).length, files: Object.keys(d.files || {}).length, css: Object.keys(d.css || {}).length }; }

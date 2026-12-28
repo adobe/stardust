@@ -62,11 +62,11 @@ export default async (h) => {
     must(v.head === 'Not saved yet · 1 part changed' && same(v.acts, ['Save', 'Save as new']), 'one part since', v);
     await press(x, 'Save');
     await headIs(x, /^✓ Saved in “/);
-    // what is in it: the version's own values, not the ones of the page now
+    // what is in it, short: a line for each part, with no value (the card of the change has them, and the save's "Details")
     await x.slide('Heading size', 44);
     const { rows } = await V(x);
     const l = await x.page.evaluate((id) => window.__slNext.says(id), now({ rows }).id);
-    must(l.length === 2 && /60 px/.test(l[0].what) && !/44/.test(JSON.stringify(l)) && l.every((y) => y.name && y.what && y.name.length <= 60 && y.what.length <= 140), 'what is in the save', l);
+    must(l.length === 2 && l[0].what === 'size' && !/ px|→/.test(JSON.stringify(l)) && l.every((y) => y.name && y.what && y.name.length <= 60 && y.what.length <= 140), 'what is in the save', l);
   });
 
   await step('a version is opened by its row, the page as designed by the last; its link is copied, and opens it; one that is gone is said in the card', async () => {
@@ -293,7 +293,7 @@ export default async (h) => {
       await x.page.evaluate(() => { window.t_design = { state: 'error', code: 'token' }; });
       if (!(await setup(x))) { await x.again(); await x.do((n) => n.designRead()); }
       await says(x, 'asked for', () => window.__slNext.setup()?.key === 'github');
-      must((await setup(x)).button === 'Use another token', 'its button', await setup(x));
+      must((await setup(x)).button === 'Connect GitHub', 'its button', await setup(x));
       await x.$('.nx-put').click();
       await says(x, 'the options', () => window.t_ops.includes('options'));
       const n = await reads();
