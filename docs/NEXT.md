@@ -566,8 +566,14 @@ each request, with the page's other cards, in one order and one sequence of numb
 - **A correction stays the same look.** A request with a look selected goes on in the card that made it (`nxLookCard`), at that look's reach; the server keeps its class
   (`make_look` of the look the request is about revises it, whichever thread made it). Another look is made only when another is asked for. Compare shows it as it was
   before the last request (`nxLookWas`). The frame selected and the open card are always the same thing (`nxOpen`, `nxFreshIn`).
-- **A save that wants a GitHub token has the way to it** (`nxTokenWay`, `nxTokenGo`): "Add your GitHub token", or "Use another GitHub token" where the one it has cannot,
-  opens the extension's options at its GitHub part. In the card of a draft at full size it is the filled button until it is pressed, then "Save again" is.
+- **GitHub is connected in one way, wherever it is missed** (`tokenFix`, `nxConnected`): the button "Connect GitHub" on the toolbar's state, on a save that wants a token
+  (`nxTokenWay`, `nxTokenGo`), on the site's board and on the card of what was made without the site's design system (`nxNoDesignHtml`: one gold line; a comment's entry
+  marked `designUnread`, or a run's line that names the token). It asks the extension with `{ github: 'here' }`: a build whose plugin has a window for it (`connectGithub`)
+  shows it over the page, for the repository of the tab's address, and answers `connected`; the card then says "GitHub connected" and offers "Make them again with it". Any
+  other extension opens its options at their GitHub part, and what is asked is read again when the person comes back to the tab.
+- **Of the two ways of a new block none is saved unasked** (`nxVersTwins`): Versions asks which one, and a save waits; the other one is in no version.
+- **A save's lines are short** (`nxSaveWhat`): a part and what was changed of it, no values.
+- In the card of a draft at full size "Connect GitHub" is the filled button until it is pressed, then "Save again" is.
 - **"Replace <the look it was made from>"** (`nxReplaces`, `nxReplace`, `elements/replace`): on a look made from another look of this page, among its frame's tools and on its
   card. One change that holds what both did takes the place of both: the first keeps its class, name, place and number, the other is off the board, Undo brings both back.
   Not offered where a third look is made from the one that would go.

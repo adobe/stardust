@@ -938,7 +938,10 @@ function blockReply(ctx, page, body, t, text, o) { const pid = page.id;
     // what the site's own CSS gives every page (its custom properties, its button, its fonts): what a block is written on and checked
     // against, whether or not its design system was read; where it was not, said before anything is made, once in the thread (F38)
     const site = await siteCssFor(body.url, ctx.fetch || globalThis.fetch, typeof body.reach.newBlock.vars === 'string' ? body.reach.newBlock.vars.slice(0, 12000) : '').catch(() => null);
-    const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread);
+    const unread = designUnreadSays(ds, site); const first = !!unread && !t.entries.some((e) => e.designUnread === true);
+    // (read now, and said not to be before: what was said stays in the thread, and is no longer how it is)
+    const read = (l) => { let was = false; for (const e of l || []) if (e.designUnread === true) { e.designUnread = 'was'; was = true; } return was; };
+    if (ds?.state === 'read' && read(t.entries)) await locked(pageTurn(ctx.space, pid), async () => { const all = await loadThreads(ctx, pid); const ft = all.find((x) => x.id === t.id); if (ft && read(ft.entries)) await saveThreads(ctx, pid, all); });
     if (first) { const e = { id: mkId('e'), author: 'stardust', text: unread, at: now(), designUnread: true };
       await locked(pageTurn(ctx.space, pid), async () => { const all = await loadThreads(ctx, pid); const ft = all.find((x) => x.id === t.id); if (ft) { ft.entries.push(e); await saveThreads(ctx, pid, all); } }); t.entries.push(e); }
     yield { ...designEvent(ds, { made: 'This block' }), ...(first ? { said: unread, brief: designUnreadBrief(ds, site) } : {}) };

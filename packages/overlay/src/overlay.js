@@ -2381,9 +2381,11 @@
       : a?.why === 'expired' ? `The GitHub token's access to ${esc(repo)} is checked again when Stardust opens on the page.` : `No GitHub token given: people whose token can push to ${esc(repo)} change the site's memory.`);
   // the way out of a token that cannot (or of none): the extension's options at its GitHub part, where a token is replaced or given. Only
   // with the extension (the token is the extension's); the check is asked again when the person comes back to this tab
-  const tokenFixOf = (a) => (!BR || !a || a.has ? null : a.fix === 'replace' || (!a.fix && ['no-push', 'not-visible', 'token-refused', 'token-no'].includes(a.why)) ? 'Use another token' : a.fix === 'add' ? 'Give a token' : null);
+  const tokenFixOf = (a) => (!BR || !a || a.has ? null : a.fix === 'replace' || (!a.fix && ['no-push', 'not-visible', 'token-refused', 'token-no'].includes(a.why)) ? (NEXT ? 'Connect GitHub' : 'Use another token') : a.fix === 'add' ? (NEXT ? 'Connect GitHub' : 'Give a token') : null);
   let tokenAsked = false;
-  async function tokenFix() { const r = await bridgeReq({ github: true }); if (forwardedOut) return; track('token', { fix: true, ok: !r?.error });
+  async function tokenFix() { const r = await bridgeReq({ github: NEXT ? 'here' : true }); if (forwardedOut) return; track('token', { fix: true, ok: !r?.error });
+    // (the new interface: a window over this page, which says whether GitHub is connected now; an extension from before opens its options, as below)
+    if (NEXT && typeof r?.connected === 'boolean') { if (r.connected) nxConnected(); return; } if (NEXT && r?.lost) { tokenAsked = true; return; }
     if (r?.error) { if (NEXT) nxSetup('github', { html: nxWarn('Right-click the Stardust icon, Options, then GitHub'), tip: 'The extension’s options could not be opened from here: right-click the Stardust icon, Options, then GitHub.', again: true }); else toast("The extension's options could not be opened from here: right-click the Stardust icon, Options, then GitHub.", 7000); return; } tokenAsked = true; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || !tokenAsked || forwardedOut) return; tokenAsked = false; designAt = 0; DS_SAID.clear(); if (NEXT) nxTokenBack();
     memAccess(true).then(() => { if (MEM.el) memLoad(); }); if (NEXT && CV.system) nxSiteLoad(); });
@@ -3639,7 +3641,7 @@
     // the site's changes made on other pages follow the version too (Original shows none of them)
     for (const c of S.site) { if (proposals().some((pr) => pr.id === c.proposalId)) continue; if (ids.has(c.proposalId)) applyPatch({ id: c.proposalId, ops: c.ops }); else removePatch(c.proposalId); }
     if (NEXT) nxAsSaved(v?.patches || []); await setShown(Object.fromEntries(proposals().map((pr) => [pr.id, ids.has(pr.id)])), NEXT ? { back: true } : {}); if (forwardedOut) return; if (swap) reapplyEdits(); render(); } finally { if (NEXT) nxEach('applyView:shown', id); } }
-  async function saveVersion(over) { if (NEXT && nxDraftNo()) return; await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: NEXT ? nxVersPatches(true) : workingPatches(), runId: RD.runShown || null }).catch((e) => { if (NEXT) return { error: String(e?.message || e) }; throw e; }); if (NEXT && !forwardedOut && r.error) { nxEach('saveVersion:failed', r.error); return; } if (forwardedOut || r.error) return toast(r.error, 4000);
+  async function saveVersion(over) { if (NEXT && nxDraftNo()) return; if (NEXT && nxVersTwins().length) { nxVersions(); return; } await keepAll(); if (forwardedOut) return; const r = await api('views/save', { viewId: over || null, patches: NEXT ? nxVersPatches(true) : workingPatches(), runId: RD.runShown || null }).catch((e) => { if (NEXT) return { error: String(e?.message || e) }; throw e; }); if (NEXT && !forwardedOut && r.error) { nxEach('saveVersion:failed', r.error); return; } if (forwardedOut || r.error) return toast(r.error, 4000);
     S.views = r.views; S.viewId = r.view.id; if (S.page) localStorage.setItem(`sl:view:${S.page.id}:${SPACE}`, S.viewId); render(); if (NEXT) nxEach('saveVersion:saved', r.view, over || null);
     // an add-on may take the saved version further (Save to EDS makes it a page): then it says so itself; else the save is said here
     const said = over ? `Saved “${r.view.name}”.` : `Saved as “${r.view.name}”.`; const st = await Promise.all(hooks('saved', r.view)); if (forwardedOut) return; if (!st.includes('started') && !NEXT) toast(said, 3500); return r.view; }
@@ -4075,7 +4077,7 @@
     if (e.data.close) { if ($('.startwrap .slcf')) startCard(''); return; } if (!CONFIRM_SRC.test(e.data.src || '')) return;
     // nothing of ours may lie over the frame (Chrome then counts it as covered): the first-use coach goes, a save being a real action
     firstDone(); const theme = /t-(light|cream)/.test(host.className) ? 'light' : 'dark';
-    startCard(`<iframe class="slcf" title="Confirm the save" src="${esc(e.data.src)}&theme=${theme}${NEXT ? '&ui=next' : ''}"></iframe>`); });
+    startCard(`<iframe class="slcf" title="${NEXT ? 'Stardust asks' : 'Confirm the save'}" src="${esc(e.data.src)}&theme=${theme}${NEXT ? '&ui=next' : ''}"></iframe>`); });
   window.addEventListener('message', (e) => { const f = $('.startwrap .slcf'); if (!f || e.source !== f.contentWindow || typeof e.data?.__slConfirmH !== 'number') return;
     f.style.height = `${Math.round(Math.min(Math.max(e.data.__slConfirmH, 80), innerHeight * 0.72))}px`; });
 
@@ -8756,21 +8758,22 @@ ${FD_CSS}
   const nxTwinName = (n) => n.made || CV.id;
   const nxTwinAsks = (n) => !!n?.twin && !n.pending && !!nxTwinPair() && n.twin.pick !== nxTwinName(n);
   // picked: its board, the other beside it. Nothing goes, and the other can be picked later
-  async function nxTwinPick(n) {
-    const name = nxTwinName(n);
-    const { set, pick: was } = n.twin;
+  // the pick on every record of the two here, and kept; back as it was when it could not be
+  async function nxTwinMark(set, name, was, { after = null, no = null } = {}) {
     const mark = (to) => { for (const b of [...S.threads.flatMap((t) => t.entries.map((e) => e.proposal?.block)), ...(S.site || []).map((c) => c.block)]) if (b?.twin?.set === set) { if (to) b.twin.pick = to; else delete b.twin.pick; } };
     mark(name);
-    if (CV.id !== name) await cvSwitch(name);
+    await after?.();
     if (forwardedOut) return;
-    bdSelect(`block:${name}`);
-    bdRender();
     render();
     const r = await api('block/pick', { name }).catch((e) => ({ error: String(e?.message || e) }));
     if (forwardedOut || !r?.error) { track('nx-twin', { picked: true }); return; }
     mark(was);
-    bdRender();
-    nxFrameSay(`block:${name}`, `Not kept as your pick: ${r.error}`);
+    if (CV.on) bdRender();
+    if (no) no(r.error); else nxVersNote(null, `Not kept as your pick: ${r.error}`);
+  }
+  async function nxTwinPick(n) {
+    const name = nxTwinName(n);
+    await nxTwinMark(n.twin.set, name, n.twin.pick, { after: async () => { if (CV.id !== name) await cvSwitch(name); if (forwardedOut) return; bdSelect(`block:${name}`); bdRender(); }, no: (why) => nxFrameSay(`block:${name}`, `Not kept as your pick: ${why}`) });
   }
 
   // the cursor in the ask, wherever it is (⌘K, a frame's Ask tool, the Ask menu's starts, the usage data's question)
@@ -9407,6 +9410,8 @@ ${FD_CSS}
     ${H} .nx-failure .nx-nh{color:var(--nx-bad)}
     ${H} .nx-finding .nx-nh{color:var(--nx-check)}
     ${H} :is(.nx-failure,.nx-finding) .nx-nh svg{color:inherit}
+    ${H} .nx-ans .nx-github{padding-top:10px}
+    ${H} .nx-github[data-on] .nx-nh{color:var(--nx-good,#7d9a7c)}
     ${H} :is(.nx-failure,.nx-finding) .nx-nh b{font-size:14px}
     ${H} .nx-nh+p{overflow-wrap:anywhere}
     ${H} :is(.nx-failure,.nx-finding)>p:not(.nx-nh){color:var(--nx-ink-2)}
@@ -9811,6 +9816,20 @@ ${FD_CSS}
     return [...got.values()].map((x) => ({ ...x, says: x.says.toLowerCase().startsWith(`${x.name.toLowerCase()}: `) ? x.says.slice(x.name.length + 2) : x.says }));
   }
   const nxMadeHtml = (l) => (l.length > 1 ? l.map((m) => { const on = CV.on && !!bdNode(m.id); const words = `${bdSvg('check')}<span><b>${esc(m.name)}</b>${m.says ? ` · ${esc(m.says)}` : ''}</span>`; return on ? `<button type="button" class="nx-fr${m.id === BD.sel ? ' on' : ''}" data-k="made-frame" data-i="${esc(m.id)}" title="Show it">${words}</button>` : `<p class="nx-fr">${words}</p>`; }).join('') : '');
+  // Made without the site's design system because GitHub is not connected (or the token it has cannot open the site): what the server says of it, in
+  // a comment's entry (designUnread) or a run's line, is one warning with the way out; once connected, the way to have it made again with it.
+  // NX.github: connected from this page, or read with the token there is (true); connected and there is no design system to follow ('none')
+  const nxAboutToken = (words) => /GitHub token/.test(words || '') && /design system/i.test(words || '');
+  const nxTokenOf = (t) => t?.entries.findLast((e) => e.designUnread === true && nxAboutToken(e.text))?.text || '';
+  function nxNoDesignHtml(words, n, { live = false, again = '', key = 'design-again' } = {}) {
+    if (!words || NX.github === 'none') return '';
+    const old = /Stardust follows/.test(words); // (a copy of it read before)
+    const them = n === 1 ? 'This was' : `These ${n} were`;
+    if (NX.github && BR) return live ? '' : `<div class="nx-finding nx-github" data-on="1"><p class="nx-nh">${bdSvg('check')}<b>GitHub connected</b></p><p>${them} made ${old ? 'with an older copy of the design system' : 'without the design system'}.</p>${again ? `<div class="nx-acts">${nxBtn(again, key, { fill: true })}</div>` : ''}</div>`;
+    const why = !BR ? 'Stardust reads it with its browser extension.' : /does not accept/.test(words) ? 'GitHub no longer accepts the token Stardust has.' : /cannot read/.test(words) ? 'The token Stardust has cannot open this site’s repository.' : 'Stardust needs GitHub to read it.';
+    return `<div class="nx-finding nx-github"><p class="nx-nh">${bdSvg('alert')}<b>${old ? 'Made with an older copy of the site’s design system' : `${live ? 'Being made' : 'Made'} without the site’s design system`}</b></p><p>${why}</p>${BR ? `<div class="nx-acts">${nxBtn('Connect GitHub', 'design-token', { fill: true })}</div>` : ''}</div>`;
+  }
+  const nxAgainWords = (n) => `Make ${n === 1 ? 'it' : 'them'} again with it`;
   function nxMendedHtml(l) {
     const did = l.filter((m) => m.mended);
     if (!did.length) return '';
@@ -9828,7 +9847,7 @@ ${FD_CSS}
     const told = e && t.entries.indexOf(e) > looked ? ons.findLast((x) => t.entries.indexOf(x) < looked) || t.entries.slice(0, looked).findLast((x) => x.proposal && x.node === e.node) || e : e;
     const at = told ? t.entries.indexOf(told) : -1;
     // what was said since in words only; an add-on's own entry draws itself
-    const plain = t.entries.slice(at + 1, at < looked ? looked : undefined).filter((x) => x.author === 'stardust' && !x.plan && !x.proposal && !x.move && !x.assumed && !x.review && x.kind !== 'left' && x.kind !== 'impact' && !x.edit && !ckLine(x) && x.text && !nxHandEntry(x) && !nxOwn(t, x));
+    const plain = t.entries.slice(at + 1, at < looked ? looked : undefined).filter((x) => x.author === 'stardust' && !x.plan && !x.proposal && !x.move && !x.assumed && !x.review && x.kind !== 'left' && x.kind !== 'impact' && !x.edit && !ckLine(x) && x.text && !nxHandEntry(x) && !nxOwn(t, x) && !(all.length && x.designUnread && nxAboutToken(x.text)));
     // (a block made whole is told by its words: the values of its first rules say nothing of it)
     const vals = e && !(e.proposal.block && e.proposal.kind !== 'tuned') ? nxLines(t, off ? [e] : ons) : [];
     // (a card of several parts: each line begins with its own)
@@ -10024,7 +10043,7 @@ ${FD_CSS}
     const conf = NX.sure === t.id ? `<div class="nx-sure"><p>${ons.length || t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete these requests?'}</p><div class="nx-acts">${nxBtn('Cancel', 'keep')}${nxBtn('Delete', 'delete', { rm: t.id })}</div></div>` : '';
     const cmp = NX.cmp === t.id;
     const first = t.kind === 'issue' ? `<p class="nx-issue"><i style="background:${COL[t.status] || COL.grey}"></i><b>${esc(t.title || '')}</b> <span>${devName(t.device || 'mobile')}</span></p>` : '';
-    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
+    const wrote = nxWrite(q('ans'), `${conf}${first}${answering ? '' : `${mine ? '' : plain}${did ? `<p class="nx-did">${esc(did)}</p>` : ''}${cmp ? `<p class="nx-note">The page shows the ${esc(nxName(t).page ? 'page' : nxName(t).name.toLowerCase())} as it was.</p>` : note || a.reach || a.hand.says ? `<p class="nx-note">${esc(note)}${a.reach}${a.hand.says ? `${note || a.reach ? ' ' : ''}<span class="nx-hand">${esc(a.hand.says)}</span>` : ''}</p>` : ''}${busy ? '' : nxUndoneHtml(t)}${undone ? '<p class="nx-grey">Not on the page.</p>' : ''}${rows}${a.pics ? nxPics(a.pics) : ''}${a.own}${mine ? plain : ''}${looks ? '' : nxMendedHtml(made)}${busy || !ons.length ? '' : nxNoDesignHtml(nxTokenOf(t), Math.max(1, made.length), { again: nxAgainWords(Math.max(1, made.length)) })}${rows ? '' : nxValsHtml(t.id, a.lines, !did && !note)}${t.entries.map((e) => `${handoffLink(e, t)}${npHtml(t, e)}`).join('')}${nxUseHtml(t)}`}${a.grey ? `<p class="nx-grey" role="status">${esc(a.grey)}</p>` : ''}${!a.grey && a.e ? nxChosenHtml(t) : ''}${busy ? '' : nxPageWay(t)}${!busy && a.e ? sugHtml(t, t.entries.at(-1)) : ''}${!answering && live ? live : ''}`);
     el._vals = a.lines; // (for the tests: the values that stand folded)
     q('ans').classList.toggle('off', a.off);
     nxSliders(t, q('tun'), !answering);
@@ -10710,6 +10729,8 @@ ${FD_CSS}
         delete: () => { NX.sure = null; if (NX.cmp === t.id) nxCompare(null); if (NX.q?.key === t.id) xrQuestionClose(); deleteThread(t); },
         fold: () => { const f = `${t.id}:${i}`; if (NX.folds.has(f)) NX.folds.delete(f); else NX.folds.add(f); render(); },
         need: () => { (NX.first ||= {})[t.id] = i; render(); },
+        'design-token': tokenFix,
+        'design-again': () => { const n = Math.max(1, nxMadeOf(t).length); nxAskReply(t, `Make ${n === 1 ? 'it' : 'them'} again, now with the site’s design system.`); render(); },
         leave: () => nxLeave(t),
         fix: () => { ckHide(); nxAskReply(t, `Fix what the check found: ${nxFinding(t)}`, []); },
         again: () => nxAgain(t),
@@ -11576,16 +11597,17 @@ ${FD_CSS}
     const p = PH() || TILE ? null : S.barPos;
     const w0 = rest * UZ;
     const mid = p ? Math.max(8 + w0 / 2, Math.min(vw - 8 - w0 / 2, p.fx * vw)) : vw / 2;
-    // beside an open panel where its places are clear of it: the words get what is left there, the address's own room kept
+    // beside an open panel where its places are clear of it: the words get what is left there, the address's own room kept (a board has its
+    // address at the top)
     const panel = NX.panel?.open && !p ? NX.panel.el?.getBoundingClientRect() : null;
-    const most = panel?.width && panel.left > vw / 2 && mid + w0 / 2 + 8 <= panel.left ? (panel.left - 16) / UZ - rest - line - 240 : 0;
+    const most = panel?.width && panel.left > vw / 2 && mid + w0 / 2 + 8 <= panel.left ? (panel.left - 16) / UZ - rest - line - (CV.on ? 8 : 190) : 0;
     const beside = most >= 120;
     const say = beside ? Math.min(250, most) : Math.max(0, Math.min(250, vw / UZ - 16 - rest - line));
     const full = (rest + say + line) * UZ;
     const shift = Math.max(0, mid - w0 / 2 + full - (beside ? panel.left - 8 : vw - 8));
     // the whole of it, as wide as it gets: what the panel and the chip keep clear of, whether something is said or not
     const from = Math.max(8, mid - w0 / 2 - shift);
-    return { rest, say, span: { left: from, right: from + full, width: full, mid }, shift: shift / UZ };
+    return { rest, say, span: { left: from, right: from + full, width: full, mid }, places: { left: mid - w0 / 2, right: mid + w0 / 2 }, shift: shift / UZ };
   }
   function nxBarRoom() {
     const B = NX.bar;
@@ -14219,7 +14241,9 @@ ${FD_CSS}
     if (!el || el.hidden) return;
     el.style.visibility = r.height ? '' : 'hidden';
     if (!r.height) return;
-    const span = nxBarFit()?.span || r;
+    // (beside an open panel there is not room for both the words and the whole address: it gives way while something is said, and only then)
+    const fit = nxBarFit();
+    const span = (fit && fit.shift && NX.panel?.open && bar.classList.contains('quiet') ? fit.places : fit?.span) || r;
     const left = span.left - 14 - 8;
     const right = innerWidth - span.right - 14 - 8;
     const at = left >= 110 * UZ || left >= right ? 'left' : 'right';
@@ -16761,10 +16785,13 @@ ${FD_CSS}
     const grey = nxRunGrey(s);
     const without = under || !s.made.length ? '' : nxRunWithout(s);
     const lines = nxRunAll(s);
-    const miss = [...new Set(lines.filter((l) => l.cls === 'nx-miss').map((l) => l.html))].map((x) => `<p class="nx-grey nx-sorry">${bdSvg('alert')}<span>${x}</span></p>`).join('');
+    const missed = [...new Set(lines.filter((l) => l.cls === 'nx-miss').map((l) => l.html))];
+    const token = missed.map((x) => nxPlain(x)).find(nxAboutToken) || s.parts.map((p) => nxTokenOf(p.t)).find(Boolean) || '';
+    const noDesign = nxNoDesignHtml(token, Math.max(1, s.made.length), { live: under, again: s.made.length ? nxAgainWords(s.made.length) : '', key: 'run-with' });
+    const miss = missed.filter((x) => !nxAboutToken(nxPlain(x))).map((x) => `<p class="nx-grey nx-sorry">${bdSvg('alert')}<span>${x}</span></p>`).join('');
     const rests = !under && s.one?.v ? nxRests(s.one.v, s.one.set) : { lines: [] };
     const changes = !under && s.one?.v ? nxChanges(s.one.v, s.one.set) : '';
-    nxWrite(q('ans'), `${!s.nothing && first && (!under || s.made.length) ? `<p class="nx-did">${esc(first)}</p>` : ''}${note}${rows}${under ? '' : `${nxLookSaid(s)}${nxPageSaid(s)}`}${without ? `<p class="nx-grey nx-without">${esc(without)}</p>` : ''}${grey ? `<p class="nx-grey">${grey}</p>` : ''}${under ? '' : [...new Set(s.parts.map((p) => nxUndoneHtml(p.t)))].join('')}${miss}${under ? '' : nxLookNow(s)}${rests.lines.length ? nxFoldHtml(c.id, 'rests', rests.cited ? `Rests on ${rests.lines.length} finding${rests.lines.length === 1 ? '' : 's'}` : 'What it rests on', `<div class="nx-rests">${rests.lines.map((x) => nxFindingHtml(x, rests.cited)).join('')}${rests.from ? `<p class="nx-src">${esc(rests.from)}</p>` : ''}</div>`) : ''}${changes ? nxFoldHtml(c.id, 'changes', 'What it changes', `<div class="nx-chs">${changes}</div>`) : ''}`);
+    nxWrite(q('ans'), `${!s.nothing && first && (!under || s.made.length) ? `<p class="nx-did">${esc(first)}</p>` : ''}${note}${rows}${under ? '' : `${nxLookSaid(s)}${nxPageSaid(s)}`}${without ? `<p class="nx-grey nx-without">${esc(without)}</p>` : ''}${grey ? `<p class="nx-grey">${grey}</p>` : ''}${under ? '' : [...new Set(s.parts.map((p) => nxUndoneHtml(p.t)))].join('')}${miss}${s.made.length || under ? noDesign : ''}${under ? '' : nxLookNow(s)}${rests.lines.length ? nxFoldHtml(c.id, 'rests', rests.cited ? `Rests on ${rests.lines.length} finding${rests.lines.length === 1 ? '' : 's'}` : 'What it rests on', `<div class="nx-rests">${rests.lines.map((x) => nxFindingHtml(x, rests.cited)).join('')}${rests.from ? `<p class="nx-src">${esc(rests.from)}</p>` : ''}</div>`) : ''}${changes ? nxFoldHtml(c.id, 'changes', 'What it changes', `<div class="nx-chs">${changes}</div>`) : ''}`);
     nxWrite(q('need'), under ? '' : nxRunNeed(s, said));
     const ends = s.parts.map((p) => (p.rec ? p.rec.t1 - p.rec.t0 : p.t ? Date.parse(p.t.entries.at(-1)?.at) - Date.parse(p.t.createdAt) : 0)).filter((x) => x > 0);
     const ms = ends.reduce((a, b) => a + b, 0);
@@ -17419,6 +17446,8 @@ ${FD_CSS}
       'said-look': () => nxLookAgain(i),
       'said-again': () => NX.runSaid[i]?.redo?.(),
       'said-token': () => nxTokenGo(NX.runSaid[i], render),
+      'design-token': tokenFix,
+      'run-with': () => { if (CV.page && nxRunAsWas(s)) nxRunAgain(s); else nxRunWords(s); },
       'run-stop': () => { if (c.live) { if (c.live.tid) bdStop(c.live.tid); render(); } else c.threads.filter(nxGoing).forEach((t) => bdStop(t.id)); },
       'run-page': nxPageAgain,
       'run-drop': () => { NX.runWait.splice(Number(i), 1); render(); },
@@ -20234,7 +20263,7 @@ ${FD_CSS}
     const c = NX.siteCard;
     const { state, note } = s.asking ? {} : s.of?.design || {};
     const again = [{ k: 'again', words: 'Try again' }];
-    const token = BR ? [{ k: 'token', words: 'Use another token' }] : [];
+    const token = BR ? [{ k: 'token', words: 'Connect GitHub' }] : [];
     const all = [
       s.refused && { key: 'refused', words: s.refused.why, buttons: [...token, { k: 'nothing', words: 'Start from nothing' }] },
       s.lost && { key: 'lost', words: 'No answer came: it is not known if a draft was started.', buttons: [{ k: 'look', words: 'Look again' }] },
@@ -24090,7 +24119,17 @@ ${FD_CSS}
   }
 
   /* what is in a save, in the words of the cards: [{ name, what }], for the card that asks (the plan's `says`). A version: a line for each part
-     with a change in it, with the values the version keeps. Else o.items as they are */
+     with a change in it. Else o.items as they are */
+  // what one part of a version is, short: a new block, how many new looks, else what was changed of it (which values: in its card, and behind
+  // the save's "Details")
+  function nxSaveWhat(ons, lines) {
+    const looks = new Set(ons.map((e) => e.proposal.reach?.look?.class).filter(Boolean));
+    if (ons.some((e) => e.proposal.block?.name)) return 'a new block';
+    if (looks.size) return looks.size === 1 ? 'a new look' : `${looks.size} new looks`;
+    const what = [...new Set(lines.map((l) => (l.label === 'Words' ? 'new words' : l.label === 'Picture' ? 'new picture' : String(l.label).toLowerCase())))];
+    if (what.length) return `${what.slice(0, 3).join(', ')}${what.length > 3 ? ` and ${what.length - 3} more` : ''}`;
+    return nxCut(ons.at(-1)?.did || ons.at(-1)?.proposal.note || ons.at(-1)?.text || 'a change', 70);
+  }
   function nxSaveSays(kind, o = {}) {
     const line = (name, what) => ({ name: nxCut(name, 59), what: nxCut(what, 139) });
     if (kind !== 'version') return (o.items || []).map((x) => line(x.name, x.what));
@@ -24107,8 +24146,7 @@ ${FD_CSS}
         return x ? { ...e, tuners: e.tuners.map((tn) => ({ ...tn, ...nxStoodAt(x, e, tn) })) } : e;
       }) };
       const ons = kept.entries.filter((e) => e.proposal && has.has(e.proposal.id));
-      const lines = nxLines(kept, ons, (id) => has.has(id)).map((l) => nxPlain(nxLineHtml(l)));
-      return line(nxName(t).name, lines.join(', ') || ons.at(-1)?.proposal.note || ons.at(-1)?.text || 'a change');
+      return line(nxName(t).name, nxSaveWhat(ons, nxLines(kept, ons, (id) => has.has(id))));
     });
     return [...out, ...away];
   }
@@ -24125,7 +24163,7 @@ ${FD_CSS}
 
   /* the versions card: what is not saved yet, the versions of this page newest first, the page as designed, and those kept among the site's drafts.
      Drawn again in place, a row at a time, so a name being typed, the cursor and the place in the list stay */
-  NX.vers = { saved: null, busy: '', opening: null, naming: null, note: null, det: new Set(), far: new Set(), noDraft: false };
+  NX.vers = { saved: null, busy: '', opening: null, naming: null, note: null, det: new Set(), far: new Set(), noDraft: false, twinOut: new Set() };
   const nxVersCard = () => (S.menu && $('.menu .nx-vers')) || null;
   // what "Save" writes over: the version open, or the one the unsaved changes began from
   function nxVersOver() {
@@ -24139,10 +24177,27 @@ ${FD_CSS}
     const held = new Set([...(nxVersOver()?.patches || []), ...(curView()?.patches || [])].map((x) => x.id));
     return (S.site || []).filter((c) => P[c.proposalId] && !own.has(c.proposalId) && c.page && c.page !== S.page?.id && !held.has(c.proposalId));
   }
+  // The two ways of a new block: once one is picked the other is in no version. While neither is, a save takes neither by itself: it asks which
+  // one ({ set, names }), or leaves both out (NX.vers.twinOut)
+  const nxTwinBlock = (id) => proposals().find((p) => p.id === id)?.block || (S.site || []).find((c) => c.proposalId === id)?.block || null;
+  function nxVersTwins() {
+    const sets = new Map();
+    for (const id of nxVersMine()) {
+      const b = nxTwinBlock(id);
+      if (b?.twin && !b.twin.pick) sets.set(b.twin.set, (sets.get(b.twin.set) || new Map()).set(b.name, b.title || cvWords(b.name)));
+    }
+    return [...sets].filter(([, names]) => names.size > 1).map(([set, names]) => ({ set, names: [...names] }));
+  }
+  function nxVersTwinPick(set, name) {
+    if (!name) NX.vers.twinOut.add(set); else nxTwinMark(set, name, null);
+    nxVersDraw();
+    if (CV.on) bdRender();
+  }
   function nxVersMine(ticked = false) {
+    const out = (b) => nxTwinSpare(b) || (!!b?.twin && !b.twin.pick && NX.vers.twinOut.has(b.twin.set));
     const far = new Set(nxVersFar().map((c) => c.proposalId));
     const nothing = new Set(proposals().filter((pr) => Array.isArray(pr.ops) && !pr.ops.length).map((pr) => pr.id)); // (a change by hand that was taken back)
-    return working().filter((id) => !nothing.has(id) && (!far.has(id) || (ticked && NX.vers.far.has(id))));
+    return working().filter((id) => !nothing.has(id) && !out(nxTwinBlock(id)) && (!far.has(id) || (ticked && NX.vers.far.has(id))));
   }
   function nxVersPatches(ticked = false) {
     const ids = new Set(nxVersMine(ticked));
@@ -24157,10 +24212,11 @@ ${FD_CSS}
   // what the save takes beside this page's own changes, listed with a tick each
   function nxVersTakes() {
     const W = NX.vers;
+    const twins = nxVersTwins().map(({ set, names }) => `<fieldset class="nx-vtw"><legend class="nx-nh">${bdSvg('alert')}<b>Two ways were made: which one is saved?</b></legend>${names.map(([name, title]) => `<label class="nx-vt"><input type="radio" name="tw-${esc(set)}" data-vtw="${esc(set)}" value="${esc(name)}"><span>${esc(title)}</span></label>`).join('')}<label class="nx-vt"><input type="radio" name="tw-${esc(set)}" data-vtw="${esc(set)}" value=""><span>Neither, for now</span></label></fieldset>`).join('');
     const row = (k, on, words, sub) => `<label class="nx-vt"><input type="checkbox" data-vt="${esc(k)}"${on ? ' checked' : ''}><span>${words}</span><span class="sub">${sub}</span></label>`;
     const d = nxVersDraft();
     const far = nxVersFar();
-    return `${d ? row('draft', !W.noDraft, `The draft “${esc(nxCut(d.name, 40))}”`, 'selected') : ''}${far.length ? `<p class="nx-grey">Made on other pages, and shown here too. Tick what this version takes.</p>${far.map((c) => row(c.proposalId, W.far.has(c.proposalId), esc(nxCut(nxPlain(c.note || '') || 'A change', 60)), esc([c.block ? cvWords(typeof c.block === 'string' ? c.block : c.block.name) : '', nxPathEnd((() => { try { return new URL(c.pageUrl).pathname; } catch { return ''; } })()) || 'the home page'].filter(Boolean).join(' · ')))).join('')}` : ''}`;
+    return `${twins}${d ? row('draft', !W.noDraft, `The draft “${esc(nxCut(d.name, 40))}”`, 'selected') : ''}${far.length ? `<p class="nx-grey">Made on other pages, and shown here too. Tick what this version takes.</p>${far.map((c) => row(c.proposalId, W.far.has(c.proposalId), esc(nxCut(nxPlain(c.note || '') || 'A change', 60)), esc([c.block ? cvWords(typeof c.block === 'string' ? c.block : c.block.name) : '', nxPathEnd((() => { try { return new URL(c.pageUrl).pathname; } catch { return ''; } })()) || 'the home page'].filter(Boolean).join(' · ')))).join('')}` : ''}`;
   }
   // in how many parts the page differs from that version
   function nxVersParts() {
@@ -24184,6 +24240,7 @@ ${FD_CSS}
       openMenu('<div class="vm"></div><div class="nx-vers" data-nx-ui="card" role="group" aria-label="Versions"></div>', (m) => {
         m.addEventListener('click', nxVersClick);
         m.addEventListener('change', (e) => {
+          if (e.isTrusted && e.target.dataset?.vtw) { nxVersTwinPick(e.target.dataset.vtw, e.target.value); return; }
           const k = e.target.dataset?.vt;
           if (!k || !e.isTrusted) return;
           if (k === 'draft') NX.vers.noDraft = !e.target.checked; else if (e.target.checked) NX.vers.far.add(k); else NX.vers.far.delete(k);
@@ -24200,7 +24257,8 @@ ${FD_CSS}
     if (dirty) {
       const n = edited() ? nxVersParts() : 0;
       const no = needSignIn();
-      const btn = (k, words) => `<button type="button" data-vs="${k}"${no ? ' disabled' : ''}>${words}</button>`;
+      const asks = nxVersTwins().length > 0; // (a save waits for the answer)
+      const btn = (k, words) => `<button type="button" data-vs="${k}"${no || asks ? ' disabled' : ''}>${words}</button>`;
       return {
         says: `<b>Not saved yet</b>${n ? ` · ${nxCount(n, 'part')} changed` : ''}`,
         takes: S.off?.has('versions') || no ? '' : nxVersTakes(),
@@ -24433,14 +24491,14 @@ ${FD_CSS}
   }
   // the site's design system is not followed, and why
   function nxDesignState(ev) {
-    if (ev.state === 'read' && !ev.note) { nxSetupOff('github'); return undefined; }
+    if (ev.state === 'read' && !ev.note) { nxSetupOff('github'); NX.github = true; return undefined; }
     const none = ev.state === 'no-source' && /\.aem\.(page|live)$/.test(location.host);
     const bad = { token: 'GitHub no longer accepts the token', repo: 'The GitHub token cannot read this site' }[ev.code];
     if (!(ev.note || ev.said || none || (ev.state === 'error' && bad))) return undefined;
     nxSetup('github', {
       html: none && !bad ? 'Design not followed' : nxWarn(bad || 'Design not followed'),
       tip: String(ev.note || ev.said || (none ? 'Connect GitHub and every change follows this site’s design system. Without it Stardust goes by what it sees on the page.' : `${bad}: Stardust works without the site’s design system.`)).slice(0, 400),
-      button: !BR ? '' : bad ? 'Use another token' : none ? 'Connect GitHub' : '',
+      button: BR && (bad || none) ? 'Connect GitHub' : '',
       run: tokenFix,
     });
     return null;
@@ -24448,7 +24506,24 @@ ${FD_CSS}
   // back from the extension's options: the design system is read again with the token it has now. Read, or none there to read: put right; a
   // token that is refused again is said by the read itself
   function nxTokenBack() {
-    designRead().then((r) => { if (!forwardedOut && ['read', 'none'].includes(r?.state)) nxSetupOff('github'); });
+    return designRead().then((r) => {
+      if (forwardedOut || !['read', 'none'].includes(r?.state)) return;
+      nxSetupOff('github');
+      NX.github = r.state === 'read' ? true : 'none';
+      render();
+    });
+  }
+  // connected, in the window over this page: what needed it says so where it stands, and the design system is read with it
+  function nxConnected() {
+    designAt = 0;
+    DS_SAID.clear();
+    NX.github = true;
+    nxSetupOff('github');
+    nxBarSay('✓ GitHub connected', 4000);
+    nxTokenBack();
+    memAccess(true).then(() => { if (MEM.el) memLoad(); });
+    if (CV.system) nxSiteLoad();
+    render();
   }
   // "As it is used" is on and there is nothing to show
   function nxUsageState() {
@@ -24510,6 +24585,9 @@ ${FD_CSS}
     ${H} .nx-vts .nx-grey{padding:4px 0}
     ${H} .nx-vt{display:flex;align-items:baseline;gap:8px;padding:4px 0;cursor:pointer}
     ${H} .nx-vt input{flex:none;margin:0;accent-color:var(--nx-fill)}
+    ${H} .nx-vtw{margin:0 0 8px;padding:0;border:0;min-width:0}
+    ${H} .nx-vtw legend{padding:0;color:var(--nx-check)}
+    ${H} .nx-vtw legend svg{color:inherit}
     ${H} .nx-vl{display:flex;flex-direction:column;gap:2px;max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
     ${H} .menu .nx-vers .vr{display:block;flex:none;box-sizing:border-box;border:1.5px solid transparent;border-radius:8px}
     ${H} .menu .nx-vers .vr.now{border-color:var(--nx-signal-edge)}
@@ -24585,7 +24663,7 @@ ${FD_CSS}
   // One verb for each place a save goes, and who it reaches, on the frame's card before the press. The card that asks says the same sentences
   // (a deployment's own: a test there holds the two equal). Branches, addresses and pull requests stand behind "Details"
   const NX_SAVE = {
-    site: { verb: 'Save to the site', no: 'Not saved to the site', reach: 'Others will be able to open it. It goes to the site’s preview, not to the public site.' },
+    site: { verb: 'Save to the site', no: 'Not saved to the site', reach: 'Others can open it in the site’s preview. It does not go to the public site.' },
     developers: { verb: 'Save for the developers', no: 'Not saved for the developers', reach: 'The site’s developers get it to review. Nothing on the site changes until they take it in.' },
     page: { verb: 'Keep as the page', no: 'Not kept as the page', reach: 'It is kept as the page’s next version, in the site’s preview. The page people see stays as it is until the site’s developers publish it.' },
   };
@@ -24636,7 +24714,7 @@ ${FD_CSS}
   const nxTokenWay = (s) => {
     const why = String(s?.failed?.why || '');
     if (!BR || !/GitHub token|GitHub does not accept/.test(why)) return '';
-    return /token (no longer works|cannot)|does not accept/.test(why) ? 'Use another GitHub token' : 'Add your GitHub token';
+    return 'Connect GitHub';
   };
   const nxTokenGo = (s, then) => { if (s?.failed) s.failed.went = true; tokenFix(); then(); };
   function nxSaidHtml(s, done, own = false) { // own: the token's button is drawn by the caller, beside its own

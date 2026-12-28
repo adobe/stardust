@@ -19,7 +19,8 @@ const bridge = () => {
     if (e.source !== window || m?.__sl !== 'req') return;
     const say = (o) => window.postMessage({ __sl: 'res', id: m.id, ...o }, '*');
     // (the extension's options at its GitHub part: a tab of its own there, a count here)
-    if (m.github) { window.t_github = (window.t_github || 0) + 1; say({ done: true }); return; }
+    // (or its window over the page, where the test says what came of it: window.t_connected)
+    if (m.github) { window.t_github = (window.t_github || 0) + 1; say({ done: true, ...(m.github === 'here' && window.t_connected !== undefined ? { connected: window.t_connected } : {}) }); return; }
     if (m.op) { say({ done: true, result: await window.t_ext(m.op) }); return; }
     if (!m.url) { say({ done: true, error: 'not here' }); return; }
     try {
