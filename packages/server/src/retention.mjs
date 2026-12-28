@@ -107,12 +107,20 @@ const IN_SPACE = new Set(['threads', 'views', 'fixes', 'variants', 'variantsdata
 const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
 const ownForm = (id) => OWN_SPACE.test(id) || PERSONAL_ID.test(id); // a browser's space of the overlay's, or a person's own id
 const endsAs = (fam, id) => PERSONAL_ID.test(id) || (OWN_SPACE.test(id) && IN_SPACE.has(fam));
+// A board is a person's by an id a client makes at random (the extension's: bd_ and 12 hex; a browser's space of the overlay's) or by their
+// own id (the board of a request that names neither). A board named any other way (the word a request without one falls to, a name from
+// an address) is no one person's: it is never matched
+export const BOARD_ID = /^bd_[0-9a-f]{12}$/i;
+const boardForm = (id) => BOARD_ID.test(id) || ownForm(id);
+// a usage read is kept per device, named after the space: optelread:<page>:<space>:<device>. Its space is the part before the device
+const DEVICE = /[:_](mobile|desktop)$/;
 function spaceOfKey(name, ids, lossy, boards = ids) {
   if (!lossy) { const seg = name.split(':'); const last = seg[seg.length - 1]; if (seg.length > 1 && ids.has(last) && endsAs(seg[0], last)) return last;
-    if (['board', 'ref'].includes(seg[0]) && (ids.has(seg[1]) || boards.has(seg[1]))) return seg[1]; if (seg[0] === 'figma-file' && seg.length === 2 && ids.has(seg[1]) && OWN_SPACE.test(seg[1])) return seg[1]; return null; }
-  const fam = familyOf(name);
-  for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || name === `board_${id}` || name.startsWith(`ref_${id}_`) || (name === `figma-file_${id}` && OWN_SPACE.test(id))) return id;
-  for (const id of boards) if (name === `board_${id}` || name.startsWith(`ref_${id}_`)) return id; return null; }
+    if (['board', 'ref'].includes(seg[0]) && boardForm(seg[1]) && (ids.has(seg[1]) || boards.has(seg[1]))) return seg[1]; if (seg[0] === 'figma-file' && seg.length === 2 && ids.has(seg[1]) && OWN_SPACE.test(seg[1])) return seg[1];
+    const before = seg[seg.length - 2]; if (seg[0] === 'optelread' && seg.length > 3 && DEVICE.test(`:${last}`) && ids.has(before) && OWN_SPACE.test(before)) return before; return null; }
+  const fam = familyOf(name); const read = fam === 'optelread' && DEVICE.test(name) ? name.replace(DEVICE, '') : '';
+  for (const id of ids) if ((name.endsWith(`_${id}`) && endsAs(fam, id)) || (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) || (OWN_SPACE.test(id) && (name === `figma-file_${id}` || read.endsWith(`_${id}`)))) return id;
+  for (const id of boards) if (boardForm(id) && (name === `board_${id}` || name.startsWith(`ref_${id}_`))) return id; return null; }
 // A person's browsers: the spaces the memory says are theirs (a space is the first person's who signed in on it: the one this request came
 // from is claimed first, and is theirs only if nobody had it). Without a database nothing ties a space to a person but holding it: the
 // request's own space is then the person's.
@@ -129,7 +137,7 @@ function siteTest(url) { const u = new URL(url); const e = edsOf(url);
   const hosts = new RegExp(`^u_[a-z0-9_]*?${idPart(e.site)}_${idPart(e.org)}_(aem_page|aem_live|preview_aem_new)(_|$)`, 'i'); const named = `${e.org}/${e.site}`; const lossyNamed = `${e.org}_${e.site}`;
   return (mid) => hosts.test(mid) || mid === named || mid.startsWith(`${named}/`) || mid.startsWith(`${named}@`) || mid.startsWith(`${named}:`) || mid === lossyNamed || mid.startsWith(`${lossyNamed}_`)
     || new RegExp(`(^|[^a-z0-9])[a-z0-9-]+--${e.site}--${e.org}\\.(aem\\.page|aem\\.live|preview\\.aem\\.new)`, 'i').test(mid); }
-const middleOf = (name, space, lossy) => { const fam = familyOf(name); const rest = name.slice(fam.length + 1); const cut = rest.length - space.length - 1; return cut > 0 ? rest.slice(0, cut) : ''; };
+const middleOf = (name, space, lossy) => { const fam = familyOf(name); const rest = fam === 'optelread' ? name.slice(fam.length + 1).replace(DEVICE, '') : name.slice(fam.length + 1); const cut = rest.length - space.length - 1; return cut > 0 ? rest.slice(0, cut) : ''; };
 
 // ---------- one site's content, of one person, deleted at once ----------
 // For when a person's access to a site ends (the access check calls it): what is kept of the site's content in their browsers' spaces goes
@@ -153,9 +161,10 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   const person = personOf(ctx.user); if (!person) return { error: 'Sign in to delete what Stardust keeps of you.', status: 401 };
   const store = ctx.store; const owner = ownerOf(person, ''); const can = typeof store?.list === 'function' && typeof store?.delete === 'function'; const now = clockOf(ctx)();
   const removed = { memory: 0, keys: 0, threads: 0, versions: 0, sets: 0, board: 0, uploads: 0, captures: 0, sessions: 0, conversations: 0, usage: 0, browsers: 0 }; let left = budget; let more = false;
-  // (their inspiration board, by the id the request names: one that is another person's browser's space is not theirs)
+  // (their inspiration board, by the id the request names, when it is one a client makes at random: one that is another person's browser's
+  // space is not theirs, and one named by a plain word is nobody's own)
   const spaces = await spacesOf(ctx, person); const boards = new Set(spaces);
-  if (board && /^[a-z0-9_-]{4,40}$/i.test(board) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } } if (!others) boards.add(board); }
+  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } } if (!others) boards.add(board); }
   const convs = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); return true; };
   if (can) { const names = await store.list('');
     // the keys of their browsers' spaces and of their board; a thread's engine conversation is noted before it goes
@@ -185,7 +194,9 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   try { removed.usage = await usage.forget(owner, { who: await hashOwner(owner, ctx.env), now }); } catch (e) { console.error('[forget] usage', e?.message || e); }
   // their sessions: the auth's own to end (this request's among them: they are signed out)
   if (typeof auth?.forget === 'function') { try { removed.sessions = Number(await auth.forget(ctx, ctx.user)) || 0; } catch (e) { console.error('[forget] sessions', e?.message || e); } }
-  return { removed, kept: { site: 'What you made the site\'s stays the site\'s: what is agreed for a site, a draft design system, its skills.', usage: 'This week\'s totals of your model use stay, under a one-way hash, until the week is over: a delete does not free a limit.' },
+  return { removed, kept: { site: 'What you made the site\'s stays the site\'s: what is agreed for a site, a draft design system, its skills.', usage: 'This week\'s totals of your model use stay, under a one-way hash, until the week is over: a delete does not free a limit.',
+    // (said when the request's space, or one of theirs, is not a browser's own: what such a space keeps is not one person's, so it was left)
+    ...([...spaces, ctx.space].some((s) => s && !ownForm(s)) ? { named: 'What is kept under a space named in an address stays: whoever uses that name shares it.' } : {}) },
     ...(can ? {} : { note: 'This server\'s store cannot list its keys: threads and versions kept in your browsers\' spaces were not deleted.' }) }; }
 // conversations to delete once their run has ended (or once the engine runs the code that can): kept in the store, taken up when the engine starts
 export const FORGET_KEY = 'engine:forget';
