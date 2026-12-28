@@ -591,6 +591,8 @@ function fixtures() { return new Promise((ok) => { const srv = http.createServer
   if (u.pathname.startsWith('/bundles/127.0.0.1/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(NOW.slice(0, 10).replace(/-/g, '/')) ? PAGE_BUNDLES : [] })); }
   if (u.pathname.startsWith('/bundles/www.example.com/')) { if (u.searchParams.get('domainkey') !== KEY) return send(403, 'text/plain', ''); return send(200, 'application/json', JSON.stringify({ rumBundles: u.pathname.endsWith(`/${NOW.slice(11, 13)}`) && u.pathname.includes(NOW.slice(0, 10).replace(/-/g, '/')) ? BUNDLES : [] })); }
   send(404, 'text/plain', ''); }); srv.listen(0, '127.0.0.1', () => ok({ srv, origin: `http://127.0.0.1:${own(srv.address().port)}` })); }); }
+// (a step that puts the bridge into a page itself says first that the start is the background's own, as the background does when it
+// starts the overlay on a tab without a mark: the bridge asks before it passes anything, and is answered by that: gate.js starting)
 const OPS = {
   // a skill in the sandbox (an offscreen document's sandboxed frame, a Worker in it): its reads through the background, which adds the key
   // (its files are fetched by the background and run only with the digests recorded at install: here, of the files the stand-in serves)
@@ -614,7 +616,7 @@ const OPS = {
     if ((await page.content()).includes(KEY)) throw new Error('the key reached the page'); await page.close(); },
   // through the bridge, as the overlay asks: the site's map crawled in the tab; the Optel key and another site refused
   async bridge({ sw, ctx, fx }) { const page = await ctx.newPage(); await page.goto(`${fx.origin}/page`);
-    await sw.evaluate(async (url) => { const [tab] = await chrome.tabs.query({ url }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, `${fx.origin}/page`);
+    await sw.evaluate(async (url) => { const [tab] = await chrome.tabs.query({ url }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, `${fx.origin}/page`);
     const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; addEventListener('message', (e) => { if (e.data?.__sl === 'res' && e.data.id === id && e.data.done) ok(e.data); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
     const crawl = await ask({ op: { name: 'crawl', url: `${fx.origin}/page` } }); if (crawl.result?.record?.pages !== 2 || !crawl.result.record.usage.cards) throw new Error(`the crawl: ${JSON.stringify(crawl).slice(0, 200)}`);
     if (crawl.result.record.content[0].items[0]?.title !== 'Spring offers for everyone') throw new Error('the crawl\'s content');
@@ -631,7 +633,7 @@ const OPS = {
   // never in the page. With no key here and a copy on the server, the read is left to the server
   async usage({ sw, ctx, fx }) { await writeFile(path.join(api.state, 'optelkey_127.0.0.1.json'), JSON.stringify({ key: KEY }));
     const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
-    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
+    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
     const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; const evs = []; addEventListener('message', (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id) return; if (e.data.ev) evs.push(JSON.parse(e.data.ev).type); if (e.data.done) ok({ ...e.data, evs }); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
     const acc = await sw.evaluate((u) => stardustOps.access(u), url); if (acc.key || !acc.server) throw new Error(`the server's copy was handed to the browser, or not said: ${JSON.stringify(acc).replace(KEY, '<the key>').slice(0, 160)}`);
     const left = await ask({ op: { name: 'data', url, blocks: ['cards'] } }); if (left.result?.error !== 'the server reads') throw new Error(`with no key here the read was not left to the server: ${JSON.stringify(left).slice(0, 160)}`);
@@ -654,7 +656,7 @@ const OPS = {
   // it there and checked as the gate checks, the page pictured by the browser; the tab neither scrolled nor joined by another. A site that
   // refuses frames is let into those frames alone; another site's page is not looked at for this one
   async see({ sw, ctx }) { const page = await ctx.newPage(); const url = `${API}/blocks`; await page.setViewportSize({ width: 900, height: 300 }); await page.goto(url); await page.evaluate(() => scrollTo(0, 120));
-    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
+    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
     const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; const evs = []; addEventListener('message', (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id) return; if (e.data.ev) evs.push(JSON.parse(e.data.ev).text); if (e.data.done) ok({ ...e.data, evs }); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
     const before = { tabs: ctx.pages().length, y: await page.evaluate(() => scrollY) };
     // a draft whose second section spills sideways: the gate's finding, at both widths, and the page's own first section left alone
@@ -694,14 +696,14 @@ const OPS = {
     const away = await ask({ op: { name: 'see', url: 'https://www.example.com/', job: { original: { pictures: 1 }, drafts: [] } } }); if (!/own site/.test(away.error || '')) throw new Error(`a look at another site was not refused: ${JSON.stringify(away).slice(0, 160)}`);
     // a site that refuses frames by X-Frame-Options: seen all the same in the extension's frames (the rule takes that header off, and no other);
     // a page's own frame of it stays refused, during the look and after
-    const no = `${API}/unframed`; await page.goto(no); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, no);
+    const no = `${API}/unframed`; await page.goto(no); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, no);
     const framed = async () => { await page.evaluate((u) => new Promise((ok) => { document.getElementById('probe')?.remove(); const f = document.createElement('iframe'); f.id = 'probe'; f.src = u; f.onload = ok; setTimeout(ok, 3000); document.body.append(f); }), `${no}?in-a-page`); return !!page.frames().find((f) => f.url().startsWith(`${no}?in-a-page`)); };
     const [seen, during] = await Promise.all([ask({ op: { name: 'see', url: no, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } }), new Promise((ok) => setTimeout(ok, 1500)).then(framed)]);
     if (seen.result?.via !== 'hidden frames' || !jpeg(seen.result.original?.[0]?.data)) throw new Error(`a site that refuses frames was not seen: ${JSON.stringify(seen).slice(0, 200)}`);
     if (during || await framed()) throw new Error('the site\'s refusal was lifted for a page\'s own frame too');
     // a page behind a wall the frames cannot pass: the extension asks, once, in its own window, for Chrome's screenshot permission; "Not now"
     // is kept, said, and not asked again; nothing is opened beside the tab
-    const wall = `${API}/walled`; await page.goto(wall); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, wall);
+    const wall = `${API}/walled`; await page.goto(wall); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, wall);
     const wjob = { op: { name: 'see', url: wall, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } }; const asking = ctx.waitForEvent('page', { timeout: T(40) }); const answer = ask(wjob);
     const win = await asking; await win.waitForSelector('#yes'); await win.waitForFunction(() => /cannot be shown there: /.test(document.getElementById('lead').textContent)); if (!/pictures\.html#/.test(win.url())) throw new Error(`asked elsewhere than in the extension's own window: ${win.url()}`);
     await win.screenshot({ path: path.join(OUT, 'see-ask.png') }); const lead = await win.textContent('#lead'); await win.click('#no'); const refused = await answer;
@@ -709,13 +711,13 @@ const OPS = {
     const pagesNow = ctx.pages().length; const again = await ask(wjob); if (again.result?.asked !== '' || !/turned off/.test(again.result?.left || '') || ctx.pages().length !== pagesNow) throw new Error(`asked a second time: ${JSON.stringify(again.result).slice(0, 200)}`);
     if ((await sw.evaluate(async () => (await chrome.storage.local.get('seeAsked')).seeAsked)) !== 'no' || await sw.evaluate(() => chrome.permissions.contains({ permissions: ['debugger'] }))) throw new Error('the answer was not kept, or the permission is there without a yes');
     // a site whose policy names who may frame it keeps its policy: the hidden frames do not show it, and without the permission the look says so
-    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
+    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
     const unseen = await ask({ op: { name: 'see', url: kept, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } });
     if (unseen.result?.via || !/did not open in a hidden frame/.test(unseen.result?.error || '') || !/turned off.*looks at the screen instead/.test(unseen.result?.left || '')) throw new Error(`a page whose policy refuses frames: ${JSON.stringify(unseen.result).slice(0, 240)}`);
     await page.close(); },
   // The same wall with Chrome's screenshot permission given (a copy of the build with it, as after a yes): the look runs in a background tab
   // of a window of its own, which a wall lets in as it lets the person in; the window is gone after and nothing stays attached
-  async seeTab({ sw, ctx }) { const page = await ctx.newPage(); const wall = `${API}/walled`; await page.goto(wall); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, wall);
+  async seeTab({ sw, ctx }) { const page = await ctx.newPage(); const wall = `${API}/walled`; await page.goto(wall); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, wall);
     const ask = (msg) => page.evaluate((m) => new Promise((ok) => { const id = `t${Math.random()}`; addEventListener('message', (e) => { if (e.data?.__sl === 'res' && e.data.id === id && e.data.done) ok(e.data); }); postMessage({ __sl: 'req', id, ...m }, '*'); }), msg);
     const shape = () => sw.evaluate(async () => ({ tabs: (await chrome.tabs.query({})).length, windows: (await chrome.windows.getAll()).length, attached: (await chrome.debugger.getTargets()).filter((t) => t.attached).length })); const before = await shape();
     const html = '<body><main><div><h2>A teaser, said otherwise</h2></div><div><div style="width:3000px;height:20px">A row far too wide for its page</div></div></main></body>';
@@ -725,13 +727,13 @@ const OPS = {
     // (attached counts what the test's own driver holds too: no more after than before)
     await writeFile(path.join(OUT, 'see-tab.jpg'), Buffer.from(r.original[0].data, 'base64'));
     // a site whose policy names who may frame it: not shown in the hidden frames (its policy is kept), so the look goes on in the background tab
-    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
+    const kept = `${API}/unframed-policy`; await page.goto(kept); await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, kept);
     const k = (await ask({ op: { name: 'see', url: kept, job: { original: { pictures: 1 }, made: { looks: [], blocks: [] }, drafts: [] } } })).result || {};
     if (k.via !== 'a background tab' || !String(k.original?.[0]?.data || '').startsWith('/9j/')) throw new Error(`a page whose policy refuses frames was not seen in a background tab: ${JSON.stringify(k).slice(0, 240)}`);
     const after = await shape(); if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`left behind: ${JSON.stringify({ before, after })}`); await page.close(); },
   // a probe read in the background on the page's own visits (docs/MEASURES.md): only its counts come back, the server keeps the outcome
   async measure({ sw, ctx, fx }) { const page = await ctx.newPage(); const url = `${fx.origin}/page`; await page.goto(url);
-    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
+    await sw.evaluate(async (u) => { const [tab] = await chrome.tabs.query({ url: u }); stardustGate.starting(tab.id, tab.url); await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['bridge.js'] }); }, url);
     const post = (route, body) => fetch(`${API}/api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, ...body }) }).then((r) => r.json());
     const a = await post('measures/attach', { version: { kind: 'page', url }, intent: { id: 'i_smoke001', says: 'Visitors reach the cards\' pages.', reach: 'page', where: { page: '/page' }, source: 'stated', status: 'chosen', goal: { measure: { kind: 'clicks-to', locate: { block: 'cards' } }, now: 0.5 } } });
     if (!a.probe?.id) throw new Error(`no probe: ${JSON.stringify(a).slice(0, 200)}`);
