@@ -14,12 +14,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OVERLAY } from '../see-build.mjs';
-import { withoutTestHooks, TEST_HOOKS } from '../ship.mjs';
+import { withoutTestHooks, storeLeftovers, TEST_HOOKS } from '../ship.mjs';
 
 const BUILD = fileURLToPath(new URL('../build.mjs', import.meta.url));
 const built = async (...args) => { const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-ship-')); try { const r = spawnSync(process.execPath, [BUILD, '--api', 'http://127.0.0.1:4999', '--out', path.join(dir, 'ext'), ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return await readFile(path.join(dir, 'ext', 'overlay.js'), 'utf8'); } finally { await rm(dir, { recursive: true, force: true }); } };
@@ -30,3 +30,23 @@ test('each is left out once, the script still reads, and what the overlay takes 
   assert.throws(() => withoutTestHooks(source.replace('window.__slPvSave = ', 'window.__slPvSave  = ')), /__slPvSave.*0 times/); });
 test('a build with the new interface has none; a test build keeps them; a build without the switch is as it was', async () => { const source = await readFile(OVERLAY, 'utf8');
   assert.equal(await built('--ui', 'next'), withoutTestHooks(source)); assert.equal(await built('--ui', 'next', '--test-hosts'), source); assert.equal(await built(), source); });
+
+// A build for the store (build.mjs --store): the same cut, and it does not finish with what the store's package must not hold.
+// (a build's run: its exit, what it said, and whether its folder is there afterwards; `add` makes an add-on folder of the given files)
+const stored = async (args, add = null) => { const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-store-')); const out = path.join(dir, 'ext');
+  try { if (add) { await mkdir(path.join(dir, 'add')); for (const [f, text] of Object.entries(add)) await writeFile(path.join(dir, 'add', f), text); }
+    const r = spawnSync(process.execPath, [BUILD, '--out', out, '--store', ...(add ? ['--add', path.join(dir, 'add')] : []), ...args], { encoding: 'utf8' });
+    return { status: r.status, said: r.stderr, overlay: await readFile(path.join(out, 'overlay.js'), 'utf8').catch(() => null) }; } finally { await rm(dir, { recursive: true, force: true }); } };
+test('a build for the store has none of the tests\' functions, with or without the switch, and takes no test flag', async () => { const source = await readFile(OVERLAY, 'utf8');
+  const plain = await stored(['--api', 'https://stardust.example']); assert.equal(plain.status, 0, plain.said); assert.equal(plain.overlay, withoutTestHooks(source));
+  for (const flags of [['--test-hosts'], ['--test-hosts', 'edge'], ['--test-sources', 'http://127.0.0.1:4999']]) { const r = await stored(flags); assert.notEqual(r.status, 0, flags.join(' ')); assert.match(r.said, /--store.*takes no --test-sources and no --test-hosts/); assert.equal(r.overlay, null); } });
+test('a build for the store does not finish, and leaves no folder, when a file of it names the address of a script it must not load', async () => {
+  const figma = await stored(['--add', fileURLToPath(new URL('../../figma/addon', import.meta.url))]); assert.notEqual(figma.status, 0); assert.match(figma.said, /figma\.js: the address of Figma's capture script/); assert.equal(figma.overlay, null);
+  const sdk = await stored([], { 'editor.js': "const s = document.createElement('script'); s.src = 'https://cc-embed.adobe.com/sdk/v4/CCEverywhere.js';\n" });
+  assert.notEqual(sdk.status, 0); assert.match(sdk.said, /editor\.js: the address of Adobe Express's SDK/); assert.equal(sdk.overlay, null);
+  const fine = await stored([], { 'editor.js': "const s = 'a file of the package';\n" }); assert.equal(fine.status, 0, fine.said); });
+test('what a build for the store must not hold: the two addresses, a test\'s function on the window, a test build\'s sources and hosts', () => {
+  assert.deepEqual(storeLeftovers([{ file: 'a.js', text: 'ok' }, { file: 'config.json', text: '{"api":"https://stardust.example"}' }, { file: 'manifest.json', text: '{"host_permissions":["https://stardust.example/*"]}' }]), []);
+  assert.deepEqual(storeLeftovers([{ file: 'overlay.js', text: 'window.__slPvSave = () => {};' }]), ["overlay.js: the tests' __slPvSave on the window"]);
+  assert.deepEqual(storeLeftovers([{ file: 'config.json', text: '{"skillsFrom":"http://127.0.0.1:1","optelEndpoint":"http://127.0.0.1:1","testHosts":"all"}' }]).length, 3);
+  assert.deepEqual(storeLeftovers([{ file: 'manifest.json', text: '{"host_permissions":["<all_urls>"]}' }]), ['manifest.json: every site held from the start, as a test build has']); });
