@@ -60,6 +60,8 @@ export default async (h) => {
     must(b.followUp === 'Make 2 variants of this page, one with each of these looks of Teaser: Night, Dawn.' && b.n === 2 && same(b.looks, ['look:teaser:night', 'look:teaser:dawn']), 'what the run is given', { followUp: b.followUp, n: b.n, looks: b.looks });
     must(await x.page.evaluate(() => /sl-variants/.test(location.search) && !/sl-component/.test(location.search)), 'on the page\'s board', x.page.url());
     await live.end();
+    // (looks are no change of the page, which has one of its own here: the page's board does not count them, nor does the variants' card)
+    must(/ 1 change\b/.test((await x.nx('where')).state), 'the page is as it was', (await x.nx('where')).state);
     // (a block that is not on this page: there is no page to put its looks in)
     const y = await board(TWO, true, { space: PAGES_SPACE });
     await y.page.evaluate(() => { [...document.querySelectorAll('main .teaser')].filter((n) => !n.closest('.sl-cv-stage')).forEach((n) => n.remove()); window.Stardust.use({ name: 'next-draw', setup: (kit) => { kit.render(); return {}; } }); });

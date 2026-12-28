@@ -11746,7 +11746,7 @@ ${FD_CSS}
     const parts = new Set();
     let last = '';
     for (const t of S.threads) {
-      const ons = (t.newPage ? [] : nxOns(t)).filter((e) => !before || String(e.at || '') < before); // (a new page's own blocks are no change of this one)
+      const ons = (t.newPage ? [] : nxOns(t)).filter((e) => !/^look:/.test(e.node || '') && (!before || String(e.at || '') < before)); // (a new page's own blocks are no change of this one, nor is a new look of a block: no page wears it yet)
       if (!ons.length) continue;
       const els = nxPartsOf(t);
       for (const x of els.length ? els : [t]) parts.add(x); // (a part that is not on the page now is one)
