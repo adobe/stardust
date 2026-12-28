@@ -22,9 +22,13 @@ The server always makes its own check of what it keeps and what it writes, whoev
 |---|---|
 | A change kept by hand (`edit/keep`, `proposal/tune`), in the person's own thread or with a block or site reach | in full, always (`cleanOps`) |
 | A version's changes (`views/save`, `views/redesign`) | each part the page's comments, the site's list or the page's versions already hold is kept as it is; any other part in full (`cleanOps`) |
-| A stretch of work an add-on keeps (`figma/keep`, a deployment's own such routes) | each part in full (`addonOps`, `cleanOps`) |
+| A stretch of work an add-on keeps (`figma/keep`, a deployment's own such routes) | each part in full, and held to what the add-on writes (`addonOps`: an attribute, words or a move on its own marked parts only, elsewhere only its mark; a deployment's own route: `cleanOps` and its add-on's own shape) |
 | Code the server writes (`writeCode`, and a deployment's own write routes) | in full, always (`codeFindings`) |
 | A change the model wrote (the engine's `change` and its make tools, a single call's answer, a prepared answer) | each part by its kind (`modelOps`): a style by `cleanCss`, a script by the rules for generated scripts, markup put in by `markupFinding` (tags and attributes one by one against a list, an address a web address, a path or an anchor), an attribute by its name and value. On the engine a part refused refuses the whole and the model is told; on a single call, which has no second turn, the answer keeps none of the change and its words say why. Nothing of such a change reaches the site's list |
+
+**In the page**, whatever a server hands over: the overlay reads an operation's markup by the document first and takes out what runs or
+loads by itself (`opMarkup`), and judges an `attr` operation by the element it lands on (`opAttr`: a frame, a style sheet's link, a form and
+the like keep their attributes; no handler, no address that runs). The Figma add-on does the same for an icon (`iconIn`).
 
 **What a request says of a check made elsewhere skips nothing.** The extension's background still adds `x-sl-checked: 1` after its own
 check, and its requests come from an extension's origin (`browserChecked` reads both), but a client outside a browser can send both, so the

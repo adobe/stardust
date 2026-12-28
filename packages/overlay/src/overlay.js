@@ -152,6 +152,12 @@
       if (/^(script|iframe|frame|object|embed|base|meta|link)$/.test(tag) || (/^(animate|set|animatetransform|animatemotion)$/.test(tag) && /href$/i.test(el.getAttribute('attributeName') || ''))) { el.remove(); continue; }
       for (const a of [...el.attributes]) { const k = a.name.toLowerCase(); if (k.startsWith('on') || (/^(href|src|action|formaction|xlink:href)$/.test(k) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) el.removeAttribute(a.name); } }
     return { content: root }; }
+  // An attr operation lands on elements by a selector, so it is judged by the element it lands on, not by the selector's words. An element
+  // that can run or load by itself (the list above, and a form) keeps its attributes: it takes an add-on's own mark (data-slp) and nothing
+  // else. On any other element: no name that begins with "on", no value that begins javascript:, vbscript: or data:text/html, read as above.
+  // Answers what may be set and removed on this element, or null when it is left as it is
+  function opAttr(el, o) { const kept = /^(script|iframe|frame|object|embed|base|meta|link|form)$/i.test(el.localName); const runs = (v) => /^(javascript:|vbscript:|data:text\/html)/.test(String(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase());
+    const set = Object.entries(o.set || {}).filter(([k, v]) => (kept ? k === 'data-slp' : !/^on/i.test(k)) && !runs(v)); return kept && !set.length ? null : { set, remove: kept ? [] : (o.remove || []).filter((k) => typeof k === 'string') }; }
   // [/op-markup]
   function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (NEXT && nxPut(patch, force)) return;
@@ -168,7 +174,7 @@
       if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = opMarkup(String(o.html || '').trim()); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
         if (o.position === 'afterbegin') parent.insertBefore(frag, parent.firstChild); else if (o.position === 'beforebegin') parent.parentNode.insertBefore(frag, parent); else if (o.position === 'afterend') parent.parentNode.insertBefore(frag, parent.nextSibling); else parent.appendChild(frag); rec.nodes.push(...nodes.filter((n) => n.nodeType === 1)); }
       else if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; rec.sheets = rec.sheets || []; rec.sheets.push(sh); } catch { const s = document.createElement('style'); s.setAttribute('data-sl-patch', patch.id); s.textContent = o.css || ''; document.head.appendChild(s); rec.nodes.push(s); } }
-      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const snap = {}; for (const k of [...Object.keys(o.set || {}), ...(o.remove || [])]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v); for (const k of o.remove || []) el.removeAttribute(k); }); }
+      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const may = opAttr(el, o); if (!may) return; const snap = {}; for (const k of [...may.set.map(([k]) => k), ...may.remove]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); }); }
       // structure: move page elements, or wrap siblings in a new element (a carousel track, a grid); content is never copied or lost
       else if (o.op === 'move' || o.op === 'wrap') { const els = [...document.querySelectorAll(o.target)].filter((el) => !ours(el)); if (!els.length) continue; rec.moves = rec.moves || []; rec.moved = rec.moved || new Set();
         const take = (el) => { rec.moves.push({ el, parent: el.parentNode, next: el.nextSibling }); rec.moved.add(el); };
@@ -23509,7 +23515,7 @@ ${FD_CSS}
     const place = (ref, nodes) => { if (o.position === 'afterbegin') ref.prepend(...nodes); else if (o.position === 'beforebegin') ref.before(...nodes); else if (o.position === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
     const [el] = q(o.target);
     if (!el) return;
-    if (o.op === 'attr') for (const e of q(o.target)) { for (const [k, v] of Object.entries(o.set || {})) e.setAttribute(k, v); for (const k of o.remove || []) e.removeAttribute(k); }
+    if (o.op === 'attr') for (const e of q(o.target)) { const may = opAttr(e, o); if (!may) continue; for (const [k, v] of may.set) e.setAttribute(k, v); for (const k of may.remove) e.removeAttribute(k); }
     else if (o.op === 'insert') place(el, [...frag(o.html).childNodes]);
     else if (o.op === 'move') place(q(o.parent)[0], q(o.target));
     else if (o.op === 'wrap') { const w = frag(o.html || '<div></div>').firstElementChild; const els = q(o.target); els[0].before(w); ((o.into && w.querySelector(o.into)) || w).append(...els); }

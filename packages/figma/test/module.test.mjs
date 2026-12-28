@@ -132,3 +132,11 @@ for (const [what, svg] of [['a handler written with a space before the equals si
 test('a stretch of Figma work keeps such an icon too, and not one with a picture from another address', async () => {
   const inner = ICON.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, ''); const { r } = await keepOf([{ op: 'attr', target: '.hero svg', set: { 'data-slp': 'cabcdef14-3' } }, { op: 'content', target: T, html: inner, viewBox: '0 0 24 24' }]); assert.equal(r.status, 200, JSON.stringify(r.body));
   const no = await keepOf([{ op: 'content', target: T, html: '<image href="https://www.example.com/marker.png" width="1" height="1"></image>' }]); assert.equal(no.r.status, 400); });
+
+// what an add-on's stretch may reach: its own marked parts, and elsewhere only the mark itself
+for (const [what, part] of [["another element's address (a style sheet)", { op: 'attr', target: 'link[rel="stylesheet"]', set: { href: 'https://www.example.com/marker.css' } }], ["another element's address (a frame)", { op: 'attr', target: 'iframe', set: { src: 'https://www.example.com/marker' } }],
+  ["another element's address (a link)", { op: 'attr', target: 'main a', set: { href: 'https://www.example.com/marker' } }], ['a mark and an address at once on an element that is not marked', { op: 'attr', target: 'main a', set: { 'data-slp': 'cabcdef14-9', href: 'https://www.example.com/marker' } }],
+  ['the contents of an element that is not marked', { op: 'content', target: 'main', html: '<p data-marker="1">x</p>' }], ['an attribute the add-on never writes on a marked part', { op: 'attr', target: T, set: { class: 'marker' } }], ['a style attribute that is not the picture\'s fit', { op: 'attr', target: `${T} img`, set: { style: 'position: fixed; inset: 0' } }],
+  ['an attribute taken off that is not the picture\'s old sources', { op: 'attr', target: T, remove: ['hidden'] }], ['a move of an element that is not marked', { op: 'move', target: 'main > div', parent: 'footer', position: 'beforeend' }]]) {
+  test(`a stretch of Figma work with ${what} is not kept`, async () => { const { r } = await keepOf([{ op: 'style', css: `${T} { color: red; }` }, part]); assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, /^This stretch of Figma work cannot be kept: /); });
+}

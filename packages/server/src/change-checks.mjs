@@ -102,12 +102,22 @@ export function opFinding(o, icon = false) { if (!o || typeof o !== 'object') re
 // it is kept or enters a site's list: each part by opFinding. Answers the parts that may be kept and, for the others, why not (left: phrases
 // for a sentence to the model or to the person)
 export function modelOps(raw) { const ops = [], left = []; for (const o of Array.isArray(raw) ? raw.slice(0, 400) : []) { const no = opFinding(o); if (no) left.push(no); else ops.push(o); } return { ops, left: [...new Set(left)] }; }
-// The parts an add-on keeps for a person (a stretch of work in Figma): wider than what the overlay writes by hand (a mark on an element, a
-// link's address, an icon's markup, words by their place, a move), each read as opFinding reads it; a part the page already holds passes as it
-// is; never a new script, a click, or markup put in beside the page's own
+// The parts an add-on keeps for a person (a stretch of work in Figma), held to what the add-on writes: a mark on an element (data-slp, by any
+// selector: the one thing it sets on an element that is not marked yet); on its marked parts ([data-slp="…"], the picture or the sources in
+// one) a link's address, a picture's address and fit, its old sources taken off; a marked part's words by their place or its icon; a move of
+// a marked part into a marked part; a style. Each read as opFinding reads it. A part the page already holds passes as it is; never a new
+// script, a click, or markup put in beside the page's own
+const SLP = '\\[data-slp="[\\w-]{1,80}"\\]'; const SLP_PART = new RegExp(`^${SLP}$`); const SLP_IN = new RegExp(`^(?:${SLP}(?: img| > source)?|picture:has\\(> ${SLP}\\) > source)$`);
+function addonFinding(o) { const part = (v) => typeof v === 'string' && SLP_PART.test(v);
+  if (o.op === 'attr') { const set = o.set && typeof o.set === 'object' && !Array.isArray(o.set) ? o.set : {}; const rm = Array.isArray(o.remove) ? o.remove : [];
+    if (typeof o.target !== 'string' || !SLP_IN.test(o.target)) return Object.keys(set).every((k) => k === 'data-slp') && /^[\w-]{1,80}$/.test(String(set['data-slp'] ?? '')) && !rm.length ? '' : 'an attr that sets more than its mark on an element that is not one of its marked parts';
+    if (!Object.entries(set).every(([k, v]) => /^(href|src|srcset|data-slp)$/.test(k) || (k === 'style' && /^object-fit: [a-z-]{0,20} !important$/.test(String(v)))) || !rm.every((k) => k === 'srcset')) return 'an attr the add-on does not write on a marked part'; }
+  if (o.op === 'content' && !part(o.target)) return 'a content of an element that is not one of its marked parts';
+  if (o.op === 'move' && !(part(o.target) && part(o.parent) && /^(beforeend|afterbegin|beforebegin|afterend)$/.test(o.position ?? 'beforeend'))) return 'a move of an element that is not one of its marked parts';
+  return opFinding(o, o.op === 'content' && o.index == null); } // (an element's contents kept by an add-on are an icon's)
 export function addonOps(raw, held = [], max = 400) { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > max) return { error: 'the change has too many parts to keep' }; const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o))); let size = 0;
   for (const o of raw) { if (!o || typeof o !== 'object') return { error: 'the change has a part that is not an op' }; const js = JSON.stringify(o); size += js.length; if (size > 400000) return { error: 'the change is too large to keep' }; if (have.has(js)) continue;
-    if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = opFinding(o, o.op === 'content' && o.index == null); if (no) return { error: `the change cannot be kept: ${no}` }; } // (an element's contents kept by an add-on are an icon's)
+    if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = addonFinding(o); if (no) return { error: `the change cannot be kept: ${no}` }; }
   return { ops: raw }; }
 
 // a CSS that runs or loads something (a script, an expression, a binding, an import): never written into a site's code

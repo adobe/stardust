@@ -45,6 +45,23 @@ if (a > 0 && b > a) {
   check(out.base === out.here, "the page's base address is its own");
   await browser.close();
 }
+// an attr operation is judged by the element it lands on (opAttr), in both places that set an operation's attributes
+const loops = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /of Object\.entries\(o\.set \|\| \{\}\)\) \w+\.setAttribute\(k, v\)/.test(l)).map(([n]) => n);
+check(a > 0 && /function opAttr\(/.test(src.slice(a, b)) && loops.length === 0, "no line sets an operation's attributes by itself (opAttr says what may be set where)", `lines ${loops.join(', ')}`);
+if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
+  const browser = await chromium.launch(); const page = await browser.newPage();
+  await page.setContent('<head><link id="x6" rel="stylesheet" href="data:text/css,"></head><main><a id="x1" href="/ok">a</a><iframe id="x2" src="about:blank"></iframe><form id="x3" action="/ok"></form><p id="x4">p</p><img id="x5" src="./a.png" srcset="./a.png 2x"></main>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const opAttr = new Function(`${fn}\nreturn opAttr;`)(); const put = (id, o) => { const el = document.getElementById(id); const may = opAttr(el, o); if (!may) return null; for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); return may.set.map(([k]) => k).join(); };
+    const did = { frame: put('x2', { set: { src: 'https://www.example.com/marker', title: 't' } }), sheet: put('x6', { set: { href: 'https://www.example.com/marker.css' } }), form: put('x3', { set: { action: 'https://www.example.com/marker', class: 'm' } }), formMark: put('x3', { set: { 'data-slp': 'c-1', action: 'https://www.example.com/marker' } }),
+      p: put('x4', { set: { onclick: 'window.MARKER = 30', ONMOUSEOVER: 'window.MARKER = 31', class: 'ok', title: 't' } }), runs: put('x1', { set: { href: ' JaVa\tScRiPt:window.MARKER = 32' } }), link: put('x1', { set: { title: 'Tickets' } }), img: put('x5', { set: { src: './b.png' }, remove: ['srcset'] }) };
+    document.getElementById('x4').click(); document.getElementById('x1').addEventListener('click', (e) => e.preventDefault()); document.getElementById('x1').click(); await new Promise((r) => { setTimeout(r, 300); });
+    const at = (id, k) => document.getElementById(id).getAttribute(k);
+    return { did, marker: window.MARKER ?? null, now: [at('x2', 'src'), at('x2', 'title'), at('x6', 'href'), at('x3', 'action'), at('x3', 'class'), at('x3', 'data-slp'), at('x4', 'class'), at('x4', 'onclick'), at('x1', 'href'), at('x1', 'title'), at('x5', 'src'), at('x5', 'srcset')] };
+  }, src.slice(a, b));
+  check(out.marker === null && JSON.stringify(out.now) === JSON.stringify(['about:blank', null, 'data:text/css,', '/ok', null, 'c-1', 'ok', null, '/ok', 'Tickets', './b.png', null]), "a frame, a style sheet's link and a form keep their attributes (a form takes the add-on's mark only); a handler and an address that runs are not set; the rest is", JSON.stringify(out));
+  await browser.close();
+}
 // the Figma add-on's reading of an icon on its way into the page (figma.js iconIn), the same way
 const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
 check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
