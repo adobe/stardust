@@ -87,6 +87,10 @@ one sync after the current work, and is what a seam calls.
   not in sight the ask says so in its gold label ("not in sight"), and a press on it brings it back (`nxBringBack`).
 - A carousel is held at the slide a selected part is in (`nxHoldSync`). A site's clock cannot be stopped, so its turn is taken back in the same moment, before it is drawn:
   at the carousel's own control for that slide (`nxTurnTo`), or where it scrolls. It turns again when the part is let go, and a slide the person turns to stays.
+- **On a board.** On a block's board the frame's white room is the block (`nxBoardPart`), and there are no sections. On a page's board a press goes into the frame
+  (`nxFrameUnder`): a frame takes no pointer, so the part is looked up in its document. In the page's own frame the page's part is chosen, the one under the board, and
+  drawn where its copy is (`nxTwin`, `nxRectOf`): everything after that is as on the page. In a variant's or a new page's frame that frame is chosen with the part said
+  beside it (`NX.inPart`), and the request starts with the part's name and first words. Seen small, what is chosen is big enough to aim at, at most the block.
 - As it leaves the toolbar a picture of it fades (`.nx-ask-ghost`, 220 ms). It is not the ask: reach the ask's pieces by `.nx-ask …`.
 
 `window.__slNext.ask()` answers `{ at, about, words, label, files, form, n }`: the place, the grey words, the labels above the line, the names of the

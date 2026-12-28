@@ -633,13 +633,13 @@
 
   /* ---------- select mode ---------- */
   let hover = null;
-  function onMove(e) { if (NEXT && nxPathHeld(e)) return; if (forwardedOut || !(S.select || S.save || S.comments || S.edit) || !S.visible || hl.classList.contains('saving') || touched()) return; const path = e.composedPath(); if (path.some(ours) || cvOut(e.target)) { hl.style.display = 'none'; hover = null; S.pick = null; hoverE(null); xrHoverOff(); return; } let el = document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el) || el === document.documentElement || el === document.body) { hl.style.display = 'none'; hover = null; S.pick = null; hoverE(null); xrHoverOff(); return; }
+  function onMove(e) { if (NEXT && (nxPathHeld(e) || nxFrameMove(e))) return; if (forwardedOut || !(S.select || S.save || S.comments || S.edit) || !S.visible || hl.classList.contains('saving') || touched()) return; const path = e.composedPath(); if (path.some(ours) || cvOut(e.target)) { hl.style.display = 'none'; hover = null; S.pick = null; hoverE(null); xrHoverOff(); return; } let el = document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el) || el === document.documentElement || el === document.body) { hl.style.display = 'none'; hover = null; S.pick = null; hoverE(null); xrHoverOff(); return; }
     if (el.closest('[data-sl-patch]')) el = el.closest('[data-sl-patch]');
     // edit mode (EDIT.md): the part under the pointer, at the level ↑ ↓ picked; nothing while words are being typed
     if (S.edit) { if (S.edit.editing) { hl.style.display = 'none'; hover = null; return; } if (!held(el)) S.pick = edPick(el); return S.pick ? drawPick() : drawHl(el); }
     if (!S.save) hoverE(el); if (S.comments) return;
     if (S.save) { S.overFrame = el.localName === 'iframe'; if (S.overFrame || !window.__slCapture) { S.pick = null; hl.style.display = 'none'; hover = null; return; } if (!held(el)) S.pick = pickAt(el, e.clientX, e.clientY); return drawPick(); }
-    if (XR) XR.pointed = el; if (!held(el)) S.pick = pickAt(el, e.clientX, e.clientY); if (S.pick) return drawPick();
+    if (NEXT) el = nxBoardPart(el); if (XR) XR.pointed = el; if (!held(el)) S.pick = pickAt(el, e.clientX, e.clientY); if (S.pick) return drawPick();
     drawHl(el); }
   function drawHl(el) { hover = el; if (xrOn()) { hl.style.display = 'none'; return xrHover(el); } const r = el.getBoundingClientRect(); Object.assign(hl.style, { display: 'block', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); hl.classList.toggle('save', !!S.save); const tag = hl.querySelector('.tag');
     // a finger's pick carries its controls; rebuilt only when they change, so a tap on them survives a redraw (the page scrolling)
@@ -660,12 +660,12 @@
   const drawPick = () => { const el = S.pick?.chain[S.pick.idx]; if (el) drawHl(el); };
   // ↑ / ↓ in Save mode: a level up or down from what the pointer picked (over a component preview's iframe, the frame moves its own)
   function stepPick(dir) { if (NEXT && !S.save && S.pick) { nxStep(dir); return; } if (S.save && (S.overFrame || !S.pick)) { if (BR) window.postMessage({ __sl: 'frame-key', dir }, '*'); return; } S.pick.idx = Math.max(0, Math.min(S.pick.chain.length - 1, S.pick.idx + (dir === 'up' ? 1 : -1))); S.pick.manual = true; drawPick(); }
-  function onClick(e) { if (forwardedOut || !S.visible || (NEXT && !e.isTrusted)) return; /* a click the page's own script makes chooses nothing */ if (e.composedPath().some(ours) || cvOut(e.target)) return; if (TNW) { if (e.target === TNW.el || TNW.el.contains(e.target)) { e.preventDefault(); return; } tnTextCommit(); } // a click that places the caret never follows the link around the text
+  function onClick(e) { if (forwardedOut || !S.visible || (NEXT && !e.isTrusted)) return; /* a click the page's own script makes chooses nothing */ if (NEXT && nxFrameClick(e)) return; if (e.composedPath().some(ours) || cvOut(e.target)) return; if (TNW) { if (e.target === TNW.el || TNW.el.contains(e.target)) { e.preventDefault(); return; } tnTextCommit(); } // a click that places the caret never follows the link around the text
     if (S.edit) { if (touched()) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); edClick(e.clientX, e.clientY, e.metaKey || e.ctrlKey); return; }
     if (touched()) { if (S.select || S.save || (S.comments && hitThread(e.target))) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); } return; }
     if (S.comments && !S.save) { const t = hitThread(document.elementFromPoint(e.clientX, e.clientY)); if (t) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); return openThread(t); } }
     if (S.save) { const el = hover || document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el)) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); hover = null; saveRef(el); return; }
-    if (!S.select) { if (dropDrafts()) render(); return; } const el = hover || document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el)) return; e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    if (!S.select) { if (dropDrafts()) render(); return; } let el = hover || document.elementFromPoint(e.clientX, e.clientY); if (!el || ours(el)) return; if (NEXT) el = nxBoardPart(el); e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     if (NEXT && e.shiftKey && nxAskAdd(el)) { hover = null; return; }
     const open = e.shiftKey && S.threads.find((x) => x.id === S.open && S.exp.has(x.id) && x.kind === 'designer'); if (open) { hover = null; return toggleSel(open, el); } // shift-click: one comment, several parts
     const r = el.getBoundingClientRect(); const offset = { x: r.width ? (e.clientX - r.left) / r.width : 0, y: r.height ? (e.clientY - r.top) / r.height : 0 }; hl.style.display = 'none'; hover = null; if (e.detail > 1) return;
@@ -903,6 +903,8 @@
 .xchip .xclose[data-tip]::after{bottom:auto;top:calc(100% + 10px)}`;
   { const xs = new CSSStyleSheet(); xs.replaceSync(XR_CSS); root.adoptedStyleSheets = [...root.adoptedStyleSheets, xs]; }
   const xl = document.createElement('div'); xl.className = 'xr'; root.insertBefore(xl, ui);
+  // (over a board the wheel moves the board, also where the pointer is on a part's name)
+  xl.addEventListener('wheel', (e) => { if (!NEXT || !CV.on || !CV.stage || e.composedPath().some((x) => x.localName === 'textarea' || x.classList?.contains('nx-ask'))) return; e.preventDefault(); CV.stage.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
   const XI = { // the icons: AWT's line icons (16×16)
     svg: (d, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`,
     ask: '<path d="M8 1.6Q8.6 7.4 14.4 8Q8.6 8.6 8 14.4Q7.4 8.6 1.6 8Q7.4 7.4 8 1.6Z"/>',
@@ -916,7 +918,7 @@
   function xrSite() { let u; try { u = new URL(pageUrl()); } catch { return ''; } const m = /^[a-z0-9-]+--([a-z0-9-]+)--[a-z0-9-]+\.aem\.(page|live)$/.exec(u.hostname);
     return m ? m[1].split('-').map((w) => w ? w[0].toUpperCase() + w.slice(1) : w).join(' ') : u.host.replace(/^www\./, ''); }
   // the region of the page an element is in: a section (main's child: EDS sections, a page's <section>s), else the header, footer or nav
-  function xrSection(n) { let top = null; for (let x = n; x && x !== document.body && x !== document.documentElement; x = x.parentElement) { if (x.parentElement?.localName === 'main') return { el: x, label: `Section ${pnKids(x.parentElement).indexOf(x) + 1}` }; if (x.matches('header, footer, nav')) top = x; }
+  function xrSection(n) { let top = null; if (NEXT && bdOn(n)) return null; /* (a block's frame is no page: it has no sections) */ for (let x = n; x && x !== document.body && x !== document.documentElement; x = x.parentElement) { if (x.parentElement?.localName === 'main') return { el: x, label: `Section ${pnKids(x.parentElement).indexOf(x) + 1}` }; if (x.matches('header, footer, nav')) top = x; }
     return top ? { el: top, label: top.localName === 'header' ? 'Header' : top.localName === 'footer' ? 'Footer' : 'Navigation' } : null; }
   // the part in words, so a block's frame, its content area, its image and its card are told apart: the block's own class (hero-banner-copy
   // → Copy), else what the tag is, else the name Stardust gives it
@@ -936,7 +938,7 @@
     return out.filter((x) => x.kind !== 'site' || x.label); }
   // a box that follows its element as the page moves (one loop for all of them)
   function xrBox(node, cls, label) { const b = document.createElement('div'); b.className = `xbox ${cls}`; if (label) { const t = document.createElement('span'); t.className = 'xtag'; t.textContent = label; b.append(t); } xl.prepend(b); const it = { node, b }; XR.track.add(it); xrPlace(it); xrLoop(); return { remove() { b.remove(); XR.track.delete(it); } }; }
-  function xrPlace(it) { const r = it.node.getBoundingClientRect(); Object.assign(it.b.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, display: r.width || r.height ? '' : 'none' }); it.after?.(r); }
+  function xrPlace(it) { const r = NEXT ? nxRectOf(it.node) : it.node.getBoundingClientRect(); Object.assign(it.b.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, display: r.width || r.height ? '' : 'none' }); it.after?.(r); }
   function xrLoop() { if (XR.raf) return; const f = () => { XR.raf = 0; if (!XR.track.size) return; XR.track.forEach(xrPlace); XR.raf = requestAnimationFrame(f); }; XR.raf = requestAnimationFrame(f); }
   // a card in page coordinates: kept inside the window, clear of the toolbar at the bottom (the card is zoomed with the rest of our UI)
   function xrAt(c, x, y, bottom = 96) { const r = c.getBoundingClientRect(); const l = Math.max(8, Math.min(x, innerWidth - r.width - 8)), t = Math.max(8, Math.min(y, innerHeight - r.height - bottom)); c.style.left = `${l / UZ}px`; c.style.top = `${t / UZ}px`; }
@@ -6299,7 +6301,7 @@ ${FD_CSS}
     if (!fresh && box.querySelector('iframe')) { el.dataset.src = src; delete el.dataset.state; pvSwap(el, src, it.title); }
     else { el.dataset.src = src; delete PV.h[it.key]; box.innerHTML = `<iframe title="${esc(it.title)}" tabindex="-1" style="width:${W}px;height:${vh}px"></iframe>`; // (its address when its turn comes: pvTurn)
       // (every load, not only the first: a site whose page loads itself again, in its frame, loses the draft drawn on it, so it is drawn again)
-      box.querySelector('iframe').addEventListener('load', (e) => { if (!e.target.getAttribute('src')) return; if (NEXT && nxPageRefused(el, e.target)) return; pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (el._it?.np) npDrawFrame(el).catch((x) => console.warn('[stardust live] new page', x)); else if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); pvTurn(el, box.querySelector('iframe'), src); }
+      box.querySelector('iframe').addEventListener('load', (e) => { if (!e.target.getAttribute('src')) return; if (NEXT && nxPageRefused(el, e.target)) return; pvKeepRequests(e.target.contentWindow); pvMeasure(el); if (NEXT && el._it?.original) setTimeout(() => { if (CV.on) nxMarks(); }, 300); if (el._it?.np) npDrawFrame(el).catch((x) => console.warn('[stardust live] new page', x)); else if (el._it?.draft) pvDrawDraft(el).catch((x) => console.warn('[stardust live] draft', x)); else { pvDressSoon(el); pvStyled(el).catch(() => {}); } }); pvTurn(el, box.querySelector('iframe'), src); }
     return el; }
   // A board's frames are opened a few at a time (FEEDBACK F45): asking a site's host for every page of a board at once is what makes it
   // refuse some of their files, and leaves blocks without their styles. A frame waits its turn (its node covered, as while it is built)
@@ -7767,6 +7769,7 @@ ${FD_CSS}
     ${H}{${NX_TOKENS}}
     ${H}.sl-nx-light{${NX_LIGHT}}
     ${H} .sl-bd-node:is(.sel,.dragging) :is(.sl-cv-box,.sl-bd-card),${H} .sl-bd-node:is(.sel,.dragging).sl-pv-frame .box{box-shadow:0 0 0 calc(1px * var(--bdi,1)) rgba(18,27,46,.12)}
+    ${H}.sl-nx-point .sl-pv-frame:not([class*=sl-sys-]):is([data-state=ready],:not(.building)) .box{cursor:default}
     ${H} .sl-bd-node .sl-bd-asm .sl-cv-box{box-shadow:none}
     ${H} .sl-bd-node.sel .sl-bd-asm{box-shadow:0 0 0 calc(1px * var(--bdi,1)) rgba(18,27,46,.12)}
     ${H} .sl-bd-wires path{stroke:#5a729a;stroke-width:calc(2px * var(--bdi,1));vector-effect:none}
@@ -8070,6 +8073,7 @@ ${FD_CSS}
       else if (k === 'to') nxAskReachTo(b.dataset.to);
       else if (k === 'twin') { nxTwinSet(!nxTwinOn()); nxAskSync(); }
       else if (k === 'show') nxBringBack(nxAskOn()[0]);
+      else if (k === 'offpart') { nxInPartOff(); nxAskTick(); }
       else if (k === 'leave') { A.form = null; nxAskNote(''); nxAskPut(); }
       else if (k === 'off') { if (A.about === 'part' && A.parts.length) nxAskDrop(Number(i)); else if (A.about === 'page' || (A.t && nxPicked(A.t))) bdSelect(null); else { nxAskLoose(); nxAskPut(); } }
       else if (k === 'cmp') { if (!nxHeldNow()) nxCompare(NX.cmp === A.t.id ? null : A.t, true); }
@@ -8348,6 +8352,7 @@ ${FD_CSS}
     if (A.hold) return;
     if (XR.card && !XR.level?.el?.isConnected) xrDismiss();
     if (!XR.card) nxAskPartOff();
+    if (NX.inPart && !(NX.inPart.el.isConnected && NX.inPart.el.ownerDocument.defaultView)) nxInPartOff(); // (its frame was drawn again)
     const el = nxAskEl();
     const { at: was, about: did, t: had } = A;
     const card = !XR.card && S.open && S.exp.has(S.open) ? S.threads.find((x) => x.id === S.open && !isDock(x) && !x.resolved) || null : null;
@@ -8391,7 +8396,7 @@ ${FD_CSS}
     const node = (page && !form) || (t && nxPicked(t)) ? nxAskNode() : null;
     const lost = nxLostNow();
     const parts = A.about === 'part' && (A.parts.length || at !== 'part' || lost) ? nxNamesOf([XR.level.el, ...A.parts]) : t && (at !== 'part' || lost) ? [nxName(t)] : [];
-    nxHtml(el.querySelector('.nx-ask-labs'), form ? nxAskLab('New page') : page && run ? nxAskLab(nxAskMaking(run)) : node ? nxAskLab(nxNodeName(node), 'off', 0) : page && nxOnBlock() && CV.b && nxBlockHere() ? nxAskLab(cvWords(nxBlockHere()), '', 0, '', PN_ICON.block) : parts.map((x, i) => nxAskLab(x.name, 'off', i, `${x.page ? '' : 'sel'}${lost && !i ? ' lost' : ''}`, x.icon)).join(''));
+    nxHtml(el.querySelector('.nx-ask-labs'), form ? nxAskLab('New page') : page && run ? nxAskLab(nxAskMaking(run)) : node && NX.inPart && NX.inPart.id === node.id ? nxAskLab(`${NX.inPart.name} · ${nxNodeName(node)}`, 'offpart', 0, 'sel', NX.inPart.icon) : node ? nxAskLab(nxNodeName(node), 'off', 0) : page && nxOnBlock() && CV.b && nxBlockHere() ? nxAskLab(cvWords(nxBlockHere()), '', 0, '', PN_ICON.block) : parts.map((x, i) => nxAskLab(x.name, 'off', i, `${x.page ? '' : 'sel'}${lost && !i ? ' lost' : ''}`, x.icon)).join(''));
     const path = el.querySelector('.nx-ask-path');
     path.hidden = !form;
     if (form && !form.edited) { // (it follows the words and the files, as they are read)
@@ -8566,7 +8571,7 @@ ${FD_CSS}
   // sent, from wherever it is
   async function nxAskSend() {
     const A = NX.ask;
-    const v = A.el.querySelector('textarea').value.trim();
+    let v = A.el.querySelector('textarea').value.trim();
     const refs = [...nxAskRefs()];
     const ans = A.about === 'card' && A.t?.kind === 'answer' ? A.t : null;
     if ((!v && !refs.length) || A.hold || !A.at || ((A.about === 'page' || ans) && A.sent)) return;
@@ -8594,6 +8599,14 @@ ${FD_CSS}
     const made = A.about === 'page' && !A.form ? nxAskNode() : null;
     const draft = made?.kind === 'newpage' && bdWhyNot('ask', made) ? made.np.threadId : null; // (a new page that is a draft: changed by asking)
     if (draft && nxAsksNew(v)) { nxAskNote(`${bdWhyNot('ask', made)}.`); return; }
+    // (said at a part of a draft's frame: a draft has no comments, so the words say which part, as the person would)
+    if (made && v && NX.inPart && NX.inPart.id === made.id) {
+      const p = NX.inPart;
+      v = `${p.name}${p.says ? ` “${p.says}”` : ''}: ${v}`;
+      A.words = v;
+      A.el.querySelector('textarea').value = v;
+      nxInPartOff();
+    }
     A.note = null;
     A.cue = '';
     track('nx-ask', { at: A.at, sent: true, files: refs.length, form: A.form && A.about === 'page' ? 'new-page' : null });
@@ -9542,13 +9555,22 @@ ${FD_CSS}
 
   /* what a card is about */
   const nxPartsOf = (t) => (t.selectors?.length > 1 ? t.selectors.map((q) => { try { return document.querySelector(q); } catch { return null; } }) : [targetOf(t)]).filter((el) => el?.isConnected && !ours(el));
-  const nxPageEl = (el) => !el || el === document.body || el === document.documentElement || el.localName === 'main';
+  // (the room a block's frame gives it is a `main` of ours, not the page)
+  const nxPageEl = (el) => !el || el === document.body || el === document.documentElement || (el.localName === 'main' && !el.matches('.sl-cv-area'));
+  // on a block's board the frame's white room, and what stands round the block in it, are the block
+  function nxBoardPart(el) {
+    const area = CV.on && el?.closest?.('.sl-cv-area');
+    if (!area || area.id === 'sl-cv-new') return el;
+    const own = CV.id && area.querySelector(`.${CSS.escape(CV.id)}`);
+    return own && !own.contains(el) && el.contains(own) ? own : el;
+  }
   const nxPageName = () => cvPageName(location.pathname.replace(/\.html$/, '').replace(/(.)\/$/, '$1') || '/');
   // a part's name, the same wherever it is named: the last two steps of its role, or the page's
   const nxNames = new WeakMap();
   function nxNameOf(el) {
     if (el?.closest?.('#sl-cv-new')) return { name: 'New block', icon: PN_ICON.block };
     if (nxPageEl(el)) return { name: nxPageName(), icon: nxI.page, page: true };
+    if (el.matches('.sl-cv-area')) return { name: pnHuman(CV.b?.name || CV.id || 'block'), icon: PN_ICON.block };
     const had = nxNames.get(el);
     if (had && nowMs() - had.at < 1500) return had;
     const n = partName(el);
@@ -10532,7 +10554,7 @@ ${FD_CSS}
     const p = NX.panel?.open ? NX.panel.el?.getBoundingClientRect() : null;
     return p?.width && p.left > innerWidth / 3 ? p.left - 12 : innerWidth - 4;
   }
-  function nxRim(box, tab, r) {
+  function nxRim(box, tab, r, over = 0) {
     const { left: L, top: T, right: R, bottom: B } = r;
     const W = tab.offsetWidth * UZ;
     const H = NX_PILL * UZ;
@@ -10545,7 +10567,7 @@ ${FD_CSS}
     }
     let y = T + 2 - H; // (over the outline's own 2 px)
     let at = 'over';
-    if (y < 2) {
+    if (y < Math.max(2, over)) { // (no room above, or it would lie on the name of the frame the part is in)
       y = B - 2;
       at = 'under';
       if (y + H > innerHeight - 4 || foot.some((b) => x < b.right && x + W > b.left && y + H > b.top - 4 && y < b.bottom)) { at = 'in'; y = Math.max(T, 4); }
@@ -10570,13 +10592,121 @@ ${FD_CSS}
     box.className = cls;
     box.append(tab);
     xl.prepend(box);
-    const it = { node: lv.el, b: box, after: (r) => { nxRim(box, tab, r); box.classList.toggle('lost', nxGone1(lv.el)); } };
+    const it = { node: lv.el, b: box, after: (r) => { nxRim(box, tab, r, nxFrameTop(lv.el)); box.classList.toggle('lost', nxGone1(nxTwin(lv.el))); } };
     XR.track.add(it);
     xrPlace(it);
     xrLoop();
     return { box, tab, remove() { tab._off(); box.remove(); XR.track.delete(it); } };
   }
   function nxRimSelect(lv) { XR.sel = nxRimOf(lv, 'xsel'); }
+
+  /* a part inside a frame of a page's board. A frame is a page of its own that takes no pointer, so the part is looked up in it. In the page's own
+     frame it is the page's part that is chosen, the one that lies under the board, drawn where its copy in the frame is (nxTwin): what is asked goes
+     where it goes on the page. In a draft's frame it is that frame that is chosen, and the ask says the part with it (NX.inPart) */
+  const nxAlike = (p, tag) => [...p.children].filter((x) => x.localName === tag && !ours(x) && !x.classList.contains('sl-cv-stage'));
+  function nxWayTo(el) {
+    const way = [];
+    for (let n = el; n && n.localName !== 'body'; n = n.parentElement) {
+      if (!n.parentElement) return null;
+      way.unshift([n.localName, nxAlike(n.parentElement, n.localName).indexOf(n), n.classList[0] || '']);
+    }
+    return way;
+  }
+  // the same part in another drawing of the page, or null
+  function nxByWay(doc, way) {
+    let at = doc?.body;
+    for (const [tag, i, cls] of way || []) {
+      if (!at) return null;
+      const all = nxAlike(at, tag);
+      const like = (x) => !!x && (!cls || x.classList.contains(cls) || !x.classList.length);
+      at = like(all[i]) ? all[i] : all.find((x) => cls && x.classList.contains(cls)) || null;
+    }
+    return at;
+  }
+  const nxPageFrame = () => (CV.on && CV.page && BD.model?.[0]?.kind === 'page' ? pvDoc(bdEl(BD.model[0].id)) : null);
+  const nxTwins = new WeakMap();
+  function nxTwin(el) {
+    if (!el || el.ownerDocument !== document || bdOn(el)) return el;
+    const doc = nxPageFrame();
+    if (!doc) return el;
+    const had = nxTwins.get(el);
+    if (had?.doc === doc && (had.el ? had.el.isConnected : nowMs() - had.at < 500)) return had.el || el;
+    const twin = nxByWay(doc, nxWayTo(el));
+    nxTwins.set(el, { doc, el: twin, at: nowMs() });
+    return twin || el;
+  }
+  // where a part is drawn in this window, wherever it is
+  function nxRectOf(node) {
+    const el = nxTwin(node);
+    if (el.ownerDocument === document) return CV.on && CV.page && !bdOn(el) ? new DOMRect() : el.getBoundingClientRect();
+    const fr = el.isConnected && el.ownerDocument.defaultView?.frameElement;
+    if (!fr?.isConnected) return new DOMRect();
+    const b = fr.getBoundingClientRect();
+    const s = b.width / (fr.offsetWidth || 1);
+    const r = el.getBoundingClientRect();
+    return new DOMRect(b.left + r.left * s, b.top + r.top * s, r.width * s, r.height * s);
+  }
+  // the upper edge of the board's frame a part is in
+  const nxFrameTop = (el) => { const d = nxTwin(el).ownerDocument; return d === document ? 0 : d.defaultView?.frameElement?.getBoundingClientRect().top || 0; };
+  // the frame under the pointer and the part of it: { id, node, part }. Seen small, the part is what is big enough to aim at, at most its block
+  function nxFrameUnder(e) {
+    if (!NX || !CV.on || !CV.page || !S.select || S.save || S.edit) return null;
+    const own = e.target.closest?.('.sl-pv-frame > .box')?.parentElement;
+    const node = own?.dataset.id ? bdNode(own.dataset.id) : null;
+    if (!node || !['page', 'variant', 'newpage'].includes(node.kind)) return null;
+    const doc = pvDoc(own);
+    const fr = doc?.defaultView?.frameElement;
+    if (!fr || own.matches('.building,.waiting,.unstyled,.failed')) return { id: node.id, node, part: null };
+    const b = fr.getBoundingClientRect();
+    const s = b.width / (fr.offsetWidth || 1);
+    let n = doc.elementFromPoint((e.clientX - b.left) / s, (e.clientY - b.top) / s);
+    const small = (x) => { const r = x.getBoundingClientRect(); return r.width * s < 26 || r.height * s < 12; };
+    if (n) n = n.closest('[data-sl-patch]') || n;
+    while (n && small(n) && n.parentElement && !n.matches('.block, .section, main > *')) n = n.parentElement;
+    if (!n || nxPageEl(n) || ours(n)) return { id: node.id, node, part: null };
+    if (node.kind === 'page') { const live = nxByWay(document, nxWayTo(n)); if (live && !nxPageEl(live)) { nxTwins.set(live, { doc, el: n, at: nowMs() }); return { id: node.id, node, part: live }; } return { id: node.id, node, part: null }; }
+    return { id: node.id, node, part: n };
+  }
+  function nxFrameMove(e) {
+    if (forwardedOut || !S.visible || touched() || e.composedPath().some(ours)) return false;
+    const f = nxFrameUnder(e);
+    if (!f) return false;
+    hl.style.display = 'none';
+    hover = null;
+    S.pick = null;
+    XR.pointed = f.part;
+    if (f.part && NX.inPart?.el !== f.part) nxHover(f.part); else xrHoverOff();
+    return true;
+  }
+  function nxFrameClick(e) {
+    if (e.composedPath().some(ours)) return false;
+    const f = nxFrameUnder(e);
+    if (!f) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    if (e.detail > 1) return true;
+    xrHoverOff();
+    XR.pointed = f.part;
+    if (!f.part) { xrDismiss(); bdSelect(f.id); return true; }
+    if (f.node.kind === 'page') {
+      if (BD.sel) bdSelect(null);
+      if (nxAimed(f.part)) return true;
+      if (!(e.shiftKey && nxAskAdd(f.part))) nxAskAt(f.part, e.clientX, e.clientY);
+      return true;
+    }
+    xrDismiss();
+    if (BD.sel !== f.id) bdSelect(f.id);
+    nxInPartAt(f);
+    return true;
+  }
+  function nxInPartOff() { NX.inPart?.rim.remove(); NX.inPart = null; }
+  function nxInPartAt({ id, part }) {
+    nxInPartOff();
+    const { name, icon } = nxNameOf(part);
+    NX.inPart = { id, el: part, name, icon, says: nxCut(part.textContent.replace(/\s+/g, ' ').trim(), 40), rim: nxRimOf(xrLevels(part).at(-1), 'xsel') };
+    nxAskPut();
+  }
   // the part a click would take; a part that is selected already wears its own
   function nxHover(n) {
     if (!S.pick?.manual && XR.pointed && n.contains(XR.pointed) && !ours(XR.pointed)) n = XR.pointed;
@@ -10718,17 +10848,18 @@ ${FD_CSS}
   /* what the parts wear */
   function nxMarks() {
     const want = [];
-    // (none over a board: the page's parts lie hidden under it)
-    if (S.visible && !S.save && !S.edit && !forwardedOut && !TILE && !nxUnder() && !CV.on) {
+    // (over a board the page's parts lie hidden: only the open card's part, where it stands in a frame of the board)
+    const inFrame = CV.on && (CV.page || !!nxBlockHere());
+    if (S.visible && !S.save && !S.edit && !forwardedOut && !TILE && (inFrame || (!nxUnder() && !CV.on))) {
       for (const t of nxList()) {
-        const els = nxPartsOf(t).filter((el) => !nxPageEl(el) && !bdOn(el));
+        const els = nxPartsOf(t).map((el) => (inFrame ? nxBoardPart(el) : el)).filter((el) => !nxPageEl(el) && (!inFrame ? !bdOn(el) : CV.page ? nxTwin(el) !== el : el.closest('.sl-cv-area')));
         if (!els.length) continue;
         const open = t.id === S.open && S.exp.has(t.id);
         if (open) {
           const names = els.length > 1 ? nxNamesOf(els) : [];
           els.forEach((el, i) => want.push({ t, el, kind: 'tag', first: !i, els, html: nxTagHtml(t, false, names[i]), way: els.length > 1 || nxWord(t) ? [] : nxInto(el) }));
         }
-        else if (nxNumber(t)) want.push({ t, el: els[0], kind: 'pin', els, html: `<button type="button" class="nx-pin" data-nx-ui="card" aria-label="${esc(`${nxNumber(t)} ${nxName(t).name}${nxWord(t) ? `, ${nxWord(t)}` : ''}`)}">${nxBusy(t) ? nxSpin : nxNumber(t)}</button>` });
+        else if (nxNumber(t) && !inFrame) want.push({ t, el: els[0], kind: 'pin', els, html: `<button type="button" class="nx-pin" data-nx-ui="card" aria-label="${esc(`${nxNumber(t)} ${nxName(t).name}${nxWord(t) ? `, ${nxWord(t)}` : ''}`)}">${nxBusy(t) ? nxSpin : nxNumber(t)}</button>` });
       }
     }
     const kept = [];
@@ -10811,16 +10942,17 @@ ${FD_CSS}
       return;
     }
     m.b.style.visibility = nxInSight(r) ? '' : 'hidden';
-    m.b.classList.toggle('lost', nxGone1(m.el));
-    nxRim(m.b, m.tag, r);
+    m.b.classList.toggle('lost', nxGone1(nxTwin(m.el)));
+    nxRim(m.b, m.tag, r, nxFrameTop(m.el));
     if (m.edge) nxEdge(m, r);
   }
   // the open card's part out of sight: its tag waits at the edge it lies beyond
   function nxEdge(m, r) {
-    const away = !m.els.some((x) => nxInSight(x.getBoundingClientRect()));
-    cardNodes.get(m.t.id)?.el.classList.toggle('away', away);
-    if (m.edge.hidden === away) m.edge.hidden = !away;
-    if (!away) return;
+    const away = !m.els.some((x) => nxInSight(nxRectOf(x)));
+    cardNodes.get(m.t.id)?.el.classList.toggle('away', away || nxUnder()); // (over a board it is seen in the page's frame: its card offers the page itself)
+    const said = away && !nxUnder();
+    if (m.edge.hidden === said) m.edge.hidden = !said;
+    if (!said) return;
     const up = r.bottom <= innerHeight / 2;
     const ar = m.edge.querySelector('.nx-ar');
     if (ar && ar.textContent !== (up ? '↑' : '↓')) { ar.textContent = up ? '↑' : '↓'; m.edge.dataset.where = up ? 'above' : 'below'; }
@@ -11499,8 +11631,8 @@ ${FD_CSS}
   // what a click does now, and what it does once Select is pressed: on a page a click chooses a part or goes to the page itself, on a board it
   // goes into a frame or moves the frames
   const nxPointSays = () => (S.select || S.save
-    ? (CV.on ? 'On: a click selects a part inside a frame. Press to move frames.' : 'On: a click selects a part of the page. Press to use links and menus.')
-    : (CV.on ? 'Off: drag a frame to move it. Press to select parts.' : 'Off: links and menus work as for a visitor. Press to select parts.'));
+    ? (CV.system ? 'On: a click selects a frame.' : CV.on ? 'On: a click selects a part inside a frame. Press to move frames.' : 'On: a click selects a part of the page. Press to use links and menus.')
+    : (CV.system ? 'Off. On the site’s board a click selects a frame, and a drag moves it.' : CV.on ? 'Off: drag a frame to move it. Press to select parts.' : 'Off: links and menus work as for a visitor. Press to select parts.'));
   const nxPlaceIcon = (name) => NX_PLACES.find((p) => p?.[0] === name)[3];
   const nxPlain = (html) => { const d = document.createElement('template'); d.innerHTML = String(html || ''); return d.content.textContent.replace(/\s+/g, ' ').trim(); };
 
@@ -11727,6 +11859,7 @@ ${FD_CSS}
   // the places brought up to date: what is lit, what cannot work here and why
   function nxBarSync() {
     if (!bar.firstChild) return;
+    document.documentElement.classList.toggle('sl-nx-point', !!CV.on && S.select && S.visible);
     const v = curView();
     const kept = nxShut() ? 0 : nxChanged().n;
     const shut = nxShut() ? (imsOn ? `${AUTH.label} first` : 'a sign-in is needed first') : '';
@@ -14813,7 +14946,7 @@ ${FD_CSS}
     html.sl-nx-pg body.sl-cv{transform:none!important;translate:none!important;scale:none!important;rotate:none!important;filter:none!important;perspective:none!important}
     html.sl-nx-pg body.sl-cv > .sl-cv-stage{display:block!important;margin:0!important;padding:0!important;max-width:none!important}
     html.sl-nx-pg.sl-nx-hid body.sl-cv > main{background:none!important}
-    html.sl-nx-pg.sl-nx-hid :is(body.sl-cv > main > :not(.sl-cv-stage),body.sl-cv > header,body.sl-cv > footer){opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+    html.sl-nx-pg.sl-nx-hid :is(body.sl-cv > main > :not(.sl-cv-stage),body.sl-cv > :not(main,:has(main),iframe,#stardust-host,[data-sl-chrome],[data-sl-frame],[data-sl-frame-hl],.sl-cv-stage)){opacity:0!important;visibility:hidden!important;pointer-events:none!important}
     :where(.sl-cv-area){color:var(--nx-page-ink,inherit)}
     html.sl-nx-mz .sl-cv-stage{overflow:visible;box-shadow:0 -48px 0 #e8ebf1}
     html.sl-nx-mz .sl-bd-lbl{translate:none!important}
@@ -17660,6 +17793,9 @@ ${FD_CSS}
     nxOn('ran', nxRan);
     nxOn('grew', () => { if (NX.run.live) nxRunDraw(NX.run.live); });
     nxOn('bdSelect', nxFrameSel);
+    nxOn('bdSelect', (id) => { if (NX.inPart && NX.inPart.id !== id) nxInPartOff(); });
+    nxOn('shut', () => nxInPartOff());
+    nxOn('esc', () => { if (!NX.inPart) return undefined; nxInPartOff(); nxAskTick(); return true; }, true);
     nxOn('bdLabel', (el, n) => { if (CV.system) return undefined; nxLabel(el, n); return null; });
     // (a caller that listens to a save itself keeps its own ear: the tests' own way in)
     nxOn('pvSave:say', (what, x) => (PV.say && !PV.say.nx ? undefined : nxSayFor(nxSaveKey(what === 'npSaveNode' ? { kind: 'newpage', np: x.np } : { set: x }))));

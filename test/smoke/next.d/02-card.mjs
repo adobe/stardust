@@ -612,7 +612,7 @@ export default async (h) => {
     must((await y.ask()).about === 'part', 'a part can be pointed at', await y.ask());
   });
 
-  await step('a block\'s board: Fit clear of the panel, nothing drawn over a node, the ask in the panel', async () => {
+  await step('a block\'s board: Fit clear of the panel, the open card\'s part marked in its frame, the ask in the panel', async () => {
     const x = await up('/eds?sl-component=cards', { space: PAGES_SPACE });
     await x.page.waitForSelector('.sl-bd-node .cards', { timeout: T(20) });
     await x.page.waitForTimeout(800);
@@ -626,7 +626,7 @@ export default async (h) => {
     await x.page.evaluate(() => { const S = window.__stardustLive.state; const el = document.querySelector('.sl-bd-node .cards h3'); el.id = 'card-one'; S.threads.push({ id: 't_node', kind: 'designer', selector: '#card-one', offset: { x: 0.5, y: 0.5 }, label: 'Heading', createdAt: new Date().toISOString(), entries: [{ id: 'e_n', author: 'designer', text: 'Larger', at: new Date().toISOString() }, { id: 'e_m', author: 'stardust', text: 'Larger now.', at: new Date().toISOString() }] }); S.open = 't_node'; S.exp = new Set(['t_node']); });
     await x.page.keyboard.press('c');
     await x.page.keyboard.press('c');
-    must((await x.panel()).cards.some((c) => c.id === 't_node' && c.open) && !(await x.marks()).length && (await x.ask()).at === 'panel', 'a card there, no mark over the node', { m: await x.marks(), a: await x.ask() });
+    must((await x.panel()).cards.some((c) => c.id === 't_node' && c.open) && (await x.marks()).map((m) => m.id).join() === 't_node' && (await x.ask()).at === 'panel', 'a card there, its part marked in its frame and nothing else', { m: await x.marks(), a: await x.ask() });
     await x.shot('board');
   });
 
