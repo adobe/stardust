@@ -103,8 +103,10 @@ removed, in counts:
   `listMax`). When a listing stopped there, the answer says that not everything was looked at: `unseen: { listed, from, families }` (how
   many names were listed, the family the listing ended in, the families of a person's own keys it did not reach) and `note`, the same in
   words. What was listed is deleted as always. `memory/written` and one site's content dropped answer `unseen` the same way. The
-  options page shows `note` (and `kept.named`, `kept.uploads`) under the counts, and then does not say that everything is deleted; the
-  overlay's own delete shows the note too.
+  options page shows `note` (and `kept.named`, `kept.uploads`) under the counts. Its first line says that everything is deleted only
+  when nothing stays and everything was looked at; when something stays it says what was deleted and what stays, in one sentence
+  (`staysSaid`); when the listing was cut, that not everything could be looked at. The overlay's own delete shows the note and what
+  stays too, and then does not say that everything is deleted.
 - A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
   one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
   away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its

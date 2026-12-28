@@ -29,6 +29,12 @@ export const OTHER_SITE = 'Only for the page\'s own site.';
 export function deleteLeft(answers) { const stays = new Set(); const unseen = new Set(); const text = (v) => typeof v === 'string' && v.length > 0;
   for (const r of Array.isArray(answers) ? answers : []) { for (const k of ['named', 'uploads']) if (text(r?.kept?.[k])) stays.add(r.kept[k]); if (text(r?.note)) unseen.add(r.note); }
   return { stays: [...stays], unseen: [...unseen] }; }
+// The first line after a delete of everything when something stays: what was deleted and what was not, in one sentence. What stays is
+// said by the lead of each of the server's lines (up to its first colon or full stop); a line that is not text is left out. sites: what
+// they wrote to sites was removed too. → the sentence
+export function staysSaid(stays, { sites = false } = {}) { const lead = (t) => { const s = typeof t === 'string' ? t.split(/[:.]/)[0].trim() : ''; return s ? s[0].toLowerCase() + s.slice(1) : ''; };
+  const what = (Array.isArray(stays) ? stays : []).map(lead).filter(Boolean);
+  return `${sites ? 'What you wrote to sites is removed as said below, and what' : 'What'} Stardust holds of you is deleted, except: ${what.join('; ')}. You are signed out.`; }
 // a page on this computer (a site's own development server) may name the page it stands for, as the local server takes such a page's word
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
