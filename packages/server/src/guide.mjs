@@ -85,7 +85,7 @@ A change you ask for here starts a draft of the design system. Every frame is dr
 
 ## How the page is used {#used}
 
-Press D, or Usage Data on the toolbar, to see what visitors do: how far they come, what they click, where they leave. Where a page has none, it says "This page has no usage data yet", and what else is known of the page, such as a file you gave, is still there. When the site's usage data key is missing, press "Add Optel key" on the toolbar and give it once.
+Press D, or Usage Data on the toolbar, to see what visitors do: how far they come, what they click, where they leave. Where a page has none, it says "This page has no usage data yet", and what else is known of the page, such as a file you gave, is still there. When the site's usage data key is missing, the toolbar has a button to add it, once.
 
 Beside the numbers are suggested actions. Tick the ones you want and press "Do these". Nothing is made before that. A question about visitors, such as "how many people reach the form?", gets the number in a card.
 

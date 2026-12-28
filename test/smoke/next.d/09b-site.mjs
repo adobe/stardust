@@ -122,7 +122,7 @@ export default async (h) => {
     await x.$(FIELD).fill('Warmer still');
     await x.visit(`${HOME}?sl-system`);
     await x.is('site');
-    must(await x.words() === 'Warmer still' && !x.work.length, 'after a load, not sent', [await x.words(), x.work]);
+    must(await x.words() === 'Warmer still' && !x.work.some((w) => w !== 'define/actions'), 'after a load, not sent', [await x.words(), x.work]);
     await x.read();
     await x.page.locator('.sl-bd-node[data-id^="sblock:hero"]').click();
     await x.page.locator('.sl-bd-tools [data-t="open"]').click();

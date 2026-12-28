@@ -97,6 +97,8 @@ export default async (h) => {
     must((await x.nx('bar')).words === 'No usage data yet', 'its words', await x.nx('bar'));
     must(!(await x.nx('bar')).lit.includes('changes'), 'the panel is Usage Data\'s now', await x.nx('bar'));
     await x.page.waitForTimeout(500);
+    const [b, p] = [await x.$('.nx-bar').boundingBox(), await x.$('.nx-panel').boundingBox()];
+    must(b.x + b.width <= p.x || p.y + p.height <= b.y, 'clear of the panel', [b, p]);
     await h.shot('add-key', x.page);
     await x.page.keyboard.press('d');
     await x.until(() => !window.__slNext.signals().on && window.__slNext.bar().button === 'Connect GitHub');

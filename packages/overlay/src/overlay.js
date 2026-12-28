@@ -11678,6 +11678,8 @@ ${FD_CSS}
     bar._fit = key;
     for (const fit of ['', 'ask', 'close', 'least']) { bar.dataset.fit = fit; if (bar.offsetWidth - room.offsetWidth + 117 <= most) break; }
   }
+  // where the panel stands once it is in: it slides, and what is measured on the way is not where it ends
+  const nxPanelAt = () => { const r = NX.panel.el.getBoundingClientRect(); const slid = new DOMMatrixReadOnly(getComputedStyle(NX.panel.el).transform).m41 * UZ; return { left: r.left - slid, right: r.right - slid, top: r.top, bottom: r.bottom, width: r.width }; };
   function nxBarFit() {
     const room = bar.querySelector('.nx-room');
     if (!room || !bar.offsetWidth || bar.classList.contains('mini')) return null;
@@ -11689,10 +11691,10 @@ ${FD_CSS}
     const p = PH() || TILE ? null : S.barPos;
     const w0 = rest * UZ;
     const mid = p ? Math.max(8 + w0 / 2, Math.min(vw - 8 - w0 / 2, p.fx * vw)) : vw / 2;
-    // beside an open panel where its places are clear of it: the words get what is left there, the address's own room kept (a board has its
-    // address at the top)
-    const panel = NX.panel?.open && !p ? NX.panel.el?.getBoundingClientRect() : null;
-    const most = panel?.width && panel.left > vw / 2 && mid + w0 / 2 + 8 <= panel.left ? (panel.left - 16) / UZ - rest - line - (CV.on ? 8 : 190) : 0;
+    // beside an open panel where its places are clear of it: the words get what is left there, with room kept for the chip of a draft
+    const panel = NX.panel?.open && !p && NX.panel.el ? nxPanelAt() : null;
+    const chip = !!(NX.where?.at || NX.draft || NX.in);
+    const most = panel?.width && panel.left > vw / 2 && mid + w0 / 2 + 8 <= panel.left ? (panel.left - 16) / UZ - rest - line - (CV.on || !chip ? 8 : 190) : 0;
     const beside = most >= 120;
     const say = beside ? Math.min(250, most) : Math.max(0, Math.min(250, vw / UZ - 16 - rest - line));
     const full = (rest + say + line) * UZ;
