@@ -422,6 +422,11 @@ describe('everything of a person deleted: what they gave is gone from the store,
     const r = await as(ctx, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
     for (const k of Object.keys(kept)) assert.ok(await ctx.store.get(k), `stays: ${k}`);
     assert.equal(r.body.removed.uploads, 0, 'none counted as removed'); assert.match(r.body.kept.uploads || '', /^3 uploads stay/); });
+  test('without a database, an image that was in the store before anyone was counted as having given it is not taken as one person\'s alone: it stays when they delete everything, and the answer says so', async () => {
+    const ctx = ctxOf({ db: false }); const hash = 'd'.repeat(32); await ctx.store.put(`img:${hash}`, { type: 'image/png', data: png(900, 4) }, { ttl: 20 * 86400 });
+    assert.equal((await as(ctx, 'ana', 'image', { hash, data: png(900, 4) })).status, 200); const r = await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(await ctx.store.get(`img:${hash}`), 'the image stays'); assert.equal(r.body.removed.uploads, 0); assert.match(r.body.kept.uploads || '', /^1 upload stays/);
+    assert.ok(!JSON.stringify(await ctx.store.get(`usage:gave:img:${hash}`)).includes('U_ANA'), 'and she is no longer among those who gave it'); });
   // a Worker's store lists so many names and no more, in the order of the alphabet: a made-up namespace under the Worker's own store, with
   // a small limit
   const kvOf = (data = new Map()) => ({ data, get: async (k) => (data.has(k) ? JSON.parse(data.get(k)) : null), put: async (k, v) => { data.set(k, v); }, delete: async (k) => { data.delete(k); },
