@@ -1386,7 +1386,7 @@
     for (const r of list || renderersNow()) { let yes = false; try { yes = await r.match(win, kit); } catch (e) { console.warn(`[stardust] the ${r.name} renderer: match`, e); } if (!yes) continue;
       try { const x = await r.load(win, kit); if (typeof x?.render === 'function') return as(r.name, x); } catch (e) { console.warn(`[stardust] the ${r.name} renderer: load`, e); } }
     const d = await RENDERER_DEFAULT.load(win, kit); return d ? as('default', d) : null; }
-  function siteRenderer(win) { const doc = win.document; let p = RENDERER_PICKS.get(doc);
+  function siteRenderer(win) { const doc = win?.document; if (!doc) return Promise.resolve(null); /* (a frame taken off its board while it was drawn) */ let p = RENDERER_PICKS.get(doc);
     if (!p) { p = rendererPick(win).then((r) => { if (!r) RENDERER_PICKS.delete(doc); return r; }, (e) => { RENDERER_PICKS.delete(doc); throw e; }); RENDERER_PICKS.set(doc, p); } return p; }
   // a draft's main decorated by the site's renderer, in the frame's page (or this window's, when that page refuses: then the blocks'
   // stylesheets are put in its head, as the site's code would have)
