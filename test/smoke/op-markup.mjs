@@ -68,7 +68,7 @@ if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
 const draw = lines.find((l) => /async function pvDrawDoc\(/.test(l)) || ''; const drawAt = lines.indexOf(draw); const body = lines.slice(drawAt, drawAt + 8).join('\n');
 check(a > 0 && /function opClean\(root\)/.test(src.slice(a, b)) && body.indexOf('opClean(src)') > 0 && body.indexOf('opClean(src)') < body.indexOf('pvHtml('), "a draft's document is cleaned (opClean) before pvDrawDoc puts its sections in the page");
 if (a > 0 && /function opClean\(root\)/.test(src.slice(a, b))) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await page.setContent('<body><header></header><main><div><p>the page it is drawn on</p></div></main><footer></footer></body>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opClean = new Function(`${fn}\nreturn opClean;`)();
