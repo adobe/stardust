@@ -16,6 +16,8 @@ You bring the model key; the server never ships with one.
 
 ## Run it on your machine
 
+You need Node 22.13 or later (`node -v`).
+
 ```sh
 npm install
 export ANTHROPIC_API_KEY=…            # or ANTHROPIC_FOUNDRY_API_KEY + ANTHROPIC_FOUNDRY_RESOURCE, or OPENAI_API_KEY

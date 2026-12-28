@@ -2602,7 +2602,9 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   const usePrepared = (c) => ({ stream: (async function* () { yield { type: 'text', text: c.name }; yield await finish(`${c.name}: ${words(c.rationale, 22)}`, { ops: c.ops }, { candidateId: c.id, prepared: true, impact: candidateImpact(c, audience, device) }); })() });
   if (free && unused.length && /suggest|improv|propos|candidate|idea|show me|what would you|try something/i.test(text)) { const c = unused.find((x) => !designerIdea(x)); if (c) return usePrepared(c); }
   if (free && unused.length && ctx.llm) { const id = await matchCandidate(ctx, text, unused).catch(() => null); const c = id && unused.find((x) => x.id === id); if (c) return usePrepared(c); }
-  if (!ctx.llm) return err('Live changes are not enabled on this server (no model key).', 503);
+  // no model: said in the thread, where the request is, so it is still there when the person looks back (a repair has an answer already)
+  if (!ctx.llm) return repair ? err('Live changes are not enabled on this server (no model key).', 503)
+    : { stream: (async function* () { yield await finish('This server has no model key, so I can\'t answer. Set ANTHROPIC_API_KEY where it runs, restart it and ask again.'); })() };
   const applied = t.entries.map((e) => e.proposal).filter((p) => p?.candidateId).pop(); const candidate = applied ? await loadCandidate(ctx, page, applied.candidateId) : null;
   const target = { selector: t.selector, html: clip(body.target?.html, 20000), css: clip(body.target?.css, 8000), vars: clip(body.target?.vars, 6000), other: clip(body.target?.other, 3000) };
   const blockName = (b) => (typeof b === 'string' && /^[a-z0-9-]{2,60}$/.test(b) ? b : null); const list = (x) => (Array.isArray(x) ? x : []);

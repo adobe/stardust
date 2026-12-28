@@ -8,5 +8,5 @@
     "test": "npm test --workspace @adobe/stardust-server && npm test --workspace @adobe/stardust-extension && npm test --workspace @adobe/stardust-figma",
     "build": "npm run build --workspaces --if-present"
   },
-  "engines": { "node": ">=20" }
+  "engines": { "node": ">=22.13" }
 }

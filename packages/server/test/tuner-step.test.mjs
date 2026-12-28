@@ -116,6 +116,6 @@ describe('the tuner step: an answer without a change', () => {
 });
 
 describe('the tuner step: when it does not run', () => {
-  test('no model on the server: the reply is refused, nothing is asked', async () => { const ctx = fresh(null); const r = await post(ctx, 'reply', { threadId: 't_seed1', text: 'Make the title bigger' }); assert.equal(r.status, 503); });
+  test('no model on the server: the reply says so and ends, no change and no tuners', async () => { const ctx = fresh(null); const r = await post(ctx, 'reply', { threadId: 't_seed1', text: 'Make the title bigger' }); const events = []; for await (const ev of r.stream) events.push(ev); assert.deepEqual(events.map((e) => e.type), ['result']); assert.equal(events[0].entry.proposal, undefined); });
   test('with env.SL_CODE and no code: 401 before any model call', async () => { const llm = stubLlm({ tuners: () => text(tunersJson([SIZE])) }); const ctx = fresh(llm, { SL_CODE: 'max-2026' }); const r = await post(ctx, 'reply', { threadId: 't_seed1', text: 'Make the title bigger' }); assert.equal(r.status, 401); assert.deepEqual(llm.calls, { stream: 0, tuners: 0, memory: 0, other: 0 }); assert.deepEqual(ctx.store.puts, []); });
 });
