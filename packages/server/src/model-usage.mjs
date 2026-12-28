@@ -60,17 +60,20 @@ export const ESTIMATES = { block: 0.5, 'new-page': 1, 'changed-page': 1, variant
 export function estimatesFor(env = {}) { if (!env?.SL_ESTIMATES_USD) return ESTIMATES;
   try { const own = typeof env.SL_ESTIMATES_USD === 'string' ? JSON.parse(env.SL_ESTIMATES_USD) : env.SL_ESTIMATES_USD; return { ...ESTIMATES, ...Object.fromEntries(Object.entries(own || {}).filter(([, v]) => Number.isFinite(Number(v)) && Number(v) >= 0).map(([k, v]) => [k, Number(v)])) }; }
   catch { return ESTIMATES; } }
-export function estimateOf(kind, body = {}, weight = 'main', est = ESTIMATES) { if (weight === 'light') return est.light; const n = Number.parseInt(body?.n, 10);
-  return kind === 'variants' ? est.variants ?? est.variant * (n > 0 ? Math.min(6, n) : 6) : est[kind] ?? est.main; }
+// (a variants request is taken for what it will make, whatever output it names: one changed page, else each variant asked for)
+export function estimateOf(kind, body = {}, weight = 'main', est = ESTIMATES, route = '') { if (weight === 'light') return est.light; const n = Number.parseInt(body?.n, 10);
+  if (route === 'variants/make' && body?.output === 'changed-page') return est['changed-page'] ?? est.main;
+  return kind === 'variants' || route === 'variants/make' ? est.variants ?? est.variant * (n > 0 ? Math.min(6, n) : 6) : est[kind] ?? est.main; }
 function weekCapsFor(env = {}) { if (!env?.SL_WEEK_CAPS_USD) return {};
-  try { const own = typeof env.SL_WEEK_CAPS_USD === 'string' ? JSON.parse(env.SL_WEEK_CAPS_USD) : env.SL_WEEK_CAPS_USD; return Object.fromEntries(Object.entries(own || {}).map(([k, v]) => [k.includes('@') ? k.toLowerCase() : k, num(v, 0)])); } catch { return {}; } }
-export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60);
-  // (holdFor: what a request holds is given back when it ends; one that never says so, after 40 minutes: longer than a run may go on)
+  try { const own = typeof env.SL_WEEK_CAPS_USD === 'string' ? JSON.parse(env.SL_WEEK_CAPS_USD) : env.SL_WEEK_CAPS_USD; return Object.fromEntries(Object.entries(own || {}).map(([k, v]) => [k.includes('@') ? k.toLowerCase() : k, typeof v === 'number' || typeof v === 'string' ? num(v, null) : null]).filter(([, v]) => v != null)); } catch { return {}; } } // (a value that is no number names nobody: the common limit holds for them)
+export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60); const runFor = num(env.SL_RUN_MAX_S, 1800) * 1000;
+  // (holdFor: what a request holds is given back when it ends; one that never says so, after 40 minutes. Never sooner than the longest a
+  // run may go on and ten minutes more, whatever SL_RESERVE_TTL_S says: a run's hold does not end before the run may)
   // (weekCap: dollars a person may use in a calendar week, weekCaps: the same for named people, by their email address or owner id (0 or
   // "off": no week's limit for them); ownDayCap: dollars a person may use in a day. None unless set. runMax, runFor: the dollars and the
   // time one engine run may take, runCheck: how often a run is looked at while it goes on)
-  return { hour, estimates: estimatesFor(env), holdFor: num(env.SL_RESERVE_TTL_S, 2400) * 1000, weekCap: num(env.SL_WEEK_CAP_USD, 0), weekCaps: weekCapsFor(env), ownDayCap: num(env.SL_PERSON_DAY_CAP_USD, 0),
-    runMax: num(env.SL_RUN_MAX_USD, 10), runFor: num(env.SL_RUN_MAX_S, 1800) * 1000, runCheck: num(env.SL_RUN_CHECK_S, 15) * 1000, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
+  return { hour, estimates: estimatesFor(env), holdFor: Math.max(num(env.SL_RESERVE_TTL_S, 2400) * 1000, runFor ? runFor + 600e3 : 0), weekCap: num(env.SL_WEEK_CAP_USD, 0), weekCaps: weekCapsFor(env), ownDayCap: num(env.SL_PERSON_DAY_CAP_USD, 0),
+    runMax: num(env.SL_RUN_MAX_USD, 10), runFor, runCheck: num(env.SL_RUN_CHECK_S, 15) * 1000, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
     uploadKeep: num(env.SL_UPLOAD_TTL_S, 30 * 86400) * 1000 }; } // (an upload is kept 30 days from when it was last given: retention.mjs; it counts toward the person's total as long)
 // a refusal a route answers as it is: { status, error }; thrown (LimitError) where the model is reached with no route to answer it
 export class LimitError extends Error { constructor({ status, error }) { super(error); this.status = status; this.limit = true; } }
@@ -156,6 +159,9 @@ function sqlUsage(db) {
       if (caps.own) { conds.push(`${SPENT_OWN} + ${HELD_OWN} + ? <= ?`); args.push(owner, dayOf(at), who, dayOf(at), owner, who || owner, at, cost, caps.own + EPS); }
       const r = await q(`INSERT INTO usage_reserved (id, owner, at, until, cost) SELECT ?, ?, ?, ?, ?${conds.length ? ` WHERE ${conds.join(' AND ')}` : ''}`, id, owner, at, until, cost, ...args).run(); return Number(r?.meta?.changes || 0) > 0; },
     async release(id) { await ensure(db); await q('DELETE FROM usage_reserved WHERE id = ?', id).run(); },
+    // a run's hold raised to what the run has cost so far (made when it has none), and kept alive while the run is looked at. → it grew
+    async raise(id, { owner = '', at, until, cost }) { await ensure(db); const had = await q('SELECT cost FROM usage_reserved WHERE id = ?', id).first();
+      await q('INSERT INTO usage_reserved (id, owner, at, until, cost) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET cost = MAX(cost, excluded.cost), until = MAX(until, excluded.until)', id, owner, at, until, cost).run(); return cost > Number(had?.cost || 0); },
     // what the caps read: spent today by everyone (day), held now by everyone (held); spent by this person this week (week) and today (own), held by them now (mine)
     async sums(owner, who, now) { await ensure(db); const day = dayOf(now), week = weekOf(now);
       const r = await q(`SELECT ${SPENT_DAY} day, ${HELD} held, ${SPENT_WEEK} week, ${SPENT_OWN} own, ${HELD_OWN} mine`, day, day, now, owner, week, who, week, owner, day, who, day, owner, who || owner, now).first();
@@ -221,6 +227,8 @@ function kvUsage(store) {
       if (caps.week && (await ownSum(os, weekDays(at))) + heldSum(all, os) + cost > caps.week + EPS) return false;
       if (caps.own && (await ownSum(os, [dayOf(at)])) + heldSum(all, os) + cost > caps.own + EPS) return false;
       all[id] = { o: owner, c: cost, u: until }; await store.put(HELD_KEY, all, { ttl: 86400 }); return true; }),
+    raise: (id, { owner = '', until, cost }) => inTurn(HELD_KEY, async () => { const all = await get(HELD_KEY, {}); const had = all[id];
+      all[id] = { o: had?.o ?? owner, c: Math.max(Number(had?.c || 0), cost), u: Math.max(Number(had?.u || 0), until) }; await store.put(HELD_KEY, all, { ttl: 86400 }); return cost > Number(had?.c || 0); }),
     release: (id) => inTurn(HELD_KEY, async () => { const all = await get(HELD_KEY, {}); if (id in all) { delete all[id]; await store.put(HELD_KEY, all, { ttl: 86400 }); } }),
     sums: async (owner, who, now) => { const all = await heldNow(now); const os = both(owner, who); return { day: await daySum(dayOf(now)), held: heldSum(all), week: await ownSum(os, weekDays(now)), own: await ownSum(os, [dayOf(now)]), mine: heldSum(all, os) }; },
     async recent(owner, weight, since, who = '') { const list = [...(await get(reqKey(owner), [])), ...(who ? await get(reqKey(who), []) : [])].filter((x) => x.w === weight && x.at > since); return { n: list.length, first: list.length ? Math.min(...list.map((x) => x.at)) : 0 }; },
@@ -279,7 +287,9 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
   const person = personOf(ctx.user); const owner = ownerOf(person, ctx.space || ''); const kind = kindOf(route, body); const run = mkId('rq'); const pending = new Set(); let admitted = null;
   let hashed = null; const who = () => (person ? (hashed ||= hashOwner(owner, ctx.env)) : Promise.resolve('')); // (what a deleted person's totals are kept under: read with theirs)
   // the person's week: the limit named for them (by their owner id or email address), else everyone's; nobody signed in has none
-  const named = person ? limits.weekCaps[owner] ?? limits.weekCaps[String(ctx.user?.email || '').toLowerCase()] : null; const weekCap = person ? named ?? limits.weekCap : 0;
+  // (a person named with a week of their own is not held to the common day: their own week bounds them)
+  const nameOf = (k) => (Object.hasOwn(limits.weekCaps, k) ? limits.weekCaps[k] : null); const named = person ? nameOf(owner) ?? nameOf(String(ctx.user?.email || '').toLowerCase()) : null;
+  const weekCap = person ? named ?? limits.weekCap : 0; const ownCap = person && named == null ? limits.ownDayCap : 0;
   // the person's own sums, and where a week's limit holds for them their share of it (what they hold now included): how much is used and
   // left, when it starts again, and from 80% a sentence that says so
   const mine = async () => { const now = clock(); const w = await who(); const m = await st.mine(owner, now, { who: w, uploadsSince: now - limits.uploadKeep }); if (!weekCap) return m;
@@ -289,7 +299,7 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
   const later = (job) => { const p = Promise.resolve(job).catch((e) => console.error('[usage]', e?.message || e)).finally(() => pending.delete(p)); pending.add(p); if (typeof ctx.waitUntil === 'function') { try { ctx.waitUntil(p); } catch {} } return p; };
   let asking = null; const admit = (weight = 'main') => (asking ||= admitNow(weight)); // (asked once for a request, however many of its calls ask at the same moment)
   async function admitNow(weight) { const now = clock(); let no = null;
-    try { const caps = { day: limits.dayCap, week: weekCap, own: person ? limits.ownDayCap : 0 }; const capped = !!(caps.day || caps.week || caps.own); const cost = capped ? estimateOf(kind, body, weight, limits.estimates) : 0;
+    try { const caps = { day: limits.dayCap, week: weekCap, own: ownCap }; const capped = !!(caps.day || caps.week || caps.own); const cost = capped ? estimateOf(kind, body, weight, limits.estimates, route) : 0;
       // what is in the way of this request, from the sums the caps read: the day used up for everyone; the person's own week, then their own
       // day, used up or without room for its estimate; or not room enough left in the day for it
       const over = (s) => (caps.day && s.day >= caps.day ? overDay(now) : caps.week && s.week + s.mine + cost > caps.week + EPS ? overShare(true, s.week >= caps.week, now)
@@ -316,7 +326,7 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
         finally { await flush(); } })();
       return { [Symbol.asyncIterator]: () => it, finalMessage: async () => { for await (const _ of it); return typeof open().finalMessage === 'function' ? open().finalMessage() : undefined; } }; };
     return { ...llm, messages, unmetered: llm }; }
-  const tag = (extra = {}) => ({ owner, site, route, kind, thread: typeof body.threadId === 'string' ? body.threadId : null, ...(held ? { reserved: run } : {}), ...extra });
+  const tag = (extra = {}) => ({ owner, site, route, kind, thread: typeof body.threadId === 'string' ? body.threadId : null, ...(held ? { reserved: run, caps: { week: weekCap, own: ownCap } } : {}), ...extra });
   let held = 0; let kept = false; // what this request holds of the caps (dollars), and whether a run it started keeps it
   const release = () => { if (!held || kept) return Promise.resolve(); held = 0; return later(st.release(run)); }; const withRun = () => { if (held) kept = true; };
   async function upload(id, bytes, what = 'file') { if (limits.uploadMax && bytes > limits.uploadMax) return overUpload(limits.uploadMax); if (!person) return null;
@@ -328,6 +338,16 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
 }
 
 // ---------- an engine run's calls ----------
+// An engine run looked at while it goes on (handlers.mjs runWatch), with what it has cost so far: what its request holds (id; tag.caps: its
+// person's week and day) is raised to that cost, so the caps count the run before it settles. → why it cannot go on, or null: the day has
+// reached its cap; or the run has cost more than it held and the day, or its person's week or day, has no room for the rest
+export async function runOver({ db = null, store, env = {} }, tag, cost, { id, now = Date.now() } = {}) { const l = limitsOf(env); const caps = { day: l.dayCap, week: Number(tag?.caps?.week) || 0, own: Number(tag?.caps?.own) || 0 };
+  if (!caps.day && !caps.week && !caps.own) return null; const st = usageStore({ db, store }); const owner = tag?.owner || ''; const who = owner.startsWith('p:') ? await hashOwner(owner, env) : '';
+  const grew = await st.raise(id, { owner, at: now, until: now + l.holdFor, cost }); const s = await st.sums(owner, who, now);
+  if (caps.day && s.day >= caps.day) return 'Stardust has used its model budget for today, for everyone (it is free again at midnight UTC)';
+  if (!grew) return null; const more = 'this run needed more of the model than was set aside for it, and ';
+  return caps.day && s.day + s.held > caps.day + EPS ? `${more}Stardust's model budget for today has no room left` : caps.week && s.week + s.mine > caps.week + EPS ? `${more}your share of Stardust's model work for this week is used up`
+    : caps.own && s.own + s.mine > caps.own + EPS ? `${more}your share of Stardust's model work for today is used up` : null; }
 // what a run's model calls have cost so far (engine.mjs usage())
 export const runCostOf = (env, calls) => { const prices = pricesFor(env); return (Array.isArray(calls) ? calls : []).reduce((a, c) => a + costOf(c.model, tokensOf(c.usage), prices).cost, 0); };
 // What the engine kept of a run's model calls (engine.mjs usage(): [{ id, at, model, usage }]) as rows of the person who asked (tag: what

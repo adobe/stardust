@@ -77,14 +77,15 @@ is only what was neither.
 | One upload (an image, a file attached to a message) | 10 MB | `SL_UPLOAD_MAX_MB` | 413 |
 | A person's uploads together | 200 MB | `SL_UPLOAD_TOTAL_MB` | 413 |
 | The day's estimated cost, everyone together (UTC day) | none | `SL_DAILY_CAP_USD` | 503 (`day-cap`) until midnight UTC, or for a few minutes when only work going on is in the way |
-| A person's estimated cost in a calendar week (Monday 00:00 UTC) | none | `SL_WEEK_CAP_USD`; for named people `SL_WEEK_CAPS_USD` (JSON: an email address or owner id to dollars; `0`: no week's limit) | 429 (`week-cap`), with the Monday it starts again |
-| A person's estimated cost in a day (UTC) | none | `SL_PERSON_DAY_CAP_USD` | 429 (`person-day`) until midnight UTC |
+| A person's estimated cost in a calendar week (Monday 00:00 UTC) | none | `SL_WEEK_CAP_USD`; for named people `SL_WEEK_CAPS_USD` (JSON: an email address or owner id to dollars; `0`: no week's limit; a value that is no number names nobody, so the common limit holds) | 429 (`week-cap`), with the Monday it starts again |
+| A person's estimated cost in a day (UTC); not for a person named with a week of their own, whom that week bounds | none | `SL_PERSON_DAY_CAP_USD` | 429 (`person-day`) until midnight UTC |
 | What a request is taken to cost before it runs, by kind of output | a block $0.50, a new or changed page $1, each variant asked for $0.60 (six when not said), issues and evidence $0.25, any other request $0.50, a helper $0.05 | `SL_ESTIMATES_USD` (JSON by kind; `main`, `light`) | |
-| How long a request holds its estimate when it never gives it back | 40 minutes | `SL_RESERVE_TTL_S` | |
+| How long a request holds its estimate when it never gives it back | 40 minutes; never less than the longest a run may go on (`SL_RUN_MAX_S`) and ten minutes more, whatever is set: a run's hold does not end before the run may | `SL_RESERVE_TTL_S` | |
 | One engine run: its estimated cost, its time | $10, 30 minutes (looked at every 15 s) | `SL_RUN_MAX_USD`, `SL_RUN_MAX_S` (`off`: none), `SL_RUN_CHECK_S` | the run is stopped, what it made is kept, its closing entry says why |
 
 - **A request, not a call**: a reply, a variants run, a new page, Fix the page, a page's migration (`MAIN_ROUTES`) count as one request each,
-  whatever they call inside, and are refused before the model is called. Any other route that reaches the model is counted as a helper.
+  whatever they call inside, and are refused before the model is called. Counted by the route, whatever the method it is asked by. A
+  variants request is taken for what it will make (one changed page, else each variant asked for), whatever output it names. Any other route that reaches the model is counted as a helper.
 - **Per person** where a person is known. Nobody signed in (the anonymous auth, a server for its own computer) has no hourly or upload
   total limit; the size of one upload and the day's cap hold for everyone.
 - **Counted and checked in one step**: a request's row is written only when the person's requests of the last hour are under the limit
@@ -94,7 +95,12 @@ is only what was neither.
   person's day. What it holds is given back when the request ends (its answer, its stream and the job behind it), or, for a request that
   started an engine run, where the run settles: the real cost, written as before, stands in its place. A request that fails before the
   model is called gives it back at once; one that never does (a host that stopped) no longer counts after `SL_RESERVE_TTL_S`. So a
-  day can pass its cap only by what requests cost above their estimates; an engine run is stopped once the day has reached the cap.
+  day can pass its cap only by what requests cost above their estimates between two looks at a run.
+- **A run's hold follows its cost.** Each time a run is looked at (`SL_RUN_CHECK_S`), what it holds is raised to what its model calls
+  have cost so far, so the day's cap and its person's week and day count the run before it settles. A run is stopped once the day has
+  reached its cap; and a run that has cost more than it held is stopped when the day, or its person's week or day, has no room for
+  the rest. A run within what it held is never stopped for another's cost. On a Worker the engine's object must be given the caps the
+  Worker's `fetch` has: `engineDurableObject` takes what the host adds as it is, or as a function of the deployment's environment.
 - **A person's week** is theirs alone (no pool): estimated cost, what they hold included. Over it, only that person is refused, before
   the model is called. `usage/mine` gives `week.share` (used, 0 to 1), `week.left`, `week.resets` and, from 80%, `week.warn` and a
   sentence (`week.note`). None unless set, so a server run for oneself is as before.

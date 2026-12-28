@@ -87,7 +87,7 @@ import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
-import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, dayOf } from './model-usage.mjs';
+import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, runOver } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
@@ -806,16 +806,19 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
   return { pack, made, site, siteText, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
-// A run looked at while it goes on, where the engine lives: every so often (SL_RUN_CHECK_S), what its model calls have cost so far, how long
-// it has gone on, and whether the day's cost has reached its cap. Over one of them the run is stopped as a stop by the person stops it
-// (engine.stop: what it made so far is kept); why says so in its closing entry. Nothing is looked at where the engine cannot stop a run.
-function runWatch(ctx, engine, { conv, at = 0 }) { const l = limitsOf(ctx.env); const t0 = at || Date.now(); const w = { why: null, end: () => {} };
-  if (typeof engine?.stop !== 'function' || !l.runCheck || !(l.runMax || l.runFor || l.dayCap)) return w; let busy = false;
+// A run looked at while it goes on, where the engine lives: every so often (SL_RUN_CHECK_S), what its model calls have cost so far and how
+// long it has gone on. What its request holds against the caps is raised to that cost (model-usage.mjs runOver), so the caps count the run
+// before it settles. Over what a run may cost or last, once the day has reached its cap, or when it has cost more than it held and there is
+// no room for the rest, the run is stopped as a stop by the person stops it (engine.stop: what it made so far is kept); why says so in its
+// closing entry. Nothing is looked at where the engine cannot stop a run.
+const holdOf = (usage, conv, sub) => usage?.reserved || `run_${conv}_${sub}`; // (what a run holds: its request's, or one of its own)
+function runWatch(ctx, engine, { conv, sub, at = 0, usage = null }) { const l = limitsOf(ctx.env); const t0 = at || Date.now(); const w = { why: null, end: () => {} };
+  if (typeof engine?.stop !== 'function' || !l.runCheck || !(l.runMax || l.runFor || l.dayCap || usage?.caps?.week || usage?.caps?.own)) return w; let busy = false;
   const look = async () => { if (busy || w.why) return; busy = true;
-    try { const now = Date.now(); let why = null;
+    try { const now = Date.now(); let why = null; const cost = typeof engine.usage === 'function' ? runCostOf(ctx.env, await engine.usage(conv)) : 0;
       if (l.runFor && now - t0 > l.runFor) why = `this run went on for ${Math.max(1, Math.round(l.runFor / 60e3))} minute${l.runFor < 90e3 ? '' : 's'}, the longest one run may`;
-      else if (l.runMax && typeof engine.usage === 'function' && runCostOf(ctx.env, await engine.usage(conv)) > l.runMax) why = 'this run has used as much of the model as one run may';
-      else if (l.dayCap && (await usageStore({ db: ctx.db || null, store: ctx.store }).daySum(dayOf(now))) >= l.dayCap) why = 'Stardust has used its model budget for today, for everyone (it is free again at midnight UTC)';
+      else if (l.runMax && cost > l.runMax) why = 'this run has used as much of the model as one run may';
+      else why = await runOver({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage, cost, { id: holdOf(usage, conv, sub), now });
       if (why) { w.why = `Stopped here: ${why}. What it made so far is kept.`; await engine.stop(conv); } }
     catch (e) { console.error('[usage] watch', e?.message || e); } finally { busy = false; } };
   const timer = setInterval(look, l.runCheck); timer.unref?.(); w.end = () => clearInterval(timer); return w; }
@@ -824,12 +827,12 @@ function runWatch(ctx, engine, { conv, at = 0 }) { const l = limitsOf(ctx.env); 
 export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null, at = 0 }, onSettled = null) {
   // the wait is outside the thread's lock: the run's tools write under it while it goes on. Meanwhile the run is looked at every so often
   // (runWatch): over what a run may cost or last, or once the day has reached its cap, it is stopped, and its closing entry says why
-  const watch = runWatch(ctx, engine, { conv, at }); let s; try { s = await engine.wait(sub); } finally { watch.end(); } if (!s) return null;
+  const watch = runWatch(ctx, engine, { conv, sub, at, usage }); let s; try { s = await engine.wait(sub); } finally { watch.end(); } if (!s) return null;
   // the run's model calls, kept as the use of the person who asked (model-usage.mjs), here where the engine lives: whether or not the request
   // that started it is still there. Once per run: while it is still in the list of open runs (a database keeps each call once anyway)
   try { const runs = ctx.runs || ctx.store; if (typeof engine.usage === 'function' && (ctx.db || ((await runs.get('engine:runs')) || []).some((r) => r.sub === sub))) {
     const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); }
-    if (usage?.reserved) await usageStore({ db: ctx.db || null, store: ctx.store }).release(usage.reserved); } // (the run's real cost stands now: what its request held is given back)
+    await usageStore({ db: ctx.db || null, store: ctx.store }).release(holdOf(usage, conv, sub)); } // (the run's real cost stands now: what its request held is given back)
   catch (e) { console.error('[usage] run', e?.message || e); }
   const said = s.status === 'done' ? await engine.answer(conv, s.answer).catch(() => '') : '';
   const out = await locked(pageTurn(ctx.space, pageId), async () => {
@@ -1400,7 +1403,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // this request's use of the model (model-usage.mjs): every call it makes is kept as this person's; a route that starts model work asks
   // first whether the person's hour and the server's day still have room, and is refused before the model is called when they do not
   { let site = null; if (url) { try { site = siteOf(url, known) || new URL(url).hostname; } catch {} } ctx.usage = usageFor(ctx, { route, body, site }); ctx.llm = ctx.usage.metered(ctx.llm);
-    if (method === 'POST' && MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
+    // (a route that starts model work is counted by its name, whatever the method it is asked by)
+    if (MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
   // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
   const off = offFor(ctx);
   // the overlay's add-on scripts the modules bring, for the features that are on

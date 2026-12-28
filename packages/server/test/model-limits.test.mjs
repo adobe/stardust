@@ -14,12 +14,14 @@
 // does) and with none inside one process. The day's cap holds for what is going on too: a request holds an estimate of its cost from
 // its admission until it ends (or the run it started settles), and what is held counts with what was spent. A person's own week (and day,
 // when set): refused before the model is called, with when it starts again; their share in usage/mine; kept through a delete.
-// An engine run is looked at while it goes on: over what a run may cost or last, or once the day has reached its cap, it is stopped.
+// An engine run is looked at while it goes on: over what a run may cost or last, or once the day has reached its cap, it is stopped;
+// what it holds is raised to what it has cost so far, and a run that needs more than it held is stopped when there is no room for it.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler, engineSettle } from '../src/handlers.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { usageFor } from '../src/model-usage.mjs';
+import { usageFor, usageStore, limitsOf } from '../src/model-usage.mjs';
+import * as proxy from '../../worker/src/engine-proxy.mjs';
 import { makeCtx, quiet, URL_ATTEND, THREADS_KEY, PID } from './helpers.mjs';
 
 const PEOPLE = { ana: { email: 'ana@example.com', name: 'Ana', userId: 'U_ANA', via: 'session' }, ben: { email: 'ben@example.com', name: 'Ben', userId: 'U_BEN', via: 'session' }, cy: { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'session' } };
@@ -70,7 +72,7 @@ describe('the day\'s cap, with what is going on', () => {
       await spend(went[0].u, 1); await went[0].u.release(); await went[0].u.settled();
       assert.equal((await ask(ctx, 'cy')).no, null); const full = (await ask(ctx, 'cy')).no; assert.equal(full?.code, 'day-cap'); assert.match(full.error, /work going on now holds the rest/); assert.equal(full.retryAt, new Date(T0 + 5 * 60e3).toISOString()); });
     test(`${where}: what a request holds and never gives back ends by itself after its time`, async () => {
-      const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}', SL_RESERVE_TTL_S: '600' } }); assert.equal((await ask(ctx, 'ana')).no, null); assert.equal((await ask(ctx, 'ben')).no, null);
+      const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}', SL_RESERVE_TTL_S: '600', SL_RUN_MAX_S: 'off' } }); assert.equal((await ask(ctx, 'ana')).no, null); assert.equal((await ask(ctx, 'ben')).no, null);
       assert.equal((await ask(ctx, 'cy')).no?.code, 'day-cap'); ctx.at += 599e3; assert.equal((await ask(ctx, 'cy')).no?.code, 'day-cap'); ctx.at += 2e3; assert.equal((await ask(ctx, 'cy')).no, null); });
     test(`${where}: calls that end at the same moment are each counted in the day's sum`, async () => {
       const ctx = ctxOf({ db, env: { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":0.5}' } }); const us = []; for (const who of ['ana', 'ben', 'cy', 'ana']) us.push((await ask(ctx, who)).u);
@@ -135,4 +137,46 @@ describe('an engine run, while it goes on', () => {
   test('a run within what a run may cost and last is left to end by itself', async () => {
     const env = { SL_RUN_MAX_USD: '2', SL_RUN_MAX_S: '30', SL_DAILY_CAP_USD: '3', SL_RUN_CHECK_S: '0.02' }; const engine = running(); engine.calls.push(call(1)); const settled = settle(ctxRun(env), engine, env);
     await sleep(70); engine.finish({ status: 'done', answer: 9 }); const out = await settled; assert.equal(engine.stopped, 0); assert.equal(out.entry.text, 'Made.'); });
+});
+
+// a run of its own conversation, settled where the engine lives with what its request left on it (tag)
+const settleRun = (ctx, engine, env, sub, usage) => { const gaveUp = setTimeout(() => engine.finish({ status: 'error', reason: 'never stopped' }), 1000); return quiet(() => engineSettle({ store: ctx.store, env, space: '', db: ctx.db }, engine, { pageId: PID, threadId: 't_1', conv: sub, sub, usage })).finally(() => clearTimeout(gaveUp)); };
+const heldNow = async (ctx) => Math.round((await usageStore({ db: ctx.db, store: ctx.store }).sums('', '', ctx.at)).held * 100) / 100;
+
+describe('what a run holds follows what it has cost', () => {
+  for (const db of [true, false]) { const where = db ? 'a database' : 'no database';
+    test(`${where}: at each look a run's hold is raised to its cost so far, so the day's cap counts it before it settles; a run that needs more than it held is stopped when the day has no room for the rest, one within what it held goes on`, async () => {
+      const env = { SL_DAILY_CAP_USD: '10', SL_ESTIMATES_USD: '{"fix":4}', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxOf({ db, slow: false, env, seed: { [THREADS_KEY]: [thread()] } }); ctx.at = Date.now();
+      const a = await ask(ctx, 'ana'); const b = await ask(ctx, 'ben'); assert.equal(a.no || b.no, null); for (const x of [a, b]) { x.u.withRun(); await x.u.release(); } const runA = running(); const runB = running(); runA.calls.push(call(3)); runB.calls.push(call(1));
+      const settledA = settleRun(ctx, runA, env, 1, a.u.tag()); const settledB = settleRun(ctx, runB, env, 2, b.u.tag()); await sleep(80); assert.equal(await heldNow(ctx), 8, 'both within the 4 they hold'); assert.equal(runA.stopped + runB.stopped, 0);
+      runA.calls.push(call(2.5, 2)); await sleep(80); assert.equal(runA.stopped, 0, '5.5 and 4 held: the day has room'); assert.equal(await heldNow(ctx), 9.5, 'the hold is what the run has cost so far');
+      runA.calls.push(call(2, 3)); const outA = await settledA; assert.equal(runA.stopped, 1); assert.match(outA.entry.text, /Stopped here: this run needed more of the model than was set aside for it, and Stardust's model budget for today has no room left\. What it made so far is kept\./);
+      assert.equal(runB.stopped, 0, 'the run within what it held goes on'); runB.finish({ status: 'done', answer: 9 }); assert.equal((await settledB).entry.text, 'Made.'); assert.equal(await heldNow(ctx), 0, 'both gave back what they held'); });
+    test(`${where}: a run that needs more than it held is stopped when its person's week has no room for the rest`, async () => {
+      const env = { SL_WEEK_CAP_USD: '5', SL_ESTIMATES_USD: '{"fix":1}', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxOf({ db, slow: false, env, seed: { [THREADS_KEY]: [thread()] } }); ctx.at = Date.now();
+      const a = await ask(ctx, 'ana'); a.u.withRun(); const run = running(); run.calls.push(call(3)); const settled = settleRun(ctx, run, env, 1, a.u.tag()); await sleep(80); assert.equal(run.stopped, 0); assert.equal(await heldNow(ctx), 3);
+      assert.equal((await ask(ctx, 'ana')).no, null, '3 held and 1 more: within her 5'); assert.equal((await ask(ctx, 'ana')).no, null); assert.equal((await ask(ctx, 'ana')).no?.code, 'week-cap', 'the run\'s cost so far counts toward her week');
+      run.calls.push(call(1.5, 2)); const out = await settled; assert.equal(run.stopped, 1); assert.match(out.entry.text, /needed more of the model than was set aside for it, and your share of Stardust's model work for this week is used up/); });
+  }
+  test('a hold lasts at least as long as a run may, and ten minutes more, whatever the setting says', () => {
+    assert.equal(limitsOf({}).holdFor, 2400e3); assert.equal(limitsOf({ SL_RESERVE_TTL_S: '60' }).holdFor, 2400e3); assert.equal(limitsOf({ SL_RESERVE_TTL_S: '60', SL_RUN_MAX_S: '3600' }).holdFor, 4200e3);
+    assert.equal(limitsOf({ SL_RESERVE_TTL_S: '7200' }).holdFor, 7200e3); assert.equal(limitsOf({ SL_RESERVE_TTL_S: '60', SL_RUN_MAX_S: 'off' }).holdFor, 60e3, 'no longest time for a run: the setting as given'); });
+});
+
+describe('what a request is taken for', () => {
+  test('a variants request holds for the variants it will make, whatever output it names: each variant asked for, six when it does not say, one page when it changes the page', async () => {
+    const ctx = ctxOf({ slow: false, env: { SL_DAILY_CAP_USD: '10' } }); const make = (body) => ask(ctx, 'ana', 'variants/make', body);
+    assert.equal((await make({ output: 'block', n: 2 })).no, null); assert.equal(await heldNow(ctx), 1.2); assert.equal((await make({ output: 'changed-page', n: 6 })).no, null); assert.equal(await heldNow(ctx), 2.2);
+    assert.equal((await make({ output: 'block' })).no, null); assert.equal(await heldNow(ctx), 5.8); assert.equal((await make({ output: 'anything' })).no, null); assert.equal(await heldNow(ctx), 9.4); assert.equal((await make({ output: 'block', n: 2 })).no?.code, 'day-cap'); });
+  test('a route that starts model work is counted whatever the method it is asked by', async () => {
+    const ctx = ctxOf({ slow: false, env: { SL_RATE_HOUR: '1' }, seed: { [THREADS_KEY]: [] } }); const by = (method) => quiet(() => signedIn({ method, route: 'fix', body: { url: URL_ATTEND, who: 'ana', space: 'sp_ana1' }, query: {} }, ctx));
+    assert.notEqual((await by('GET')).status, 429); assert.equal((await by('GET')).status, 429); assert.equal((await by('PUT')).status, 429); assert.equal((await by('POST')).status, 429); });
+  test('a named person\'s week: a value that is not a number leaves them the common limit; a name that is also a word of the language is not found by accident; a named person is not held to the common day', async () => {
+    const env = { SL_WEEK_CAP_USD: '5', SL_PERSON_DAY_CAP_USD: '2', SL_WEEK_CAPS_USD: '{"ana@example.com":"lots","ben@example.com":-3,"cy@example.com":50}', SL_ESTIMATES_USD: '{"fix":0.1}' }; const ctx = ctxOf({ slow: false, env });
+    assert.deepEqual({ ...limitsOf(env).weekCaps }, { 'cy@example.com': 50 }); const odd = (email) => { const u = usageFor({ ...ctx, user: { email, userId: `U_${email}`, via: 'session' }, space: 'sp_odd1' }, { route: 'fix' }); return u.admit('main').then((no) => ({ u, no })); };
+    for (const who of ['ana', 'ben', 'cy']) { const { u, no } = await ask(ctx, who); assert.equal(no, null); await spend(u, 6); await u.release(); await u.settled(); }
+    assert.equal((await ask(ctx, 'ana')).no?.code, 'week-cap'); assert.equal((await ask(ctx, 'ben')).no?.code, 'week-cap'); assert.equal((await ask(ctx, 'cy')).no, null, 'her own week of 50, and no common day');
+    for (const email of ['constructor', '__proto__', 'toString']) { const { u, no } = await odd(email); assert.equal(no, null, email); await spend(u, 6); await u.release(); await u.settled(); assert.equal((await odd(email)).no?.code, 'week-cap', email); } });
+  test('the engine\'s object on a Worker joins what the host adds with the deployment\'s own bindings: given as it is, or made from the deployment\'s environment; the deployment\'s own win', () => {
+    assert.deepEqual(proxy.envWith({ A: '1', B: '2' }, { B: '3' }), { A: '1', B: '3' }); assert.deepEqual(proxy.envWith((env) => ({ A: env.CHANNEL === 'x' ? 'for x' : 'other', B: '2' }), { CHANNEL: 'x', B: '3' }), { A: 'for x', B: '3', CHANNEL: 'x' }); assert.deepEqual(proxy.envWith(undefined, { B: '3' }), { B: '3' }); });
 });
