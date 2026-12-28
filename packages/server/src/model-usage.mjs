@@ -17,7 +17,8 @@
 //   Bounded: a person starts at most so many model-using requests an hour (admit), uploads at most so much (upload), and the whole server
 //   stops calling the model for the day once the day's estimated cost passes its cap (a circuit breaker; off unless SL_DAILY_CAP_USD is set).
 // Kept in the memory's database (ctx.db: usage_calls, usage_requests, usage_uploads); without one, in the store: sums per day and per
-// person and day, a person's request times and upload sizes, each one value read and written again (two writes at once can lose one).
+// person and day, a person's request times and upload sizes, each one value read and written again: inside a process whoever changes one
+// takes turns (inTurn); across processes two writes at once can still lose one.
 // The clock is the host's (ctx.clock: () => ms) so a test can turn the hour and the day.
 import { PRICES, pricesFor, TASK } from './models.mjs';
 import { personOf, ownerOf } from './memorydb.mjs';
@@ -102,7 +103,12 @@ function sqlUsage(db) {
     async daySum(day) { await ensure(db); const [a, b] = await Promise.all([q('SELECT COALESCE(SUM(cost), 0) cost FROM usage_calls WHERE day = ?', day).first(), q('SELECT COALESCE(SUM(cost), 0) cost FROM usage_kept WHERE day = ?', day).first()]); return Number(a?.cost || 0) + Number(b?.cost || 0); },
     // this owner's requests in the last hour, of one weight: how many, and when the oldest was
     async recent(owner, weight, since, who = '') { await ensure(db); const r = await q('SELECT COUNT(*) n, MIN(at) first FROM usage_requests WHERE owner IN (?, ?) AND weight = ? AND at > ?', owner, who || owner, weight, since).first(); return { n: Number(r?.n || 0), first: Number(r?.first || 0) }; },
-    async request(owner, weight, route, at) { await ensure(db); await db.batch([q('DELETE FROM usage_requests WHERE owner = ? AND at <= ?', owner, at - 2 * HOUR), q('INSERT INTO usage_requests (owner, at, weight, route) VALUES (?, ?, ?, ?)', owner, at, weight, clip(route, 80))]); },
+    // a request counted and checked in one statement: its row is written only when the owner's requests of the last hour (with what was kept
+    // of them after a delete, who) are under the limit, so requests that come at the same moment cannot all read the same count. → written
+    async request(owner, weight, route, at, { limit = 0, who = '' } = {}) { await ensure(db);
+      const row = limit ? q('INSERT INTO usage_requests (owner, at, weight, route) SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM usage_requests WHERE owner IN (?, ?) AND weight = ? AND at > ?) < ?', owner, at, weight, clip(route, 80), owner, who || owner, weight, at - HOUR, limit)
+        : q('INSERT INTO usage_requests (owner, at, weight, route) VALUES (?, ?, ?, ?)', owner, at, weight, clip(route, 80));
+      const out = await db.batch([q('DELETE FROM usage_requests WHERE owner = ? AND at <= ?', owner, at - 2 * HOUR), row]); return Number(out[1]?.meta?.changes || 0) > 0; },
     // a person's uploads still kept (given since: older ones have gone from the store)
     async uploaded(owner, since = 0) { await ensure(db); return Number((await q('SELECT COALESCE(SUM(bytes), 0) b FROM usage_uploads WHERE owner = ? AND at >= ?', owner, iso(since)).first())?.b || 0); },
     async hasUpload(owner, id, since = 0) { await ensure(db); return !!(await q('SELECT 1 x FROM usage_uploads WHERE owner = ? AND id = ? AND at >= ?', owner, id, iso(since)).first()); },
@@ -140,6 +146,9 @@ function sqlUsage(db) {
 // without a database: sums only (per day, and per person and day), kept 60 days; a person's request times; a person's uploads by id
 const KEEP = 60 * 86400; const add = (a = {}, c) => ({ calls: (a.calls || 0) + 1, input: (a.input || 0) + c.tokens.input, output: (a.output || 0) + c.tokens.output, cacheRead: (a.cacheRead || 0) + c.tokens.cacheRead, cacheWrite: (a.cacheWrite || 0) + c.tokens.cacheWrite, cost: Math.round(((a.cost || 0) + (c.cost || 0)) * 1e8) / 1e8 });
 const dayKey = (day) => `usage:day:${day}`; const ownKey = (owner, day) => `usage:own:${owner}:${day}`; const reqKey = (owner) => `usage:req:${owner}`; const upKey = (owner) => `usage:up:${owner}`;
+// one at a time by name, inside this process: what reads a value of the store and writes it again waits for whoever came before
+const turns = new Map();
+const inTurn = (name, job) => { const run = (turns.get(name) || Promise.resolve()).then(job); const tail = run.then(() => {}, () => {}); turns.set(name, tail); tail.then(() => { if (turns.get(name) === tail) turns.delete(name); }); return run; };
 const upOf = (v) => (v && typeof v === 'object' ? { bytes: int(v.bytes), at: Number(v.at) || 0, kind: v.kind || null } : { bytes: int(v), at: Infinity, kind: null }); // (an upload counted before its time was kept: never past it)
 function kvUsage(store) {
   const get = async (k, empty) => (await store.get(k)) || empty;
@@ -150,7 +159,10 @@ function kvUsage(store) {
       if (c.owner) { const k = ownKey(c.owner, day); const o = await get(k, {}); await store.put(k, { ...add(o, c), byKind: { ...(o.byKind || {}), [c.kind || '']: add(o.byKind?.[c.kind || ''], c) } }, { ttl: KEEP }); } return true; },
     daySum: async (day) => Number((await get(dayKey(day), {})).cost || 0),
     async recent(owner, weight, since, who = '') { const list = [...(await get(reqKey(owner), [])), ...(who ? await get(reqKey(who), []) : [])].filter((x) => x.w === weight && x.at > since); return { n: list.length, first: list.length ? Math.min(...list.map((x) => x.at)) : 0 }; },
-    async request(owner, weight, route, at) { const list = (await get(reqKey(owner), [])).filter((x) => x.at > at - 2 * HOUR); list.push({ at, w: weight }); await store.put(reqKey(owner), list.slice(-2000), { ttl: 3 * 3600 }); },
+    // a person's requests are counted and checked one after the other inside a process (across processes: approximate). → written
+    request: (owner, weight, route, at, { limit = 0, who = '' } = {}) => inTurn(reqKey(owner), async () => { const list = (await get(reqKey(owner), [])).filter((x) => x.at > at - 2 * HOUR);
+      if (limit && [...list, ...(who ? await get(reqKey(who), []) : [])].filter((x) => x.w === weight && x.at > at - HOUR).length >= limit) return false;
+      list.push({ at, w: weight }); await store.put(reqKey(owner), list.slice(-2000), { ttl: 3 * 3600 }); return true; }),
     uploaded: async (owner, since = 0) => Object.values(await get(upKey(owner), {})).map(upOf).filter((u) => u.at >= since).reduce((a, u) => a + u.bytes, 0),
     hasUpload: async (owner, id, since = 0) => { const all = await get(upKey(owner), {}); return id in all && upOf(all[id]).at >= since; },
     async noteUpload(owner, id, bytes, kind, at) { const all = await get(upKey(owner), {}); all[id] = { bytes: int(bytes), at, kind: kind || null }; await store.put(upKey(owner), all); },
@@ -198,10 +210,12 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
   const person = personOf(ctx.user); const owner = ownerOf(person, ctx.space || ''); const kind = kindOf(route, body); const run = mkId('rq'); const pending = new Set(); let admitted = null;
   let hashed = null; const who = () => (person ? (hashed ||= hashOwner(owner, ctx.env)) : Promise.resolve('')); // (what a deleted person's totals are kept under: read with theirs)
   const later = (job) => { const p = Promise.resolve(job).catch((e) => console.error('[usage]', e?.message || e)).finally(() => pending.delete(p)); pending.add(p); if (typeof ctx.waitUntil === 'function') { try { ctx.waitUntil(p); } catch {} } return p; };
-  async function admit(weight = 'main') { if (admitted) return admitted.no; const now = clock(); let no = null;
+  let asking = null; const admit = (weight = 'main') => (asking ||= admitNow(weight)); // (asked once for a request, however many of its calls ask at the same moment)
+  async function admitNow(weight) { const now = clock(); let no = null;
     try { if (limits.dayCap && (await st.daySum(dayOf(now))) >= limits.dayCap) no = overDay(now);
       const limit = weight === 'light' ? limits.light : limits.hour;
-      if (!no && person && limit) { const r = await st.recent(owner, weight, now - HOUR, await who()); if (r.n >= limit) no = overHour(limit, r.first + HOUR, now); else await st.request(owner, weight, route, now); } }
+      // (the request is counted and its count checked in one step: of many sent at the same moment only as many as the limit are written)
+      if (!no && person && limit && !(await st.request(owner, weight, route, now, { limit, who: await who() }))) { const r = await st.recent(owner, weight, now - HOUR, await who()); no = overHour(limit, (r.first || now) + HOUR, now); } }
     catch (e) { console.error('[usage] admit', e?.message || e); } // the limits never stop a request because their own store failed
     admitted = { no }; return no; }
   const note = (c) => { const tokens = tokensOf(c.usage); const { cost, priced } = costOf(c.model, tokens, prices);
