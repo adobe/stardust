@@ -13,6 +13,8 @@
 // page, each with the overlay and the changes the server keeps for the page. A frame gets the overlay only where it shows the tab's own
 // site, also when the person turned the frame's site on. A change made in one frame goes to the frames that show the sender's site. A
 // change that came by such a message is applied without its script, unless the server keeps that change with that script for the page.
+// And the overlay's start: the bridge, the values the extension gives and the overlay land in one document, also when the page is loaded
+// again between two of them.
 // On a server of its own, one port above the smoke's, that allows the new interface (SL_ON=next): a build with the switch stays in it there.
 //   node test/smoke/wall.mjs [next|today]   (one pass alone; SMOKE_PORT: another port, this one takes the next)
 import { chromium } from 'playwright';
@@ -110,6 +112,18 @@ async function pass({ steps, state, ui }) {
       await send(f, { type: 'wall-apply', level: 'site', patch: { id: 'p_wallbeside', ops: [{ op: 'style', css: 'main { --sl-wall-beside: 1; }' }] } }); await page.waitForTimeout(2000);
       const from = await has('--sl-wall-beside')([top, ...frames]); if (from.some(Boolean)) throw new Error(`a change sent from the frame of the other site was applied on the tab's site: ${from.join()}`);
       if (problems.length) throw new Error(problems.join('; ')); });
+
+    await step('a page loaded again while the overlay is on its way gets the overlay whole: the bridge, its values and the overlay in one document', async () => {
+      // (made to happen: in the background, the step that puts the overlay in loads the tab again first, once, and waits for the new document)
+      await sw.evaluate(() => { const orig = chrome.scripting.executeScript.bind(chrome.scripting); let held = false;
+        chrome.scripting.executeScript = async (inj) => { if (!held && inj.world === 'MAIN' && inj.files?.includes('overlay.js') && !inj.target.frameIds) { held = true; chrome.scripting.executeScript = orig; const { tabId } = inj.target;
+          const born = async () => (await orig({ target: { tabId }, func: () => performance.timeOrigin }).catch(() => []))[0]?.result; const was = await born();
+          await chrome.tabs.reload(tabId); for (let i = 0; i < 400; i += 1) { const t = await born(); if (t && t !== was) break; await new Promise((ok) => { setTimeout(ok, 5); }); } }
+          return orig(inj); }; });
+      await page.reload({ waitUntil: 'load' }).catch(() => {});
+      const got = await until(() => page.evaluate(() => (window.__stardustLive ? { api: typeof window.__SL_API, bridge: window.__SL_BRIDGE === true, ui: window.__stardustLive.ui } : null)), T(20), 'the page loaded again got no overlay');
+      if (got.api !== 'string' || !got.bridge || got.ui !== (ui ? 'next' : 'now')) throw new Error(`the page loaded again got the overlay without what the extension gives it: ${JSON.stringify(got)}`);
+      const r = await ask({ splitState: true }, 5000); if (r.silent || r.error) throw new Error(`the bridge does not answer there: ${JSON.stringify(r).slice(0, 200)}`); });
   } catch (e) { steps.push({ label: `the wall, ${name}, with the real extension`, ok: false, ms: 0, error: String(e.message || e).slice(0, 500) }); }
   finally { await ctx?.close().catch(() => {}); await rm(dir, { recursive: true, force: true }); }
 }
