@@ -13,7 +13,7 @@
 // proposal/tune against an in-memory store, as the extension's background, a page and a script outside a browser call them.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { browserChecked, codeFindings, cssRuns, cleanOps, markupFinding, opFinding, addonOps } from '../src/change-checks.mjs';
+import { browserChecked, codeFindings, cssRuns, cleanOps, cleanCss, cleanHtml, markupFinding, opFinding, addonOps } from '../src/change-checks.mjs';
 import { writeCode } from '../src/site-write.mjs';
 import { sampleOf } from '../src/block.mjs';
 import { makeCtx, post, seedThread, stored, TUNERS, THREADS_KEY, SITE_KEY } from './helpers.mjs';
@@ -97,4 +97,12 @@ describe('checks of markup that went by spellings read tag by tag', () => {
     assert.deepEqual(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: '.cards', html: '<div class="track"><a href="/tickets">Tickets</a></div>' }, { op: 'attr', target: '.cards', set: { class: 'wide' } }, { op: 'wrap', target: '.cards li', html: '<div class="row"></div>' }] }] }), []);
     for (const f of FORMS) assert.equal(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: '.cards', html: f }] }] }).length, 1, f);
     assert.equal(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'attr', target: '.cards a', set: { href: 'javascript&colon;MARKER()' } }] }] }).length, 1); });
+});
+
+describe('a style names the behavior property only by that name', () => {
+  test('scroll-behavior and overscroll-behavior may be kept, in a style sheet and in a style attribute; the behavior property itself may not', () => {
+    for (const css of ['html { scroll-behavior: smooth; }', '.cards ul { overscroll-behavior: contain; scroll-behavior:smooth }', '.a { overscroll-behavior-x : none; }']) { assert.equal(cleanCss(css), true, css); assert.equal(cssRuns(css), false, css); assert.deepEqual(cleanOps([{ op: 'style', css }]).ops, [{ op: 'style', css }]); assert.equal(opFinding({ op: 'style', css }), ''); }
+    for (const css of ['.a { behavior: url(x.htc); }', '.a{color:red;behavior:url(x.htc)}', '.a { BEHAVIOR : url(x.htc) }', '.a {\n  behavior: url(x.htc);\n}']) { assert.equal(cleanCss(css), false, css); assert.equal(cssRuns(css), true, css); }
+    assert.equal(markupFinding('<div style="scroll-behavior: smooth; overscroll-behavior: contain">x</div>'), ''); assert.notEqual(markupFinding('<div style="behavior: url(x.htc)">x</div>'), '');
+    assert.equal(cleanHtml('<span style="overscroll-behavior: contain">x</span>'), true); assert.equal(cleanHtml('<span style="behavior: none">x</span>'), false); });
 });

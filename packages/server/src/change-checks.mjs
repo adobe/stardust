@@ -24,11 +24,12 @@ const OP_ATTR = /^(src|srcset|alt|title|width|height|sizes|loading)$/; const OP_
 const HTML_TAG = /^(a|b|strong|i|em|u|s|small|sub|sup|br|span|mark|code|abbr|cite|q|wbr|time|bdi|bdo)$/; const HTML_URL = /^(https?:\/\/|\/(?!\/)|\.\.?\/|#|mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/;
 export function cleanHtml(html) { if (typeof html !== 'string' || html.length > 20000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return false; let rest = html;
   rest = rest.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_][\w:-]*(?:\s*=\s*"[^"<>]*")?)*)\s*(\/?)>/g, (m, close, name, attrs) => { if (!HTML_TAG.test(name.toLowerCase())) return m; if (close) return attrs ? m : '';
-    for (const a of attrs.matchAll(/\s+([a-zA-Z_][\w:-]*)(?:\s*=\s*"([^"<>]*)")?/g)) { const k = a[1].toLowerCase(), v = a[2] ?? ''; if (k === 'href') { if (name.toLowerCase() !== 'a' || !HTML_URL.test(v.replace(/&amp;/g, 'A'))) return m; } else if (k === 'style') { if (/url\s*\(|expression|@|\\|javascript|behavior|binding/i.test(v)) return m; } else if (!/^(class|id|title|target|rel|lang|dir|role|datetime|tabindex|itemprop|hreflang|download|name|aria-[\w-]+|data-[\w-]+|daa-[\w-]+)$/.test(k)) return m; }
+    for (const a of attrs.matchAll(/\s+([a-zA-Z_][\w:-]*)(?:\s*=\s*"([^"<>]*)")?/g)) { const k = a[1].toLowerCase(), v = a[2] ?? ''; if (k === 'href') { if (name.toLowerCase() !== 'a' || !HTML_URL.test(v.replace(/&amp;/g, 'A'))) return m; } else if (k === 'style') { if (/url\s*\(|expression|@|\\|javascript|(?<![\w-])behavior\s*:|binding/i.test(v)) return m; } else if (!/^(class|id|title|target|rel|lang|dir|role|datetime|tabindex|itemprop|hreflang|download|name|aria-[\w-]+|data-[\w-]+|daa-[\w-]+)$/.test(k)) return m; }
     return ''; });
   return !/[<>]/.test(rest); } // every tag was one of ours, whole and well formed: nothing else with an angle bracket is left
+// (behavior: the old property by that name only, not the end of scroll-behavior or overscroll-behavior)
 const CSS_AT = /^(media|supports|keyframes|-webkit-keyframes|container|layer|font-face|property|starting-style|scope)$/;
-export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
+export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|(?<![\w-])behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
 // a link on the way to a picture (a > img, a picture img): the picture inside it is the target, never the link itself
 const VIA_LINK = /(^|[\s>])a(?![\w-])\s*(?::nth-(?:of-type|child)\(\d+\)\s*)?(?=>\s*[a-zA-Z]|(?<=\s)[a-zA-Z])/g;
 const OP_URL = (v) => /^(https?:\/\/|\/(?!\/)|\.\.?\/)[^\s"'<>`\\\u0000-\u001f]*$/.test(v);
@@ -67,7 +68,7 @@ export function attrFinding(tag, name, value) { const k = String(name).toLowerCa
   if (k === 'xlink:href') return /^#[\w.:-]*$/.test(v) ? '' : NO_ADDR;
   if (k === 'src' || k === 'poster') return v === '' || src(v) ? '' : NO_ADDR;
   if (k === 'srcset') return v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
-  if (k === 'style') return /expression|javascript|behavior|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
+  if (k === 'style') return /expression|javascript|(?<![\w-])behavior\s*:|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
   return ''; }
 export function markupFinding(html, max = 120000) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
   const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag)) return m; if (close) return attrs ? m : '';
@@ -99,7 +100,7 @@ export function addonOps(raw, held = [], max = 400) { if (!Array.isArray(raw)) r
   return { ops: raw }; }
 
 // a CSS that runs or loads something (a script, an expression, a binding, an import): never written into a site's code
-export const cssRuns = (css) => /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|behavior\s*:|-moz-binding|@import\b/i.test(String(css || ''));
+export const cssRuns = (css) => /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|(?<![\w-])behavior\s*:|-moz-binding|@import\b/i.test(String(css || ''));
 // The code a write takes from a client (a set's or a new page's new blocks and looks, as the overlay holds them): a block's module that would
 // not run as one (block.mjs), a look's or a block's CSS that runs something, a look's script the behaviour rules refuse. [] when it may be written
 export function codeFindings({ blocks = [], looks = [], revisions = [] } = {}) { const out = [];
