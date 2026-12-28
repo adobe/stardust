@@ -39,7 +39,7 @@
   const send = (m) => { try { if (!port) connect(); } catch { leave(); return; } const p = port; said.then((yes) => { if (!yes) return; try { p.postMessage(m); } catch { if (p === port) { port = null; lose(); } } }); };
   // the overlay's values for this start, from the background: kept here, in the extension's world, and given to the overlay's file for each
   // question it asks ('start?', a message of the page's own window that names the question), once the background has said yes
-  let values = null; const asks = [];
+  let values = null; const asks = []; let given = false;
   const give = () => { if (!had || !values) return; for (const ask of asks.splice(0)) window.postMessage({ __sl: 'start', ask, values }, '*'); };
   on('message', (e) => { if (e.source !== window || e.data?.__sl !== 'start?' || typeof e.data.ask !== 'string') return; asks.push(e.data.ask.slice(0, 40)); if (asks.length > 8) asks.shift(); give(); });
   // a page kept by the back-forward cache comes back with its connection closed: the port is forgotten, what was open fails, and the bridge
@@ -61,8 +61,11 @@
     send({ pressed: { rm: rm.slice(0, 400) }, ...(navigator.webdriver ? { automated: true } : {}) }); };
   for (const type of ['click', 'keydown', 'drop']) on(type, saw, { capture: true, passive: true });
   // from the background: the overlay's values for a start (the reply says whether this document has its yes: the background puts the
-  // overlay's file in only then), the split partner's messages, and this page's zoom; before a yes the page is told none of them
-  const told = (m, _sender, reply) => { if (m?.__slStart) { values = m.__slStart; try { if (!port) connect(); } catch { reply(false); leave(); return undefined; } said.then((yes) => { reply(yes); if (yes) give(); }); return true; }
+  // overlay's file in only then), the split partner's messages, and this page's zoom; before a yes the page is told none of them.
+  // A start that only brings the overlay back (restore: a page that loaded, not the icon's click) is given to a document once, when no
+  // start was given there before: the overlay's file starts a moment after it is put in, and the same start asked again meanwhile gets
+  // a no here, so the file is not put in twice (a second file closes the overlay, as a second click on the icon does)
+  const told = (m, _sender, reply) => { if (m?.__slStart) { if (m.restore && given) { reply(false); return undefined; } values = m.__slStart; try { if (!port) connect(); } catch { reply(false); leave(); return undefined; } said.then((yes) => { if (yes) given = true; reply(yes); if (yes) give(); }); return true; }
     if (!had) return undefined; if (m?.__slBoard) window.postMessage({ __sl: 'board' }, '*'); if (m?.__slFollowed) window.postMessage({ __sl: 'followed', data: m.__slFollowed }, '*'); if (m?.__slFrameSaved) window.postMessage({ __sl: 'frame-saved', data: m.__slFrameSaved }, '*'); if (m?.__slRelay) window.postMessage({ __sl: 'relay', data: m.__slRelay }, '*'); if (m?.__slZoom) window.postMessage({ __sl: 'zoom', z: m.__slZoom }, '*'); if (m?.__slSplit != null) window.postMessage({ __sl: 'split', on: !!m.__slSplit }, '*'); if (m?.__slAuth) window.postMessage({ __sl: 'auth', me: m.__slAuth.me || null }, '*'); if (m?.__slConfirm) window.postMessage({ __sl: 'confirm', src: m.__slConfirm.src || '', close: !!m.__slConfirm.close }, '*');
     // the usage data key's page is done (a key kept, shared or removed for this page's data): the overlay reads again; never the key itself
     // what the extension has to say to the person on this page (a site it was not given): a toast of the overlay's
