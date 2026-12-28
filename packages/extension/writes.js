@@ -20,10 +20,11 @@
 //                    no page is)
 //   preview          the documents' preview on the admin service (never published)
 //   writeCode        the new blocks and looks on the branch the grant names (sl-…, never the site's own branch), as the server writes them
-//   openPullRequest  that branch's pull request for the site's code owner
+//   openPullRequest  that branch's pull request for the site's code owner, with the title and the text the card was shown (made from
+//                    the pieces the grant's digest pins)
 //   writeRules       rules agreed for the site into its design/DESIGN.md, on sl-design-rules with its pull request (kind rules: GitHub only)
 //   writeDesign      a redesign's draft design system on its design branch with the approved examples, and its pull request (kind design:
-//                    GitHub only; the files the card listed, pinned by their digest)
+//                    GitHub only; the files the card listed and the pull request's title and text it showed, pinned by their digests)
 // and one read, with the same Adobe token and for the tab's site only:
 //   listVersions     the page's versions kept among the site's drafts, as DA lists them (the Versions menu)
 // A changed page is saved as a version of the page (kind version): its document among the page's versions in the site's drafts
@@ -84,6 +85,13 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     const name = kind === 'version' || kind === 'block' ? named : kind === 'page' ? W.pageBranch(path) : W.setBranch(path, set); const branch = W.branchOf(site, name).branch;
     return { branch, name, files: W.codeFiles({ blocks: made, looks: ls, revisions: revs }), sha: await shaOf({ blocks: made, looks: ls, ...(revs.length ? { revisions: revs } : {}) }), made, looks: ls, revisions: revs }; }
 
+  // the code an operation is handed, as the grant's kind names it (writeCode writes it, openPullRequest words its pull request): null when it
+  // has no page
+  async function codeFor(g, site, { path, set, blocks, looks, revisions }) { const base = g.kind === 'page' || g.kind === 'version' || g.kind === 'block' ? path : baseOf(path); if (base == null && g.kind !== 'version' && g.kind !== 'block') return null;
+    const c = await codeOf(site, { path: base, set, name: g.kind === 'block' ? g.code.name : g.version?.name, blocks: g.kind === 'block' ? (blocks || []).filter((b) => b?.direction?.of === g.block || (b?.name === g.block && !b?.direction)).slice(0, 1) : blocks, looks, revisions: g.kind === 'block' ? (revisions || []).map((r) => ({ ...r, block: g.block })) : [] }, g.kind); return { ...c, base }; }
+  // the words of a set's or a block's pull request (site-write.mjs pullWords), from the code's pieces and the pages it names
+  const pullOf = (site, kind, { path, pages, block }, c) => W.pullWords(kind === 'block' ? { site, path: '', blocks: c.made, looks: c.looks, revisions: c.revisions, block, pages } : { site, path: pages[0] || `${path}/variants`, blocks: c.made, looks: c.looks, pages });
+
   // ---------- the operations ----------
   // what the overlay means to write, confirmed by the person in the extension's own card: the kind (drafts: a set's documents; page: a new
   // page, its images and new code; code: a set's code and pull request), the documents' paths, the images' number, the previews, the code
@@ -124,14 +132,16 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     // (checked first, whatever writes it: without the Adobe token here the server's path writes, and would refuse the same)
     const a = await session(); if (!a || !(await adobeToken())) return refuse('no_token', NO_TOKEN);
     const gh = code ? await ghToken() : null;
+    // (the pull request's title and text, for the card to show: made from the pieces the grant's digest pins, as openPullRequest makes them)
+    const pull = kind === 'code' || kind === 'block' ? pullOf(site, kind, { path, pages, block: blockName }, code) : null;
     const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: pics.length, sums, pictures, preview,
-      code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}),
+      code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}), ...(pull ? { pull } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)
         parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null, ...(await hasUi() ? W.saysIn(p) : {}) };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not saved: the save was not confirmed.');
     const id = hex(16); const g = { id, tab: tab.id, site: shown.site, kind, docs, sums, pictures, fresh: shown.fresh, images: shown.images, preview, pages,
-      code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code' || kind === 'block', ...(blockName ? { block: blockName } : {}), ...(ver ? { version: { ...ver, page: p.page || '/' } } : {}), exp: now() + GRANT_MS };
+      code: code ? { branch: code.branch, name: code.name, files: code.files, sha: code.sha } : null, pr: kind === 'code' || kind === 'block', ...(pull ? { pull: await shaOf(pull) } : {}), ...(blockName ? { block: blockName } : {}), ...(ver ? { version: { ...ver, page: p.page || '/' } } : {}), exp: now() + GRANT_MS };
     const old = Object.entries(await chrome.storage.session.get(null)).filter(([k, v]) => k.startsWith(grantKey('')) && !(v?.exp > now())).map(([k]) => k); if (old.length) await chrome.storage.session.remove(old);
     await chrome.storage.session.set({ [grantKey(id)]: g }); return { grant: id, ...(code ? { branch: code.branch } : {}), ...(ver ? { version: { slug: ver.slug, path: ver.path, url: ver.url } } : {}) }; }
 
@@ -149,15 +159,16 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
   async function confirmDesign(site, p, tab, frameId) { const files = Array.isArray(p.files) ? p.files.map((f) => ({ path: String(f?.path || ''), content: String(f?.content ?? ''), append: f?.append === true })) : [];
     if (!W.designFilesOk(files)) return refuse('bad_plan', 'Those are not files a design system pushes.'); const name = String(p.name || '').slice(0, 80) || 'a redesign'; const b = W.branchOf(site, `design ${name}`); if (!b) return refuse('bad_plan', 'The design branch has no name.');
     const a = await session(); const gh = await ghToken();
-    const shown = { kind: 'design', site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs: [], preview: [], images: 0, fresh: false, name, version: Number(p.version) || null,
+    const shown = { kind: 'design', site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs: [], preview: [], images: 0, fresh: false, name, version: Number(p.version) || null, pull: W.designWords({ name, title: p.title, body: p.body }),
       code: { branch: b.branch, files: files.map((f) => `${f.path}${f.append ? ' (added to)' : ''}`), pr: true }, examples: (Array.isArray(p.examples) ? p.examples : []).slice(0, 24).map((x) => ({ type: String(x?.type || '').slice(0, 60), path: String(x?.path || '').slice(0, 200) })), by: a?.email || '', github: gh?.login || null };
     const said = await confirm({ plan: shown, sender: { tab: { id: tab.id }, frameId: frameId || 0 } }).catch(() => null);
     if (!said) return refuse('no_confirm', 'This extension has no confirmation card for writes.'); if (!said.ok) return refuse('not_confirmed', 'Not pushed: the push was not confirmed.');
-    const id = hex(16); await chrome.storage.session.set({ [grantKey(id)]: { id, tab: tab.id, site: shown.site, kind: 'design', docs: [], sums: {}, pictures: await shaOf([]), preview: [], images: 0, pages: [], name, design: await shaOf(files), code: { branch: b.branch, files: shown.code.files }, exp: now() + GRANT_MS } });
+    const id = hex(16); await chrome.storage.session.set({ [grantKey(id)]: { id, tab: tab.id, site: shown.site, kind: 'design', docs: [], sums: {}, pictures: await shaOf([]), preview: [], images: 0, pages: [], name, design: await shaOf(files), pull: await shaOf(shown.pull), code: { branch: b.branch, files: shown.code.files }, exp: now() + GRANT_MS } });
     return { grant: id, branch: b.branch }; }
   async function writeDesign({ grant, files, title, body }, _p, tab) { const g = await grantFor(grant, tab); if (!g || g.kind !== 'design') return notGranted(); const fs = Array.isArray(files) ? files.map((f) => ({ path: String(f?.path || ''), content: String(f?.content ?? ''), append: f?.append === true })) : [];
-    if ((await shaOf(fs)) !== g.design) return refuse('not_confirmed', 'Not the files that were confirmed.'); const gh = await ghToken(); if (!gh) return refuse('no_github', 'Pushing a design system needs your GitHub token.');
-    try { const r = await W.writeDesign({ site: siteOf(tab), name: g.name, files: fs, title: String(title || '').slice(0, 200), body: String(body || '').slice(0, 8000), gh: github(gh.token) }); return r.error ? refuse('design', r.error) : r; } catch (e) { return refuse('design', String(e?.message || e).slice(0, 300)); } }
+    if ((await shaOf(fs)) !== g.design) return refuse('not_confirmed', 'Not the files that were confirmed.'); const words = W.designWords({ name: g.name, title, body }); if ((await shaOf(words)) !== g.pull) return refuse('not_confirmed', 'Not the pull request that was confirmed.');
+    const gh = await ghToken(); if (!gh) return refuse('no_github', 'Pushing a design system needs your GitHub token.');
+    try { const r = await W.writeDesign({ site: siteOf(tab), name: g.name, files: fs, title: words.title, body: words.body, gh: github(gh.token) }); return r.error ? refuse('design', r.error) : r; } catch (e) { return refuse('design', String(e?.message || e).slice(0, 300)); } }
   // the rules the card showed, written as the server's deployment would write them; their pull request opened once
   async function writeRules({ grant, rules }, _p, tab) { const g = await grantFor(grant, tab); if (!g || g.kind !== 'rules') return notGranted(); const list = W.rulesOf(rules);
     if ((await shaOf(list)) !== g.rules) return refuse('not_confirmed', 'Not the rules that were confirmed.'); const gh = await ghToken(); if (!gh) return refuse('no_github', 'Adding a rule to the design system needs your GitHub token.');
@@ -206,18 +217,19 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
   // the new code on the branch the grant names, as the server writes it (site-write.mjs writeCode); its preview brought by Code Sync. With no
   // GitHub token, nothing is written and the pieces stay in Stardust, drawn live (said in left)
   async function writeCode({ grant, path, set, blocks, looks, revisions }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code) return notGranted(); const site = siteOf(tab);
-    const base = g.kind === 'page' || g.kind === 'version' || g.kind === 'block' ? path : baseOf(path); if (base == null && g.kind !== 'version' && g.kind !== 'block') return notGranted();
-    const c = await codeOf(site, { path: base, set, name: g.kind === 'block' ? g.code.name : g.version?.name, blocks: g.kind === 'block' ? (blocks || []).filter((b) => b?.direction?.of === g.block || (b?.name === g.block && !b?.direction)).slice(0, 1) : blocks, looks, revisions: g.kind === 'block' ? (revisions || []).map((r) => ({ ...r, block: g.block })) : [] }, g.kind); if (c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
+    const c = await codeFor(g, site, { path, set, blocks, looks, revisions }); if (!c) return notGranted(); const { base } = c; if (c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
     const gh = await ghToken(); const sync = async (b) => !!(await adobe(`${W.HLX}/code/${site.org}/${site.site}/${b}/*`, { method: 'POST' })).ok;
     // (a set's code is named in its commit by its first variant's place, as the server names it)
     const named = g.kind === 'code' ? g.pages[0] || `${base}/variants` : g.kind === 'version' ? g.version.page : base;
     try { const r = await W.writeCode({ site, path: named || '', branchName: c.name, blocks: c.made, looks: c.looks, revisions: c.revisions, ...(g.kind === 'block' ? { block: g.block } : {}), gh: gh ? github(gh.token) : null, sync, set: g.kind === 'code', always: g.kind === 'version' });
       return r.error ? refuse('code', r.error) : { branch: r.branch, files: r.files, left: r.left }; } catch (e) { return refuse(e.code || 'code', String(e?.message || e).slice(0, 300)); } }
-  // the branch's pull request, for the site's code owner (the one there is, when written again)
-  async function openPullRequest({ grant, path, branch, blocks, looks, revisions }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code || !g.pr) return notGranted(); if (branch !== g.code.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');
-    const gh = await ghToken(); if (!gh) return refuse('no_github', 'Opening a pull request needs your GitHub token.'); const site = siteOf(tab); const made = W.madeOf(blocks); const ls = W.looksOf(looks); const base = baseOf(path) ?? '';
-    if (g.kind === 'block') { try { return await W.openPullRequest({ site, path: '', branch, blocks: W.madeOf((blocks || []).filter((b) => b?.direction?.of === g.block || (b?.name === g.block && !b?.direction)).slice(0, 1)), looks: ls, revisions: W.revisionsOf((revisions || []).map((r) => ({ ...r, block: g.block }))), block: g.block, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
-    try { return await W.openPullRequest({ site, path: g.pages[0] || `${base}/variants`, branch, blocks: made, looks: ls, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
+  // the branch's pull request, for the site's code owner (the one there is, when written again): its title and its text are made from the
+  // pieces it is handed, which must be the ones the card showed (the digest writeCode checks, and the digest of the words themselves)
+  async function openPullRequest({ grant, path, set, branch, blocks, looks, revisions }, _p, tab) { const g = await grantFor(grant, tab); if (!g?.code || !g.pr) return notGranted(); if (branch !== g.code.branch) return refuse('not_confirmed', 'Not the branch that was confirmed.');
+    const site = siteOf(tab); const c = await codeFor(g, site, { path, set, blocks, looks, revisions }); if (!c || c.branch !== g.code.branch || c.sha !== g.code.sha) return refuse('not_confirmed', 'Not the code that was confirmed.');
+    if ((await shaOf(pullOf(site, g.kind, { path: c.base, pages: g.pages, block: g.block }, c))) !== g.pull) return refuse('not_confirmed', 'Not the pull request that was confirmed.');
+    const gh = await ghToken(); if (!gh) return refuse('no_github', 'Opening a pull request needs your GitHub token.');
+    try { return await W.openPullRequest(g.kind === 'block' ? { site, path: '', branch, blocks: c.made, looks: c.looks, revisions: c.revisions, block: g.block, pages: g.pages, gh: github(gh.token) } : { site, path: g.pages[0] || `${c.base}/variants`, branch, blocks: c.made, looks: c.looks, pages: g.pages, gh: github(gh.token) }); } catch (e) { return refuse('code', String(e?.message || e).slice(0, 300)); } }
 
   // ---------- what the person wrote to sites, removed (docs/RETENTION.md, "What a person wrote to sites") ----------
   // For a person who deletes everything of theirs and says to remove what they wrote to sites too. Asked by the extension's own options page

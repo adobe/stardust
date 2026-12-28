@@ -94,7 +94,7 @@ describe('the background\'s write operations', () => {
 
   test('a redesign pushed: the card shows its branch, files and examples, GitHub only, the files pinned; a branch Stardust did not make refused', async () => {
     const files = [{ path: 'design/DESIGN.md', content: '# Warm\n' }, { path: 'styles/styles.css', content: ':root { --x: 1px; }\n', append: true }, { path: 'design/examples/home.html', content: '<body><header></header><main><div>Hi</div></main><footer></footer></body>\n' }];
-    const plan = { kind: 'design', name: 'Warmer', version: 3, files, examples: [{ type: 'Home', path: '/' }] }; const base = net.f; let taken = false;
+    const plan = { kind: 'design', name: 'Warmer', version: 3, files, examples: [{ type: 'Home', path: '/' }], title: 'Design system: Warmer', body: 'b' }; const base = net.f; let taken = false;
     net.f = async (url, init = {}) => { const u = new URL(url); if (!taken && u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-warmer')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ message: 'Not Found' }, 404); } return base(url, init); };
     await session.remove('adobe'); const w = writes();
     const c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-design-warmer');
@@ -104,9 +104,33 @@ describe('the background\'s write operations', () => {
     const r = await run(w, 'writeDesign', { grant: c.grant, files, title: 'Design system: Warmer', body: 'b' }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r)); assert.equal(r.branch, 'sl-design-warmer');
     const tree = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/trees')).body).tree; assert.deepEqual(tree.map((t) => t.path), files.map((f) => f.path)); assert.equal(tree[1].content, ':root { --x: 1px; }\n');
     assert.ok(net.calls.every((x) => x.host === 'api.github.com'), 'GitHub only'); assert.ok(net.calls.filter((x) => x.auth).every((x) => x.auth === `Bearer ${GH}`));
-    taken = true; const again = await run(w, 'confirmWrites', { plan }); assert.match((await run(w, 'writeDesign', { grant: again.grant, files })).error, /was not made by Stardust Live/);
+    taken = true; const again = await run(w, 'confirmWrites', { plan }); assert.match((await run(w, 'writeDesign', { grant: again.grant, files, title: 'Design system: Warmer', body: 'b' })).error, /was not made by Stardust Live/);
     assert.equal((await run(w, 'confirmWrites', { plan: { ...plan, files: [{ path: 'scripts/scripts.js', content: '' }] } })).code, 'bad_plan'); });
 
+  test('a pull request is opened with the words the card was shown: made from the pieces the yes is kept for', async () => {
+    const page = '/drafts/stardust/products/variants/set-a1/bold'; const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [{ ...BLOCK, note: 'a strip of offers' }], looks: [], pages: [page] }; const args = { path: '/products', set: 'set-a1', blocks: plan.blocks, looks: [] };
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); const { pull } = said[0].plan.code;
+    assert.equal(pull.title, 'Page variants: new block promo-strip'); assert.ok(pull.body.includes('- the new block `promo-strip`: a strip of offers') && pull.body.includes(`https://main--web--acme.aem.page${page}`), pull.body);
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, ...args })).branch, c.branch); net.calls.length = 0;
+    for (const blocks of [[{ ...BLOCK, name: 'other-strip', note: 'a strip of offers' }], [{ ...BLOCK, note: 'other words' }], []]) assert.equal((await run(w, 'openPullRequest', { grant: c.grant, ...args, branch: c.branch, blocks })).code, 'not_confirmed');
+    assert.equal(net.calls.length, 0, 'GitHub is not asked');
+    const r = await run(w, 'openPullRequest', { grant: c.grant, ...args, branch: c.branch }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r));
+    const sent = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(sent.title, pull.title); assert.equal(sent.body, pull.body);
+    // a block's own code: its words too
+    said.length = 0; const look = { block: 'cards', class: 'warm', css: '.cards.warm { color: red; }', note: 'warmer' }; const b = await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks: [look], revisions: [], pages: ['/products'] } }); assert.ok(b.grant, JSON.stringify(b));
+    assert.equal(said[0].plan.code.pull.title, 'The cards block: new look warm (cards)'); assert.ok(said[0].plan.code.pull.body.includes('- the `warm` look of `cards`: warmer'));
+    net.calls.length = 0; assert.equal((await run(w, 'openPullRequest', { grant: b.grant, block: 'cards', branch: b.branch, looks: [{ ...look, note: 'other words' }], revisions: [] })).code, 'not_confirmed'); assert.equal(net.calls.length, 0);
+    await run(w, 'openPullRequest', { grant: b.grant, block: 'cards', branch: b.branch, looks: [look], revisions: [] }); assert.equal(JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body).body, said[0].plan.code.pull.body); });
+  test('a redesign is pushed with the title and the text the card was shown', async () => {
+    const files = [{ path: 'design/DESIGN.md', content: '# Warm\n' }]; const words = { title: 'Design system: Warmer', body: 'What changed, as the card shows it.' }; const base = net.f;
+    net.f = async (url, init = {}) => { const u = new URL(url); if (u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-warmer')) return json({ message: 'Not Found' }, 404); return base(url, init); };
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'design', name: 'Warmer', files, ...words } }); assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(said[0].plan.pull, words);
+    for (const other of [{ title: 'Another title' }, { body: 'Other words' }, { title: undefined, body: undefined }]) assert.equal((await run(w, 'writeDesign', { grant: c.grant, files, ...words, ...other })).code, 'not_confirmed');
+    assert.equal(net.calls.length, 0, 'GitHub is not asked');
+    const r = await run(w, 'writeDesign', { grant: c.grant, files, ...words }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r));
+    const sent = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(sent.title, words.title); assert.equal(sent.body, words.body);
+    // a plan that names no title has the one the push makes from its name, and the card is shown it
+    said.length = 0; await run(w, 'confirmWrites', { plan: { kind: 'design', name: 'Warmer', files } }); assert.deepEqual(said[0].plan.pull, { title: 'Design system: Warmer', body: '' }); });
   test('a target that is not the tab\'s site is refused', async () => {
     const w = writes();
     assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');
@@ -201,7 +225,7 @@ describe('the background\'s write operations', () => {
     const r = await run(w, 'writeCode', { grant: c.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] }); assert.equal(r.branch, 'sl-products-set-a1');
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/drafts\/stardust\/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
     assert.equal((await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: 'main', blocks: [BLOCK] })).code, 'not_confirmed');
-    const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', set: 'set-a1', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
     const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /a set of variants of \/products \(/); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/drafts\/stardust\/products\/variants\/set-a1\/bold/);
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/code/acme/web/sl-products-set-a1/*'), 'its code brought to its preview');
     // code that would run what it should not is refused before the card shows it (the server refuses it the same way)

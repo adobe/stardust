@@ -17,7 +17,7 @@ Named operations of the extension's background (`packages/extension/writes.js`),
 | `writeDocument` | one document at a path the grant names (a new page's only where no page is): the content whose digest the card was shown, once, its images where `writeImages` put them | `admin.da.live` |
 | `preview` | the documents' preview, never published | `admin.hlx.page` |
 | `writeCode` | a set's or a new page's new blocks and looks on the branch the grant names (`sl-…`, never the site's own branch), the code the card showed (pinned by its digest); Code Sync asked for the branch | `api.github.com`, `admin.hlx.page` |
-| `openPullRequest` | that branch's pull request for the site's code owner | `api.github.com` |
+| `openPullRequest` | that branch's pull request for the site's code owner, with the title and the text the card was shown (`code.pull`): both are made from the pieces the grant's digest pins (`site-write.mjs` `pullWords`), and the grant keeps their digest too. A redesign's push (`writeDesign`) takes its title and text from the plan, shows them in the card (`pull`) and pins them the same way | `api.github.com` |
 | `writeRules` | rules agreed for the site into its `design/DESIGN.md` (under Do's and Don'ts), on `sl-design-rules` with its pull request (`MEMORY.md`, "The site's memory"); needs only the GitHub token | `api.github.com` |
 
 One read goes the same way, without a grant since it writes nothing: `listVersions`, the page's versions as DA lists their folder
