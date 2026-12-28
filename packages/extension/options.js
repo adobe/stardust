@@ -13,8 +13,11 @@ import { plugins } from './plugins.js';
 import * as shared from './shared/shared.mjs';
 import { siteLabel } from './gate.js';
 import { createAccess, grantOf, EDGE } from './access.js';
+import { serverOf, NOT_A_SERVER } from './signin.js';
 const $ = (id) => document.getElementById(id);
 const clean = (v) => String(v || '').trim().replace(/\/$/, '');
+// the server's address as the extension takes it (signin.js): https, or http on this computer; '' for anything else, which is asked nothing
+const notServer = (v) => { $('ok').style.color = '#d93025'; $('ok').textContent = clean(v) ? NOT_A_SERVER : 'Set the Stardust server first (https…)'; };
 const fill = (sel, keep, chosen) => { sel.value = chosen && [...sel.options].some((o) => o.value === chosen) ? chosen : ''; };
 // what the server can serve for Stardust's tasks (GET /api/models): the models the designer may pick, with a key behind them, and the effort levels
 async function models(api, chosen, effort) { const sel = $('model'), ef = $('effort'); const keep = sel.querySelector('option'), keepE = ef.querySelector('option'); sel.replaceChildren(keep); ef.replaceChildren(keepE);
@@ -59,10 +62,10 @@ chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && (ch
 // "What Stardust keeps of you": everything of the person's across sites, exported and deleted from here only. The background never forwards
 // these two calls for a page (gate.js): this page is the extension's own, and asks the server itself with the session
 const say = (t, bad) => { $('yoursSay').style.color = bad ? '#d93025' : '#6e6e73'; $('yoursSay').textContent = t; };
-async function ask(route, body = {}) { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session || !(a.exp > Date.now())) return { error: 'Sign in first.' };
+async function ask(route, body = {}) { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session || !(a.exp > Date.now()) || !serverOf(a.api)) return { error: 'Sign in first.' }; // (the session goes to the server it was made with)
   try { const r = await fetch(`${a.api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session }, body: JSON.stringify(body) });
     return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); } catch { return { error: 'Stardust could not be reached.' }; } }
-async function yours() { const cfg = await chrome.runtime.sendMessage({ type: 'sl-options-authcfg', api: clean($('api').value) }).catch(() => null); const { auth: a } = await chrome.storage.local.get('auth');
+async function yours() { const cfg = await chrome.runtime.sendMessage({ type: 'sl-options-authcfg', api: serverOf($('api').value) }).catch(() => null); const { auth: a } = await chrome.storage.local.get('auth');
   $('yours').style.display = cfg?.required || a?.session ? '' : 'none'; if (location.hash === '#yours' && $('yours').style.display !== 'none') $('yours').scrollIntoView(); }
 $('export').onclick = async () => { say('Reading…'); const [mine, taste] = await Promise.all([ask('memory/mine'), ask('memory/taste')]); if (mine?.error) { say(`Not exported: ${mine.error}`, true); return; }
   const file = { exported: new Date().toISOString(), mine, taste: taste?.error ? null : taste };
@@ -113,7 +116,7 @@ $('wipe').onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.no
 $('wipeSites').onclick = () => wipe({ sites: true }); $('wipeOnly').onclick = () => wipe({ sites: false }); $('wipeCancel').onclick = () => { closeWritten(); done([]); say('Nothing was deleted.'); };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.auth) yours(); }); yours();
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; models(clean(api), model || '', effort || ''); auth(clean(api)); });
+Promise.all([chrome.storage.sync.get(['api', 'model', 'effort']), built]).then(([{ api, model, effort }, cfg]) => { api = api || cfg.api || ''; $('api').value = api; if (api && !serverOf(api)) notServer(api); models(serverOf(api), model || '', effort || ''); auth(serverOf(api)); });
 for (const pl of plugins) pl.options?.($('plugins'));
 // "The new interface" (docs/NEXT.md): only in a build made with its switch (build.mjs --ui); the choice is kept as soon as it is ticked
 built.then(async (cfg) => { if (!cfg.ui) return; $('ui').checked = (await chrome.storage.sync.get('ui')).ui === 'next'; $('uiRow').style.display = 'flex'; });
@@ -142,11 +145,11 @@ $('seeLeave').onclick = async () => { const has = await chrome.permissions.conta
   seeing(); };
 $('seeExact').onchange = async () => { if ($('seeExact').checked) await chrome.storage.local.set({ seeExact: true }); else await chrome.storage.local.remove('seeExact'); };
 seeing();
-$('api').onchange = () => { const api = clean($('api').value); models(api, $('model').value, $('effort').value); auth(api); yours(); };
-$('save').onclick = async () => { const api = clean($('api').value); const model = $('model').value; const effort = $('effort').value; const board = $('board').value.trim();
+$('api').onchange = () => { const api = serverOf($('api').value); if (!api) notServer($('api').value); else if ($('ok').textContent === NOT_A_SERVER) $('ok').textContent = ''; models(api, $('model').value, $('effort').value); auth(api); yours(); };
+$('save').onclick = async () => { const api = serverOf($('api').value); const model = $('model').value; const effort = $('effort').value; const board = $('board').value.trim();
+  if (!api) { notServer($('api').value); $('api').focus(); return; }
   // (a server other than the one this build was made for is a host to ask Chrome for, in this click)
   let origin = ''; try { origin = new URL(api).origin; } catch { origin = ''; } const held = (chrome.runtime.getManifest().host_permissions || []).some((p) => p === '<all_urls>' || p === `${origin}/*`);
   if (origin && !held && !(await chrome.permissions.request({ origins: [`${origin}/*`] }).catch(() => false))) { $('ok').style.color = '#d93025'; $('ok').textContent = 'Chrome did not give Stardust this server'; return; }
-  if (!/^https?:\/\/[^\s/]+/.test(api)) { $('ok').style.color = '#d93025'; $('ok').textContent = 'Set the Stardust server first (http… or https…)'; $('api').focus(); return; }
   if (board && !/^[a-z0-9_-]{4,40}$/i.test(board)) { $('ok').style.color = '#d93025'; $('ok').textContent = 'That is not a board id'; return; }
   await chrome.storage.sync.set({ api, model, effort }); await chrome.storage.sync.remove('code'); if (board) await chrome.storage.local.set({ board }); $('ok').style.color = '#34a853'; $('ok').textContent = 'Saved'; auth(api); };
