@@ -277,6 +277,7 @@ export default async (h) => {
     x.s.as.foundation = { foundation: { ...FOUND, colours: [css('#b3261e', 9), css('#abcdef', 8), css('#1f2430', 7)] } };
     await x.ask('One red');
     await x.until(() => document.querySelector('[data-fd="colours:2"]') && window.__slSystem.last);
+    await x.page.waitForFunction(() => document.querySelector('.nx-fd [data-fd="colours:2"]')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('.nx-fd [data-fd="colours:1"][aria-pressed="true"]'), null, { timeout: 5000 }).catch(() => {}); // (the list is drawn again once more)
     const at = () => x.page.$$eval('.nx-fd [data-fd]', (l) => l.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.fd));
     must((await x.site()).sel === '#1f2430' && same(await at(), ['colours:2']), 'the outline goes with it', [await x.site(), await at()]);
     x.s.as.foundation = { foundation: { ...FOUND, colours: [css('#b3261e', 9), css('#abcdef', 8)] } };
