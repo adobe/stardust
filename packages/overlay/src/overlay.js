@@ -12489,7 +12489,7 @@ ${FD_CSS}
     const ch = top(f.channels);
     const left = f.does?.find((x) => x.key === 'left')?.share ?? f.bounce;
     const from = ch && ch.share > 0.5 && !/unknown|not known/i.test(ch.name) ? nxCameFrom(ch.name) : '';
-    const l = [dev && dev.share > 0.5 ? `are on ${dev.device === 'mobile' ? 'phones' : 'a desktop'}` : '', from ? `come from ${from.toLowerCase() === 'direct' ? 'no other site' : from}` : '', left > 0.5 ? 'leave without a click' : ''].filter(Boolean);
+    const l = [dev && dev.share > 0.5 ? `are on ${dev.device === 'mobile' ? 'phones' : 'a desktop'}` : '', from ? (/^direct\b/i.test(from) ? 'come directly' : `come from ${from}`) : '', left > 0.5 ? 'leave without a click' : ''].filter(Boolean);
     const n = (x, one) => `${Number(x).toLocaleString('en-US')} ${one}${x === 1 ? '' : 's'}`;
     const says = l.length ? `Most visitors ${l.length > 1 ? `${l.slice(0, -1).join(', ')}, and ${l.at(-1)}` : l[0]}.` : 'Visitors differ here: no one kind is more than half.';
     const over = f.days ? `, over ${n(f.days, 'day')}` : '';

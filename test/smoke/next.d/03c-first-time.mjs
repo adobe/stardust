@@ -199,6 +199,8 @@ export default async (h) => {
     const saw = (v) => x.page.evaluate((a) => window.__slNext.first.saw(a), v);
     const one = await saw(f);
     must(/^Most visitors are on phones, come from .*facebook.*, and leave without a click\.$/i.test(one.says) && /14,400 views: an estimate from 144 sampled visits, over 3 days\./.test(one.sub) && !one.few, 'the sentence', one);
+    const straight = await saw({ ...f, channels: [{ name: 'direct', share: 0.7 }] });
+    must(/are on phones, come directly, and leave/.test(straight.says), 'from no other site', straight);
     must((await saw({ ...f, sampled: 12 })).few === true && await saw({ views: 0 }) === null, 'few, and none', null);
     must(/^Visitors differ here/.test((await saw({ views: 900, days: 7, devices: [{ device: 'mobile', share: 0.5 }], channels: [], bounce: 0.3 })).says), 'no half', null);
   });
