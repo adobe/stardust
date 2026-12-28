@@ -15298,11 +15298,14 @@ ${FD_CSS}
     end();
     return r;
   }
-  // one op of a change, on the frame's page (applyPatch does it on this one). false: what it is for is not there
+  // one op of a change, on the frame's page (applyPatch does it on this one). false: what it is for is not there.
+  // As on this page, markup the op brings is read where nothing loads or runs (a template of the frame's own document; for an element's
+  // contents, a copy of that element there) and cleaned (opClean) before any of it is in the frame, and an attr op is judged by the
+  // element it lands on (opAttr)
   function nxFrameOp(doc, patch, o) {
     const win = doc.defaultView;
     const undo = (f) => FC.undo.push(f);
-    const made = (html) => { const tpl = doc.createElement('template'); pvHtml(win, tpl, String(html || '').trim()); return [...tpl.content.childNodes]; };
+    const made = (html) => { const tpl = doc.createElement('template'); pvHtml(win, tpl, String(html || '').trim()); return [...opClean(tpl.content).childNodes]; };
     const put = (nodes, ref, pos) => { if (pos === 'afterbegin') ref.prepend(...nodes); else if (pos === 'beforebegin') ref.before(...nodes); else if (pos === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
     const take = (el) => { const { parentNode, nextSibling } = el; undo(() => parentNode.insertBefore(el, nextSibling?.parentNode === parentNode ? nextSibling : null)); };
     if (o.op === 'style') {
@@ -15323,10 +15326,12 @@ ${FD_CSS}
     if (o.op === 'attr') {
       const els = [...doc.querySelectorAll(o.target)];
       for (const el of els) {
-        const was = [...Object.keys(o.set || {}), ...(o.remove || [])].map((k) => [k, el.getAttribute(k)]);
+        const may = opAttr(el, o);
+        if (!may) continue;
+        const was = [...may.set.map(([k]) => k), ...may.remove].map((k) => [k, el.getAttribute(k)]);
         undo(() => { for (const [k, v] of was) if (v == null) el.removeAttribute(k); else el.setAttribute(k, v); });
-        for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v);
-        for (const k of o.remove || []) el.removeAttribute(k);
+        for (const [k, v] of may.set) el.setAttribute(k, v);
+        for (const k of may.remove) el.removeAttribute(k);
       }
       return els.length > 0;
     }
@@ -15360,7 +15365,9 @@ ${FD_CSS}
       const box = el.getAttribute('viewBox');
       undo(() => { el.replaceChildren(...had); if (box == null) el.removeAttribute('viewBox'); else el.setAttribute('viewBox', box); });
       if (o.viewBox) el.setAttribute('viewBox', o.viewBox);
-      pvHtml(win, el, o.html ?? '');
+      const copy = doc.createElement('template').content.ownerDocument.importNode(el, false);
+      pvHtml(win, copy, o.html ?? '');
+      el.replaceChildren(...opClean(copy).childNodes);
       return true;
     }
     if (o.op === 'block') {
