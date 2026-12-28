@@ -22,6 +22,7 @@ import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, FORWARDED_UNCONFIGURED, f
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../../server/src/auth-ims.mjs';
 import { client } from '../../server/src/client.mjs';
 import { queryOf } from '../../server/src/query.mjs';
+import { rawHeaders } from '../../server/src/raw-answer.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
 import { engineProxy, requestStore, kvStore } from './engine-proxy.mjs';
 
@@ -72,7 +73,7 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
           const send = (ev) => w.write(enc.encode(`data: ${JSON.stringify(ev)}\n\n`)).catch(() => {});
           ctx.waitUntil((async () => { try { for await (const ev of r.stream) send(ev); } catch (e) { send({ type: 'error', message: String(e?.message || e).slice(0, 300) }); } await w.close().catch(() => {}); })());
           return new Response(readable, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', ...cors } }); }
-        if (r.raw) return new Response(Uint8Array.from(atob(r.raw.data), (c) => c.charCodeAt(0)), { status: r.status, headers: { 'content-type': r.raw.type, 'cache-control': r.raw.immutable ? 'public, max-age=31536000, immutable' : 'no-store', ...cors } });
+        if (r.raw) return new Response(Uint8Array.from(atob(r.raw.data), (c) => c.charCodeAt(0)), { status: r.status, headers: rawHeaders(r.raw, cors) });
         if (r.status === 204) return new Response(null, { status: 204, headers: cors });
         return json(r.body, r.status);
       }

@@ -100,10 +100,14 @@ const OPEN = new Set(['models', 'auth/config']);
 // an image the page shows (img/<hash>.<ext>) is fetched by the page itself, with no session: its name is its content's hash
 const IMG = /^img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp|svg)$/; const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 // An SVG picture, kept as a drawing only: what could run or load when it is opened is taken out (scripts, handlers, script and data addresses,
-// foreign content, frames, a document type with entities); null when it is no SVG. base64 in, base64 out
+// foreign content, frames, a document type with entities), again until nothing more is found: taking one thing out can leave another that was
+// written around it. null when it is no SVG, or when it still changes at the last pass (SVG_PASSES). base64 in, base64 out
+// (a handler is looked for from the first white space before it, not from each one: so a long run of white space is read once)
+const SVG_PASSES = 4;
 export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; } if (!/<svg[\s>]/i.test(t.slice(0, 4000)) || t.length > 2_000_000) return null;
-  const clean = t.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+  const once = (s) => s.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
+    .replace(/(?<!\s)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+  let clean = t, n = 0; for (let next = once(clean); next !== clean; next = once(clean)) { if (++n >= SVG_PASSES) return null; clean = next; }
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
@@ -1505,7 +1509,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'image' && method === 'POST') { if (gatedNow()) return err('passcode', 401); const hash = String(body.hash || ''); if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return err('the image needs a hash and data');
     let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } let ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null;
     // (an SVG: kept as a drawing only, what could run in it taken out; a new page keeps it as SVG when it is saved)
-    if (!ext) { const svg = svgOnly(body.data); if (!svg) return err('not an image'); body.data = svg; ext = 'svg'; }
+    if (!ext) { const max = ctx.usage.limits.svgMax; if (max && b64Bytes(body.data) > max) return err(`the SVG is too large (at most ${Math.round(max / 1024)} KB)`); // (before it is read: cleaning takes time that grows fast with its size)
+      const svg = svgOnly(body.data); if (!svg) return err('not an image'); body.data = svg; ext = 'svg'; }
     { const no = await ctx.usage.upload(`img:${hash}`, b64Bytes(body.data), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     await ctx.store.put(`img:${hash}`, { type: IMG_TYPES[ext], data: body.data }, { ttl: ctx.keep.upload }); return ok({ url: `${ctx.origin || ''}/api/img/${hash}.${ext}` }); } // (kept 30 days from when it was last given) // which model does which task, as it runs now: providers, models, tasks
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
