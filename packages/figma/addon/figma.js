@@ -286,7 +286,7 @@
   const firstWords = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) { const v = t.nodeValue.trim(); if (v.length > 1) return `The “${v.length > 20 ? `${v.slice(0, 18)}…` : v}” box`; } return 'Box'; };
   function track(cap, node, e) { if (e.test || !BIND[cap] || (e.restored && !SESS[cap])) return; const now = Date.now(); let s = SESS[cap];
     if (!s || s.kept) s = SESS[cap] = { id: `fs${now.toString(36)}`, cap, threadId: BIND[cap], changes: new Map(), edits: 0, startedAt: now, lastAt: now };
-    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || {}; const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
+    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || kept(); const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
     for (const k of Object.keys(e.css || {})) { const key = `${e.n}|${k}`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: PROP[k] || k.replace(/-/g, ' '), from: cs.getPropertyValue(k), node, k }); }
     if ('text' in e && node.textNode) { const key = `${e.n}|text`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'words', from: node.textNode.nodeValue, node, k: '$text' }); }
     if ('removed' in e) { const key = `${e.n}|removed`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'removed', from: 'shown', node, n: e.n, cap, k: '$removed' }); }
@@ -390,7 +390,7 @@
     if (a.props?.length) { const cs = getComputedStyle(el, node.pseudo); out.values = Object.fromEntries(a.props.map((p) => [p, cs.getPropertyValue(p)])); }
     // the boxes of elements, each from its part's box: what the plugin compares with Figma (hidden: a zero box)
     // boxes as they rest: a scroll-driven or entrance animation would shift them (measured with motion off, put back at once)
-    if (a.rects) { out.rects = {}; const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
+    if (a.rects) { out.rects = kept(); const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
       const r = e.el.getBoundingClientRect(), ar = an.el.getBoundingClientRect(); const sc = scaleOf(an.el, (n) => getComputedStyle(n)); out.rects[x.n] = e.el.getClientRects().length ? { x: (r.left - ar.left) / sc.x, y: (r.top - ar.top) / sc.y, w: r.width / sc.x, h: r.height / sc.y } : { x: 0, y: 0, w: 0, h: 0 }; } moving(); }
     if (a.text) out.text = el.textContent; if (a.html) out.html = el.innerHTML.slice(0, 4000); if (a.src) { const im = imgIn(el); out.src = im ? im.currentSrc || im.src : getComputedStyle(el, node.pseudo).backgroundImage; if (im) out.values = { ...(out.values || {}), 'object-fit': getComputedStyle(im).objectFit }; }
     if (a.order) { const byEl = new Map(Object.entries(NODES[q.cap]).filter(([, x]) => x.kind === 'el').map(([n, x]) => [x.el, n])); out.order = [...el.children].map((c) => byEl.get(c)).filter(Boolean).join(','); }

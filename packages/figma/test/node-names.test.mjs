@@ -144,3 +144,47 @@ test("the plugin's panel saves an edit under its capture's and its node's own na
   // a node named __proto__ is a node of its capture (the server leaves it out): the edit of another part, after it, is saved as it was made
   await p.hear({ type: 'edits', cap, edits: [JSON.parse('{ "n": "__proto__", "css": { "display": "none" }, "removed": true }')] }); await p.hear({ type: 'edits', cap: 'cother00001', edits: [{ n: '7', css: { color: 'red' } }] }); p.posted(); await p.later();
   assert.deepEqual(p.posted().filter(([, body]) => body.cap === 'cother00001'), [['figma/edit', { cap: 'cother00001', edits: [{ n: '7', css: { color: 'red' } }] }]]); assert.deepEqual(p.read(SHARED), []); });
+
+// the page's add-on (addon/figma.js) with a made-up page: its elements by their selectors; the parts it restores are the ones the server
+// holds for the page (state, as the JSON the server answers); what it says to the page, passes on to the frames around it and posts to
+// the server is kept
+const element = (tag, words) => { const tn = { nodeType: 3, nodeValue: words }; return { nodeType: 1, tagName: tag, dataset: {}, childNodes: [tn], children: [], classList: [], parentElement: null, get textContent() { return tn.nodeValue; }, querySelector: () => null, querySelectorAll: () => [], getAttribute: () => null, getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 30 }), getClientRects: () => [1] }; };
+async function page(els, state) { const said = []; const posts = []; const passed = []; const warned = []; let line = null;
+  const json = async (url, init) => { const route = new URL(url).pathname.replace(/^\/api\//, ''); if (route === 'figma/state') return JSON.parse(state); if (route === 'figma/info') return { relay: null }; posts.push([route, init?.body ? JSON.parse(init.body) : null]); return { ok: true }; };
+  const window = { __slNet: { json, stream: (url, each) => { line = each; return new Promise(() => {}); } }, __slFigmaCtx: () => ({ space: 'sp_designer1' }), dispatchEvent: (ev) => { said.push([ev.type, plain(ev.detail)]); }, postMessage: (m) => { passed.push(plain(m)); } };
+  const ctx = vm.createContext({ window, document: { currentScript: null, querySelector: (sel) => els[sel] || null, querySelectorAll: () => [], adoptedStyleSheets: [], getAnimations: () => [] }, location: { href: 'https://www.example.com/page' }, CSSStyleSheet: class { replaceSync() {} },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } }, getComputedStyle: () => ({ getPropertyValue: () => '', transform: 'none' }), URLSearchParams, URL, setTimeout: () => 1, clearTimeout() {}, console: { warn: (...a) => warned.push(a.map((x) => x?.message || String(x)).join(' ')) } });
+  vm.runInContext(await src('addon/figma.js'), ctx); await idle();
+  return { figma: window.__slFigma, said, posts, passed, warned, arrive: async (ev) => { line(ev); await idle(4); }, read: (code) => plain(vm.runInContext(code, ctx)) }; }
+const PAGE = () => ({ 'main > h2': element('H2', 'A title'), 'main > p': element('P', 'Some words'), 'main > a': element('A', 'Read more') });
+
+test('on the page, a part is loaded and takes its edits under its own capture and its own nodes: a capture named constructor as any other; an edit for a node the part does not have, or for a capture the page does not hold, changes nothing, whatever it is called', async () => {
+  const els = { ...PAGE(), valueOf: element('SPAN', 'A word') }; const p = await page(els, '{ "caps": [{ "cap": "cpart000001", "label": "Hero", "threadId": "t1", "session": null, "edits": {}, "map": { "1": { "sel": "main > h2", "tag": "H2" }, "2": { "sel": "main > h2", "text": 0 } } }] }'); const { fromWall, nodeOf } = p.figma;
+  // a part that comes with its map from a frame beside the page: loaded, its words and its removal applied; it has no comment, so no stretch begins
+  assert.equal(fromWall('constructor', { 1: { sel: 'main > a', tag: 'A' }, 2: { sel: 'main > a', text: 0 }, 3: { sel: 'valueOf', text: 0 } }, [{ n: '2', text: 'Read on' }, { n: '1', removed: true }]), 2); assert.equal(els['main > a'].textContent, 'Read on');
+  assert.equal(nodeOf('constructor', '1').el, els['main > a']); assert.deepEqual(p.said, []);
+  // (a text whose element is not a node of the part has no element's node, whatever its selector reads)
+  assert.equal(nodeOf('constructor', '3').el, els.valueOf); assert.equal(nodeOf('constructor', '3').elN, null);
+  const names = ['toString', 'valueOf', 'hasOwnProperty', 'constructor', '__proto__', 'el'];
+  assert.equal(fromWall('cpart000001', null, names.map((n) => JSON.parse(`{ "n": "${n}", "text": "other words", "css": { "color": "red" }, "removed": true }`))), 0); for (const n of names) assert.equal(nodeOf('cpart000001', n), null, n);
+  assert.deepEqual(p.said, []); assert.equal(els['main > h2'].textContent, 'A title');
+  // what arrives for a capture the page does not hold is not applied, said or passed on
+  for (const cap of ['toString', 'valueOf', '__proto__', 'cnotloaded01']) { assert.equal(fromWall(cap, null, [{ n: '2', text: 'other words' }]), 0, cap); assert.equal(nodeOf(cap, '2'), null, cap);
+    await p.arrive({ type: 'edits', cap, edits: [{ n: '2', text: 'other words' }] }); await p.arrive({ type: 'linked', cap, linked: 1, total: 1 }); await p.arrive({ type: 'closed', cap, label: 'Hero' }); }
+  assert.deepEqual(p.said, []); assert.deepEqual(p.passed, []); assert.deepEqual(p.posts, []);
+  // and what arrives for the part it holds is: applied, said (a stretch begins for its comment) and passed on
+  await p.arrive({ type: 'edits', cap: 'cpart000001', edits: [{ n: '2', text: 'A better title' }] }); assert.equal(els['main > h2'].textContent, 'A better title');
+  assert.deepEqual(p.said.map(([type, d]) => [type, d.cap]), [['sl-figma-session', 'cpart000001'], ['sl-figma-edit', 'cpart000001']]); assert.deepEqual(p.passed.map((m) => [m.data.type, m.data.cap]), [['wall-figma', 'cpart000001']]);
+  assert.deepEqual(p.warned, []); assert.deepEqual(p.read(SHARED), []); });
+
+test('a stretch of Figma work names each part it changed by what the part is, whatever its node is called: one named toString or valueOf by its words', async () => {
+  const els = PAGE(); const p = await page(els, '{ "caps": [{ "cap": "cpart000001", "label": "Hero", "threadId": "t1", "session": null, "edits": {}, "map": { "1": { "sel": "main > h2", "tag": "H2" }, "toString": { "sel": "main > h2", "text": 0 }, "3": { "sel": "main > p", "tag": "P" }, "valueOf": { "sel": "main > p", "text": 0 } } }] }');
+  await p.arrive({ type: 'edits', cap: 'cpart000001', edits: [{ n: 'toString', text: 'A better title' }, { n: 'valueOf', text: 'Other words' }] });
+  assert.deepEqual(p.said.filter(([type]) => type === 'sl-figma-session').map(([, entry]) => entry.lines), [['“A title”: words → “A better title”', '“Some words”: words → “Other words”']]);
+  assert.equal(els['main > h2'].textContent, 'A better title'); assert.deepEqual(p.warned, []); assert.deepEqual(p.read(SHARED), []); });
+
+test("the self-test's answer holds a box for each node it was asked for, under that node's own name", async () => {
+  const p = await page(PAGE(), '{ "caps": [{ "cap": "cpart000001", "label": "Hero", "threadId": null, "session": null, "edits": {}, "map": { "1": { "sel": "main > h2", "tag": "H2" }, "toString": { "sel": "main > p", "tag": "P" }, "__proto__": { "sel": "main > a", "tag": "A" } } }] }');
+  await p.arrive({ type: 'probe', id: 'q1', cap: 'cpart000001', n: '1', ask: { rects: [{ n: '1', anchor: '1' }, { n: 'toString', anchor: '1' }, JSON.parse('{ "n": "__proto__", "anchor": "1" }'), { n: 'valueOf', anchor: '1' }] } });
+  const [[route, body]] = p.posts; assert.equal(route, 'figma/probe-result'); assert.equal(body.id, 'q1'); const box = { x: 0, y: 0, w: 100, h: 30 };
+  assert.deepEqual(Object.entries(body.result.rects), [['1', box], ['toString', box], ['__proto__', box]]); assert.deepEqual(p.read(SHARED), []); });
