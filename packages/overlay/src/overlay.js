@@ -9805,6 +9805,9 @@ ${FD_CSS}
     const from = t.entries.findLastIndex(nxAsks) + 1;
     const looked = nxLookedAt(t);
     const got = new Map();
+    // (a block's note says what it is, in every version of it: what the look changed is then what it said at its end)
+    const same = (a, b) => !!a && !!b && a.slice(0, 60) === b.slice(0, 60);
+    const tells = nxCut(nxPlain(esc(t.entries.slice(looked + 1).findLast((e) => e.author === 'stardust' && !e.proposal && !e.plan)?.text || '')), 260);
     t.entries.slice(from).forEach((e, i) => {
       if (!e.proposal || !/^(look|block):/.test(e.node || '')) return;
       const own = String(e.node).split(':').at(-1);
@@ -9812,7 +9815,7 @@ ${FD_CSS}
       const says = nxCut(nxPlain(esc(plan?.what || e.proposal.note || '')), 140);
       const was = got.get(e.node);
       const name = bdNode(e.node)?.name || plan?.title || cvWords(own);
-      got.set(e.node, { id: e.node, name, says: was?.says || says, mended: from + i > looked ? nxCut(e.proposal.note || e.did || '', 160) || 'changed' : was?.mended || '', fill: e.proposal.fill || [], opens: e.proposal.opens || null });
+      got.set(e.node, { id: e.node, name, says: was?.says || says, mended: from + i > looked ? (same(e.proposal.note, was?.note) ? tells : nxCut(e.proposal.note || e.did || '', 160)) || 'changed' : was?.mended || '', note: e.proposal.note || '', fill: e.proposal.fill || [], opens: e.proposal.opens || null });
     });
     return [...got.values()].map((x) => ({ ...x, says: x.says.toLowerCase().startsWith(`${x.name.toLowerCase()}: `) ? x.says.slice(x.name.length + 2) : x.says }));
   }
@@ -10060,8 +10063,8 @@ ${FD_CSS}
     const made = nxMadeOf(t);
     const rows = nxMadeHtml(made);
     const did = rows ? nxMadeWords(t) || `${made.length} made` : mine ? a.did : undone?.did || '';
-    const note = rows ? '' : mine ? a.note : undone && undone.text !== undone.did ? undone.text || '' : '';
-    if (rows) a.reach = '';
+    const note = rows || (mine && a.said && /^block:/.test(made[0]?.id || '')) ? '' : mine ? a.note : undone && undone.text !== undone.did ? undone.text || '' : '';
+    if (rows || /^block:/.test(made[0]?.id || '')) a.reach = '';
     const plain = a.said ? `<p class="nx-note nx-plain">${esc(a.said)}</p>` : '';
     const conf = NX.sure === t.id ? `<div class="nx-sure"><p>${ons.length || t.entries.some((e) => e.proposal) ? 'Delete these requests and their changes?' : 'Delete these requests?'}</p><div class="nx-acts">${nxBtn('Cancel', 'keep')}${nxBtn('Delete', 'delete', { rm: t.id })}</div></div>` : '';
     const cmp = NX.cmp === t.id;
@@ -20269,7 +20272,7 @@ ${FD_CSS}
     if (!can) return `<div class="row">${row}</div>`;
     const field = (key, name, o, v) => (nxCanSet(o) ? `<label><span>${name}</span><input type="color" data-c="${key}" value="${esc(nxHex(v) || '#000000')}" aria-label="${name}, pick a colour"><input type="text" data-c="${key}" value="${esc(v)}" spellcheck="false" aria-label="${name}, as a value"></label>` : '');
     const used = (name, o) => (nxCanSet(o) ? `<p title="${esc((o.rules || []).slice(0, 12).map((r) => r.selector).join('\n'))}"><b>${name}:</b> ${NX_READS[o.role] || o.role}${o.n ? `, ${nxCount(o.n, 'rule')} of the CSS` : ''}.${!o.path && o.shared ? ` ${esc(o.name || 'The same colour')} stays as it is in ${nxCount(o.shared, 'other place')}.` : ''}</p>` : '');
-    return `<button type="button" class="row" data-reads="${esc(c.pair)}" aria-expanded="${open}" title="Change these colours">${row}</button>${open ? `<div class="nx-reads" data-pair="${esc(c.pair)}"><div class="nx-reads-see" style="color:${fdSafe(c.fg)};background-color:${fdSafe(c.bg)}">${c.fgOf.role === 'on-accent' ? 'Open an account' : 'The quick brown fox jumps over the lazy dog'}</div><p class="nx-reads-r" role="status">${nxReadsSay(nxRatio(c.fg, c.bg))}</p><div class="nx-reads-f">${field('fg', 'Text', c.fgOf, c.fg)}${field('bg', 'Ground', c.bgOf, c.bg)}</div>${used('Text', c.fgOf)}${used('Ground', c.bgOf)}<p class="nx-reads-to">${sysDraft() ? 'It goes into this draft.' : 'It starts a draft of this design.'} The site stays as it is until you save it.</p><div class="nx-reads-do"><button type="button" class="nx-fd-do" data-reads-do="cancel">Cancel</button><button type="button" class="nx-fd-do go" data-reads-do="set" disabled>Change it</button></div></div>` : ''}`;
+    return `<button type="button" class="row" data-reads="${esc(c.pair)}" aria-expanded="${open}" title="Change these colours">${row}</button>${open ? `<div class="nx-reads" data-pair="${esc(c.pair)}"><div class="nx-reads-see" style="color:${fdSafe(c.fg)};background-color:${fdSafe(c.bg)}">${c.fgOf.role === 'on-accent' ? 'A button' : 'The quick brown fox jumps over the lazy dog'}</div><p class="nx-reads-r" role="status">${nxReadsSay(nxRatio(c.fg, c.bg))}</p><div class="nx-reads-f">${field('fg', 'Text', c.fgOf, c.fg)}${field('bg', 'Ground', c.bgOf, c.bg)}</div>${used('Text', c.fgOf)}${used('Ground', c.bgOf)}<p class="nx-reads-to">${sysDraft() ? 'It goes into this draft.' : 'It starts a draft of this design.'} The site stays as it is until you save it.</p><div class="nx-reads-do"><button type="button" class="nx-fd-do" data-reads-do="cancel">Cancel</button><button type="button" class="nx-fd-do go" data-reads-do="set" disabled>Change it</button></div></div>` : ''}`;
   }
   // what was chosen, drawn on the open row: in place, so the colour picker stays open
   function nxReadsShow(root, from = null) {
@@ -20312,7 +20315,7 @@ ${FD_CSS}
         says.push(`${name} ${c[k]} becomes ${r[k]}`);
         if (o.path) { changes.push({ token: o.path, value: r[k] }); continue; }
         // (a colour other places share: a token of its own, and the rules that write it here point to that)
-        const own = { text: 'text', background: 'ground', link: 'link', accent: 'button', 'on-accent': 'button-text' }[o.role] || o.role;
+        const own = { text: 'text', background: 'ground', link: 'link', accent: 'button', 'on-accent': 'on-button' }[o.role] || o.role;
         changes.push({ token: `color.${own}`, value: r[k], type: 'color' }, { overrides: o.rules.map(({ file, media, selector, prop }) => ({ file, media, selector, set: { [prop]: `var(--color-${own})` } })) });
       }
       if (changes.length) { const note = `${c.pair[0].toUpperCase()}${c.pair.slice(1)}: ${says.join(', ')}`; track('redesign', { reads: true }); nxSiteAsk(note, { ...nxSiteAt(), on: { group: 'How text reads', name: c.pair }, sel: null }, false, { changes, note }); }

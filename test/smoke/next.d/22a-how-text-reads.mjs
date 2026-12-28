@@ -58,7 +58,7 @@ export default async (h) => {
     await x.until(() => !!window.__slSystem.state.id);
     for (let i = 0; i < 100 && !x.s.of('design/draft/change').length; i += 1) await x.page.waitForTimeout(50);
     const [c] = x.s.of('design/draft/change');
-    must(same(c.changes, [{ token: 'color.button-text', value: '#f3e8ff', type: 'color' }, { overrides: [{ file: 'styles/styles.css', media: '', selector: 'a.button:any-link, button.button', set: { color: 'var(--color-button-text)' } }, { file: 'styles/styles.css', media: '', selector: 'a.button.primary', set: { color: 'var(--color-button-text)' } }] }, { token: 'color.brand', value: '#5b21b6' }]), 'what is written', c.changes);
+    must(same(c.changes, [{ token: 'color.on-button', value: '#f3e8ff', type: 'color' }, { overrides: [{ file: 'styles/styles.css', media: '', selector: 'a.button:any-link, button.button', set: { color: 'var(--color-on-button)' } }, { file: 'styles/styles.css', media: '', selector: 'a.button.primary', set: { color: 'var(--color-on-button)' } }] }, { token: 'color.brand', value: '#5b21b6' }]), 'what is written', c.changes);
     must(same(c.on, { group: 'How text reads', name: 'button text on the accent' }) && /^Button text on the accent: text #ffffff becomes #f3e8ff, ground #b3261e becomes #5b21b6$/.test(c.note), 'its card', c);
     must(!x.s.of('design/draft/ask').some((a) => !a.checked), 'no request', x.s.of('design/draft/ask'));
     await x.until(() => /^Changes go into the draft “/.test(document.querySelector('.nx-fd-to')?.textContent || ''));

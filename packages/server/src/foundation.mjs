@@ -35,8 +35,8 @@ export function kindOfValue(value) { const v = String(value ?? '').trim(); if (!
 const TYPES = { color: 'color', fontfamily: 'fontFamily', dimension: 'dimension', shadow: 'shadow', fontweight: 'fontWeight', duration: 'duration', border: 'border', number: 'number' };
 // which measure a dimension is, from its name: a corner, a space, a type size, else a measure of the layout (a container, a bar's height)
 const dimOf = (name) => (/radius|corner|round/i.test(name) ? 'radii' : /(^|[.\-_])(space|spacing|gap|gutter|band|inset|padding|margin|stack)([.\-_]|$)/i.test(name) ? 'spacing' : /font-?size|type-?scale|(^|[.\-_])(text|heading|body|display|title|size)([.\-_]|$)/i.test(name) && !/container|width|height|max|min/i.test(name) ? 'sizes' : 'measures');
-// the role a colour plays, from its name
-const roleOf = (name) => (/(^|[.\-_])(text|ink|body|foreground|fg)([.\-_]|$)/i.test(name) ? 'text' : /(^|[.\-_])(background|ground|surface|paper|bg|canvas)([.\-_]|$)/i.test(name) ? 'background' : /(^|[.\-_])link([.\-_]|$)/i.test(name) ? 'link' : /(^|[.\-_])(accent|primary|brand|action)([.\-_]|$)/i.test(name) ? 'accent' : '');
+// the role a colour plays, from its name (a button's own, or what stands on another colour, is none of the page's)
+const roleOf = (name) => (/(^|[.\-_])(button|btn|on)([.\-_]|$)/i.test(name) ? '' : /(^|[.\-_])(text|ink|body|foreground|fg)([.\-_]|$)/i.test(name) ? 'text' : /(^|[.\-_])(background|ground|surface|paper|bg|canvas)([.\-_]|$)/i.test(name) ? 'background' : /(^|[.\-_])link([.\-_]|$)/i.test(name) ? 'link' : /(^|[.\-_])(accent|primary|brand|action)([.\-_]|$)/i.test(name) ? 'accent' : '');
 
 // how a colour reads on a ground (WCAG contrast ratio); null when either is no plain colour
 const rgbOf = (c) => { const s = String(c || '').trim().toLowerCase(); const named = { black: '#000000', white: '#ffffff' }[s]; const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(named || s);

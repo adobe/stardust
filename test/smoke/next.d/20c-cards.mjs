@@ -66,6 +66,13 @@ export default async (h) => {
     must(/The night look/.test(c) && /A dark one\./.test(c) && /After the check: the link is white now/.test(c), 'both', c);
   });
 
+  await step('made again after the look under the same description: the card says what the look changed, not the description twice', async () => {
+    const what = 'A dark look for the teaser, with its words in white and room around them.';
+    const x = await board([TWO[0], TWO[1], made('night', '.teaser.night { background: rgb(10, 20, 60); }', { note: what }), { id: 'e_say', author: 'stardust', text: 'A dark one.', at }, LOOK, made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, note: what, replaces: ['p_night'] }), { id: 'e_say2', author: 'stardust', text: 'The link was hard to read: it is white now.', at }], false);
+    const c = (await x.$('.nx-card.open').innerText()).replace(/\s+/g, ' ');
+    must(/After the check: The link was hard to read: it is white now\./.test(c) && c.split('A dark look for the teaser').length <= 2, 'what changed, once', c);
+  });
+
   await step('the steps stand folded when the work is over; a warning is gold; the ask of a block\'s board names the block', async () => {
     const x = await board([...TWO.slice(0, -1), { id: 'e_say', author: 'stardust', text: 'Two looks. Not done: the photo.', at: new Date(Date.parse(at) + 9000).toISOString() }]);
     must((await x.$('.nx-card.open [data-k=fold][data-i=work]').getAttribute('aria-expanded')) === 'false' && !(await x.$('.nx-card.open .nx-work').count()), 'folded', await x.$('.nx-card.open .nx-log').innerText());
