@@ -59,3 +59,6 @@ export const requestStore = (env, kv) => { const stub = engineStub(env); if (!st
     put: (k, v, o) => (SHARED_KEY.test(k) ? via(() => stub.statePut(k, v, o ?? null), () => kv.put(k, v, o)) : kv.put(k, v, o)),
     // (an object on the code from before has no delete: the thread is emptied there, and its KV copy deleted)
     delete: (k) => (SHARED_KEY.test(k) ? via(() => stub.stateDelete(k), async () => { await via(() => stub.statePut(k, null, null), () => null); return kv.delete?.(k); }) : kv.delete?.(k)) }; };
+// What the engine's object runs with: what the host adds (given as it is, or made from the deployment's environment), under the deployment's
+// own bindings and secrets, which win
+export const envWith = (base, env = {}) => ({ ...(typeof base === 'function' ? base(env) : base), ...env });
