@@ -136,9 +136,9 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
   if (route === 'figma/probe-result') { const w = probes.get(String(body.id || '')); if (w) { probes.delete(String(body.id)); w(body.result || {}); } return ok({ ok: !!w }); }
   // the self-test, started from here (no click in Figma: it runs while the designer works elsewhere)
   if (route === 'figma/selftest/run') { const p = pluginState(); if (!p?.push) return err('the plugin is not running', 409); p.push({ type: 'selftest', only: String(body.only || '').slice(0, 80) }); return ok({ started: true }); }
-  // (its result: one key, written for a capture that exists and within a size)
+  // (its result: one key, written for a capture that exists and within a size; anyone reads it, so it does not name the capture)
   if (route === 'figma/selftest') { if (method === 'POST') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404);
-      const kept = { at: new Date().toISOString(), cap: c.cap, summary: body.summary, rows: (Array.isArray(body.rows) ? body.rows : []).slice(0, 200) }; if (sizeOf(kept) > SELFTEST_MAX) return err('the self-test result is too large', 413);
+      const kept = { at: new Date().toISOString(), summary: body.summary, rows: (Array.isArray(body.rows) ? body.rows : []).slice(0, 200) }; if (sizeOf(kept) > SELFTEST_MAX) return err('the self-test result is too large', 413);
       await ctx.store.put('figma-selftest', kept); return ok({ ok: true }); } return ok((await ctx.store.get('figma-selftest')) || {}); }
   if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(spaceIn(ctx, body, query), page)) }; }
   // how the page listens (a relay on Pages), and what a page off this Mac can do to open Figma: the designer's file, for a ⌘V

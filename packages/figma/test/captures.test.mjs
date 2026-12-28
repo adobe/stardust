@@ -147,3 +147,8 @@ test("the self-test's result is kept only for a capture that exists, and within 
   await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } });
   assert.equal((await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1, fail: 0, skip: 0, cases: 1 }, rows: [row] }, { local: false })).status, 200); assert.deepEqual((await ctx.store.get('figma-selftest')).rows, [row]);
   assert.equal((await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1 }, rows: [{ name: 'x'.repeat(400000), status: 'pass' }] }, { local: false })).status, 413); assert.deepEqual((await ctx.store.get('figma-selftest')).rows, [row]); });
+
+test("the self-test's result does not keep the capture's id: what anyone reads there names no capture", async () => {
+  const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } }); await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1 }, rows: [{ name: 'TEXT', status: 'pass' }] }, { local: false });
+  const read = await h({ method: 'GET', route: 'figma/selftest', body: {}, query: {} }, ctx); assert.equal(read.status, 200); assert.deepEqual(read.body.rows, [{ name: 'TEXT', status: 'pass' }]);
+  assert.equal('cap' in read.body, false); assert.equal(JSON.stringify(read.body).includes(CAP), false); });
