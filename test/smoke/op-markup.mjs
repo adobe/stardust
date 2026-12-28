@@ -1,0 +1,81 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// The overlay's reading of markup an operation brings (overlay.js opMarkup), in a real browser and on a blank page of its own (no server, no
+// network): what can run or load by itself is taken out before the markup is in the page, the rest is kept as written, an icon's parts
+// stay SVG, and applyPatch puts markup in only through it. The Figma add-on's reading of an icon (figma.js iconIn) is held the same way.
+//   node test/smoke/op-markup.mjs
+import { chromium } from 'playwright';
+import { readFile } from 'node:fs/promises'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)); const src = await readFile(path.join(HERE, '../../packages/overlay/src/overlay.js'), 'utf8');
+const results = []; const check = (ok, what, more = '') => { results.push(ok); console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok || !more ? '' : `\n     ${more}`}`); };
+const a = src.indexOf('// [op-markup]'), b = src.indexOf('// [/op-markup]'); check(a > 0 && b > a, 'overlay.js has the one function markup goes through (opMarkup)');
+// applyPatch and the plan's replay put an operation's markup in through it only
+const lines = src.split('\n'); const used = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /innerHTML = (String\()?o\.html/.test(l)).map(([n]) => n);
+check(a > 0 && used.length === 0, "no line sets an operation's markup as innerHTML by itself", `lines ${used.join(', ')}`);
+if (a > 0 && b > a) {
+  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await page.setContent('<main><div class="hero"><h1>Title</h1><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></div></main>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const opMarkup = new Function(`${fn}\nreturn opMarkup;`)(); const hero = document.querySelector('.hero'); const put = (html) => { const box = document.createElement('div'); box.append(...opMarkup(html).content.childNodes); hero.append(box); return box; };
+    const kept = put('<div class="badge" data-marker="1" style="color: red"><a href="/tickets" class="button" target="_blank">Tickets</a><picture><source srcset="./a.png 750w"><img src="./a.png" alt="A"></picture><button type="button" aria-label="Go">Go</button><style>.badge { gap: 4px; }</style></div>');
+    const runs = put('<img src="x" onerror="window.MARKER = 1"><svg onload="window.MARKER = 2"><script>window.MARKER = 3</script><a xlink:href="javascript:window.MARKER = 4"><text>t</text></a></svg><iframe src="javascript:window.MARKER = 5"></iframe><iframe srcdoc="x"></iframe><frame src="/x"><object data="x"></object><embed src="x"><base href="https://www.example.com/"><meta http-equiv="refresh" content="0"><link rel="stylesheet" href="x.css"><script src="x.js"></script>'
+      + '<a id="l1" href="javascript:window.MARKER = 6">a</a><a id="l2" href=" JaVa\tScRiPt:window.MARKER = 7">b</a><a id="l3" href="jav&#97;script:window.MARKER = 8">c</a><a id="l4" href="vbscript:x">d</a><a id="l5" href="data:text/html,x">e</a><a id="l6" href="/ok">f</a><form id="f1" action="javascript:window.MARKER = 9"><button id="b1" formaction="javascript:window.MARKER = 10">g</button></form><input id="i1" autofocus onfocus="window.MARKER = 11"><details open ontoggle="window.MARKER = 12">h</details><p id="p1" ONCLICK="window.MARKER = 13">i</p>');
+    const icon = document.getElementById('icon'); icon.replaceChildren(...opMarkup('<circle cx="5" cy="5" r="2" onclick="window.MARKER = 14"></circle><script>window.MARKER = 15</script>', icon).content.childNodes);
+    for (const id of ['l1', 'l2', 'l3', 'l4', 'l5', 'p1']) document.getElementById(id)?.click(); // (not the form's button: with its address gone it would send the form to this page) await new Promise((r) => { setTimeout(r, 400); });
+    return { marker: window.MARKER ?? null, kept: kept.innerHTML, left: [...runs.querySelectorAll('script, iframe, frame, object, embed, base, meta, link')].map((e) => e.localName), on: [...hero.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((x) => /^on/i.test(x.name)).map((x) => `${e.localName}.${x.name}`)),
+      hrefs: ['l1', 'l2', 'l3', 'l4', 'l5', 'l6'].map((id) => document.getElementById(id)?.getAttribute('href')), action: document.getElementById('f1')?.getAttribute('action'), formaction: document.getElementById('b1')?.getAttribute('formaction'), xlink: runs.querySelector('svg a')?.getAttribute('xlink:href') ?? null,
+      circle: icon.firstElementChild?.namespaceURI, iconKids: [...icon.children].map((e) => e.localName), base: document.baseURI, here: location.href };
+  }, src.slice(a, b));
+  check(out.marker === null && errors.length === 0, 'nothing of the markup ran, on its own or when pressed', `MARKER ${out.marker} ${errors.join(' | ')}`);
+  check(out.kept === '<div class="badge" data-marker="1" style="color: red"><a href="/tickets" class="button" target="_blank">Tickets</a><picture><source srcset="./a.png 750w"><img src="./a.png" alt="A"></picture><button type="button" aria-label="Go">Go</button><style>.badge { gap: 4px; }</style></div>', 'ordinary markup is in the page as written', out.kept);
+  check(out.left.length === 0, 'a script, a frame, an object, an embed, a base, a meta and a link are taken out', out.left.join(', '));
+  check(out.on.length === 0, 'no attribute whose name begins with "on" is left', out.on.join(', '));
+  check(JSON.stringify(out.hrefs) === JSON.stringify([null, null, null, null, null, '/ok']) && out.action === null && out.formaction === null && out.xlink === null, 'an address that begins javascript:, vbscript: or data:text/html is taken out, however it is spelled; a path stays', JSON.stringify([out.hrefs, out.action, out.formaction, out.xlink]));
+  check(out.circle === 'http://www.w3.org/2000/svg' && out.iconKids.join() === 'circle', "an icon's parts are read as the icon's own (SVG), without what runs", `${out.circle} ${out.iconKids}`);
+  check(out.base === out.here, "the page's base address is its own");
+  await browser.close();
+}
+// an attr operation is judged by the element it lands on (opAttr), in both places that set an operation's attributes
+const loops = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /of Object\.entries\(o\.set \|\| \{\}\)\) \w+\.setAttribute\(k, v\)/.test(l)).map(([n]) => n);
+check(a > 0 && /function opAttr\(/.test(src.slice(a, b)) && loops.length === 0, "no line sets an operation's attributes by itself (opAttr says what may be set where)", `lines ${loops.join(', ')}`);
+if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
+  const browser = await chromium.launch(); const page = await browser.newPage();
+  await page.setContent('<head><link id="x6" rel="stylesheet" href="data:text/css,"></head><main><a id="x1" href="/ok">a</a><iframe id="x2" src="about:blank"></iframe><form id="x3" action="/ok"></form><p id="x4">p</p><img id="x5" src="./a.png" srcset="./a.png 2x"></main>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const opAttr = new Function(`${fn}\nreturn opAttr;`)(); const put = (id, o) => { const el = document.getElementById(id); const may = opAttr(el, o); if (!may) return null; for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); return may.set.map(([k]) => k).join(); };
+    const did = { frame: put('x2', { set: { src: 'https://www.example.com/marker', title: 't' } }), sheet: put('x6', { set: { href: 'https://www.example.com/marker.css' } }), form: put('x3', { set: { action: 'https://www.example.com/marker', class: 'm' } }), formMark: put('x3', { set: { 'data-slp': 'c-1', action: 'https://www.example.com/marker' } }),
+      p: put('x4', { set: { onclick: 'window.MARKER = 30', ONMOUSEOVER: 'window.MARKER = 31', class: 'ok', title: 't' } }), runs: put('x1', { set: { href: ' JaVa\tScRiPt:window.MARKER = 32' } }), link: put('x1', { set: { title: 'Tickets' } }), img: put('x5', { set: { src: './b.png' }, remove: ['srcset'] }) };
+    document.getElementById('x4').click(); document.getElementById('x1').addEventListener('click', (e) => e.preventDefault()); document.getElementById('x1').click(); await new Promise((r) => { setTimeout(r, 300); });
+    const at = (id, k) => document.getElementById(id).getAttribute(k);
+    return { did, marker: window.MARKER ?? null, now: [at('x2', 'src'), at('x2', 'title'), at('x6', 'href'), at('x3', 'action'), at('x3', 'class'), at('x3', 'data-slp'), at('x4', 'class'), at('x4', 'onclick'), at('x1', 'href'), at('x1', 'title'), at('x5', 'src'), at('x5', 'srcset')] };
+  }, src.slice(a, b));
+  check(out.marker === null && JSON.stringify(out.now) === JSON.stringify(['about:blank', null, 'data:text/css,', '/ok', null, 'c-1', 'ok', null, '/ok', 'Tickets', './b.png', null]), "a frame, a style sheet's link and a form keep their attributes (a form takes the add-on's mark only); a handler and an address that runs are not set; the rest is", JSON.stringify(out));
+  await browser.close();
+}
+// the Figma add-on's reading of an icon on its way into the page (figma.js iconIn), the same way
+const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
+check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
+if (fa > 0 && fb > fa) {
+  const browser = await chromium.launch(); const page = await browser.newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const iconIn = new Function(`${fn}\nreturn iconIn;`)();
+    const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="window.MARKER = 20" viewBox="0 0 24 24"><g onclick ="window.MARKER = 21" id="g1"><path d="M1 1L9 9" fill="url(#p)"/></g><script>window.MARKER = 22</script><a id="a1" xlink:href="javascript:window.MARKER = 23"><circle cx="5" cy="5" r="2"/></a><foreignObject><p onclick="window.MARKER = 24">x</p></foreignObject></svg>', 'image/svg+xml');
+    const root = iconIn(doc.documentElement); const icon = document.getElementById('icon'); icon.replaceChildren(...[...root.childNodes].map((c) => document.importNode(c, true)));
+    for (const id of ['g1', 'a1']) document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise((r) => { setTimeout(r, 400); });
+    return { marker: window.MARKER ?? null, kids: [...icon.children].map((e) => e.localName), on: [...icon.querySelectorAll('*'), root].flatMap((e) => [...e.attributes].filter((x) => /^on/i.test(x.name)).map((x) => `${e.localName}.${x.name}`)), xlink: document.getElementById('a1')?.getAttribute('xlink:href') ?? null, fill: icon.querySelector('path')?.getAttribute('fill') };
+  }, fig.slice(fa, fb));
+  check(out.marker === null, 'nothing of the icon ran, on its own or when pressed', `MARKER ${out.marker}`);
+  check(out.kids.join() === 'g,a' && out.on.length === 0 && out.xlink === null && out.fill === 'url(#p)', "the icon's shapes are in the page as drawn, without a script, HTML inside it, a handler or an address that runs", JSON.stringify(out));
+  await browser.close();
+}
+console.log(`${results.filter(Boolean).length} of ${results.length} hold`); process.exit(results.every(Boolean) ? 0 : 1);
