@@ -110,6 +110,21 @@ removed, in counts:
   of the overlay's) or the person's own id. A board named by a plain word (the one of a request that names none, a name from an address)
   is no one person's and stays.
 
+## Everything of a person, exported
+
+`POST /api/memory/export` (`everythingOf`) reads what the delete above would remove from the store: the same walk over the store's
+names by the same tests (the keys of their browsers' spaces, of their own id and of their board, what the memory keeps under their name
+where there is no database, their captures), each key with its value, and their account of uploads (`uploads`: id, size, kind, when;
+what they gave is their own file, its content is not copied) and the names of their browsers (`browsers`). The keys come in the order
+of their names, as many as about 4 MB take: `more: true` and `after` say where the next call goes on (`{ after }`). A listing that was
+cut is said as the delete says it (`unseen`, `note`). Not in it: their sessions, the engine's conversations, their model use
+(`usage/mine` has it) and whatever a deployment keeps beside core (a usage log).
+
+"Export everything of yours" on the extension's options page puts it in its file as `kept`, beside the memory's rows (`mine`:
+`memory/mine`, where the server has a memory database) and what they prefer (`taste`). A server without a database gives `kept` alone;
+one from before this route gives `mine` alone. The route is the person's own across sites: like `memory/mine` and `memory/forget`, the
+extension never asks it for a page.
+
 ## What a person wrote to sites
 
 `POST /api/memory/written` lists what the person wrote to sites through Stardust, per site: the documents saved to its content (a

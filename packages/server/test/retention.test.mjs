@@ -25,7 +25,7 @@ import { endSessionsOf } from '../src/auth-ims.mjs';
 import { forwardedAuth } from '../src/auth-forwarded.mjs';
 import { draftStore, newDraft } from '../src/draft.mjs';
 import { usageStore, hashOwner, dayOf } from '../src/model-usage.mjs';
-import { protectionOf, markProtected, refusalOf, isContentKey, keepFor, sweepRetention, dropSiteContent, forgetEverything, forgetQueued, writtenBy, FORGET_KEY } from '../src/retention.mjs';
+import { protectionOf, markProtected, refusalOf, isContentKey, keepFor, sweepRetention, dropSiteContent, forgetEverything, forgetQueued, writtenBy, FORGET_KEY } from '../src/retention.mjs'; import * as retention from '../src/retention.mjs';
 import { createEngine } from '../src/engine.mjs';
 import { nodeStore } from '../src/engine-node.mjs';
 import { engineProxy, kvStore } from '../../worker/src/engine-proxy.mjs';
@@ -438,4 +438,21 @@ describe('everything of a person deleted: what they gave is gone from the store,
       assert.deepEqual({ listed: r.body.unseen?.listed, from: r.body.unseen?.from }, { listed: 50, from: 'designfiles' }); assert.ok(['threads', 'views'].every((f) => r.body.unseen.families.includes(f)) && !r.body.unseen.families.includes('board'), JSON.stringify(r.body.unseen));
       assert.match(r.body.note || '', /listed its first 50 names only/); assert.match(r.body.note, /not looked at/); assert.match(r.body.note, /threads/);
       assert.deepEqual({ listed: w.body.unseen?.listed, from: w.body.unseen?.from }, { listed: 50, from: 'designfiles' }); } });
+});
+
+// The export reads what a delete of everything would remove: the same walk over the store's names (memory/export, everythingOf).
+describe('everything of a person, exported', () => {
+  for (const db of [true, false]) test(`the export holds each key that a delete of everything then removes from the store, with its value, and their account of uploads; nothing of the other person; in parts when it is large (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = await world({ db }); const before = await everything(ctx); const parts = []; let after = '';
+    for (let i = 0; i < 50; i += 1) { const r = await as(ctx, 'ana', 'memory/export', { board: 'bd_a00000000001', ...(after ? { after } : {}) }); assert.equal(r.status, 200, JSON.stringify(r.body)); parts.push(r.body); if (!r.body.more) break; after = r.body.after; }
+    const keys = Object.assign({}, ...parts.map((p) => p.keys)); assert.deepEqual(parts[0].uploads.map((u) => u.id).sort(), [`img:${'a'.repeat(32)}`, `img:${'c'.repeat(32)}`]);
+    // in parts of a few bytes each: the same keys, each once
+    ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const small = []; let from = ''; for (let i = 0; i < 200; i += 1) { const r = await retention.everythingOf(ctx, { board: 'bd_a00000000001', after: from, budget: 50 }); small.push(...Object.keys(r.keys)); if (!r.more) break; from = r.after; }
+    assert.deepEqual(small, Object.keys(keys).sort()); assert.ok(small.length > 6, `${small.length} keys`);
+    const del = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_a00000000001' }); assert.equal(del.status, 200, JSON.stringify(del.body)); const left = await everything(ctx);
+    // (what the delete takes from the store beside those: her sessions, her model use and the image only she gave, which the export names in her uploads)
+    const gone = Object.keys(before.keys).filter((k) => !(k in left.keys) && !/^(authsess|usage|img):/.test(k)); assert.deepEqual(Object.keys(keys).sort(), gone.sort());
+    for (const [k, v] of Object.entries(keys)) assert.equal(JSON.stringify(v), before.keys[k], k);
+    assert.deepEqual(mentions({ keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, JSON.stringify(v)])), rows: {} }, BEN), [], 'nothing of Ben'); });
+  test('nobody signed in has nothing to export', async () => { const r = await quiet(() => signedIn({ method: 'POST', route: 'memory/export', body: { url: OPEN, space: 'sp_x1234' }, query: {} }, ctxOf({}))); assert.equal(r.status, 401); });
 });

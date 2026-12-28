@@ -163,6 +163,20 @@ export async function dropSiteContent(ctx, { url, person = personOf(ctx.user) } 
   for (const name of names) { const sp = spaceOfKey(name, spaces, store.lossy); if (!sp || !isContentKey(`${familyOf(name)}:`)) continue; if (!of(middleOf(name, sp, store.lossy))) continue; await store.delete(name); n += 1; }
   const unseen = unseenOf(names) || unseenOf(spaces.cut); return { keys: n, ...(unseen ? { unseen } : {}) }; }
 
+// ---------- whose keys ----------
+// What is a person's own in the store, for a delete of everything and for an export: their browsers' spaces and their own id (spacesOf),
+// and their boards: those, and the inspiration board the request names when its id is one a client makes at random (one that is another
+// person's browser's space is not theirs, and one named by a plain word is nobody's own).
+// others(id): is a name a browser's space that someone else has (the memory's claim, or the store's where there is no database)
+async function ownOf(ctx, person, board = null) { const store = ctx.store; const owner = ownerOf(person, ''); const spaces = await spacesOf(ctx, person); const boards = new Set(spaces); const ownId = await personalId(person);
+  const others = async (id) => { if (ctx.db) { try { return !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(id, owner).first()); } catch { return true; } }
+    if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(id)); return !!c && c.me !== ownId; } catch { return true; } } return false; };
+  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board) && !(await others(board))) boards.add(board);
+  return { spaces, boards, ownId, others }; }
+// a capture names the space it was made in: a browser's own that is theirs, or the one they were given behind someone else's, which ends
+// in their own id; one made in a space given any other name is not taken as theirs
+const ownCapture = (c, spaces, ownId) => !!c && typeof c === 'object' && ((spaces.has(c.space) && ownForm(c.space)) || behind(c.space, ownId));
+
 // ---------- everything of a person, deleted ----------
 // What this server holds of the signed-in person: their memory (records, pages, findings, intents, taste, access as checked), who they are
 // and which browsers are theirs, every key written in those browsers' spaces (threads, versions, variant sets, drafts, the board and its
@@ -179,13 +193,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   const person = personOf(ctx.user); if (!person) return { error: 'Sign in to delete what Stardust keeps of you.', status: 401 };
   const store = ctx.store; const owner = ownerOf(person, ''); const can = typeof store?.list === 'function' && typeof store?.delete === 'function'; const now = clockOf(ctx)();
   const removed = { memory: 0, keys: 0, threads: 0, versions: 0, sets: 0, board: 0, uploads: 0, captures: 0, sessions: 0, conversations: 0, usage: 0, browsers: 0 }; let left = budget; let more = false;
-  // (their inspiration board, by the id the request names, when it is one a client makes at random: one that is another person's browser's
-  // space is not theirs, and one named by a plain word is nobody's own)
-  const spaces = await spacesOf(ctx, person); const boards = new Set(spaces); const ownId = await personalId(person);
-  // (is a name a browser's space that someone else has: the memory's claim, or the store's where there is no database)
-  const others = async (id) => { if (ctx.db) { try { return !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(id, owner).first()); } catch { return true; } }
-    if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(id)); return !!c && c.me !== ownId; } catch { return true; } } return false; };
-  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board) && !(await others(board))) boards.add(board);
+  const { spaces, boards, ownId, others } = await ownOf(ctx, person, board);
   const convs = new Set(); const dropped = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); dropped.add(name); return true; };
   let names = []; let unseen = unseenOf(spaces.cut);
   if (can) { names = await store.list(''); unseen = unseenOf(names) || unseen;
@@ -202,7 +210,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     for (const sp of spaces.held || []) { if (left <= 0) { more = true; break; } left -= 1; await store.put(spaceKey(sp), { space: sp }); removed.browsers += 1; } releaseSpaces(store, ownId);
     // their captures (a capture names the space it was made in: a browser's own that is theirs, or the one they were given behind someone
     // else's, which ends in their own id; one made in a space given any other name is not taken as theirs)
-    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && ((spaces.has(c.space) && ownForm(c.space)) || behind(c.space, ownId)) && (await drop(name))) removed.captures += 1; }
+    for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (ownCapture(c, spaces, ownId) && (await drop(name))) removed.captures += 1; }
   }
   // their uploads, by their account of them, which goes. An image goes when nobody else gave the same one in its time. A file attached
   // to a message is named with the board it is kept on (ref:<board>:<id>): it goes when that board is theirs (one of the above, or an id a
@@ -236,6 +244,23 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     // it, so it was left. A space they were given behind someone else's name ends in their own id: all of it went, and nothing is said)
     ...([...spaces, ctx.space].some((s) => s && !ownForm(s) && !behind(s, ownId)) ? { named: 'What is kept under a space named in an address stays.' } : {}), ...stays },
     ...(can ? (unseen ? { unseen, note: unseenSaid(unseen) } : {}) : { note: 'This server\'s store cannot list its keys: threads and versions kept in your browsers\' spaces were not deleted.' }) }; }
+// ---------- everything of a person, exported ----------
+// What a delete of everything would remove from the store, read instead: the same walk over the store's names by the same tests (the
+// keys of their browsers' spaces, of their own id and of their board; what the memory keeps under their name where there is no database;
+// their captures), each key with its value, and their account of uploads (what they gave is their own file: its content is not copied).
+// In the names' order, as many keys as budget bytes take: more: true and after say where the next call goes on. A listing that was cut
+// is said as a delete says it. Not in it: their sessions, the engine's conversations, their model use (usage/mine), and whatever a
+// deployment keeps beside core. → { keys: { name: value }, browsers, uploads: [{ id, bytes, kind, at }], more, after, unseen, note }
+export async function everythingOf(ctx, { board = null, after = '', budget = 4e6 } = {}) {
+  const person = personOf(ctx.user); if (!person) return { error: 'Sign in to export what Stardust keeps of you.', status: 401 };
+  const store = ctx.store; const owner = ownerOf(person, ''); const { spaces, boards, ownId } = await ownOf(ctx, person, board); const keys = {}; let size = 0; let more = false; let last = String(after || ''); let unseen = unseenOf(spaces.cut);
+  if (typeof store?.list === 'function') { const names = await store.list(''); unseen = unseenOf(names) || unseen; const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
+    for (const name of [...names].sort()) { if (last && name <= last) continue; let v; let mine = !!spaceOfKey(name, spaces, store.lossy, boards) || name.startsWith(pre) || name === taste;
+      if (!mine && familyOf(name) === 'figma' && /^figma[:_]/.test(name)) { v = await store.get(name).catch(() => null); mine = ownCapture(v, spaces, ownId); }
+      if (!mine) continue; if (v === undefined) v = await store.get(name).catch(() => null); if (v == null) continue; const bytes = JSON.stringify(v).length;
+      if (size && size + bytes > budget) { more = true; break; } keys[name] = v; size += bytes; last = name; } }
+  const first = !after ? { browsers: [...spaces].filter((s) => s !== ownId), uploads: await usageStore({ db: ctx.db, store }).uploadsOf(owner).catch(() => []) } : {};
+  return { keys, ...first, ...(more ? { more: true, after: last } : {}), ...(unseen ? { unseen, note: unseenSaid(unseen) } : {}) }; }
 // conversations to delete once their run has ended (or once the engine runs the code that can): kept in the store, taken up when the engine starts
 export const FORGET_KEY = 'engine:forget';
 async function queueForget(store, ids) { const had = (await store.get(FORGET_KEY)) || []; await store.put(FORGET_KEY, [...new Set([...had, ...ids])].slice(-2000)); }

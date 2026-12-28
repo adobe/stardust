@@ -85,7 +85,7 @@ import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, si
 import { namesOnce } from './query.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, runOver } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, everythingOf, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 import { goOnWords } from './go-on.mjs';
@@ -2010,6 +2010,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // what the person wrote to sites through Stardust (drafts and pages in a site's content, branches and pull requests in its code): Stardust
   // cannot remove those; the person can, with their own access
   if (route === 'memory/written') return ok(await writtenBy(ctx));
+  // what a delete of everything would remove from the store, read instead (retention.mjs everythingOf): each key of the person's own with
+  // its value, in parts (more: true, after) when it is large
+  if (route === 'memory/export') { const r = await everythingOf(ctx, { board: typeof body.board === 'string' ? body.board : null, after: typeof body.after === 'string' ? body.after.slice(0, 600) : '' }); return r.error ? err(r.error, r.status || 400) : ok(r); }
   if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);
     if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
     if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);

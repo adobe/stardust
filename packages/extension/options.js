@@ -64,10 +64,18 @@ async function ask(route, body = {}) { const { auth: a } = await chrome.storage.
     return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); } catch { return { error: 'Stardust could not be reached.' }; } }
 async function yours() { const cfg = await chrome.runtime.sendMessage({ type: 'sl-options-authcfg', api: clean($('api').value) }).catch(() => null); const { auth: a } = await chrome.storage.local.get('auth');
   $('yours').style.display = cfg?.required || a?.session ? '' : 'none'; if (location.hash === '#yours' && $('yours').style.display !== 'none') $('yours').scrollIntoView(); }
-$('export').onclick = async () => { say('Reading…'); const [mine, taste] = await Promise.all([ask('memory/mine'), ask('memory/taste')]); if (mine?.error) { say(`Not exported: ${mine.error}`, true); return; }
-  const file = { exported: new Date().toISOString(), mine, taste: taste?.error ? null : taste };
+// "Export everything of yours", as one file: the memory's rows (memory/mine, where the server has a memory database), what they prefer
+// (memory/taste), and every key the server keeps as theirs with its value, which is what a delete would remove (memory/export, asked again
+// while it says there is more). A server from before that route, or without a database, gives the part it has. What the server could
+// not look at is said here and kept in the file (note)
+async function keptAll() { const { board } = await chrome.storage.local.get('board'); const kept = { keys: {} }; let after = '';
+  for (let i = 0; i < 200; i += 1) { const r = await ask('memory/export', { ...(board ? { board } : {}), ...(after ? { after } : {}) }); if (r?.error) return i ? { ...kept, error: r.error } : { error: r.error };
+    Object.assign(kept.keys, r.keys || {}); for (const k of ['browsers', 'uploads', 'unseen', 'note']) if (r[k] != null && kept[k] == null) kept[k] = r[k]; if (!r.more || !r.after) break; after = r.after; }
+  return kept; }
+$('export').onclick = async () => { say('Reading…'); const [mine, taste, kept] = await Promise.all([ask('memory/mine'), ask('memory/taste'), keptAll()]); if (mine?.error && !kept.keys) { say(`Not exported: ${mine.error}`, true); return; }
+  const file = { exported: new Date().toISOString(), mine: mine?.error ? null : mine, taste: taste?.error ? null : taste, kept: kept.keys ? kept : null }; const short = kept.keys ? kept.note || kept.error || '' : '';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); say('Exported: everything of yours, as one file.'); };
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (short) say(`Exported what Stardust could look at, as one file. ${short}`, true); else say('Exported: everything of yours, as one file.'); };
 // Delete asks with a second click (within 4 s), as it does everywhere else. Then, when the person wrote things to sites through Stardust
 // (memory/written: drafts and pages in a site's content, branches and pull requests in its code), it shows them and asks once more: remove
 // those too (the background does, with the person's own tokens: writes.js removeWritten), delete only what Stardust holds, or cancel.

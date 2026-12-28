@@ -20,7 +20,7 @@
 // A site is an Edge Delivery repository (every branch, .aem.page and .aem.live) or, for any other page, its origin (eds-url.mjs siteKey).
 
 // the routes a page never gets through the bridge (rule 3), by their path under the server's address
-export const PERSONAL = new Set(['/api/memory/mine', '/api/memory/forget']);
+export const PERSONAL = new Set(['/api/memory/mine', '/api/memory/forget', '/api/memory/export']);
 export const NOT_FOR_PAGES = 'That is asked from Stardust\'s own page, not from a site: open the extension\'s options.';
 export const OTHER_SITE = 'Only for the page\'s own site.';
 // What a delete of everything of a person's left, for the options page to say after the counts, in the server's own words (memory/forget's
