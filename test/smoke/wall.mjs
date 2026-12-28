@@ -19,7 +19,7 @@
 //   node test/smoke/wall.mjs [next|today]   (one pass alone; SMOKE_PORT: another port, this one takes the next)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'; import { pathToFileURL } from 'node:url';
-import { HERE, HEADED, T, report, startApi, watch } from './harness.mjs';
+import { HERE, HEADED, T, fenced, report, startApi, watch } from './harness.mjs';
 
 const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const OUT = path.join(HERE, 'out');
 // the same server under its other name: another site, as the gate counts sites
@@ -41,7 +41,7 @@ async function pass({ steps, state, ui }) {
     await seed(state);
     await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-hosts', ...(ui ? ['--ui', ui] : []), '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.slice(0, 300)}`)))); });
     // (wide enough for the new interface in a frame of the wall: a third of the window, 600 px or more)
-    ctx = await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: ui ? { width: 1920, height: 1080 } : { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
+    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: ui ? { width: 1920, height: 1080 } : { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) });
     await sw.evaluate(() => chrome.storage.local.set({ firstSeen: true, tourSeen: true, name: 'Sam' }));
     // (the page's space, and an add-on of the page's that keeps the overlay's kit: what it applies, the overlay applies as its own)

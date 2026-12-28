@@ -26,8 +26,23 @@ export async function startApi({ port, env: more = {} }) {
   proc.stderr.on('data', (d) => { log += d; }); proc.stdout.on('data', (d) => { log += d; });
   await new Promise((ok, no) => { const t = setTimeout(() => no(new Error(`the API did not start:\n${log}`)), 15000); proc.stdout.on('data', () => { if (/Stardust →/.test(log)) { clearTimeout(t); ok(); } }); proc.on('exit', () => no(new Error(log))); });
   console.log(log.trim().split('\n').map((l) => `  ${l}`).join('\n'));
+  own(port);
   return { state, api: `http://127.0.0.1:${port}`, log: () => log, stop: async () => { proc.kill(); await rm(state, { recursive: true, force: true }); } };
 }
+
+// The smoke's browsers ask only the smoke's own servers: in a context that is fenced, a request to this computer (127.0.0.1, localhost) on
+// a port the smoke did not start is refused. own(port) names a server the smoke started (startApi names its own); fenced(ctx) is called on
+// every context before a page opens in it. The refusal comes before any handler a step gives for a request (ctx.route, page.route), so
+// none of them answers or passes on such a request
+const OWN = new Set(); export const own = (port) => { OWN.add(Number(port)); return port; };
+const LOCAL = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
+const others = (url) => { if (!LOCAL.test(url)) return false; const u = new URL(url); return !OWN.has(Number(u.port) || (/^(https|wss):$/.test(u.protocol) ? 443 : 80)); };
+export async function fenced(ctx) { const first = new Map();
+  const wrap = (x) => { if (x.fencedRoutes) return; x.fencedRoutes = true; const route = x.route.bind(x); const unroute = x.unroute.bind(x);
+    x.route = (url, handler, options) => { const h = (r, q) => (others(r.request().url()) ? r.abort() : handler(r, q)); first.set(handler, h); return route(url, h, options); };
+    x.unroute = (url, handler) => unroute(url, handler && (first.get(handler) || handler)); };
+  await ctx.route(LOCAL, (r) => (others(r.request().url()) ? r.abort() : r.fallback()));
+  wrap(ctx); for (const page of ctx.pages()) wrap(page); ctx.on('page', wrap); return ctx; }
 
 // what the extension sets before it injects (`globals`: window.__SL_API …), and the designer's name, so the name prompt stays away
 export const prepare = (ctx, globals) => ctx.addInitScript((g) => { Object.assign(window, g); try { localStorage.setItem('sl:name', 'Sam'); } catch {} }, globals);
