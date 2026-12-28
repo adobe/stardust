@@ -138,6 +138,7 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
+  // <see-frame>
   // [op-markup]
   // Markup an operation brings (an insert, a wrap, a placed block, an element's words or its icon) goes into the page only through here. It is
   // parsed first where nothing loads or runs (a template's own document; for an element's contents, a copy of that element there, so an icon's
@@ -145,13 +146,16 @@
   // the markup and not by patterns over its text: a script, a frame, an object, an embed, a base, a meta and a link; every attribute whose
   // name begins with "on"; an address (href, src, action, formaction, xlink:href) that begins javascript:, vbscript: or data:text/html once
   // trimmed, lower-cased and without control characters; an animation of an address. Whatever a server handed over. A script operation is not
-  // markup and does not come through here: that one is the feature.
+  // markup and does not come through here: that one is the feature. A draft's document, parsed in a document of its own, is cleaned the same
+  // way before its sections are in the page (opClean, from pvDrawDoc), on the board and in the extension's hidden frames.
   function opMarkup(html, inside) { const tpl = document.createElement('template'); let root = tpl.content;
     if (inside) { root = tpl.content.ownerDocument.importNode(inside, false); root.innerHTML = String(html ?? ''); } else tpl.innerHTML = String(html ?? '');
+    return { content: opClean(root) }; }
+  function opClean(root) {
     for (const el of [...root.querySelectorAll('*')]) { const tag = el.localName.toLowerCase();
       if (/^(script|iframe|frame|object|embed|base|meta|link)$/.test(tag) || (/^(animate|set|animatetransform|animatemotion)$/.test(tag) && /href$/i.test(el.getAttribute('attributeName') || ''))) { el.remove(); continue; }
       for (const a of [...el.attributes]) { const k = a.name.toLowerCase(); if (k.startsWith('on') || (/^(href|src|action|formaction|xlink:href)$/.test(k) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) el.removeAttribute(a.name); } }
-    return { content: root }; }
+    return root; }
   // An attr operation lands on elements by a selector, so it is judged by the element it lands on, not by the selector's words. An element
   // that can run or load by itself (the list above, and a form) keeps its attributes: it takes an add-on's own mark (data-slp) and nothing
   // else. On any other element: no name that begins with "on", no value that begins javascript:, vbscript: or data:text/html, read as above.
@@ -159,6 +163,7 @@
   function opAttr(el, o) { const kept = /^(script|iframe|frame|object|embed|base|meta|link|form)$/i.test(el.localName); const runs = (v) => /^(javascript:|vbscript:|data:text\/html)/.test(String(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase());
     const set = Object.entries(o.set || {}).filter(([k, v]) => (kept ? k === 'data-slp' : !/^on/i.test(k)) && !runs(v)); return kept && !set.length ? null : { set, remove: kept ? [] : (o.remove || []).filter((k) => typeof k === 'string') }; }
   // [/op-markup]
+  // </see-frame>
   function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (NEXT && nxPut(patch, force)) return;
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
@@ -1429,6 +1434,8 @@
         if (NEXT && /^id$/i.test(k) && v) sec.id = v; else if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
       meta.remove(); } }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
+    // (whatever a server handed over: what can run or load by itself is taken out of the parsed document before any of it is in the page)
+    opClean(src);
     src.querySelectorAll('.metadata').forEach((m) => m.remove());
     src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }

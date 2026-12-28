@@ -61,7 +61,7 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, docMended, docFinding, docKept, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
 // extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
@@ -131,6 +131,11 @@ const keptOf = async (ctx, what, p) => { const v = await ctx.store.get(`${what}:
 // (a message kept earlier may carry a file's or a reference's small picture that is not base64 throughout: threads are read without it, board.mjs)
 const plainRefs = (threads) => { if (Array.isArray(threads)) for (const t of threads) for (const e of (Array.isArray(t?.entries) ? t.entries : [])) if (Array.isArray(e?.refs)) e.refs = e.refs.map(plainThumb); return threads; };
 const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p).then(plainRefs);
+// A document kept earlier, where it is handed out (a thread's new page and its variants, a variant's document, a migrated page, a design
+// push's examples): as it is when the reader passes it; else mended, when the reader passes the mended one; else as it is (change-checks.mjs
+// docKept). What is kept stays as it was kept: only what goes out is mended
+const keptOut = (html) => docKept(html).html;
+const threadsOut = (threads) => (threads || []).map((t) => (!t?.entries?.some((e) => e?.newPage?.html || e?.variant?.html) ? t : { ...t, entries: t.entries.map((e) => (e?.newPage?.html ? { ...e, newPage: { ...e.newPage, html: keptOut(e.newPage.html) } } : e?.variant?.html ? { ...e, variant: { ...e.variant, html: keptOut(e.variant.html) } } : e)) }));
 const loadViews = (ctx, p) => keptOf(ctx, 'views', p);
 const saveThreads = (ctx, p, t) => ctx.store.put(`threads:${sp(ctx, p)}`, t);
 const saveViews = (ctx, p, v) => ctx.store.put(`views:${sp(ctx, p)}`, v);
@@ -1557,9 +1562,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'board/remove') return ok({ board: await boardRemove(ctx, board, String(body.id || '')) });
   if (route === 'identify') {
     if (!page) return ok({ page: null });
-    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
+    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads: threadsOut(threads), views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
     const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]);
-    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
+    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads: threadsOut(threads), views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
   }
   if (route === 'analyse') { const bad = needPage(); if (bad) return bad;
     if (!page.optel?.prepared) return ok({ needsAgent: true });
@@ -1570,7 +1575,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       threads.push({ id: mkId('t'), sourceId: c.id, kind: c.kind, regionId: c.regionId, tensionId: c.tensionId || null, selector: c.selector, locator: c.locator || null, live: c.live || null, quiet: !!c.quiet, candidates: c.candidates || [], lessonIds: c.lessonIds || [], measurement: c.measurement || null, createdAt: now(), resolved: false,
         entries: [{ id: mkId('e'), author: 'optel', text: c.text, why: c.why, at: now() }] }); }
     await saveThreads(ctx, pid, threads);
-    return ok({ threads, audienceLine: audienceLine(d.reading, audience), audience, device });
+    return ok({ threads: threadsOut(threads), audienceLine: audienceLine(d.reading, audience), audience, device });
   }
   // "Redesign from a direction": the prepared run (what Stardust did on this site, replayed) for the live page and its draft
   if (route === 'direct/run') { const bad = needPage(); if (bad) return bad; if (!page.data?.run) return err('No redesign is prepared for this page.', 404); return ok({ run: await ctx.assets.json(page.data.run) }); }
@@ -1724,7 +1729,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           await drafts.savePage(site, id, m); if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: [{ what: `${d.name}: ${path} migrated, a draft${type ? ` (the ${type.name} example)` : ''}`, kind: 'page', status: 'made' }] });
           return ok({ page: { ...migrationMeta(m), html: m.html } }); }
         const m = await drafts.page(site, id, path); if (!m) return err('That page is not migrated to this draft.', 404);
-        if (route === 'design/draft/page') return ok({ page: { ...migrationMeta(m), html: m.html } });
+        if (route === 'design/draft/page') return ok({ page: { ...migrationMeta(m), html: keptOut(m.html) } });
         if (route === 'design/draft/page/approve') { if (body.at != null && body.at !== m.at) return err('The page was drawn again since. Look, then press again.', 409); const n = { ...m, status: body.approved === false ? 'draft' : 'approved', approvedBy: body.approved === false ? undefined : by, at: now() }; await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
         if (route === 'design/draft/page/drawn') { if (Number(body.version) !== m.version) return ok({ page: migrationMeta(m), stale: true }); const n = { ...m, drawn: (Array.isArray(body.findings) ? body.findings : []).map((f) => clip(String(f), 300)).slice(0, 20) };
           await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
@@ -1743,7 +1748,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last && held[last.branch] === id ? last.branch : branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
         const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
-        if (route === 'design/draft/push/plan') { if (body.base != null && Number(body.base) !== d.version) return { status: 409, body: { error: 'The draft changed since. Look, then press again.', version: d.version } }; if (!as) { const b = names[0]?.branch; const of = others.find((o) => o.id === held[b]); return err(`The branch this design would be saved on, ${b}, holds another design${of ? `, "${of.name}"` : ''}, and this site's name leaves no room for a branch of its own.`, 409); } const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+        if (route === 'design/draft/push/plan') { if (body.base != null && Number(body.base) !== d.version) return { status: 409, body: { error: 'The draft changed since. Look, then press again.', version: d.version } }; if (!as) { const b = names[0]?.branch; const of = others.find((o) => o.id === held[b]); return err(`The branch this design would be saved on, ${b}, holds another design${of ? `, "${of.name}"` : ''}, and this site's name leaves no room for a branch of its own.`, 409); } const examples = approved.map((m) => ({ type: m.type, path: m.path, html: keptOut(m.html), file: exampleFile(m.type) }));
           return ok({ name: as.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (!names.some((x) => x.branch === String(body.branch || '')) || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
         const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: Array.isArray(body.examples) ? body.examples.filter((p) => typeof p === 'string' && p.length <= 200 && MIG_PATH.test(p)).slice(0, 60) : approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
@@ -1845,8 +1850,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const t = threads.find((x) => x.entries.includes(first)); t.entries.push(e); await saveThreads(ctx, pid, threads);
       const change = { proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(url, 400), ...siteReach(reach), ops, node, from: e.from, note: e.proposal.note, shown: true, at: e.at };
       await siteEdit(ctx, url, (l) => [...l.map((c) => (mine.has(c.proposalId) ? { ...c, shown: false } : c)), change]);
-      return ok({ change, entry: e, threads: threads.filter((x) => x === t || now1.some((y) => x.entries.includes(y))) }); }); }
-  if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
+      return ok({ change, entry: e, threads: threadsOut(threads.filter((x) => x === t || now1.some((y) => x.entries.includes(y)))) }); }); }
+  if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: threadsOut(await loadThreads(ctx, pid)) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
     const threads = await loadThreads(ctx, pid); const t = { id: mkId('t'), sourceId: null, kind: 'designer', regionId: body.regionId || null, tensionId: null, selector: clip(body.selector, 600), offset: body.offset || null, label: clip(body.label, 80), quiet: false, createdAt: now(), resolved: false, entries: [] };
     if (Array.isArray(body.selectors) && body.selectors.length > 1) t.selectors = body.selectors.slice(0, 12).map((x) => clip(x, 600)); // several parts, one comment
@@ -2112,7 +2117,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const flips = toggled.flatMap((e) => canvasMade([{ ...e, proposal: { ...e.proposal, replacedBy: undefined } }]).map((c) => ({ ...c, what: '', status: set[e.proposal.id] ? 'made' : 'discarded', why: set[e.proposal.id] ? 'put back on the board' : '' })));
     if (flips.length) { const known = new Set(fold(await siteRecords(ctx, page, url)).map((c) => c.on)); const list = flips.filter((c) => known.has(c.on));
       if (list.length) await keepStatus(ctx, page, url, { action: 'block', step: list.some((c) => c.status === 'made') ? 'show' : 'discard', scope: { block: list[0].block }, changes: list }); }
-    return ok({ threads }); }
+    return ok({ threads: threadsOut(threads) }); }
 
   const gated = gatedNow();
   // who answers a message in a thread (the overlay asks while it captures the screen, so the right agent shows from the start)
@@ -2305,8 +2310,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const looks = (Array.isArray(r.looks) ? r.looks : []).filter((l) => BLOCK_NAME.test(l?.block || '') && /^[a-z0-9-]{1,60}$/.test(l?.class || '')); const blocks = (Array.isArray(r.blocks) ? r.blocks : []).filter((b) => BLOCK_NAME.test(b || ''));
       const sections = (Array.isArray(r.sections) ? r.sections : []).filter(Number.isInteger); if (!looks.length && !blocks.length && !sections.length) continue;
       const rv = revertVariant(e.variant.html, { looks, blocks, sections, plan: e.variant.plan, from: e.variant.from, changed: Array.isArray(e.variant.changed) ? [...e.variant.changed] : null, original: sections.length ? await own() : [] }); if (!rv.done.length) continue;
+      // (a section given back comes from the page's own document as it was sent or read: the variant's document is mended and read again as any
+      // document of sections is, and one the reader does not pass stays as it was)
+      const back = docMended(sitePictures(rv.html, set.doc?.url || url)); if (docFinding(back.html)) continue;
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => clip(x, 300)).filter(Boolean).slice(0, 6);
-      e.variant.html = sitePictures(rv.html, set.doc?.url || url); e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
+      e.variant.html = back.html; e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
       e.variant.reverted = [...(e.variant.reverted || []), ...rv.done.map((d, i) => `${d}${why[i] || why[0] ? `: ${why[i] || why[0]}` : ''}`)].slice(-12);
       if (rv.from) e.variant.from = rv.from; if (rv.changed) { e.variant.changed = rv.changed; v.changed = rv.changed; } e.variant.drawn = drawnOf(e.variant.html); v.drawn = e.variant.drawn; v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; if (rv.from) v.from = rv.from; done.push(...rv.done.map((d) => `${v.slug}: ${d}`));
       const why0 = why.join('; ') || 'still broken after looking'; const name = v.title || v.slug;
@@ -2395,7 +2403,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const v = (set.variants || []).find((x) => x.slug === String(body.slug || '')); if (!v) return err('no such variant', 404);
     const th = (await loadThreads({ ...ctx, space }, pid)).find((x) => x.id === set.threadId); const e = [...(th?.entries || [])].reverse().find((x) => x.variant?.slug === v.slug && !x.variant.replacedBy);
     if (!e?.variant?.html) return err('That variant\'s document is not there any more.', 404);
-    return ok({ variant: v, html: e.variant.html, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); }
+    return ok({ variant: v, html: keptOut(e.variant.html), made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); }
   // a variant's own page: why it is there (its intent, the facts it rests on, the rules it bends)
   // (this space's record, else the one of a set shared from another space)
   if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {}
@@ -2408,7 +2416,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'page/draft') { const bad = needPage(); if (bad) return bad; const np = await newPageOf(ctx, pid, body.threadId); if (!np) return err('That new page is not there any more.', 404);
     // (its blocks: the ones its run made and the ones another draft made, each with the files a save writes; missing: blocks it uses whose
     // code Stardust no longer holds and the site does not have: such a page is not saved)
-    const { html, ...rest } = np.e.newPage; const more = await newPageEarlier(ctx, url, np.e); return ok({ threadId: np.t.id, ...rest, html, blocks: [...newPageBlocks(np.t, np.e), ...more.blocks], ...(more.missing.length ? { missing: more.missing } : {}) }); }
+    const { html, ...rest } = np.e.newPage; const more = await newPageEarlier(ctx, url, np.e); return ok({ threadId: np.t.id, ...rest, html: keptOut(html), blocks: [...newPageBlocks(np.t, np.e), ...more.blocks], ...(more.missing.length ? { missing: more.missing } : {}) }); }
   if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
     const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
     // (preview: false, its document is written and its preview did not come: kept with it)

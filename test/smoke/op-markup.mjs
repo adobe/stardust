@@ -62,6 +62,34 @@ if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
   check(out.marker === null && JSON.stringify(out.now) === JSON.stringify(['about:blank', null, 'data:text/css,', '/ok', null, 'c-1', 'ok', null, '/ok', 'Tickets', './b.png', null]), "a frame, a style sheet's link and a form keep their attributes (a form takes the add-on's mark only); a handler and an address that runs are not set; the rest is", JSON.stringify(out));
   await browser.close();
 }
+// a draft's document (a new page, a variant, a migrated page) is cleaned the same way before its sections are in the page: pvDrawDoc parses
+// it in a document of its own, cleans that (opClean), and only then writes main's contents into the page
+const draw = lines.find((l) => /async function pvDrawDoc\(/.test(l)) || ''; const drawAt = lines.indexOf(draw); const body = lines.slice(drawAt, drawAt + 8).join('\n');
+check(a > 0 && /function opClean\(root\)/.test(src.slice(a, b)) && body.indexOf('opClean(src)') > 0 && body.indexOf('opClean(src)') < body.indexOf('pvHtml('), "a draft's document is cleaned (opClean) before pvDrawDoc puts its sections in the page");
+if (a > 0 && /function opClean\(root\)/.test(src.slice(a, b))) {
+  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await page.setContent('<body><header></header><main><div><p>the page it is drawn on</p></div></main><footer></footer></body>');
+  const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
+    const opClean = new Function(`${fn}\nreturn opClean;`)();
+    const fine = '<div><h1 id="t">Our team</h1><p>Who we are. <a id="d6" href="/about" title="About">About</a></p><picture><source type="image/webp" srcset="./a.png?width=750" media="(min-width: 600px)"><img loading="lazy" alt="A" src="./a.png" width="16" height="9"></picture><div class="cards wide"><div><div><p>Ana</p></div><div><p><a href="mailto:a@example.com">Write</a></p></div></div></div><div class="section-metadata"><div><div>Style</div><div>calm</div></div></div></div>';
+    const runs = '<div><p id="d0" onclick="window.MARKER = 40">x</p><img src="x" onerror="window.MARKER = 41"><svg onload="window.MARKER = 42"><script>window.MARKER = 43</script></svg><svg/onload="window.MARKER = 44"></svg><iframe src="javascript:window.MARKER = 45"></iframe><iframe srcdoc="x"></iframe><object data="x"></object><embed src="x"><meta http-equiv="refresh" content="0;url=https://www.example.com/"><link rel="stylesheet" href="x.css"><base href="https://www.example.com/">'
+      + '<a id="d1" href="javascript:window.MARKER = 46">a</a><a id="d2" href=" JaVa\tScRiPt:window.MARKER = 47">b</a><a id="d3" href="jav&#97;script:window.MARKER = 48">c</a><details open ontoggle="window.MARKER = 49">d</details><math><a id="d4" xlink:href="javascript:window.MARKER = 50">z</a></math></div>'
+      // markup written as text inside a value (a < kept as &lt;): it stays a value through the second reading, whatever element holds it
+      + '<div><p title="&lt;/p&gt;&lt;img src=x onerror=&quot;window.MARKER = 51&quot;&gt;">v</p><svg viewBox="0 0 1 1"><title><a title="&lt;/title&gt;&lt;img src=x onerror=&quot;window.MARKER = 52&quot;&gt;">t</a></title><desc><p title="&lt;/desc&gt;&lt;/svg&gt;&lt;img src=x onerror=&quot;window.MARKER = 53&quot;&gt;">d</p></desc></svg>'
+      + '<table><tr><td title="&lt;/td&gt;&lt;/table&gt;&lt;img src=x onerror=&quot;window.MARKER = 54&quot;&gt;">c</td></tr></table><select><option title="&lt;/select&gt;&lt;img src=x onerror=&quot;window.MARKER = 55&quot;&gt;">o</option></select><a href="/x" title="&quot;&gt;&lt;img src=x onerror=&quot;window.MARKER = 56&quot;&gt;">l</a><img alt="a &lt; b &gt; c" src="./a.png"></div>';
+    // as pvDrawDoc does: parsed where nothing runs, cleaned there, then main's contents written into the page
+    const srcMain = new DOMParser().parseFromString(`<body><header></header><main>${fine}${runs}</main><footer></footer></body>`, 'text/html').querySelector('main'); opClean(srcMain);
+    const main = document.querySelector('main'); main.innerHTML = srcMain.innerHTML;
+    for (const id of ['d0', 'd1', 'd2', 'd3', 'd4']) document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise((r) => { setTimeout(r, 400); });
+    return { marker: window.MARKER ?? null, first: main.firstElementChild.outerHTML === fine, got: main.firstElementChild.outerHTML, left: [...main.querySelectorAll('script, iframe, frame, object, embed, base, meta, link')].map((e) => e.localName),
+      on: [...main.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((x) => /^on/i.test(x.name)).map((x) => `${e.localName}.${x.name}`)), hrefs: ['d1', 'd2', 'd3', 'd6'].map((id) => document.getElementById(id)?.getAttribute('href')), xlink: document.getElementById('d4')?.getAttribute('xlink:href') ?? null, base: document.baseURI, here: location.href, alt: main.querySelector('img[alt^="a "]')?.getAttribute('alt') ?? null, broken: main.querySelectorAll('img[src="x"]').length };
+  }, src.slice(a, b));
+  check(out.marker === null && errors.length === 0, "nothing of a draft's document ran, on its own or when pressed", `MARKER ${out.marker} ${errors.join(' | ')}`);
+  check(out.alt === 'a < b > c' && out.broken === 1, 'markup written as text inside a value stays a value: no element comes out of it', JSON.stringify([out.alt, out.broken]));
+  check(out.first, "a draft's ordinary sections are in the page as written (headings, links, pictures, a block's rows, section metadata)", out.got);
+  check(out.left.length === 0 && out.on.length === 0 && JSON.stringify(out.hrefs) === JSON.stringify([null, null, null, '/about']) && out.xlink === null && out.base === out.here, "a draft's document keeps no script, frame, object, embed, base, meta or link, no handler and no address that runs", JSON.stringify(out));
+  await browser.close();
+}
 // the Figma add-on's reading of an icon on its way into the page (figma.js iconIn), the same way
 const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
 check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
