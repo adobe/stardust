@@ -116,7 +116,8 @@ describe('a redesign\'s draft is the one the server names for the page', () => {
       if (u.pathname === '/api/identify') return new Response(JSON.stringify({ page: { id: 'p1', redesign: redesign ? { draftUrl: redesign } : null, run: !!run } }));
       if (u.pathname === '/api/direct/run') return run ? new Response(JSON.stringify({ run: { draftUrl: run, steps: [] } })) : new Response('{}', { status: 404 });
       return new Response('{}', { status: 404 }); };
-    return { calls, drafts: createDrafts({ apiBase: async () => API, session: async () => ({ session: 'as_1' }), fetch }) }; }
+    // (the session is asked for the server the request goes to, and is that server's)
+    return { calls, drafts: createDrafts({ apiBase: async () => API, session: async (api) => (api === API ? { session: 'as_1' } : null), fetch }) }; }
   test('the draft of the page\'s prepared redesign, or of its run, at any of its addresses', async () => {
     let s = server({ redesign: DRAFT }); assert.equal(await s.drafts.isDraftOf(PAGE, `${DRAFT}#sl-reveal=x&sl-run=%5B%5D`), true); assert.equal(await s.drafts.isDraftOf(`${PAGE}#top`, `${DRAFT}.html?x=1#sl-split=%7B%7D`), true);
     assert.deepEqual(s.calls, [{ path: '/api/identify', url: PAGE, session: 'as_1' }], 'asked once for the page, with the session, and kept');

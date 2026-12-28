@@ -315,3 +315,12 @@ describe('refused returned headers', () => {
     });
   });
 });
+
+test('a plugin is told whether the request goes to the person\'s own server; elsewhere a header of its that carries a session or a token is not added', async () => {
+  let seen; const plugin = { beforeApi(x) { seen = x.own; return { headers: { 'x-sl-gh-token': 'gh-1', 'x-sl-adobe-token': 'adobe-1', 'x-sl-session': 'as_2', Authorization: 'Bearer gh-1', 'x-sl-confirmed': '1' } }; } };
+  const plain = () => { const v = input(); delete v.req.headers['x-sl-session']; return v; };
+  const own = await run([plugin], { ...plain(), own: true }); assert.equal(seen, true);
+  assert.deepEqual(own.req.headers, { 'content-type': 'application/json', 'x-sl-gh-token': 'gh-1', 'x-sl-adobe-token': 'adobe-1', 'x-sl-session': 'as_2', Authorization: 'Bearer gh-1', 'x-sl-confirmed': '1' });
+  const { c, fetches } = await sent([plugin], { ...plain(), own: false }); assert.equal(seen, false);
+  assert.deepEqual(c.req.headers, { 'content-type': 'application/json', 'x-sl-confirmed': '1' }); assert.deepEqual(fetches[0][1].headers, { 'content-type': 'application/json', 'x-sl-confirmed': '1' });
+});
