@@ -84,6 +84,7 @@ import { anonymous } from './auth.mjs';
 import { requestToken, IMS_CLIENTS } from './auth-ims.mjs';
 import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { namesOnce } from './query.mjs';
+import { WORDS_IN } from './acts.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, runOver } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, everythingOf, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
@@ -1422,6 +1423,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
   // what a request names (its page, its space, its board) is text, and the same in its body and its address: read one way by every route (query.mjs)
   { const no = namesOnce(body, query); if (no) return err(no); }
+  // what a run is asked with is text, in the one field its route reads (acts.mjs): a list or a number there is not read as words
+  if (Object.hasOwn(WORDS_IN, route) && body[WORDS_IN[route]] != null && typeof body[WORDS_IN[route]] !== 'string') return err('What is asked for is text.');
   if (route === 'auth/config') return ok(authConfig(ctx));
   // the auth's own routes (a sign-in trading a token for a session, who am I, sign out)
   // (a sign-in that fails is an attempt of its caller's address: after ten in ten minutes the next are refused unread, attempts.mjs)
