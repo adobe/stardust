@@ -14,16 +14,19 @@
 // site, also when the person turned the frame's site on. A change made in one frame goes to the frames that show the sender's site. A
 // change that came by such a message is applied without its script, unless the server keeps that change with that script for the page.
 // And the overlay's start: the bridge, the values the extension gives and the overlay land in one document, also when the page is loaded
-// again between two of them.
+// again between two of them. The bridge asks the background before anything starts in its document: a frame sent on to another site while
+// the overlay is on its way gets nothing there, a page loaded again right after it loaded has the overlay whole or not at all, and a page
+// that comes back from the back-forward cache has a bridge that answers.
 // On a server of its own, one port above the smoke's, that allows the new interface (SL_ON=next): a build with the switch stays in it there.
-//   node test/smoke/wall.mjs [next|today]   (one pass alone; SMOKE_PORT: another port, this one takes the next)
+//   node test/smoke/wall.mjs [next|today]   (one pass alone; SMOKE_PORT: another port, this one takes the next; SMOKE_TRIES: how many times
+//                                            the timed steps try, 12 without it)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'; import { pathToFileURL } from 'node:url';
 import { HERE, HEADED, T, fenced, report, startApi, watch } from './harness.mjs';
 
 const PORT = (Number(process.env.SMOKE_PORT) || 4394) + 1; const API = `http://127.0.0.1:${PORT}`; const OUT = path.join(HERE, 'out');
 // the same server under its other name: another site, as the gate counts sites
-const OTHER = `http://localhost:${PORT}`; const SPACE = 'sp_smokewall';
+const OTHER = `http://localhost:${PORT}`; const SPACE = 'sp_smokewall'; const TRIES = Number(process.env.SMOKE_TRIES) || 12;
 // a comment's change the server keeps for /blocks in this space: a style, and a script that counts its runs on the window it runs in
 const KEPT = { id: 'p_wallkept', css: 'main { --sl-wall-kept: 1; }', js: 'window.wallKept = (window.wallKept || 0) + 1;' };
 const AT = '2026-01-05T10:00:00.000Z';
@@ -36,22 +39,24 @@ const has = (name) => (frames) => inAll(frames, (n) => getComputedStyle(document
 
 async function pass({ steps, state, ui }) {
   const name = ui ? 'the new interface' : 'today\'s interface'; const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-wall-')); const ext = path.join(dir, 'ext'); let ctx = null;
-  const step = async (label, f) => { const s0 = Date.now(); try { await f(); steps.push({ label: `the wall, ${name}: ${label}`, ok: true, ms: Date.now() - s0 }); } catch (e) { steps.push({ label: `the wall, ${name}: ${label}`, ok: false, ms: Date.now() - s0, error: String(e.message || e).slice(0, 500) }); } };
+  const step = async (label, f) => { const s0 = Date.now(); try { const seen = await f(); steps.push({ label: `the wall, ${name}: ${label}${typeof seen === 'string' ? ` [${seen}]` : ''}`, ok: true, ms: Date.now() - s0 }); } catch (e) { steps.push({ label: `the wall, ${name}: ${label}`, ok: false, ms: Date.now() - s0, error: String(e.message || e).slice(0, 500) }); } };
   try {
     await seed(state);
     await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-hosts', ...(ui ? ['--ui', ui] : []), '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.slice(0, 300)}`)))); });
     // (wide enough for the new interface in a frame of the wall: a third of the window, 600 px or more)
-    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: ui ? { width: 1920, height: 1080 } : { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
+    // (with the back-forward cache, as a person's browser has it)
+    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: ui ? { width: 1920, height: 1080 } : { width: 1440, height: 900 }, ignoreDefaultArgs: ['--disable-back-forward-cache'], args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) });
     await sw.evaluate(() => chrome.storage.local.set({ firstSeen: true, tourSeen: true, name: 'Sam' }));
     // (the page's space, and an add-on of the page's that keeps the overlay's kit: what it applies, the overlay applies as its own)
     await ctx.addInitScript((sp) => { try { localStorage.setItem('sl:space', sp); localStorage.setItem('sl:name', 'Sam'); } catch { /* a page without storage */ }
-      (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-wall', setup: (kit) => { window.wallKit = kit; return {}; } }); }, SPACE);
+      (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-wall', setup: (kit) => { window.wallKit = kit; return {}; } });
+      addEventListener('pageshow', (e) => { if (e.persisted) window.wallBack = (window.wallBack || 0) + 1; }); }, SPACE);
     const page = await ctx.newPage(); const problems = watch(page, API); const top = page.mainFrame();
     const tab = () => sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(u))?.id, `${API}/blocks`);
     // what the page asks of the bridge, and what it says to the frames of the wall, as the overlay does both: a message on its own window
-    const ask = (m, ms = 15000) => page.evaluate(([msg, wait]) => new Promise((ok) => { const id = `w${Math.random()}`; const on = (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id || !e.data.done) return; removeEventListener('message', on); ok(e.data); };
-      addEventListener('message', on); postMessage({ __sl: 'req', id, ...msg }, '*'); setTimeout(() => ok({ silent: true }), wait); }), [m, ms]);
+    const askIn = (where, m, ms = 15000) => where.evaluate(([msg, wait]) => new Promise((ok) => { const id = `w${Math.random()}`; const on = (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id || !e.data.done) return; removeEventListener('message', on); ok(e.data); };
+      addEventListener('message', on); postMessage({ __sl: 'req', id, ...msg }, '*'); setTimeout(() => ok({ silent: true }), wait); }), [m, ms]); const ask = (m, ms) => askIn(page, m, ms);
     const send = (frame, data) => frame.evaluate((d) => postMessage({ __sl: 'wall-out', data: { ...d, from: location.pathname } }, '*'), data);
     const walls = () => page.frames().filter((f) => /^sl-wall-\d$/.test(f.name()));
     const beside = async () => { await page.evaluate((u) => new Promise((ok) => { document.querySelector('iframe[name="beside"]')?.remove(); const f = document.createElement('iframe'); f.name = 'beside'; f.src = u; f.style.cssText = 'position:fixed;right:0;bottom:0;width:320px;height:200px;border:0'; f.onload = ok; document.documentElement.append(f); }), `${OTHER}/blocks`);
@@ -124,6 +129,59 @@ async function pass({ steps, state, ui }) {
       const got = await until(() => page.evaluate(() => (window.__stardustLive ? { api: typeof window.__SL_API, bridge: window.__SL_BRIDGE === true, ui: window.__stardustLive.ui } : null)), T(20), 'the page loaded again got no overlay');
       if (got.api !== 'string' || !got.bridge || got.ui !== (ui ? 'next' : 'now')) throw new Error(`the page loaded again got the overlay without what the extension gives it: ${JSON.stringify(got)}`);
       const r = await ask({ splitState: true }, 5000); if (r.silent || r.error) throw new Error(`the bridge does not answer there: ${JSON.stringify(r).slice(0, 200)}`); });
+
+    await step('a frame sent on to another site while the overlay is on its way to it: the other site\'s document gets no overlay, none of its values and no bridge that answers', async () => {
+      const id = await tab(); const framed = () => page.frames().find((f) => f.name() === 'onward');
+      const put = (u) => page.evaluate((src) => new Promise((ok) => { document.querySelector('iframe[name="onward"]')?.remove(); const f = document.createElement('iframe'); f.name = 'onward'; f.src = src; f.style.cssText = 'position:fixed;right:0;bottom:0;width:320px;height:200px;border:0'; f.onload = ok; document.documentElement.append(f); }), u);
+      // what the frame's document has once it shows the other site: the overlay, a value the extension gives, a bridge that answers
+      const look = async () => { const f = framed(); const at = await f.evaluate(() => [location.origin, !!window.__stardustLive || !!document.querySelector('#stardust-host'), [window.__SL_API, window.__SL_BOARD, window.__SL_BRIDGE].some((v) => v !== undefined)]).catch(() => null); if (!at || at[0] !== OTHER) return null;
+        return { overlay: at[1], values: at[2], bridge: !(await askIn(f, { splitState: true }, 1200)).silent }; };
+      // (made to happen once: in the background, the step that puts the bridge into the frame sends the frame on first and waits for the new document)
+      await put(`${API}/blocks?onward`);
+      await sw.evaluate((to) => { const orig = chrome.scripting.executeScript.bind(chrome.scripting); let done = false;
+        chrome.scripting.executeScript = async (inj) => { if (!done && inj.files?.includes('bridge.js') && inj.target.frameIds) { done = true; chrome.scripting.executeScript = orig; const { tabId, frameIds } = inj.target;
+          await orig({ target: { tabId, frameIds }, func: (u) => { location.href = u; }, args: [to] });
+          for (let i = 0; i < 400; i += 1) { const [r] = await orig({ target: { tabId, frameIds }, func: () => location.origin }).catch(() => []); if (r?.result === new URL(to).origin) break; await new Promise((ok) => { setTimeout(ok, 5); }); } }
+          return orig(inj); }; }, `${OTHER}/blocks?onward`);
+      await ask({ wallFrame: { name: 'onward', role: 'tile', s: 1 } }, 20000); await page.waitForTimeout(1500);
+      const made = await look(); if (!made) throw new Error('the frame was not sent on to the other site');
+      // (and by timing: the frame shows the tab's site when the overlay is asked for it, and is sent on a few milliseconds later)
+      const timed = { tries: 0, sentOn: 0, overlay: 0, values: 0, bridge: 0 };
+      for (let i = 0; i < TRIES; i += 1) { const d = [0, 0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 8][i % 12]; await put(`${API}/blocks?onward=${i}`); await page.waitForTimeout(150);
+        await page.evaluate(([u, wait]) => new Promise((ok) => { const rid = `w${Math.random()}`; const on = (e) => { if (e.data?.__sl !== 'res' || e.data.id !== rid || !e.data.done) return; removeEventListener('message', on); ok(); };
+          addEventListener('message', on); postMessage({ __sl: 'req', id: rid, wallFrame: { name: 'onward', role: 'tile', s: 1 } }, '*'); setTimeout(() => { document.querySelector('iframe[name="onward"]').src = u; }, wait); setTimeout(ok, 8000); }), [`${OTHER}/blocks?onward=${i}`, d]);
+        await page.waitForTimeout(1200); const seen = await look(); timed.tries += 1; if (seen) { timed.sentOn += 1; for (const k of ['overlay', 'values', 'bridge']) if (seen[k]) timed[k] += 1; } }
+      await page.evaluate(() => document.querySelector('iframe[name="onward"]')?.remove()); await sw.evaluate((t) => chrome.storage.session.remove(`wall:${t}:onward`), id);
+      const said = `sent on before the bridge, once: ${JSON.stringify(made)}; sent on a few milliseconds after the overlay was asked for, ${timed.tries} times: ${JSON.stringify(timed)}`;
+      if (made.overlay || made.values || made.bridge || timed.overlay || timed.values || timed.bridge) throw new Error(`the other site's document, ${said}`);
+      return said; });
+
+    await step('a page loaded again right after it loaded, many times: the overlay is there whole, with its values and a bridge that answers, or not there', async () => {
+      const got = { tries: 0, whole: 0, none: 0, half: 0 }; const halves = [];
+      for (let i = 0; i < TRIES; i += 1) { const d = (i * 3) % 60; await page.reload({ waitUntil: 'load' }).catch(() => {}); await page.waitForTimeout(d); await page.reload({ waitUntil: 'load' }).catch(() => {});
+        let seen = null; const t0 = Date.now();
+        for (;;) { seen = await page.evaluate(() => ({ overlay: !!window.__stardustLive, api: typeof window.__SL_API === 'string', flag: window.__SL_BRIDGE === true, hosts: document.querySelectorAll('#stardust-host').length })).catch(() => null);
+          if ((seen?.overlay && seen.api && seen.flag) || Date.now() - t0 > 2500) break; await page.waitForTimeout(100); }
+        const r = seen?.overlay ? await ask({ splitState: true }, 2500) : { silent: true };
+        const k = !seen?.overlay ? 'none' : seen.api && seen.flag && seen.hosts === 1 && !r.silent && !r.error ? 'whole' : 'half'; got[k] += 1; got.tries += 1; if (k === 'half') halves.push({ after: d, ...seen, answers: !r.silent && !r.error }); }
+      const said = `loaded again 0 to 57 ms after it had loaded, ${got.tries} times: ${JSON.stringify(got)}`;
+      if (got.half) throw new Error(`the overlay without what the extension gives it, ${said} ${JSON.stringify(halves.slice(0, 3))}`);
+      await page.waitForFunction((w) => window.__stardustLive?.ui === w, ui ? 'next' : 'now', { timeout: T(20) }).catch(() => { throw new Error(`the overlay did not come back in the end, ${said}`); });
+      return said; });
+
+    await step('Back and Forward: a page that comes back from the back-forward cache has the overlay, and its bridge answers', async () => {
+      const there = () => page.waitForFunction(() => !!window.__stardustLive, null, { timeout: T(20) });
+      const answers = async () => { const r = await ask({ splitState: true }, 5000); return !r.silent && !r.error; };
+      const look = async () => ({ ...(await page.evaluate(() => ({ at: location.pathname, kept: window.wallBack || 0, overlay: !!window.__stardustLive }))), answers: await answers() });
+      await page.goto(`${API}/blocks`); await there(); if (!(await answers())) throw new Error('the bridge does not answer on the page before it is left');
+      await page.goto(`${API}/eds`); await there();
+      await page.goBack({ waitUntil: 'commit' }); await page.waitForTimeout(800); const back = await look();
+      await page.goForward({ waitUntil: 'commit' }); await page.waitForTimeout(800); const forward = await look();
+      await page.goBack({ waitUntil: 'commit' }); await page.waitForTimeout(800); const again = await look();
+      const said = `back: ${JSON.stringify(back)}; forward: ${JSON.stringify(forward)}; back again: ${JSON.stringify(again)}`;
+      if (back.at !== '/blocks' || forward.at !== '/eds' || !back.kept || !forward.kept) throw new Error(`the pages did not come back from the cache, ${said}`);
+      if ([back, forward, again].some((x) => !x.overlay || !x.answers)) throw new Error(`after Back and Forward, ${said}`);
+      return said; });
   } catch (e) { steps.push({ label: `the wall, ${name}, with the real extension`, ok: false, ms: 0, error: String(e.message || e).slice(0, 500) }); }
   finally { await ctx?.close().catch(() => {}); await rm(dir, { recursive: true, force: true }); }
 }
