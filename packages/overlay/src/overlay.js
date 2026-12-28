@@ -3402,7 +3402,7 @@
     let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return true; } }
     // (later in a comment that has a change already, words for new variants of its block, or of the page, are that too: never one more change here)
     if (NEXT && !opts.routed && !opts.review && !opts.partial && !CV.on && text && nxAsksNew(text) && (t.entries || []).some((e) => e.author === 'designer')) { const sel = askPart(targetOf(t), t.selector);
-      const r = sel.block ? await askRoute(text, refs, 'comment', sel) : null; if (forwardedOut) return; if (['block', 'variants'].includes(r?.act?.output)) return xrAct(r.act, { refs, where: 'comment', selected: sel }); opts = { ...opts, routed: true }; }
+      const r = sel.block ? await askRoute(text, refs, 'comment', sel) : null; if (forwardedOut) return; if (['block', 'variants'].includes(r?.act?.output)) { xrAct(r.act, { refs, where: 'comment', selected: sel }); return true; } /* (this comment does not wait for it) */ opts = { ...opts, routed: true }; }
     if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = askPart(targetOf(t), t.selector);
       const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };

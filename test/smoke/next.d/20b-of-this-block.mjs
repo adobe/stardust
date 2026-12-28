@@ -32,13 +32,18 @@ export default async (h) => {
 
   await step('the same asked later, in the comment of a change that block has: its board and a comment of its own; the change stays, with nothing added', async () => {
     const at = new Date().toISOString();
+    let go = null;
+    const held = new Promise((ok) => { go = ok; });
     const T = { id: 't_red1', kind: 'designer', selector: 'main .teaser', offset: { x: 0.5, y: 0 }, label: 'Teaser', title: 'Teaser', createdAt: at, entries: [{ id: 'e_r1', author: 'designer', text: 'make it red', at }, { id: 'e_r2', author: 'stardust', text: 'Made it red.', at, proposal: { id: 'p_r1', note: 'Made it red.', shown: true, ops: [{ op: 'style', css: 'main .teaser { color: rgb(214, 0, 28); }' }] } }] };
-    const x = await up('/blocks', { space: PAGES_SPACE, data: async (y) => { y.world.threads.push(T); y.sent = []; await y.ctx.route('**/api/reply', (r) => { y.sent.push(r.request().postDataJSON()); return r.fulfill(sse({ type: 'done' })); }); } });
+    const x = await up('/blocks', { space: PAGES_SPACE, data: async (y) => { y.world.threads.push(T); y.sent = []; await y.ctx.route('**/api/reply', async (r) => { y.sent.push(r.request().postDataJSON()); await held; return r.fulfill(sse({ type: 'done' })); }); } });
     await point(x, 'main .teaser');
     await x.ask('make two variants of this block: one with its parts side by side, one calmer');
     await x.until(() => /sl-component=teaser/.test(location.href));
     for (let i = 0; i < 120 && !x.sent.length; i += 1) await x.page.waitForTimeout(100);
     await x.page.waitForTimeout(500);
+    const works = await x.page.evaluate(() => window.__slNext.panel().cards.filter((c) => c.kind === 'working').map((c) => c.id));
+    must(works.length === 1 && works[0] !== 't_red1', 'only the new one is at work', works);
+    go();
     must(x.sent.length === 1 && x.sent[0].reach?.canvas === 'teaser' && x.sent[0].threadId !== 't_red1', 'sent once, on its board, in a comment of its own', x.sent.map((b) => [b.text, b.threadId, b.reach]));
     must(await x.page.evaluate(() => window.__stardustLive.state.threads.find((t) => t.id === 't_red1')?.entries.length) === 2, 'the change stays as it was', null);
   });
