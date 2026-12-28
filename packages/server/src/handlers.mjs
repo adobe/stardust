@@ -2500,11 +2500,12 @@ async function reply(ctx, page, body) {
 
 // The reply in parts (the card's answer): what is said beside a change.
 // noteOf: the note of a change on a page, held to the 20 words the prompt asks for: whole sentences that fit; when those hold too little to
-//         say anything ("Done.", "Set to approx."), the first 20 words. over: how many words the model wrote, only when it was cut
+//         say anything ("Done.", "Set to approx."), all of it when it is not much longer, else to the end of a clause, else the first 20 words. over: how many words the model wrote, only when it was cut
 // didOf:  what was done in a few words ("Made the heading bolder"): plain text of 60 characters at most, cut at a word, no full stop
-export const NOTE_WORDS = 20;
+export const NOTE_WORDS = 20; const NOTE_ROOM = 34;
 export const noteOf = (note) => { const t = String(note || '').trim(); const n = countWords(t); if (n <= NOTE_WORDS) return { text: t };
-  const s = sentences(t, NOTE_WORDS); return { text: countWords(s) < 6 ? words(t, NOTE_WORDS) : s, over: n }; };
+  const s = sentences(t, NOTE_WORDS); if (countWords(s) >= 6 && !s.endsWith('…')) return { text: s, over: n }; if (n <= NOTE_ROOM) return { text: t, over: n };
+  const head = t.split(/\s+/).slice(0, NOTE_ROOM).join(' '); const at = Math.max(...[...head.matchAll(/[;,:](?=\s)/g)].map((m) => m.index), -1); const cl = at > 0 ? head.slice(0, at) : ''; return { text: countWords(cl) >= 10 ? `${cl}.` : words(t, NOTE_WORDS), over: n }; };
 const DIRECTION = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g; // marks that turn the reading direction of what follows
 export const didOf = (did) => { const t = String(did || '').replace(/<[^>]*>/g, ' ').replace(DIRECTION, '').replace(/[<>\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim();
   return (t.length <= 60 ? t : t.slice(0, 61).replace(/\s+\S*$/, '').slice(0, 60)).replace(/[\s.…]+$/, ''); };

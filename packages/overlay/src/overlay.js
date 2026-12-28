@@ -905,6 +905,8 @@
   const xl = document.createElement('div'); xl.className = 'xr'; root.insertBefore(xl, ui);
   // (over a board the wheel moves the board, also where the pointer is on a part's name)
   xl.addEventListener('wheel', (e) => { if (!NEXT || !CV.on || !CV.stage || e.composedPath().some((x) => x.localName === 'textarea' || x.classList?.contains('nx-ask'))) return; e.preventDefault(); CV.stage.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
+  // (a pinch over the menu, the panel or a bar would zoom the whole page, and our parts out of the window with it: while a board is up it does not)
+  if (NEXT) window.addEventListener('wheel', (e) => { if (e.ctrlKey && CV.on && !forwardedOut && e.composedPath().some(ours)) e.preventDefault(); }, { capture: true, passive: false });
   const XI = { // the icons: AWT's line icons (16×16)
     svg: (d, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`,
     ask: '<path d="M8 1.6Q8.6 7.4 14.4 8Q8.6 8.6 8 14.4Q7.4 8.6 1.6 8Q7.4 7.4 8 1.6Z"/>',
@@ -9969,8 +9971,10 @@ ${FD_CSS}
     if (!e && nxQuickSet(t)?.tuners.length) return 'Nothing is changed yet. Move a handle on the page or a slider here, or ask.';
     if (e?.checks?.findings?.length) return e.checks.findings[0];
     if (nxChosen(t)) return ''; // (its own line, with the way out)
-    return t.entries.findLast((x) => x.tunote && !x.tuners?.length)?.tunote || '';
+    return nxTuneSaid(t.entries.findLast((x) => x.tunote && !x.tuners?.length));
   }
+  // why a slider is not there is said to who asked for one, never as the inner reason a value was left out for
+  const nxTuneSaid = (e) => (e?.tunote || '').replace(/No tuner for [^:]*: (?:not a number or a colour|nothing in it is a number or a colour|its part is not on this page as named|another rule sets that motion here, so the timing would change nothing)\.?/g, '').trim();
   // A card reads as a conversation: the older above, the newer below, each answer under its request. The requests before the last, each with
   // what was answered to it, in its own words; more than two of them stand behind one row
   function nxTurnsOf(t) {
@@ -13606,7 +13610,7 @@ ${FD_CSS}
       return `<div class="tnf${colour ? ' color' : ''}" data-i="${i}" data-tk="${esc(tnKey(tn))}"><label class="${colour ? '' : 'grip'}" title="${esc(tn.why || '')}${colour ? '' : `${tn.why ? ' · ' : ''}drag to change, ⇧ faster`}">${name}</label>${colour ? `<input class="tsw" type="color" aria-label="${name}">` : `<input class="tns" type="range" aria-label="${name}" min="${tn.min}" max="${tn.max}" step="${tn.step}">`}<div class="tnc"><button type="button" class="etok" aria-label="A token of the site">◇</button><span class="nx-was"></span><button type="button" class="nx-tkn" title="Type a value"></button><input class="ein" type="text" spellcheck="false" aria-label="${name}, its value" title="${esc(tn.property)} on ${esc(tn.selector)}"><span class="tnu"></span></div></div>`;
     };
     const sets = [...new Set(rows.map((x) => x.e))];
-    const note = sets.findLast((e) => e.tunote)?.tunote;
+    const note = nxTuneSaid(sets.findLast((e) => e.tunote));
     const made = nxMadeOf(t); // (of several things made, the sliders say whose they are)
     const whose = (e) => { const m = made.length > 1 && made.find((x) => x.id === e.node); return m ? `<p class="nx-of">${esc(m.name)}</p>` : ''; };
     return `${sets.map((e) => `${whose(e)}<div class="tnr" data-tne="${esc(e.id)}">${rows.filter((x) => x.e === e).map(row).join('')}</div>`).join('')}${note ? `<p class="nx-grey">${esc(note)}</p>` : ''}`;
@@ -14008,7 +14012,7 @@ ${FD_CSS}
       if (!tnColor(tn)) Object.assign(tn, { min: Math.min(tn.min, tn.value), max: Math.max(tn.max, tn.value) });
       return true;
     });
-    if (!e.tuners.length) e.tunote = r.tunote || 'Nothing here can be tuned by hand: ask for a change in words.';
+    if (!e.tuners.length) e.tunote = nxTuneSaid(r) || 'Nothing here can be tuned by hand: ask for a change in words.';
     render();
     nxAskSync();
   }
@@ -23985,7 +23989,7 @@ ${FD_CSS}
     const wait = refs.some((id) => nxAskFile(id).pending);
     return `<p class="nx-sg-from">${G.sources.map((x) => `<span>${esc(x.label)}</span>`).join('')}${nxSigBtn(`${bdSvg('plus')}Add a file`, 'file')}</p>${refs.length ? `<p class="sl-pv-files">${refs.map((id) => { const f = nxAskFile(id); return `<span class="${f.pending ? 'pending' : ''}">${esc(f.label)}<button type="button" data-k="sg-site-off" data-i="${esc(id)}" aria-label="Remove ${esc(f.label)}">${bdSvg('close')}</button></span>`; }).join('')}</p>` : ''}${K.busy ? `<p class="nx-lv" role="status">${nxWorkMark('Reading', true)}<span>Reading what the files say…</span></p>` : refs.length ? `<p class="nx-sg-add">${nxBtn('Read what the files say', 'sg-site-say', { off: wait })}</p>` : ''}${K.say ? `<p class="nx-sg-no" role="status">${esc(K.say)}</p>` : ''}`;
   }
-  const nxSiteNone = () => `<p class="nx-sg-no">${NX.sig.sources.length ? 'Nothing is suggested from what is known of the site.' : 'Nothing is known of the site yet: add an audit or a report, and what it says is suggested here.'}</p>`;
+  const nxSiteNone = () => `<p class="nx-sg-no">${NX.sig.sources.length ? 'Nothing is suggested from what is known of the site.' : 'No audit or report of the whole site yet: add one, and what it says is suggested here. Usage data is read page by page: what it says of a page is on that page.'}</p>`;
   function nxSiteFile() {
     const K = NX.sig.site;
     const f = Object.assign(document.createElement('input'), { type: 'file', multiple: true });

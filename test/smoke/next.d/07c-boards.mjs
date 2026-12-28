@@ -112,6 +112,7 @@ export default async (h) => {
     await x.d();
     await x.read();
     let s = await x.s();
+    for (let i = 0; i < 50 && !s.figure; i += 1) { await x.page.waitForTimeout(100); s = await x.s(); }
     must(s.reach === 'block' && s.width === 360 && s.figure.value === '12,400' && s.figure.label === 'views in 30 days, on 7 pages that use it' && !s.charts.length, 'its figure', s);
     must(await x.$('.nx-panel .nx-title').innerText() === 'Cards' && s.rows.every((r) => r.chip === 'Fix the cards block on every page') && same(asked, [['actions', 'cards']]), 'its actions, the server\'s', [s.rows, asked]);
     must(s.says.includes('Read over 30 days.') && !(await ats(x)), 'what was read, in the server\'s words', s.says);

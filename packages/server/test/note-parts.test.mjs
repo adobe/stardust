@@ -21,10 +21,12 @@ const count = (t) => t.trim().split(/\s+/).length;
 
 describe('noteOf', () => {
   for (const n of [12, 20]) test(`${n} words stay as they are, uncounted`, () => assert.deepEqual(noteOf(w(n)), { text: w(n) }));
-  for (const n of [21, 40]) test(`${n} words are cut at 20, and the count is kept`, () => assert.deepEqual(noteOf(w(n)), { text: `${w(20)}…`, over: n }));
+  for (const n of [21, 34]) test(`a sentence of ${n} words is a little long: it is kept whole, and counted`, () => assert.deepEqual(noteOf(w(n)), { text: w(n), over: n }));
+  test('a longer one ends at the end of a clause', () => assert.deepEqual(noteOf(`${w(12, ';')} ${w(9, ',')} ${w(30, '.')}`), { text: `${w(12, ';')} ${w(9, '.')}`, over: 51 }));
+  for (const n of [35, 60]) test(`${n} words are cut at 20, and the count is kept`, () => assert.deepEqual(noteOf(w(n)), { text: `${w(20)}…`, over: n }));
   test('two sentences that fit are kept whole, the third left out', () => { const t = `${w(8, '.')} ${w(7, '.')} ${w(9, '.')}`; assert.deepEqual(noteOf(t), { text: `${w(8, '.')} ${w(7, '.')}`, over: 24 }); });
   test('sentences that hold too little are not the note: "Done." and "Set to approx." before a long one', () => {
-    const done = noteOf(`Done. ${w(21, '.')}`); assert.equal(count(done.text), 20); assert.match(done.text, /^Done\. w0 .*…$/); assert.equal(done.over, 22);
+    const done = noteOf(`Done. ${w(41, '.')}`); assert.equal(count(done.text), 20); assert.match(done.text, /^Done\. w0 .*…$/); assert.equal(done.over, 42);
     assert.match(noteOf(`Set to approx. 12 px ${w(20)}`).text, /^Set to approx\. 12 px w0/); });
 });
 describe('didOf', () => {
@@ -42,9 +44,9 @@ const thread = () => ({ id: 't_1', kind: 'designer', selector: '.hero h1', label
 const replied = (ctx, body = {}) => quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_1', text: 'make it bolder', target: { html: '<h1></h1>', css: '' }, ...body }); assert.ok(r.stream, JSON.stringify(r.body)); const ev = []; for await (const e of r.stream) ev.push(e); await r.job; return ev.find((e) => e.type === 'result')?.entry; });
 
 describe('a reply\'s entry', () => {
-  test('a change says what it did, and its note is held to 20 words with the model\'s count', async () => {
-    const llm = llmOf([`<did>Made the heading bolder.</did><note>${w(31)}</note>${PATCH}`]); const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm }); const e = await replied(ctx);
-    assert.equal(e.did, 'Made the heading bolder'); assert.equal(count(e.text), 20); assert.equal(e.over, 31); assert.deepEqual((await stored(ctx))[0].entries.at(-1).did, e.did);
+  test('a change says what it did, and its note when far too long is held to 20 words with the model\'s count', async () => {
+    const llm = llmOf([`<did>Made the heading bolder.</did><note>${w(41)}</note>${PATCH}`]); const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm }); const e = await replied(ctx);
+    assert.equal(e.did, 'Made the heading bolder'); assert.equal(count(e.text), 20); assert.equal(e.over, 41); assert.deepEqual((await stored(ctx))[0].entries.at(-1).did, e.did);
     assert.match(JSON.stringify(llm.calls[0].system), /<did>what you did, 2 to 6 words, a verb first/); });
   test('no <did>, a short note: neither field', async () => { const e = await replied(makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llmOf([`<note>Bolder.</note>${PATCH}`]) })); assert.ok(!('did' in e) && !('over' in e)); });
   test('an answer with no change did nothing, and keeps its 30 words', async () => { const e = await replied(makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llmOf([`<did>Explained it</did><note>${w(28)}</note>`]) })); assert.ok(!('did' in e) && !('over' in e)); assert.equal(count(e.text), 28); });
@@ -55,6 +57,6 @@ describe('a reply\'s entry', () => {
     assert.equal(now.text, 'Bolder, one line.'); assert.ok(now.repaired); for (const k of ['did', 'over', 'values']) assert.ok(!(k in now), k); });
   test('on the engine the same: with did, without, and a placed block with its own length', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const doc = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: null, reach: null, packKey: null, mine: [] }; const patch = '{"ops":[{"op":"style","css":".hero h1 { color: red; }"}]}';
-    await host.made(doc, 'page', { note: w(31), did: 'Made it warmer.', patch }, 'k1'); await host.made(doc, 'page', { note: 'Warmer.', patch }, 'k2'); const [a, b] = (await stored(ctx))[0].entries;
-    assert.equal(a.did, 'Made it warmer'); assert.equal(a.over, 31); assert.equal(count(a.text), 20); assert.ok(!('did' in b) && !('over' in b)); });
+    await host.made(doc, 'page', { note: w(41), did: 'Made it warmer.', patch }, 'k1'); await host.made(doc, 'page', { note: 'Warmer.', patch }, 'k2'); const [a, b] = (await stored(ctx))[0].entries;
+    assert.equal(a.did, 'Made it warmer'); assert.equal(a.over, 41); assert.equal(count(a.text), 20); assert.ok(!('did' in b) && !('over' in b)); });
 });
