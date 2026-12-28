@@ -87,7 +87,7 @@ export default async (h) => {
     await x.pick('block:offer-cards');
     await row.waitFor({ timeout: h.T(5) }).catch(() => {});
     const few = await ids();
-    must(few.includes('t_d') && /^\d+ more on /.test(await row.innerText()), 'its own, and how many more', [few, await row.innerText()]);
+    must(few.includes('t_d') && /^\d+ changes? on the page itself$/.test(await row.innerText()), 'its own, and how many more', [few, await row.innerText()]);
     await h.shot('14i-panel', x.page);
     await row.click();
     const all = await ids();

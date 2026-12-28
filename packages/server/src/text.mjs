@@ -14,10 +14,12 @@ export const firstSentence = (t) => { const m = String(t || '').match(/^.*?[.!?]
 export const clause = (t) => { const m = String(t || '').match(/^.*?(?=[;:]|[.!?](?=\s|$))/); return m && m[0].trim() ? `${m[0].trim()}.` : firstSentence(t); };
 export const words = (t, n = 25) => { const w = String(t || '').trim().split(/\s+/); return w.length <= n ? w.join(' ') : `${w.slice(0, n).join(' ')}…`; };
 // at most n words, cut at the end of a sentence (a cut mid-sentence reads as broken); one long sentence is cut by words
+// (whole sentences while they fit: a cut in mid-sentence reads as broken)
+const whole = (t, n) => (countWords(t) <= n ? words(t, n) : sentences(t, n));
 // an agent's closing words, at most n of them; the sentence that says what was asked and not done ("Not done: …", to the end of its paragraph) is
 // kept beside them, never cut off with the rest
-export const closing = (t, n = 60) => { const m = /(?:^|\s)(Not done:\s*\S[^\n]*)/.exec(String(t || '')); if (!m) return words(t, n);
-  const at = m.index + m[0].length - m[1].length; const rest = `${t.slice(0, at)} ${t.slice(at + m[1].length)}`.trim(); return [rest && words(rest, n), words(m[1], 60)].filter(Boolean).join(' '); };
+export const closing = (t, n = 60) => { const m = /(?:^|\s)(Not done:\s*\S[^\n]*)/.exec(String(t || '')); if (!m) return whole(t, n);
+  const at = m.index + m[0].length - m[1].length; const rest = `${t.slice(0, at)} ${t.slice(at + m[1].length)}`.trim(); return [rest && whole(rest, n), whole(m[1], 60)].filter(Boolean).join(' '); };
 export const countWords = (t) => String(t || '').trim().split(/\s+/).filter(Boolean).length;
 export const sentences = (t, n) => { const parts = String(t).trim().split(/(?<=[.!?])\s+/); let out = '';
   for (const p of parts) { const next = out ? `${out} ${p}` : p; if (countWords(next) > n) break; out = next; } return out.trim() || words(t, n); };

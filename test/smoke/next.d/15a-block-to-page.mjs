@@ -163,7 +163,7 @@ export default async (h) => {
     if (!(await x.card('t_nd')).open) await x.$('.nx-card').first().click();
     await x.$('.nx-card.open .nx-undone').waitFor({ timeout: 8000 });
     const c = await x.$('.nx-card.open').innerText();
-    must(/Not done: the plain words\. A look keeps the words: ask for a new block\./.test(c) && c.split('Not done:').length === 2 && /It is right as it is/.test(c), 'once, whole', c);
+    must(/Not done: the plain words\. A look keeps the words: ask for a new block\./.test(c) && c.split('Not done:').length === 2 && /One look is made\./.test(c) && !/It is right as it is/.test(c), 'once, whole; the look at the result, which changed nothing, adds nothing', c);
     await h.shot('not-done', x.page);
   });
 

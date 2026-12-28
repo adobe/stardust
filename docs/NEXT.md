@@ -161,8 +161,8 @@ Two more shared seams, in both places: `where:state` and `where:switch`, below.
 ## The toolbar
 
 One toolbar (`.nx-bar`, in `bar`) at full size, on a page's board and on the site's. It says where one is, what a click does and how the page is
-shown. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark, the board | Point, Use | As it
-is used, Width | Changes, Versions | a line of words with one small button at most | Close.
+shown. It holds nothing to type in and does nothing to a part. Its places, in order (`NX_PLACES`): the mark, Ask, New page | the board | Select, Browse (on a
+board: Select, Move; `nxClickWays`) | As it is used, Width | Changes, Versions | a line of words with one small button at most | Close.
 
 - **None of its places moves under a pointer.** With nothing to say it ends after its places, in the middle of the window. The line and what divides it from
   them stand in a room (`.nx-room`) that opens to the right when something is said and closes 260 ms after the last word is gone, in one move of
@@ -170,8 +170,11 @@ is used, Width | Changes, Versions | a line of words with one small button at mo
   is a toast. `nxBarFit()` measures: `span` is where it stands at full width; the panel, the chip and the ask are placed by that, so they stay too. The
   line gives way in a narrow window; where the panel would meet the toolbar the panel ends above it (`nxPlace`). A place that cannot work here stays, at 38%,
   is reached with the keyboard, and says why in its tooltip and on a press. Only Versions goes, where a site has turned versions off.
-- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Point to Use and back, C, B, D, ⌘K, Escape. The key of a
+- **A press does what its key does**: `nxBarAct(name)`. The keys are today's: V goes from Select to Browse and back, C, B, D, ⌘K, Escape. The key of a
   place that is off says why, as the place does. "As it is used" is never off on a page: what is not known is said in the panel.
+- **Ask** (`nxAskShow`) puts the cursor in the ask where it is (panel, part, above the toolbar, or a docked comment's line) and lights it for a
+  moment; a card about something out of sight is let go first. **New page** opens the ask's form for one. The + of the ask holds only what is added.
+- **6 px between places, 10 px beside a rule.** `nxBarClose` sets `data-fit` in a small window: Ask without its word, then closer, then smaller.
 - **`nxBarSync()`** says what is lit, off, busy or changed, at every draw. It writes only what changed.
 - **`nxBarItem(name)`** is a place's button, for what opens from it, or null when it is not on the screen.
 - **The line** (`nxBarWords`) shows the first that holds: a state that stands, what just happened, a way of clicking or showing that is on,
@@ -268,7 +271,7 @@ waits for no name.
   else, and with an extension from before it, by `localStorage['sl:first']` on the site. When something else takes its place it is not marked.
 - **A name** is asked for only where there is no extension and none is known, and is kept whichever way the card goes.
 - **Its words are true today.** Each piece that makes more of them true changes them: moving a part by hand, finding the place by itself.
-- **Point is on** when Stardust opens in a tab (`nxPointAtStart`), and after that as it was left.
+- **Select is on** when Stardust opens in a tab (`nxPointAtStart`), and after that as it was left.
 
 `window.__slNext.first`: `{ on, show(), away() }`.
 
@@ -282,7 +285,7 @@ What is typed with nothing pointed at may name a part, or be a question. The ser
   says "chosen from your words"; after it, one grey line does, with "Not this part?": the others that were possible, else a press on the page (`NX.aim`). The request that
   was found so (`t._chose`, kept for the tab) is made again there with its files, and only what it changed goes off, as the new change goes on (`nxRePart`). The card
   goes with it when it held nothing before; else, or when the other part has a card, this card stays. `NX.left` says which card's next change takes the place of each
-  change left behind: `nxAskReply` sends them as `replaces`, also after a failure. The waiting ends with Escape, Point, the card or the panel.
+  change left behind: `nxAskReply` sends them as `replaces`, also after a failure. The waiting ends with Escape, Select, the card or the panel.
 - **Several fit**: the question `which-part`, its parts dashed and lettered on the page (`nxCandidates`, drawn from `NX.q`). A letter, a number, a press on an option or on
   any part answers it; nothing is asked of the server again. While it waits a letter is an answer, not a key of the toolbar.
 - **None fits**: the words stay in the ask with a note, and the next press on a part sends them there (as long as they are the same words).
@@ -321,7 +324,7 @@ window stops scrolling: `body` is left able to overflow, or it would become a bo
   page's own, a draft's, a new page's. `still`: without the motion.
 - **One move at a time.** `NX.moving` is the move's promise, also while a board opened by its address comes up. A press during it is dropped with
   "One moment."; Back or Forward during it is followed after it (`NX.late`).
-- **What the page had** is in `NX.step`: its scroll, whether Point was on, the part with the ask at it, where the keyboard was. The words typed are the ask's, an open
+- **What the page had** is in `NX.step`: its scroll, whether Select was on, the part with the ask at it, where the keyboard was. The words typed are the ask's, an open
   card stays open, and what was typed under "What you know" and ticked in the suggestions is on the next board again. All of it survives a
   reload on the board (`kept.nxStep`).
 - **The ways in**: a press on the page's frame when it is the selected one, Enter, the page's name in the address, its Open tool, B. **Out**: B,

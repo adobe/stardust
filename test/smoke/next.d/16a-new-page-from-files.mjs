@@ -89,7 +89,7 @@ export default async (h) => {
     await x.until(() => /cannot read old\.doc: save it as \.docx or PDF first/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask .nx-ask-note').innerText));
   });
 
-  await step('"New page" on the board and under the +: its form at once', async () => {
+  await step('"New page" on the board and in the toolbar: its form at once; the + is for files', async () => {
     const x = await up('/blocks?sl-variants', { space: PAGES_SPACE });
     await x.board();
     await x.page.locator('.sl-cv-bar .nx-newpage').click();
@@ -98,10 +98,10 @@ export default async (h) => {
     await x.key('Escape');
     await x.until(() => window.__slNext.ask().form === null);
     const y = await up('/blocks');
-    await y.$('.nx-ask [data-k=attach]').click();
-    const l = await y.$('.nx-ask').evaluate((n) => [...n.getRootNode().querySelectorAll('[data-k=newpage], [data-k=file], [data-k=ref]')].map((b) => b.textContent));
-    must(same(l.slice(0, 2), ['New page', 'Attach files']), 'the menu', l);
-    await y.$('[data-k=newpage]').first().click();
+    // (the + holds only what is added to a request: with no gallery here, that is a file, asked for at once)
+    const [chooser] = await Promise.all([y.page.waitForEvent('filechooser', { timeout: h.T(5) }), y.$('.nx-ask [data-k=attach]').click()]);
+    must(chooser && !(await y.$('.nx-ask-menu').count()), 'a file, at once', null);
+    await y.$('.nx-bar [data-n=newpage]').click();
     await y.until(() => window.__slNext.ask().form === 'new-page');
   });
 

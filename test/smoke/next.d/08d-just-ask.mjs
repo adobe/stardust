@@ -64,7 +64,7 @@ export default async (h) => {
     if (!say) must(false, 'a question', [first.cards, x.calls.map((c) => c.route)]);
     const seen = await x.shadow((root) => [...root.querySelectorAll('.xbox.nx-cand')].map((b) => { const q = b.getBoundingClientRect(); return [b.checkVisibility(), Math.round(q.width), Math.round(q.height)]; }));
     must(seen.length === 4 && seen.every((b) => b[0] && b[1] > 20 && b[2] > 10), 'each part has its outline', seen);
-    must(boxes.length === 3 && boxes[0] === 'A' && /Or point at them on the page/.test(say), 'lettered', [boxes, say]);
+    must(boxes.length === 3 && boxes[0] === 'A' && /Or select one on the page/.test(say), 'lettered', [boxes, say]);
     await x.shot('which');
     await blur(x);
     await x.page.keyboard.press('b');
@@ -85,7 +85,7 @@ export default async (h) => {
   await step('no part has that name: the words stay, and the next press on a part sends them there', async () => {
     const x = await up(PAGE);
     await x.send('make the price table bigger');
-    await x.until(() => /Point at the part, or say where it is\./.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask').innerText), 'the note');
+    await x.until(() => /Select the part, or say where it is\./.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask').innerText), 'the note');
     must(await x.$(FIELD).inputValue() === 'make the price table bigger' && !x.n('reply'), 'the words are there still', await x.$(FIELD).inputValue());
     await x.page.locator(ONE).click();
     await x.idle();
@@ -97,7 +97,7 @@ export default async (h) => {
     const x = await up(PAGE);
     await x.tell('make “First range” bigger');
     await x.$(`${OPEN} [data-k=not-this]`).click();
-    if (await x.$('.nx-q').count()) await x.$('.nx-q [data-k=skip]').click(); else { must(/Point at the part on the page/.test(await inside(x, `${OPEN} .nx-aim`)), 'it asks', null); await blur(x); await x.page.keyboard.press('Escape'); }
+    if (await x.$('.nx-q').count()) await x.$('.nx-q [data-k=skip]').click(); else { must(/Select the part on the page/.test(await inside(x, `${OPEN} .nx-aim`)), 'it asks', null); await blur(x); await x.page.keyboard.press('Escape'); }
     await x.page.waitForTimeout(200);
     must(!(await x.$('.nx-aim').count()) && await px(x, ONE) === '30px' && x.n('reply') === 1, 'left', await px(x, ONE));
     await x.$(`${OPEN} [data-k=not-this]`).click();

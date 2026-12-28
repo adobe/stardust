@@ -9,12 +9,12 @@
  * OF ANY KIND, either express or implied. See the License for the specific language
  * governing permissions and limitations under the License.
  */
-// Step 3a: the toolbar. Nine places that never move, what is behind the mark, and the line of words.
+// Step 3a: the toolbar. The places that never move, what is behind the mark, and the line of words.
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const must = (ok, words, seen) => { if (!ok) throw new Error(`${words}: ${JSON.stringify(seen)}`); };
 const LINE = '  /* ---------- next: the ground ---------- (docs/NEXT.md) */\n';
 const FIELD = '.nx-ask textarea';
-const NINE = ['mark', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions', 'close'];
+const PLACES = ['mark', 'ask', 'newpage', 'board', 'point', 'use', 'used', 'width', 'changes', 'versions', 'close'];
 const PUT = 'button.nx-put';
 
 export default async (h) => {
@@ -58,28 +58,28 @@ export default async (h) => {
     return x;
   };
 
-  await step('nine places in one order, on the page and on its board; nothing to type in; the older toolbar is not seen', async () => {
+  await step('its places in one order, on the page and on its board; nothing to type in; the older toolbar is not seen', async () => {
     const x = await up('/tall');
     const a = await x.bar();
-    must(same(a.items, NINE) && a.words === '' || same(a.items, NINE) && /^Using the page/.test(a.words), 'on the page', a);
+    must(same(a.items, PLACES) && a.words === '' || same(a.items, PLACES) && /^Browsing the page/.test(a.words), 'on the page', a);
     must(await x.$('.nx-bar input, .nx-bar textarea').count() === 0 && !(await x.$('.bar').isVisible()), 'to type in, or today\'s', null);
     const where = await x.at();
     await x.press('board');
     await x.until(() => window.__slNext.where().view === 'board' && !window.__slNext.moving());
     const b = await x.bar();
-    must(same(b.items, NINE) && b.lit.includes('board') && b.off.includes('width') && !b.off.includes('used') && await x.at() === where, 'on the board', [b, where, await x.at()]);
+    must(same(b.items, PLACES) && b.lit.includes('board') && b.off.includes('width') && !b.off.includes('used') && await x.at() === where, 'on the board', [b, where, await x.at()]);
     await x.press('board');
     await x.until(() => window.__slNext.where().view === 'full' && !window.__slNext.moving());
     must(await x.at() === where, 'back on the page', [where, await x.at()]);
     const named = await x.shadow((root) => [...root.querySelectorAll('.nx-bar [data-n]')].map((e) => [e.getAttribute('aria-label'), e.dataset.key || '']));
-    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', 'B', 'V', 'V', 'D', '', 'C', '', 'Esc']), 'each named, with its key', named);
+    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', '⌘K', '', 'B', 'V', 'V', 'D', '', 'C', '', 'Esc']), 'each named, with its key', named);
   });
 
-  await step('what a click does: Point and Use, one of them always lit; V goes from one to the other; a link works in Use', async () => {
+  await step('what a click does: Select and Browse, one of them always lit; V goes from one to the other; a link works in Browse', async () => {
     const x = await up('/demo');
     const lit = async () => (await x.bar()).lit.filter((n) => n === 'point' || n === 'use').join();
     await x.press('use');
-    must(await lit() === 'use' && await x.words() === 'Using the page · V to point at parts again', 'using', await x.bar());
+    must(await lit() === 'use' && await x.words() === 'Browsing the page · V to select parts again', 'using', await x.bar());
     await x.press('use');
     must(await lit() === 'use', 'pressed again, it stays', await lit());
     await x.h1.click();
@@ -137,7 +137,7 @@ export default async (h) => {
     await x.press('mark');
     await x.row('key').click();
     const says = await x.$('.menu.nx-key').innerText();
-    must(['Ask', 'The board', 'Point', 'Use', 'As it is used', 'Width', 'Changes', 'Versions', '(B)', '(V)', '(C)', '(D)'].every((w) => says.includes(w)), 'what the toolbar says', says);
+    must(['Ask', 'New page', 'The board', 'Select', 'Browse', 'As it is used', 'Width', 'Changes', 'Versions', '(B)', '(V)', '(C)', '(D)'].every((w) => says.includes(w)), 'what the toolbar says', says);
     const [c, k2] = [await x.$('.menu').boundingBox(), await x.$('.nx-ask').boundingBox()];
     must(Math.abs(c.width - 500) < 2 && c.y + c.height <= k2.y && c.y >= 8, 'its card', { c, k2 });
     await h.shot('says', x.page);
@@ -224,6 +224,8 @@ export default async (h) => {
     for (const width of [1440, 1024, 700]) {
       await x.page.setViewportSize({ width, height: 900 });
       await x.page.waitForTimeout(200);
+      await x.$('.nx-bar [data-n=mark]').hover(); // (away from it, it may go left to make room for words)
+      await x.page.waitForTimeout(400);
       const was = await x.at();
       const stay = async (what) => { const now = await x.at(); must(now === was, `${what}, at ${width}`, { was, now }); };
       await x.do((n) => n.say('Saved as a version'));
@@ -256,7 +258,7 @@ export default async (h) => {
     await x.do((n) => n.stand('save', { html: 'Three of the pages could not be saved', button: 'Try again' }));
     await x.page.waitForTimeout(200);
     const b = await x.$('.nx-bar').boundingBox();
-    must(b.x >= 0 && b.x + b.width <= 560 && same((await x.bar()).items, NINE) && await x.$(PUT).isVisible() && /could not be saved/.test(await x.$(PUT).getAttribute('aria-label')), 'a narrow window: all nine, and the button', [b, await x.bar()]);
+    must(b.x >= 0 && b.x + b.width <= 560 && same((await x.bar()).items, PLACES) && await x.$(PUT).isVisible() && /could not be saved/.test(await x.$(PUT).getAttribute('aria-label')), 'a narrow window: all of them, and the button', [b, await x.bar()]);
   });
 
   await step('with nothing to say the toolbar ends after its places, in the middle; it opens to the right for words, in one gentle move, and closes again', async () => {
@@ -266,14 +268,14 @@ export default async (h) => {
     await x.page.mouse.move(5, 300);
     await x.page.waitForTimeout(900);
     const rest = await size();
-    must(rest.room === 0 && rest.w < 430 && Math.abs(rest.mid - 720) <= 1 && !(await x.words()), 'at rest', rest);
+    must(rest.room === 0 && rest.w < 640 && Math.abs(rest.mid - 720) <= 1 && !(await x.words()), 'at rest', rest);
     await h.shot('toolbar-rest', x.page);
     await x.do((n) => n.say('Saved as a version'));
     await x.page.waitForTimeout(100);
     const part = await size();
     await x.page.waitForTimeout(500);
     const said = await size();
-    must(part.w > rest.w && part.w < said.w && Math.abs(said.w - rest.w - 257) <= 1 && Math.abs(said.x - rest.x) <= 1 && Math.abs(part.x - rest.x) <= 1, 'it opens to the right, on its way first', { rest, part, said });
+    must(part.w > rest.w && part.w < said.w && Math.abs(said.w - rest.w - 261) <= 1 && Math.abs(said.x - rest.x) <= 1 && Math.abs(part.x - rest.x) <= 1, 'it opens to the right, on its way first', { rest, part, said });
     await h.shot('toolbar-says', x.page);
     // the pointer on it: it stays as it is until it has left
     await x.do((n) => n.stand('t', { html: 'Something stands' }));
@@ -356,11 +358,11 @@ export default async (h) => {
     await x.page.keyboard.press('v');
     await x.place('mark').focus();
     const seen = [];
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < PLACES.length; i += 1) {
       seen.push(await x.shadow((root) => { const e = root.activeElement; const c = getComputedStyle(e); return [e.dataset.n, e.matches(':focus-visible') && c.outlineStyle === 'solid' && parseFloat(c.outlineWidth) >= 2]; }));
       await x.page.keyboard.press('Tab');
     }
-    must(same(seen, NINE.map((n) => [n, true])), 'the order and the rings', seen);
+    must(same(seen, PLACES.map((n) => [n, true])), 'the order and the rings', seen);
     await x.place('mark').focus();
     await x.page.keyboard.press('Enter');
     const at = () => x.shadow((root) => root.activeElement?.dataset.a || root.activeElement?.dataset.n || null);

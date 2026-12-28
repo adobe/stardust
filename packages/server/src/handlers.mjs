@@ -824,7 +824,7 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
     // on a page, a request that made a change (or handed over to a new block's canvas) has said what it did in that entry: the closing words would only repeat it (a question,
     // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
     const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId || x.handoff?.callId);
-    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 60), at: now() };
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 90), at: now() };
     if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
   const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;
@@ -1812,7 +1812,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     let out = decide(input, scope, { base: pathOf(url), unread, near, answers, blocks, noData, tools: toolsOf(body.tools), ...(part && !part.none ? { part } : {}), answer: body.answer && typeof body.answer === 'object' ? { key: clip(body.answer.key, 40), id: clip(body.answer.id, 40) } : null });
     // (nothing claimed in code and something other than the page is named: one small call looks for it; not found, the person is asked to point)
     if (part?.names && out?.rule === 'page' && !out.answered) { if (gatedNow()) return err('passcode', 401); const got = await locatePart(ctx, { text: input.text, index }); if (got.done) noteLlm(ctx, got.done, modelFor(ctx, 'stardust.locate').effort);
-      if (got.none) return ok({ point: { says: 'Point at the part, or say where it is.' }, rule: 'part' }); if (!got.page) out = decide(input, scope, { base: pathOf(url), answers, blocks, part: { ...got, words: part.words } }); }
+      if (got.none) return ok({ point: { says: 'Select the part, or say where it is.' }, rule: 'part' }); if (!got.page) out = decide(input, scope, { base: pathOf(url), answers, blocks, part: { ...got, words: part.words } }); }
     if (out?.answered && !out.answered.remembered && out.answered.key !== 'which-part') await keepRecord(ctx, page, url, { action: 'question', step: 'answered', key: out.answered.key, says: out.answered.question, answer: { id: out.answered.id, title: out.answered.title, output: out.act?.output }, changes: [] });
     // a named block this page does not have (the site's map): its board opens on the most viewed page that uses it (its evidence's pages, else the map's)
     if (out?.act?.output === 'block' && out.act.named && em) { const here = (pathOf(url) || '/').replace(/\.html$/, '').replace(/(.)\/$/, '$1'); const on = map?.where?.[out.act.block] || [];
