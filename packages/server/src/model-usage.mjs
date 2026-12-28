@@ -340,14 +340,13 @@ export function usageFor(ctx, { route = '', body = {}, site = null } = {}) {
 // ---------- an engine run's calls ----------
 // An engine run looked at while it goes on (handlers.mjs runWatch), with what it has cost so far: what its request holds (id; tag.caps: its
 // person's week and day) is raised to that cost, so the caps count the run before it settles. → why it cannot go on, or null: the day has
-// reached its cap; or the run has cost more than it held and the day, or its person's week or day, has no room for the rest
+// reached its cap for everyone, or the run has cost more than it held and the day has no room for the rest. Never for its person's week
+// or day: a person is refused before a run starts, never halfway; what the run has cost counts toward them, so their next request is refused
 export async function runOver({ db = null, store, env = {} }, tag, cost, { id, now = Date.now() } = {}) { const l = limitsOf(env); const caps = { day: l.dayCap, week: Number(tag?.caps?.week) || 0, own: Number(tag?.caps?.own) || 0 };
-  if (!caps.day && !caps.week && !caps.own) return null; const st = usageStore({ db, store }); const owner = tag?.owner || ''; const who = owner.startsWith('p:') ? await hashOwner(owner, env) : '';
-  const grew = await st.raise(id, { owner, at: now, until: now + l.holdFor, cost }); const s = await st.sums(owner, who, now);
-  if (caps.day && s.day >= caps.day) return 'Stardust has used its model budget for today, for everyone (it is free again at midnight UTC)';
-  if (!grew) return null; const more = 'this run needed more of the model than was set aside for it, and ';
-  return caps.day && s.day + s.held > caps.day + EPS ? `${more}Stardust's model budget for today has no room left` : caps.week && s.week + s.mine > caps.week + EPS ? `${more}your share of Stardust's model work for this week is used up`
-    : caps.own && s.own + s.mine > caps.own + EPS ? `${more}your share of Stardust's model work for today is used up` : null; }
+  if (!caps.day && !caps.week && !caps.own) return null; const st = usageStore({ db, store });
+  const grew = await st.raise(id, { owner: tag?.owner || '', at: now, until: now + l.holdFor, cost }); if (!caps.day) return null; const s = await st.sums('', '', now);
+  if (s.day >= caps.day) return 'Stardust has used its model budget for today, for everyone (it is free again at midnight UTC)';
+  return grew && s.day + s.held > caps.day + EPS ? 'this run needed more of the model than was set aside for it, and Stardust\'s model budget for today has no room left' : null; }
 // what a run's model calls have cost so far (engine.mjs usage())
 export const runCostOf = (env, calls) => { const prices = pricesFor(env); return (Array.isArray(calls) ? calls : []).reduce((a, c) => a + costOf(c.model, tokensOf(c.usage), prices).cost, 0); };
 // What the engine kept of a run's model calls (engine.mjs usage(): [{ id, at, model, usage }]) as rows of the person who asked (tag: what

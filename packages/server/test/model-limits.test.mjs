@@ -152,11 +152,16 @@ describe('what a run holds follows what it has cost', () => {
       runA.calls.push(call(2.5, 2)); await sleep(80); assert.equal(runA.stopped, 0, '5.5 and 4 held: the day has room'); assert.equal(await heldNow(ctx), 9.5, 'the hold is what the run has cost so far');
       runA.calls.push(call(2, 3)); const outA = await settledA; assert.equal(runA.stopped, 1); assert.match(outA.entry.text, /Stopped here: this run needed more of the model than was set aside for it, and Stardust's model budget for today has no room left\. What it made so far is kept\./);
       assert.equal(runB.stopped, 0, 'the run within what it held goes on'); runB.finish({ status: 'done', answer: 9 }); assert.equal((await settledB).entry.text, 'Made.'); assert.equal(await heldNow(ctx), 0, 'both gave back what they held'); });
-    test(`${where}: a run that needs more than it held is stopped when its person's week has no room for the rest`, async () => {
+    test(`${where}: a run that has started is never stopped for its person's week: what it has cost so far counts toward it, so their next request is refused before it starts`, async () => {
       const env = { SL_WEEK_CAP_USD: '5', SL_ESTIMATES_USD: '{"fix":1}', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxOf({ db, slow: false, env, seed: { [THREADS_KEY]: [thread()] } }); ctx.at = Date.now();
       const a = await ask(ctx, 'ana'); a.u.withRun(); const run = running(); run.calls.push(call(3)); const settled = settleRun(ctx, run, env, 1, a.u.tag()); await sleep(80); assert.equal(run.stopped, 0); assert.equal(await heldNow(ctx), 3);
       assert.equal((await ask(ctx, 'ana')).no, null, '3 held and 1 more: within her 5'); assert.equal((await ask(ctx, 'ana')).no, null); assert.equal((await ask(ctx, 'ana')).no?.code, 'week-cap', 'the run\'s cost so far counts toward her week');
-      run.calls.push(call(1.5, 2)); const out = await settled; assert.equal(run.stopped, 1); assert.match(out.entry.text, /needed more of the model than was set aside for it, and your share of Stardust's model work for this week is used up/); });
+      run.calls.push(call(1.5, 2)); await sleep(80); assert.equal(run.stopped, 0, '4.5 and 2 held, over her 5: the run goes on'); assert.equal(await heldNow(ctx), 6.5, 'its hold is what it has cost so far'); assert.equal((await ask(ctx, 'ana')).no?.code, 'week-cap');
+      assert.equal((await ask(ctx, 'ben')).no, null, 'another person is not refused'); run.finish({ status: 'done', answer: 9 }); assert.equal((await settled).entry.text, 'Made.'); });
+    test(`${where}: a run that has started is never stopped for its person's day`, async () => {
+      const env = { SL_PERSON_DAY_CAP_USD: '2', SL_ESTIMATES_USD: '{"fix":1}', SL_RUN_CHECK_S: '0.02' }; const ctx = ctxOf({ db, slow: false, env, seed: { [THREADS_KEY]: [thread()] } }); ctx.at = Date.now();
+      const a = await ask(ctx, 'ana'); a.u.withRun(); const run = running(); run.calls.push(call(3)); const settled = settleRun(ctx, run, env, 1, a.u.tag()); await sleep(80); assert.equal(run.stopped, 0); assert.equal(await heldNow(ctx), 3);
+      assert.equal((await ask(ctx, 'ana')).no?.code, 'person-day', 'her next request is refused before it starts'); run.finish({ status: 'done', answer: 9 }); assert.equal((await settled).entry.text, 'Made.'); });
   }
   test('a hold lasts at least as long as a run may, and ten minutes more, whatever the setting says', () => {
     assert.equal(limitsOf({}).holdFor, 2400e3); assert.equal(limitsOf({ SL_RESERVE_TTL_S: '60' }).holdFor, 2400e3); assert.equal(limitsOf({ SL_RESERVE_TTL_S: '60', SL_RUN_MAX_S: '3600' }).holdFor, 4200e3);

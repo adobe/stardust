@@ -98,8 +98,9 @@ is only what was neither.
   day can pass its cap only by what requests cost above their estimates between two looks at a run.
 - **A run's hold follows its cost.** Each time a run is looked at (`SL_RUN_CHECK_S`), what it holds is raised to what its model calls
   have cost so far, so the day's cap and its person's week and day count the run before it settles. A run is stopped once the day has
-  reached its cap; and a run that has cost more than it held is stopped when the day, or its person's week or day, has no room for
-  the rest. A run within what it held is never stopped for another's cost. On a Worker the engine's object must be given the caps the
+  reached its cap for everyone, and a run that has cost more than it held is stopped when the day has no room for the rest; a run
+  within what it held is never stopped for another's cost. A run that has started is never stopped for its person's week or day: a
+  person is refused before a run starts, never halfway; what the run has cost counts toward them, so their next request is refused. On a Worker the engine's object must be given the caps the
   Worker's `fetch` has: `engineDurableObject` takes what the host adds as it is, or as a function of the deployment's environment.
 - **A person's week** is theirs alone (no pool): estimated cost, what they hold included. Over it, only that person is refused, before
   the model is called. `usage/mine` gives `week.share` (used, 0 to 1), `week.left`, `week.resets` and, from 80%, `week.warn` and a

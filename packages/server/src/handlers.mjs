@@ -808,9 +808,10 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
 }
 // A run looked at while it goes on, where the engine lives: every so often (SL_RUN_CHECK_S), what its model calls have cost so far and how
 // long it has gone on. What its request holds against the caps is raised to that cost (model-usage.mjs runOver), so the caps count the run
-// before it settles. Over what a run may cost or last, once the day has reached its cap, or when it has cost more than it held and there is
-// no room for the rest, the run is stopped as a stop by the person stops it (engine.stop: what it made so far is kept); why says so in its
-// closing entry. Nothing is looked at where the engine cannot stop a run.
+// before it settles. Over what a run may cost or last, once the day has reached its cap for everyone, or when it has cost more than it held
+// and the day has no room for the rest, the run is stopped as a stop by the person stops it (engine.stop: what it made so far is kept); why
+// says so in its closing entry. A run is never stopped for its person's week or day: they are refused before a run starts, never halfway.
+// Nothing is looked at where the engine cannot stop a run.
 const holdOf = (usage, conv, sub) => usage?.reserved || `run_${conv}_${sub}`; // (what a run holds: its request's, or one of its own)
 function runWatch(ctx, engine, { conv, sub, at = 0, usage = null }) { const l = limitsOf(ctx.env); const t0 = at || Date.now(); const w = { why: null, end: () => {} };
   if (typeof engine?.stop !== 'function' || !l.runCheck || !(l.runMax || l.runFor || l.dayCap || usage?.caps?.week || usage?.caps?.own)) return w; let busy = false;
