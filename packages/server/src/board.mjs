@@ -20,9 +20,14 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 const now = () => new Date().toISOString();
 const listKey = (space) => `board:${space || 'shared'}`;
 const refKey = (space, id) => `ref:${space || 'shared'}:${id}`;
-const b64 = (s, max) => (typeof s === 'string' && /^[A-Za-z0-9+/=]+$/.test(s.slice(0, 200)) && s.length <= max ? s : '');
+// base64, all of it: the whole value is read, not its start (a picture, a tall picture's parts, a PDF, the small picture)
+const isB64 = (s) => typeof s === 'string' && /^[A-Za-z0-9+/=]+$/.test(s);
+const b64 = (s, max) => (typeof s === 'string' && s.length <= max && isB64(s) ? s : '');
+// An entry as a client is given it: with its small picture only when all of it is base64 (the overlay writes it into a picture's
+// address), else as an entry that has none. One kept before the whole value was read may still hold another.
+export const plainThumb = (r) => (r?.thumb && !isB64(r.thumb) ? { ...r, thumb: '' } : r);
 
-export const list = async (ctx, space) => (await ctx.store.get(listKey(space))) || [];
+export const list = async (ctx, space) => ((await ctx.store.get(listKey(space))) || []).map(plainThumb);
 // What makes two saves the same reference: the same page (its URL without the fragment) and the same thing on it (for a style page, its
 // DESIGN.md; for an element, its tags, image alts and words, without attributes: generated class names change on every load, and the
 // capture's clip cuts at a different place, so only the first part counts). Picture-only saves have no key and are never merged.
@@ -58,7 +63,7 @@ const whereOf = (w) => (w && typeof w === 'object' && w.sel ? { sel: clip(w.sel,
 // it is still being read. The page that received the drop asks here, so it does not depend on the other pane's message reaching it.
 export async function entry(ctx, space, id) {
   if (!/^r_[a-z0-9]{8,24}$/.test(id)) return null; const r = await ctx.store.get(refKey(space, id)); if (!r) return null;
-  const { image, parts, html, css, computed, behaviour, designMd, ...rest } = r; return { ...rest, ...(parts?.length ? { parts: parts.length } : {}) };
+  const { image, parts, html, css, computed, behaviour, designMd, ...rest } = r; return plainThumb({ ...rest, ...(parts?.length ? { parts: parts.length } : {}) });
 }
 
 // how much of an attached file's text is kept (the rest is said to be left out: `left`, the characters not kept)
@@ -142,7 +147,7 @@ export async function remove(ctx, space, id) { const board = (await list(ctx, sp
 export async function pack(ctx, space, ids, max = 3, roles = null, { textMax = 30000 } = {}) {
   // a reference dropped a moment ago may still be saving on the other pane: wait for it (up to 20 s)
   const want = (ids || []).slice(0, max).map(String); let refs = [];
-  for (let i = 0; i < 40; i += 1) { refs = (await Promise.all(want.map((x) => ctx.store.get(refKey(space, x))))).filter(Boolean); if (refs.length === want.length) break; await new Promise((ok) => setTimeout(ok, 500)); }
+  for (let i = 0; i < 40; i += 1) { refs = (await Promise.all(want.map((x) => ctx.store.get(refKey(space, x))))).filter(Boolean).map(plainThumb); if (refs.length === want.length) break; await new Promise((ok) => setTimeout(ok, 500)); }
   const img = (data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
   // a tall picture: the whole of it small, then its parts in order, each named (part k of n), so its words can be read
   const tall = (r, i) => [{ type: 'text', text: `Attachment ${i + 1}, "${r.label}", is a picture too tall to read whole. First the whole of it, small, for its layout; then its ${r.parts.length} parts from top to bottom, each overlapping the one before a little: read the words in the parts.` },
