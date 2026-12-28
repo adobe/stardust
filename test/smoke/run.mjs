@@ -552,6 +552,14 @@ async function demo(browser) {
       await page.addInitScript(() => { window.__slReady = []; (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-ready', setup: (kit) => ({ ready: () => window.__slReady.push([kit.state.threads.length, !!kit.$('.startwrap .dir')]) }) }); });
       await page.goto(url); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.startwrap .dir').waitFor({ timeout: 15000 });
       const told = await page.evaluate(() => window.__slReady); if (JSON.stringify(told) !== '[[1,false]]') throw new Error(`the add-on was told ${JSON.stringify(told)}, not once with the one comment and before the direction card`); });
+    // (a card of the toolbar in a low window, at 700 by 380 and at 900 by 500: taller than the room above the toolbar and than the room under it)
+    await step('a low window: a card that fits neither above nor below the toolbar stands at the top of the window, whole in it', async () => {
+      await page.addInitScript(() => { (window.__slAddons = window.__slAddons || []).push({ name: 'smoke-kit', setup: (kit) => { window.__slSmokeKit = kit; return {}; } }); });
+      for (const [w, h, tall] of [[700, 380, 290], [900, 500, 400]]) { await page.setViewportSize({ width: w, height: h }); await page.goto(`${API}/demo`); await page.addScriptTag({ url: `${API}/capture.js` }); await page.addScriptTag({ url: `${API}/overlay.js` }); await $('.bar').waitFor({ timeout: 15000 }); await page.waitForFunction(() => !!window.__slSmokeKit, null, { timeout: 15000 });
+        const at = await page.evaluate((t) => { const k = window.__slSmokeKit; k.startCard(`<div style="height:${t}px">A tall card</div>`); const r = k.$('.startwrap .start').getBoundingClientRect(); const b = k.$('.bar').getBoundingClientRect(); return { card: [Math.round(r.top), Math.round(r.bottom)], bar: [Math.round(b.top), Math.round(b.bottom)], window: innerHeight }; }, tall);
+        if (at.card[1] - at.card[0] + 18 <= at.bar[0] || at.card[1] - at.card[0] + 10 <= at.window - at.bar[1]) throw new Error(`at ${w} by ${h} the card has room beside the toolbar, so this step shows nothing: ${JSON.stringify(at)}`);
+        if (at.card[0] < 0 || at.card[1] > at.window) throw new Error(`at ${w} by ${h} the card is not whole in the window: ${JSON.stringify(at)}`); }
+      await page.setViewportSize({ width: 1440, height: 900 }); });
   } catch (e) { if (steps.every((s) => s.ok)) steps.push({ label: 'nothing fails between the steps', ok: false, ms: 0, error: String(e?.message || e).split('\n')[0] }); } // (a step that fails has said so itself)
   if (problems.length && steps.every((s) => s.ok)) steps.push({ label: 'no errors after the last step', ok: false, error: problems.join('; ') });
   await ctx.close();

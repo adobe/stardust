@@ -3864,13 +3864,14 @@
   function wireStart(prompt) { const w = $('.startwrap'); w.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard.writeText(prompt); toast('Copied'); }); w.querySelector('[data-close]')?.addEventListener('click', () => startCard('')); w.querySelector('[data-analyse]')?.addEventListener('click', analyse); }
 
   /* ---------- toolbar ---------- */
-  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
+  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above; at the
+  // top of the window, over the toolbar, when it fits neither above nor below: what it holds stays in reach in a low window),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
   function dock(el, from, want = 0) { el._from = from; el._want = want; const b = (NEXT ? nxSeam('dock:box', el, from, want) : undefined) || bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, NEXT ? nxDockWide(el, want) : Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
-    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : NEXT && bb + 10 + r.height > o.h ? 8 : bb + 10;
+    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10 + r.height > o.h ? 8 : bb + 10;
     Object.assign(el.style, { left: `${x / UZ}px`, top: `${y / UZ}px`, bottom: 'auto', transform: 'none' }); el.classList.toggle('below', !up);
     const at = from && (from.closest('.cms, .svs, .ops, .sps') || from); el.classList.toggle('notched', !!at && !PH() && !(NEXT && nxDockOver())); if (!at) return; const a = at.getBoundingClientRect(); el.style.setProperty('--nx', `${(a.left - o.x + a.width / 2 - x) / UZ}px`); }
   // the toolbar moved (dragged, the window resized, the page zoomed): its cards go with it
