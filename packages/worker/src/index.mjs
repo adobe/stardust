@@ -21,6 +21,7 @@ import { createHandler } from '../../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, FORWARDED_UNCONFIGURED, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../../server/src/auth-forwarded.mjs';
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../../server/src/auth-ims.mjs';
 import { client } from '../../server/src/client.mjs';
+import { queryOf } from '../../server/src/query.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../../server/src/proxy.mjs';
 import { engineProxy, requestStore, kvStore } from './engine-proxy.mjs';
 
@@ -53,7 +54,9 @@ export function makeWorker({ auth, modules = [], profiles, wrap = (h) => h, requ
       if (routes) { const r = await routes(shownRequest, shownEnv, ctx, { cors, json }); if (r) return r; }
       if (api) {
         const route = url.pathname.slice(5); const body = request.method === 'POST' ? await shownRequest.json().catch(() => ({})) : {};
-        const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls; const bearer = trusted ? (hasAuthorization ? bearerOf(request.headers.get('authorization')) : '') : undefined;
+        // (an address that names the page, the space or the board more than once is refused here: query.mjs)
+        const asked = queryOf(url.searchParams); if (asked.error) return json({ error: asked.error }, 400);
+        const query = asked.query; if (trusted) delete query.sls; const bearer = trusted ? (hasAuthorization ? bearerOf(request.headers.get('authorization')) : '') : undefined;
         const store = requestStore(shownEnv, kvStore(shownEnv.SL_STATE));
         const assets = { json: async (p) => { const r = await shownEnv.ASSETS.fetch(new URL(p, request.url)); if (!r.ok) throw new Error(`asset ${p}: ${r.status}`); return r.json(); } };
         const llm = await client(shownEnv); const waitUntil = (job) => ctx.waitUntil(job);

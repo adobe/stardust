@@ -33,6 +33,7 @@ import { createHandler } from '../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../server/src/auth-forwarded.mjs';
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../server/src/auth-ims.mjs';
 import { client, describe } from '../server/src/client.mjs';
+import { queryOf } from '../server/src/query.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../server/src/proxy.mjs';
 import { servedOverlay } from '../overlay/served.mjs';
 
@@ -135,7 +136,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
     if (routes && await routes(req, res, url, tools)) return;
     if (api) {
       const body = req.method === 'POST' ? await readBody(req) : {};
-      const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls;
+      // (an address that names the page, the space or the board more than once is refused here: query.mjs)
+      const asked = queryOf(url.searchParams); if (asked.error) return json(res, 400, { error: asked.error });
+      const query = asked.query; if (trusted) delete query.sls;
       const bearer = trusted ? bearerOf(claim.authorization) : undefined;
       let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', ip: req.socket?.remoteAddress || '', checked: req.headers['x-sl-checked'] === '1', ...(await requestExtras(req)), ...(trusted ? {} : { adobeToken: req.headers[ADOBE_TOKEN_HEADER] }) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
