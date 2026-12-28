@@ -17,7 +17,7 @@
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
-import { press, pressToday } from './press.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { pathToFileURL } from 'node:url';
+import { press, pressToday } from './press.mjs'; import { wall } from './wall.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
 import { SEEDED, SEEDED_EDS, SEEDED_NEWPAGE } from './seed-pages.mjs'; import { HERE, HEADED, PAGES_SPACE, T, inside, prepare, report, startApi, stepper, watch } from './harness.mjs';
 
@@ -823,6 +823,6 @@ const api = await startApi({ port: PORT });
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
 try { await demo(browser); } finally { await browser.close(); }
-try { await extension(); await access(); await press({ steps }); await pressToday({ steps }); } finally { await api.stop(); }
+try { await extension(); await access(); await press({ steps }); await pressToday({ steps }); await wall({ steps }); } finally { await api.stop(); }
 const ok = report('demo', steps, t0, OUT);
 process.exit(ok ? 0 : 1);
