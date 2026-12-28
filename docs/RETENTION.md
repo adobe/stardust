@@ -62,7 +62,7 @@ removed, in counts:
 |---|---|
 | `memory`, `browsers` | their records, pages, findings, intents, taste, access as checked; their name and email; the claims of their browsers' spaces |
 | `keys` (`threads`, `versions`, `sets`, `board` among them) | every key written in their browsers' spaces: threads, versions, variant sets and their data, drafts and what was taken away in the last week, the changes kept for a site there, their inspiration board and the files on it |
-| `uploads` | their uploads (an image somebody else gave too stays for them) and the account of them |
+| `uploads` | their uploads that have gone from the store: an image nobody else gave in its time, a file attached to a message on a board that is theirs. The account of them goes whole |
 | `captures` | captures made in their browsers |
 | `conversations` | the engine's conversations of their threads (below) |
 | `usage` | the rows of their model use |
@@ -80,7 +80,16 @@ removed, in counts:
   deleted when the engine next starts.
 - **A deployment's own**: an auth ends the person's sessions (`auth.forget`); whatever a deployment keeps beside core (a usage log) it
   deletes itself, around this route.
-- Without a database only the browser the request came from can be tied to the person: its space's keys go, others stay.
+- Without a database the store keeps who has a browser's space (`space:<name>`, `docs/security.md`): the keys of every browser of
+  theirs go, from whichever one they ask, as with a database.
+- **Uploads.** The person's account of uploads names an attached file with the board it is kept on (`ref:<board>:<id>`), so it is found
+  whether the request names that board or not. It goes when the board is theirs: one of their browsers' spaces, their own id, or an id a
+  client makes at random that is no other person's browser. An image goes when nobody else gave the same one in its time: the
+  database's account says so, and without a database the store keeps who gave an image beside it (`usage:gave:img:<hash>`, for the
+  image's own time). `uploads` counts what has gone from the store. What is not theirs alone stays for its own time, and the answer says
+  how many (`kept.uploads`): an image somebody else gave too (or one already there when the store's account of it began), a file on a
+  board named by a plain word or that is someone else's browser, a file counted before its board was kept with it (`ref:<id>`) that did
+  not go with a board of theirs.
 - A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
   one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
   away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its

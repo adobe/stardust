@@ -162,6 +162,8 @@ export async function dropSiteContent(ctx, { url, person = personOf(ctx.user) } 
 // (the week's and the day's totals are kept under a one-way hash of who they are, so a delete never frees a limit: model-usage.mjs).
 // What they made the site's stays the site's (what is agreed for a site, a draft design system, a site's skills).
 // budget: the most keys deleted in one call (a Worker has so many calls to its store); more: true says to ask again.
+// Uploads are counted as removed when they have gone from the store; those that stay, because they are not the person's alone, are said
+// (kept.uploads).
 // → { removed: { memory, keys, threads, versions, sets, board, uploads, captures, sessions, conversations, usage, browsers }, kept, more }
 export async function forgetEverything(ctx, { board = null, auth = null, budget = 500 } = {}) {
   const person = personOf(ctx.user); if (!person) return { error: 'Sign in to delete what Stardust keeps of you.', status: 401 };
@@ -170,11 +172,13 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   // (their inspiration board, by the id the request names, when it is one a client makes at random: one that is another person's browser's
   // space is not theirs, and one named by a plain word is nobody's own)
   const spaces = await spacesOf(ctx, person); const boards = new Set(spaces); const ownId = await personalId(person);
-  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board)) { let others = false; if (ctx.db) { try { others = !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(board, owner).first()); } catch { others = true; } }
-    else if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(board)); others = !!c && c.me !== ownId; } catch { others = true; } } // (the store's claim, where there is no database)
-    if (!others) boards.add(board); }
-  const convs = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); return true; };
-  if (can) { const names = await store.list('');
+  // (is a name a browser's space that someone else has: the memory's claim, or the store's where there is no database)
+  const others = async (id) => { if (ctx.db) { try { return !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(id, owner).first()); } catch { return true; } }
+    if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(id)); return !!c && c.me !== ownId; } catch { return true; } } return false; };
+  if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board) && !(await others(board))) boards.add(board);
+  const convs = new Set(); const dropped = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); dropped.add(name); return true; };
+  let names = [];
+  if (can) { names = await store.list('');
     // the keys of their browsers' spaces and of their board; a thread's engine conversation is noted before it goes
     for (const name of names) { const sp = spaceOfKey(name, spaces, store.lossy, boards); if (!sp) continue; const fam = familyOf(name);
       if (fam === 'threads') { const ts = await store.get(name).catch(() => null); for (const t of Array.isArray(ts) ? ts : []) if (t?.engine?.conv != null) convs.add(t.engine.conv); }
@@ -190,11 +194,22 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
     // else's, which ends in their own id; one made in a space given any other name is not taken as theirs)
     for (const name of names.filter((n) => familyOf(n) === 'figma' && /^figma[:_]/.test(n))) { const c = await store.get(name).catch(() => null); if (c && typeof c === 'object' && ((spaces.has(c.space) && ownForm(c.space)) || behind(c.space, ownId)) && (await drop(name))) removed.captures += 1; }
   }
-  // their uploads: an image goes when nobody else gave the same one; the account of what they uploaded goes
-  const usage = usageStore({ db: ctx.db, store });
-  try { const ups = await usage.uploadsOf(owner); for (const u of ups) { if (/^img:[a-f0-9]{16,64}$/.test(u.id) && typeof store?.delete === 'function' && !(await usage.sharedUpload(owner, u.id))) { if (left <= 0) { more = true; break; } left -= 1; await store.delete(u.id); } await usage.dropUpload(owner, u.id); removed.uploads += 1; } }
+  // their uploads, by their account of them, which goes. An image goes when nobody else gave the same one in its time. A file attached
+  // to a message is named with the board it is kept on (ref:<board>:<id>): it goes when that board is theirs (one of the above, or an id a
+  // client makes at random that is no other person's browser). What is not theirs alone stays for its own time and is said: an image
+  // someone else gave too, a file on a board named by a plain word or that is someone else's, a file counted before its board was kept
+  // with it (ref:<id>) that did not go with a board of theirs. Counted as removed: what has gone from the store
+  const usage = usageStore({ db: ctx.db, store }); const keep = keepFor(ctx.env).upload * 1000; let stay = 0;
+  const ownBoard = async (id) => (boardForm(id) && boards.has(id)) || ((BOARD_ID.test(id) || OWN_SPACE.test(id)) && !(await others(id)));
+  const fileLeft = (id) => names.some((n) => !dropped.has(n) && (store.lossy ? n.startsWith('ref_') && n.endsWith(`_${id}`) : n.startsWith('ref:') && n.endsWith(`:${id}`)));
+  try { if (typeof store?.delete === 'function') for (const u of await usage.uploadsOf(owner)) { const seg = String(u.id).split(':'); let went = false;
+      if (/^img:[a-f0-9]{16,64}$/.test(u.id)) { if (!(await usage.sharedUpload(owner, u.id, now - keep))) { if (!(await drop(u.id))) break; went = true; } }
+      else if (seg[0] === 'ref' && seg.length === 3) { if (await ownBoard(seg[1])) { if (!(await drop(u.id))) break; went = true; } }
+      else if (seg[0] === 'ref' && seg.length === 2) went = can && !fileLeft(seg[1]);
+      await usage.dropUpload(owner, u.id, { now, keep }); if (went) removed.uploads += 1; else stay += 1; } }
   catch (e) { console.error('[forget] uploads', e?.message || e); }
-  if (more) return { removed, more: true };
+  const stays = stay ? { uploads: `${stay} upload${stay === 1 ? ' stays until its' : 's stay until their'} time ends: an image someone else gave too, or a file attached on a board that is not yours alone.` } : {};
+  if (more) return { removed, more: true, ...(stay ? { kept: stays } : {}) };
   // the engine's conversations of their threads (those still running are stopped and go when they have ended)
   if (convs.size && typeof ctx.engine?.forget === 'function') { try { const r = await ctx.engine.forget([...convs]); removed.conversations = Number(r?.removed || 0); if (r?.waiting?.length || r?.queued) await queueForget(store, r.waiting?.length ? r.waiting : [...convs]); }
     catch (e) { console.error('[forget] engine', e?.message || e); await queueForget(store, [...convs]).catch(() => {}); } }
@@ -209,7 +224,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   return { removed, kept: { site: 'What you made the site\'s stays the site\'s: what is agreed for a site, a draft design system, its skills.', usage: 'This week\'s totals of your model use stay, under a one-way hash, until the week is over: a delete does not free a limit.',
     // (said when the request's space, or one of theirs, has a name of its own choosing: what is kept under such a name is not matched by
     // it, so it was left. A space they were given behind someone else's name ends in their own id: all of it went, and nothing is said)
-    ...([...spaces, ctx.space].some((s) => s && !ownForm(s) && !behind(s, ownId)) ? { named: 'What is kept under a space named in an address stays.' } : {}) },
+    ...([...spaces, ctx.space].some((s) => s && !ownForm(s) && !behind(s, ownId)) ? { named: 'What is kept under a space named in an address stays.' } : {}), ...stays },
     ...(can ? {} : { note: 'This server\'s store cannot list its keys: threads and versions kept in your browsers\' spaces were not deleted.' }) }; }
 // conversations to delete once their run has ended (or once the engine runs the code that can): kept in the store, taken up when the engine starts
 export const FORGET_KEY = 'engine:forget';

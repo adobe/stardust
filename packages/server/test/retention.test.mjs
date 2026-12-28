@@ -18,7 +18,7 @@ import { mkdtemp, rm, readdir } from 'node:fs/promises'; import os from 'node:os
 import { createHandler } from '../src/handlers.mjs';
 import { fileStore } from '../../node/server.mjs';
 import { nodeDb } from '../src/db-node.mjs';
-import { memoryWith, memoryFor, personOf } from '../src/memorydb.mjs';
+import { memoryWith, memoryFor, personOf, ownerOf } from '../src/memorydb.mjs';
 import { personalId, unscoped } from '../src/site-access.mjs';
 import { recordOf } from '../src/records.mjs';
 import { endSessionsOf } from '../src/auth-ims.mjs';
@@ -157,7 +157,7 @@ describe('everything of a person deleted', () => {
     assert.equal(mentions(after, ANA).filter((m) => NAME_TAKEN.test(m)).length, 2, 'but that the names of her two browsers are taken, by nobody');
     assert.deepEqual(mentions(after, BEN), benBefore.filter((m) => true), 'everything of Ben is as it was'); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
     assert.ok(after.keys[`img:${'b'.repeat(32)}`] && after.keys[`img:${'c'.repeat(32)}`], 'an image Ben gave too stays'); assert.equal(after.keys[`img:${'a'.repeat(32)}`], undefined);
-    const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, board: rm.board, uploads: rm.uploads, captures: rm.captures, sessions: rm.sessions, conversations: rm.conversations, browsers: rm.browsers }, { threads: 2, versions: 1, sets: 1, board: 2, uploads: 2, captures: 1, sessions: 2, conversations: 2, browsers: 2 });
+    const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, board: rm.board, uploads: rm.uploads, captures: rm.captures, sessions: rm.sessions, conversations: rm.conversations, browsers: rm.browsers }, { threads: 2, versions: 1, sets: 1, board: 2, uploads: 1, captures: 1, sessions: 2, conversations: 2, browsers: 2 }); assert.match(r.body.kept.uploads, /^1 upload stays/, 'the image Ben gave too is not counted as removed: it is said to stay');
     assert.ok(rm.memory >= 5 && rm.usage >= 1 && rm.keys >= 7, JSON.stringify(rm)); assert.deepEqual(ctx.forgot.sort(), [11, 12]); assert.match(r.body.kept.site, /stays the site's/); assert.equal(r.body.more, undefined);
     // the totals the limits read are kept under a hash, so nothing is freed: the day's cap, the hour's requests, the week
     assert.equal(await usageStore({ db: ctx.db, store: ctx.store }).daySum(dayOf(T0)), cap0); assert.deepEqual((await ctx.db.prepare('SELECT who, calls FROM usage_kept').all()).results.map((x) => ({ ...x })), [{ who, calls: 1 }]);
@@ -387,4 +387,39 @@ describe('the engine\'s conversations of a person, deleted', () => {
     const ctx = await world(); ctx.engine = proxy; const r = await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal(r.body.removed.conversations, 0); assert.deepEqual((await ctx.store.get(FORGET_KEY)).sort(), [11, 12]);
     const done = []; assert.equal(await forgetQueued(ctx.store, { forget: async (ids) => { done.push(...ids); return { removed: 1, waiting: [12] }; } }), 1); assert.deepEqual(await ctx.store.get(FORGET_KEY), [12]);
     assert.equal(await forgetQueued(ctx.store, { forget: async (ids) => ({ removed: ids.length, waiting: [] }) }), 1); assert.equal(await ctx.store.get(FORGET_KEY), null); });
+});
+
+// What a person gave (an image, a file attached to a message) counts as removed only when it has gone from the store. Their account of
+// uploads names an attached file with the board it was kept on (ref:<board>:<id>), so it is found whether the request names that board or
+// not; where there is no database the store keeps who gave an image (usage:gave:img:<hash>), so one only they gave goes. What stays is
+// said (kept.uploads).
+describe('everything of a person deleted: what they gave is gone from the store, and the answer says what stays', () => {
+  const BOTH = `img:${'c'.repeat(32)}`;
+  // each of the two gives an image of their own and one the other gives too, attaches a file on their board and one with no board named
+  const gave = async (ctx) => { const out = {};
+    for (const who of ['ana', 'ben']) { const own = (who === 'ana' ? 'a' : 'b').repeat(32);
+      assert.equal((await as(ctx, who, 'image', { hash: own, data: png(1000, who === 'ana' ? 1 : 2) })).status, 200); assert.equal((await as(ctx, who, 'image', { hash: 'c'.repeat(32), data: png(1200, 3) })).status, 200);
+      const named = await as(ctx, who, 'board/save', { board: `bd_${who[0]}00000000001`, ref: { attach: true, label: 'notes.txt', mime: 'text/plain', text: `${who}'s notes` } }); assert.equal(named.status, 200, JSON.stringify(named.body));
+      const bare = await as(ctx, who, 'board/save', { ref: { attach: true, label: 'more.txt', mime: 'text/plain', text: `${who}'s other notes` } }); assert.equal(bare.status, 200, JSON.stringify(bare.body));
+      out[who] = { img: `img:${own}`, refs: [`ref:bd_${who[0]}00000000001:${named.body.entry.id}`, `ref:sp_${who}1:${bare.body.entry.id}`] }; }
+    return out; };
+  for (const db of [true, false]) test(`an image only they gave and the files they attached go, whether the request names their board or not; an image someone else gave too stays and the answer says so; the other person's stay (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db }); const g = await gave(ctx); for (const k of [g.ana.img, ...g.ana.refs, g.ben.img, ...g.ben.refs, BOTH]) assert.ok(await ctx.store.get(k), `kept: ${k}`);
+    const r = await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    for (const k of [g.ana.img, ...g.ana.refs]) assert.equal(await ctx.store.get(k), null, `gone: ${k}`);
+    for (const k of [g.ben.img, ...g.ben.refs, BOTH]) assert.ok(await ctx.store.get(k), `stays: ${k}`);
+    assert.equal(r.body.removed.uploads, 3, 'counted: what went'); assert.match(r.body.kept.uploads || '', /^1 upload stays/);
+    // then the other, the last to have given that image, naming his board: all of his goes, and nothing is said to stay
+    const r2 = await as(ctx, 'ben', 'memory/forget', { all: true, board: 'bd_b00000000001' }); assert.equal(r2.status, 200, JSON.stringify(r2.body));
+    for (const k of [g.ben.img, ...g.ben.refs, BOTH]) assert.equal(await ctx.store.get(k), null, `gone: ${k}`); assert.equal(r2.body.removed.uploads, 4); assert.equal(r2.body.kept.uploads, undefined);
+    assert.deepEqual((await ctx.store.list('')).filter((k) => /^(img|ref|usage:up|usage:gave):/.test(k)), [], 'no upload and no account of one is left'); });
+  for (const db of [true, false]) test(`a file attached on a board that is not theirs alone stays and the answer says so: one counted before its board was kept with it, one on a board named by a plain word, one on a board that is another person's browser (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db }); assert.equal((await as(ctx, 'ana', 'usage/mine')).status, 200); // (her browser's space is hers from here on)
+    const kept = { 'ref:bd_a00000000001:r_before0001': 'ref:r_before0001', 'ref:team-room:r_shared00001': 'ref:team-room:r_shared00001', 'ref:sp_ana1:r_anas000001': 'ref:sp_ana1:r_anas000001' };
+    for (const k of Object.keys(kept)) await ctx.store.put(k, { id: k.split(':').pop(), kind: 'file', text: 'attached by someone' });
+    // his account names all three: the first as it was counted before (no board), the others on a board that is not his
+    const usage = usageStore({ db: ctx.db, store: ctx.store }); for (const id of Object.values(kept)) await usage.noteUpload(ownerOf(personOf(PEOPLE.ben), ''), id, 10, 'attachment', T0);
+    const r = await as(ctx, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    for (const k of Object.keys(kept)) assert.ok(await ctx.store.get(k), `stays: ${k}`);
+    assert.equal(r.body.removed.uploads, 0, 'none counted as removed'); assert.match(r.body.kept.uploads || '', /^3 uploads stay/); });
 });
