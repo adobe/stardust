@@ -15,6 +15,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { browserChecked, codeFindings, cssRuns, cleanOps, markupFinding, opFinding, addonOps } from '../src/change-checks.mjs';
 import { writeCode } from '../src/site-write.mjs';
+import { sampleOf } from '../src/block.mjs';
 import { makeCtx, post, seedThread, stored, TUNERS, THREADS_KEY, SITE_KEY } from './helpers.mjs';
 
 const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
@@ -83,4 +84,17 @@ describe('markup a change brings into a page, read tag by tag', () => {
     assert.deepEqual(addonOps(ok).ops, ok); const held = [{ op: 'script', js: 'window.MARKER = 1' }]; assert.deepEqual(addonOps([...ok, ...held], held).ops, [...ok, ...held]);
     for (const o of [held[0], { op: 'click', target: 'button' }, { op: 'insert', parent: 'main', html: '<p>x</p>' }, { op: 'wrap', target: 'p' }, { op: 'attr', target: 'p', set: { onclick: 'MARKER()' } }, { op: 'attr', target: 'p', remove: ['sandbox'] }, { op: 'content', target: 'p', html: '<img src="/a.png" onerror="MARKER()">' }, { op: 'move', target: '<p>', parent: 'main' }, 'x']) assert.ok(addonOps([o]).error, JSON.stringify(o));
     assert.equal(opFinding({ op: 'attr', target: 'p', set: { class: 'wide', 'aria-hidden': 'true' }, remove: ['hidden'] }), ''); });
+});
+
+// the forms a pattern over the whole text lets through: read tag by tag, each is refused
+const FORMS = ['<scr<script></script>ipt>MARKER()</scr<script></script>ipt>', '<svg/onload=MARKER()></svg>', '<img src=x"onerror=MARKER()>', '<img src="x"/onerror="MARKER()">', '<a href=javascript:MARKER()>x</a>', '<a href="jav&#97;script:MARKER()">y</a>', '<iframe src="/x">', '<iframe srcdoc="x"></iframe>', '<object data="x"></object>', '<embed src="x">', '<meta http-equiv="refresh" content="0">'];
+describe('checks of markup that went by spellings read tag by tag', () => {
+  test("a block's sample content: what its removals leave is read tag by tag, and a sample with anything else is refused", () => {
+    assert.deepEqual(sampleOf('<div class="promo"><div><div><h2>Title</h2><p>Words <a href="/tickets">Tickets</a></p><picture><img src="./media_1.png" alt=""></picture></div></div></div>', 'promo'), { html: '<div class="promo"><div><div><h2>Title</h2><p>Words <a href="/tickets">Tickets</a></p><picture><img src="./media_1.png" alt=""></picture></div></div></div>' });
+    assert.doesNotMatch(sampleOf('<div class="promo"><div><div><script>MARKER()</script><p onclick="MARKER()">x</p></div></div></div>', 'promo').html, /MARKER/, 'a plain script and a plain handler are still taken out');
+    for (const f of FORMS) { const r = sampleOf(`<div class="promo"><div><div>${f}</div></div></div>`, 'promo'); assert.ok(r.error || !/MARKER|iframe|object|embed|meta/.test(r.html), `${f} → ${JSON.stringify(r)}`); assert.ok(!r.html || !/MARKER/.test(r.html), f); } });
+  test("a revision's markup put in and attributes set are read the same way before a block's code takes them", () => {
+    assert.deepEqual(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: '.cards', html: '<div class="track"><a href="/tickets">Tickets</a></div>' }, { op: 'attr', target: '.cards', set: { class: 'wide' } }, { op: 'wrap', target: '.cards li', html: '<div class="row"></div>' }] }] }), []);
+    for (const f of FORMS) assert.equal(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'insert', parent: '.cards', html: f }] }] }).length, 1, f);
+    assert.equal(codeFindings({ revisions: [{ block: 'cards', ops: [{ op: 'attr', target: '.cards a', set: { href: 'javascript&colon;MARKER()' } }] }] }).length, 1); });
 });

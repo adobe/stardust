@@ -13,6 +13,7 @@
 // files are the site's convention (blocks/<name>/<name>.css and .js), its contract the design system's (design/components/<name>.json and its
 // reference document, which says Stardust made it), and its sample content the rows an author would write, which the canvas draws.
 import { scriptFindings } from './checks.mjs';
+import { markupFinding } from './change-checks.mjs';
 import { scopeCss } from './scope.mjs';
 import { blockFindings } from './site-css.mjs';
 
@@ -65,6 +66,9 @@ export function sampleOf(html, name) {
   s = s.trim(); const root = /^<div\b([^>]*)>/i.exec(s); if (!root) return { error: 'The sample content must be the block as an author writes it: <div class="<name>"> with rows of cells.' };
   const cls = /\bclass\s*=\s*(["'])([^"']*)\1/i.exec(root[1]); const list = cls ? cls[2].split(/\s+/).filter(Boolean) : [];
   if (list[0] !== name) { const rest = list.filter((c) => c !== name); s = `<div class="${[name, ...rest].join(' ')}"${root[1].replace(/\s*\bclass\s*=\s*(["'])[^"']*\1/i, '')}>${s.slice(root[0].length)}`; }
+  // what the removals above leave is read tag by tag against a list (change-checks.mjs markupFinding): a removal by a pattern can put together
+  // what it meant to take out, so the reader has the last word, and a sample with anything it does not know is refused, not mended
+  const no = markupFinding(s); if (no) return { error: `The sample content cannot be kept as written (${no}): write it as an author would, with a page's ordinary tags only.` };
   return { html: s };
 }
 

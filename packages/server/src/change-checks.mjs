@@ -107,8 +107,10 @@ export function codeFindings({ blocks = [], looks = [], revisions = [] } = {}) {
     // its behaviour: the kinds a block's module replays, a script the behaviour rules accept, markup that does not run
     for (const o of Array.isArray(r?.ops) ? r.ops.slice(0, 200) : []) { if (!['insert', 'move', 'wrap', 'attr', 'click', 'script'].includes(o?.op)) { out.push(`${n}: a ${String(o?.op || 'change').slice(0, 20)} cannot be written into the block's code`); continue; }
       if (o.op === 'script') for (const w of scriptFindings(o.js)) out.push(`${n}: its behaviour ${w}`);
-      if (['html', 'target', 'parent', 'into'].some((k) => typeof o[k] === 'string' && /<script\b|\son[a-z]+\s*=|javascript:/i.test(o[k]))) out.push(`${n}: markup that runs`);
-      if (o.op === 'attr' && Object.keys(o.set || {}).some((k) => /^on/i.test(k))) out.push(`${n}: an event handler set as an attribute`); } }
+      const seen = out.length; if (['html', 'target', 'parent', 'into'].some((k) => typeof o[k] === 'string' && /<script\b|\son[a-z]+\s*=|javascript:/i.test(o[k]))) out.push(`${n}: markup that runs`);
+      if (o.op === 'attr' && Object.keys(o.set || {}).some((k) => /^on/i.test(k))) out.push(`${n}: an event handler set as an attribute`);
+      // the two patterns above go by spellings: the part is read tag by tag and attribute by attribute too (opFinding), which has the last word
+      if (out.length === seen && o.op !== 'script') { const no = opFinding(o); if (no) out.push(`${n}: ${no}`); } } }
   for (const b of Array.isArray(blocks) ? blocks.slice(0, 12) : []) { if (!b || typeof b !== 'object') continue; const n = String(b.name || 'a new block').slice(0, 60);
     if (typeof b.js === 'string' && b.js.trim()) for (const w of moduleFindings(b.js)) out.push(`the block ${n}'s module: ${w}`);
     if (typeof b.css === 'string' && cssRuns(b.css)) out.push(`the block ${n}'s CSS runs or loads something`); }
