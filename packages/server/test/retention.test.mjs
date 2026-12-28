@@ -459,5 +459,30 @@ describe('everything of a person, exported', () => {
     const gone = Object.keys(before.keys).filter((k) => !(k in left.keys) && !/^(authsess|usage|img):/.test(k)); assert.deepEqual(Object.keys(keys).sort(), gone.sort());
     for (const [k, v] of Object.entries(keys)) assert.equal(JSON.stringify(v), before.keys[k], k);
     assert.deepEqual(mentions({ keys: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, JSON.stringify(v)])), rows: {} }, BEN), [], 'nothing of Ben'); });
+  // The files a person attached are taken from their own account of uploads (ref:<board>:<id>), by the test a delete uses: on any board of
+  // theirs, named by the request or not. On the board the request names, what is not in that account is exported only when the board's
+  // own list has it.
+  const attach = async (ctx, who, board, text) => { const r = await as(ctx, who, 'board/save', { board, ref: { attach: true, label: 'notes.txt', mime: 'text/plain', text } }); assert.equal(r.status, 200, JSON.stringify(r.body)); return `ref:${board}:${r.body.entry.id}`; };
+  for (const db of [true, false]) test(`a file they attached on a board the request does not name is in the export, as a delete of everything then removes it (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db }); const here = await attach(ctx, 'ana', 'bd_a00000000001', 'ana\'s notes, this browser'); const there = await attach(ctx, 'ana', 'bd_a00000000002', 'ana\'s notes, her other browser');
+    const r = await as(ctx, 'ana', 'memory/export', { board: 'bd_a00000000001' }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.keys[here]?.text, 'ana\'s notes, this browser'); assert.equal(r.body.keys[there]?.text, 'ana\'s notes, her other browser', 'the one on the board that was not named');
+    const bare = await as(ctx, 'ana', 'memory/export', {}); assert.deepEqual(Object.keys(bare.body.keys).filter((k) => k.startsWith('ref:')).sort(), [here, there].sort(), 'with no board named too');
+    const del = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_a00000000001' }); assert.equal(del.status, 200, JSON.stringify(del.body)); assert.equal(del.body.removed.uploads, 2);
+    for (const k of [here, there]) assert.equal(await ctx.store.get(k), null, `gone: ${k}`); });
+  for (const db of [true, false]) test(`a file somebody else attached on the board the request names is not in the export; what the board's own list has, and a file of theirs there, is (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db }); const his = await attach(ctx, 'ben', 'bd_b00000000001', 'ben\'s notes'); await ctx.store.put('board:bd_b00000000001', [{ id: 'r_bbbbbbbb1' }]); await ctx.store.put('ref:bd_b00000000001:r_bbbbbbbb1', { id: 'r_bbbbbbbb1', kind: 'element', html: '<p>on the board</p>' });
+    const hers = await attach(ctx, 'ana', 'bd_b00000000001', 'ana\'s notes, on that board');
+    const r = await as(ctx, 'ana', 'memory/export', { board: 'bd_b00000000001' }); assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.keys[his], undefined, 'not his file'); assert.ok(!JSON.stringify(r.body.keys).includes('ben\'s notes'));
+    assert.deepEqual(Object.keys(r.body.keys).filter((k) => k.startsWith('ref:')).sort(), ['ref:bd_b00000000001:r_bbbbbbbb1', hers].sort()); assert.ok(r.body.keys['board:bd_b00000000001']);
+    assert.deepEqual(r.body.uploads.map((u) => u.id), [hers], 'her account of uploads names her file only'); assert.equal((await ctx.store.get(his))?.text, 'ben\'s notes', 'his file is where it was');
+    // by the names of a host's files too; a file her account counted before its board was kept with it is found there by its id
+    if (db) return; const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-export-')); const files = { ...ctxOf({ db: false }), store: { ...fileStore(dir) } }; files.user = PEOPLE.ana; files.space = 'sp_ana1';
+    try { const B = 'bd_b00000000001'; const usage = usageStore({ db: null, store: files.store }); const owner = ownerOf(personOf(PEOPLE.ana), '');
+      await files.store.put(`board:${B}`, [{ id: 'r_bbbbbbbb1' }]); for (const id of ['r_bbbbbbbb1', 'r_his0000001', 'r_hers000001', 'r_hers000002']) await files.store.put(`ref:${B}:${id}`, { id, kind: 'file', text: id }); await files.store.put('ref:bd_a00000000002:r_hers000003', { id: 'r_hers000003', kind: 'file', text: 'r_hers000003' });
+      for (const id of [`ref:${B}:r_hers000001`, 'ref:r_hers000002', 'ref:bd_a00000000002:r_hers000003']) await usage.noteUpload(owner, id, 10, 'attachment', T0);
+      const f = await quiet(() => retention.everythingOf(files, { board: B })); assert.deepEqual(Object.keys(f.keys).filter((k) => k.startsWith('ref_')).sort(), ['ref:bd_a00000000002:r_hers000003', `ref:${B}:r_bbbbbbbb1`, `ref:${B}:r_hers000001`, `ref:${B}:r_hers000002`].map(lossyName).sort()); }
+    finally { await rm(dir, { recursive: true, force: true }); } });
   test('nobody signed in has nothing to export', async () => { const r = await quiet(() => signedIn({ method: 'POST', route: 'memory/export', body: { url: OPEN, space: 'sp_x1234' }, query: {} }, ctxOf({}))); assert.equal(r.status, 401); });
 });

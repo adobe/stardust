@@ -115,7 +115,11 @@ removed, in counts:
 `POST /api/memory/export` (`everythingOf`) reads what the delete above would remove from the store: the same walk over the store's
 names by the same tests (the keys of their browsers' spaces, of their own id and of their board, what the memory keeps under their name
 where there is no database, their captures), each key with its value, and their account of uploads (`uploads`: id, size, kind, when;
-what they gave is their own file, its content is not copied) and the names of their browsers (`browsers`). The keys come in the order
+an image they gave is their own file, its content is not copied) and the names of their browsers (`browsers`). The files they attached
+to messages are taken from that account, by the test the delete uses (`ref:<board>:<id>` on a board that is theirs), whether the
+request names the board or not. A board the request names by an id a client makes is read by that id alone: of what is kept on it the
+export holds the board's list, what the list has, and the files the person's own account names (one counted before its board was
+kept with it, `ref:<id>`, by its id); a file somebody else attached there is not in it. The keys come in the order
 of their names, as many as about 4 MB take: `more: true` and `after` say where the next call goes on (`{ after }`). A listing that was
 cut is said as the delete says it (`unseen`, `note`). Not in it: their sessions, the engine's conversations, their model use
 (`usage/mine` has it) and whatever a deployment keeps beside core (a usage log).

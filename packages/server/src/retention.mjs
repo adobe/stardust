@@ -168,11 +168,14 @@ export async function dropSiteContent(ctx, { url, person = personOf(ctx.user) } 
 // and their boards: those, and the inspiration board the request names when its id is one a client makes at random (one that is another
 // person's browser's space is not theirs, and one named by a plain word is nobody's own).
 // others(id): is a name a browser's space that someone else has (the memory's claim, or the store's where there is no database)
+// ownBoard(id): is the board a file of their account of uploads names theirs: one of the above, or an id a client makes at random that is
+// no other person's browser (asked once a board)
 async function ownOf(ctx, person, board = null) { const store = ctx.store; const owner = ownerOf(person, ''); const spaces = await spacesOf(ctx, person); const boards = new Set(spaces); const ownId = await personalId(person);
   const others = async (id) => { if (ctx.db) { try { return !!(await ctx.db.prepare('SELECT 1 x FROM spaces WHERE space = ? AND owner != ?').bind(id, owner).first()); } catch { return true; } }
     if (typeof store?.get === 'function') { try { const c = await store.get(spaceKey(id)); return !!c && c.me !== ownId; } catch { return true; } } return false; };
   if (board && (BOARD_ID.test(board) || OWN_SPACE.test(board)) && !spaces.has(board) && !(await others(board))) boards.add(board);
-  return { spaces, boards, ownId, others }; }
+  const asked = new Map(); const ownBoard = async (id) => { if (!asked.has(id)) asked.set(id, (boardForm(id) && boards.has(id)) || ((BOARD_ID.test(id) || OWN_SPACE.test(id)) && !(await others(id)))); return asked.get(id); };
+  return { spaces, boards, ownId, others, ownBoard }; }
 // a capture names the space it was made in: a browser's own that is theirs, or the one they were given behind someone else's, which ends
 // in their own id; one made in a space given any other name is not taken as theirs
 const ownCapture = (c, spaces, ownId) => !!c && typeof c === 'object' && ((spaces.has(c.space) && ownForm(c.space)) || behind(c.space, ownId));
@@ -193,7 +196,7 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   const person = personOf(ctx.user); if (!person) return { error: 'Sign in to delete what Stardust keeps of you.', status: 401 };
   const store = ctx.store; const owner = ownerOf(person, ''); const can = typeof store?.list === 'function' && typeof store?.delete === 'function'; const now = clockOf(ctx)();
   const removed = { memory: 0, keys: 0, threads: 0, versions: 0, sets: 0, board: 0, uploads: 0, captures: 0, sessions: 0, conversations: 0, usage: 0, browsers: 0 }; let left = budget; let more = false;
-  const { spaces, boards, ownId, others } = await ownOf(ctx, person, board);
+  const { spaces, boards, ownId, ownBoard } = await ownOf(ctx, person, board);
   const convs = new Set(); const dropped = new Set(); const drop = async (name) => { if (left <= 0) { more = true; return false; } left -= 1; await store.delete(name); dropped.add(name); return true; };
   let names = []; let unseen = unseenOf(spaces.cut);
   if (can) { names = await store.list(''); unseen = unseenOf(names) || unseen;
@@ -218,7 +221,6 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
   // someone else gave too, a file on a board named by a plain word or that is someone else's, a file counted before its board was kept
   // with it (ref:<id>) that did not go with a board of theirs. Counted as removed: what has gone from the store
   const usage = usageStore({ db: ctx.db, store }); const keep = keepFor(ctx.env).upload * 1000; let stay = 0;
-  const ownBoard = async (id) => (boardForm(id) && boards.has(id)) || ((BOARD_ID.test(id) || OWN_SPACE.test(id)) && !(await others(id)));
   const fileLeft = (id) => names.some((n) => !dropped.has(n) && (store.lossy ? n.startsWith('ref_') && n.endsWith(`_${id}`) : n.startsWith('ref:') && n.endsWith(`:${id}`)));
   try { if (typeof store?.delete === 'function') for (const u of await usage.uploadsOf(owner)) { const seg = String(u.id).split(':'); let went = false;
       if (/^img:[a-f0-9]{16,64}$/.test(u.id)) { if (!(await usage.sharedUpload(owner, u.id, now - keep))) { if (!(await drop(u.id))) break; went = true; } }
@@ -247,19 +249,29 @@ export async function forgetEverything(ctx, { board = null, auth = null, budget 
 // ---------- everything of a person, exported ----------
 // What a delete of everything would remove from the store, read instead: the same walk over the store's names by the same tests (the
 // keys of their browsers' spaces, of their own id and of their board; what the memory keeps under their name where there is no database;
-// their captures), each key with its value, and their account of uploads (what they gave is their own file: its content is not copied).
+// their captures), each key with its value, and their account of uploads (an image they gave is their own file: its content is not
+// copied). The files they attached to messages are taken from that account, by the test a delete uses (ref:<board>:<id> on a board of
+// theirs), whether the request names the board or not. The board the request names by an id a client makes is read by that id alone, so
+// of what is kept on it the export holds its list and what the list has, and of the files attached there only those their account names
+// (one counted before its board was kept with it, ref:<id>, by its id): never a file somebody else attached there.
 // In the names' order, as many keys as budget bytes take: more: true and after say where the next call goes on. A listing that was cut
 // is said as a delete says it. Not in it: their sessions, the engine's conversations, their model use (usage/mine), and whatever a
 // deployment keeps beside core. → { keys: { name: value }, browsers, uploads: [{ id, bytes, kind, at }], more, after, unseen, note }
 export async function everythingOf(ctx, { board = null, after = '', budget = 4e6 } = {}) {
   const person = personOf(ctx.user); if (!person) return { error: 'Sign in to export what Stardust keeps of you.', status: 401 };
-  const store = ctx.store; const owner = ownerOf(person, ''); const { spaces, boards, ownId } = await ownOf(ctx, person, board); const keys = {}; let size = 0; let more = false; let last = String(after || ''); let unseen = unseenOf(spaces.cut);
+  const store = ctx.store; const owner = ownerOf(person, ''); const { spaces, boards, ownId, ownBoard } = await ownOf(ctx, person, board); const keys = {}; let size = 0; let more = false; let last = String(after || ''); let unseen = unseenOf(spaces.cut);
+  const uploads = await usageStore({ db: ctx.db, store }).uploadsOf(owner).catch(() => []);
   if (typeof store?.list === 'function') { const names = await store.list(''); unseen = unseenOf(names) || unseen; const named = (k) => (store.lossy ? k.replace(/[:/]/g, '_') : k); const pre = named(`access:${owner}:`); const taste = named(`taste:${owner}`);
-    for (const name of [...names].sort()) { if (last && name <= last) continue; let v; let mine = !!spaceOfKey(name, spaces, store.lossy, boards) || name.startsWith(pre) || name === taste;
+    // the files their account names: on a board of theirs (attached, by the store's name), or with no board kept (loose, by the file's id)
+    const attached = new Set(); const loose = new Set(); for (const u of uploads) { const seg = String(u.id).split(':'); if (seg[0] !== 'ref') continue; if (seg.length === 3 && (await ownBoard(seg[1]))) attached.add(named(u.id)); else if (seg.length === 2) loose.add(seg[1]); }
+    // the board the request names, when it is theirs by its id only (no browser's space of theirs, not their own id), and what its list has
+    const byId = board && boards.has(board) && !spaces.has(board) ? board : null; const listed = new Set(); if (byId) for (const e of (await store.get(`board:${byId}`).catch(() => null)) || []) if (e?.id) listed.add(String(e.id));
+    const onIt = byId ? named(`ref:${byId}:`) : null; const onBoard = (name) => { if (!onIt || !name.startsWith(onIt)) return null; const id = name.slice(onIt.length); return listed.has(id) || loose.has(id); };
+    for (const name of [...names].sort()) { if (last && name <= last) continue; let v; let mine = attached.has(name) || (onBoard(name) ?? (!!spaceOfKey(name, spaces, store.lossy, boards) || name.startsWith(pre) || name === taste));
       if (!mine && familyOf(name) === 'figma' && /^figma[:_]/.test(name)) { v = await store.get(name).catch(() => null); mine = ownCapture(v, spaces, ownId); }
       if (!mine) continue; if (v === undefined) v = await store.get(name).catch(() => null); if (v == null) continue; const bytes = JSON.stringify(v).length;
       if (size && size + bytes > budget) { more = true; break; } keys[name] = v; size += bytes; last = name; } }
-  const first = !after ? { browsers: [...spaces].filter((s) => s !== ownId), uploads: await usageStore({ db: ctx.db, store }).uploadsOf(owner).catch(() => []) } : {};
+  const first = !after ? { browsers: [...spaces].filter((s) => s !== ownId), uploads } : {};
   return { keys, ...first, ...(more ? { more: true, after: last } : {}), ...(unseen ? { unseen, note: unseenSaid(unseen) } : {}) }; }
 // conversations to delete once their run has ended (or once the engine runs the code that can): kept in the store, taken up when the engine starts
 export const FORGET_KEY = 'engine:forget';
