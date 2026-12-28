@@ -3379,6 +3379,9 @@
     // answer is the Figma tool on this comment's part)
     if (NEXT && !NX.reads.has(opts.read)) return nxReading(t, (read) => reply(t, text, refs, { ...opts, read }), [text, refs, opts]);
     let toolRoute = null; if (!opts.routed && text && toolNamed(text)) { toolRoute = await askRoute(text, refs, 'comment', { kind: 'element', selector: t.selector || '' }); if (forwardedOut) return; if (toolRoute?.act?.output === 'tool') { await toolAct(toolRoute.act, { thread: t }); return true; } }
+    // (later in a comment that has a change already, words for new variants of its block, or of the page, are that too: never one more change here)
+    if (NEXT && !opts.routed && !opts.review && !opts.partial && !CV.on && text && nxAsksNew(text) && (t.entries || []).some((e) => e.author === 'designer')) { const sel = askPart(targetOf(t), t.selector);
+      const r = sel.block ? await askRoute(text, refs, 'comment', sel) : null; if (forwardedOut) return; if (['block', 'variants'].includes(r?.act?.output)) return xrAct(r.act, { refs, where: 'comment', selected: sel }); opts = { ...opts, routed: true }; }
     if (!opts.routed && !CV.on && text && !(t.entries || []).some((e) => e.author === 'designer')) { const sel = askPart(targetOf(t), t.selector);
       const r = toolRoute || await askRoute(text, refs, 'comment', sel); if (forwardedOut) return;
       const on = async (a) => { if (!a || ['element', 'answer', 'changed-page', 'design-system'].includes(a.output)) return reply(t, a?.text || text, refs, { ...opts, routed: true }); if (t.draft) deleteThread(t); return xrAct(a, { refs, where: 'comment' }); };
@@ -5878,7 +5881,7 @@ body.sl-cv{--cv-top:46px;--bd-font:-apple-system,BlinkMacSystemFont,"SF Pro Text
 .sl-pv-why button{all:unset;position:absolute;right:12px;top:12px;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;cursor:pointer;color:#aeb7da;font-size:17px}
 .sl-pv-why button:hover{background:rgba(180,196,255,.10);color:#f2f4fb}
 .sl-bd-node.phone > .sl-cv-box,.sl-bd-node.phone > .sl-bd-asm{position:absolute!important;visibility:hidden;pointer-events:none}
-.sl-bd-phone{width:150px;overflow:hidden;background:#fff}
+.sl-bd-phone{width:100%;overflow:hidden;background:#fff}
 .sl-bd-phone iframe,.sl-bd-cmp iframe{display:block;border:0;transform-origin:0 0;pointer-events:none;background:#fff;color-scheme:normal}
 .sl-bd-cmp{position:fixed;z-index:2147482997;left:0;right:0;bottom:0;top:var(--cv-top);background:rgba(236,238,244,.97);font:13px/1.3 var(--bd-font);color:#f2f4fb}
 .sl-bd-cmp .modes{position:absolute;z-index:3;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:12px;background:#151e42;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 28px rgba(13,19,48,.28)}
@@ -9380,7 +9383,7 @@ ${FD_CSS}
     ${H} .nx-val b{font-weight:600;color:var(--nx-ink)}
     ${H} .nx-more{font-size:12px;line-height:18px;color:var(--nx-ink-2)}
     ${H} .nx-note{padding-top:2px;color:var(--nx-ink-2);overflow-wrap:anywhere}
-    ${H} .nx-note.nx-plain{color:var(--nx-ink)}
+    ${H} .nx-note.nx-plain{color:var(--nx-ink);white-space:pre-line}
     ${H} .nx-note .rk{color:var(--nx-ink-2)}
     ${H} .nx-ans.off :is(.nx-did,.nx-val,.nx-val b){color:var(--nx-ink-2)}
     ${H} .nx-grey{padding-top:4px;font-size:12px;line-height:18px;color:var(--nx-ink-2)}
@@ -9800,6 +9803,14 @@ ${FD_CSS}
     const i = t.entries.slice(from).findIndex((e) => e.review);
     return i < 0 ? t.entries.length : from + i;
   }
+  // a run's words without the marks it writes them with (bold, code, a list's dashes)
+  const nxNoMarks = (s, dot = '• ') => String(s).replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/^[ \t]*[-*•][ \t]+/gm, dot);
+  // its first whole sentences, within a length: never cut in the middle of one (one longer than that is cut at a word)
+  const nxSentences = (s, n = 260) => {
+    let end = 0;
+    for (const m of String(s).matchAll(/[.!?](?=\s|$)/g)) if (m.index < n) end = m.index + 1;
+    return end ? s.slice(0, end) : nxCut(s, n);
+  };
   // The looks and blocks the last request made on a block's board, each once: { id (its frame), name, says, mended (what the look changed) }
   function nxMadeOf(t) {
     const from = t.entries.findLastIndex(nxAsks) + 1;
@@ -9807,7 +9818,7 @@ ${FD_CSS}
     const got = new Map();
     // (a block's note says what it is, in every version of it: what the look changed is then what it said at its end)
     const same = (a, b) => !!a && !!b && a.slice(0, 60) === b.slice(0, 60);
-    const tells = nxCut(nxPlain(esc(t.entries.slice(looked + 1).findLast((e) => e.author === 'stardust' && !e.proposal && !e.plan)?.text || '')), 260);
+    const tells = nxSentences(nxNoMarks(t.entries.slice(looked + 1).findLast((e) => e.author === 'stardust' && !e.proposal && !e.plan)?.text || '', '').replace(/\s+/g, ' ').trim());
     t.entries.slice(from).forEach((e, i) => {
       if (!e.proposal || !/^(look|block):/.test(e.node || '')) return;
       const own = String(e.node).split(':').at(-1);
@@ -9895,7 +9906,7 @@ ${FD_CSS}
     const own = t.entries.map((x) => hookFirst('entry', t, x, '')).filter(Boolean).at(-1) || '';
     const drawn = document.createElement('template');
     drawn.innerHTML = own;
-    return { e, did, lines, note, hand, pics: vals.find((v) => v.pics)?.pics || null, off, reach, own, ownSays: drawn.content.querySelector('p')?.textContent || '', plain: plain.at(-1) || null, said: (plain.at(-1)?.text || '').replace(NX_UNDONE, ''), grey: nxGrey(t, e, off) };
+    return { e, did, lines, note, hand, pics: vals.find((v) => v.pics)?.pics || null, off, reach, own, ownSays: drawn.content.querySelector('p')?.textContent || '', plain: plain.at(-1) || null, said: nxNoMarks(plain.at(-1)?.text || '').replace(NX_UNDONE, ''), grey: nxGrey(t, e, off) };
   }
   // what was guessed of a request, first in its card: by who read it, and by who makes it (its plan)
   const nxGuessHtml = (l) => { const all = [...new Set((l || []).map((x) => String(x || '').replace(/^Assumed:\s*/, '').replace(/[.\s]+$/, '').trim()).filter(Boolean))]; return all.length ? `<p class="nx-guess"><b>Assumed:</b> ${esc(all.join('; '))}.</p>` : ''; };
@@ -21515,7 +21526,8 @@ ${FD_CSS}
     if (!here()) { back('Not sent: the board was left before it went.'); return true; }
     if (name && !CV.b) { back('Not sent: the block could not be drawn.'); return true; }
     free();
-    await nxAskHere(text, refs, { about });
+    // (new variants are a request of their own: a change the block's comment holds stays as it is)
+    await nxAskHere(text, refs, { about, fresh: !!name && nxAsksNew(text) });
     return true;
   }
   // a block that waits to be made ("Do these"): its board, with its request, for the press on Open

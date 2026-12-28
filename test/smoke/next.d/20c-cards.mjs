@@ -68,9 +68,9 @@ export default async (h) => {
 
   await step('made again after the look under the same description: the card says what the look changed, not the description twice', async () => {
     const what = 'A dark look for the teaser, with its words in white and room around them.';
-    const x = await board([TWO[0], TWO[1], made('night', '.teaser.night { background: rgb(10, 20, 60); }', { note: what }), { id: 'e_say', author: 'stardust', text: 'A dark one.', at }, LOOK, made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, note: what, replaces: ['p_night'] }), { id: 'e_say2', author: 'stardust', text: 'The link was hard to read: it is white now.', at }], false);
+    const x = await board([TWO[0], TWO[1], made('night', '.teaser.night { background: rgb(10, 20, 60); }', { note: what }), { id: 'e_say', author: 'stardust', text: 'A dark one.', at }, LOOK, made('night', '.teaser.night { background: rgb(12, 22, 64); }', { n: 2, note: what, replaces: ['p_night'] }), { id: 'e_say2', author: 'stardust', text: `The link was hard to read:\n\n- **the link** is white now. ${'The rest was right and stays as it was, from its heading down to its photo. '.repeat(4)}`, at }], false);
     const c = (await x.$('.nx-card.open').innerText()).replace(/\s+/g, ' ');
-    must(/After the check: The link was hard to read: it is white now\./.test(c) && c.split('A dark look for the teaser').length <= 2, 'what changed, once', c);
+    must(/After the check: The link was hard to read: the link is white now\./.test(c) && !/After the check:[^]*…/.test(c.split('Worked')[0]) && c.split('A dark look for the teaser').length <= 2, 'what changed, once', c);
   });
 
   await step('the steps stand folded when the work is over; a warning is gold; the ask of a block\'s board names the block', async () => {
@@ -80,6 +80,17 @@ export default async (h) => {
     must(c.every((y) => y === 'rgb(231, 165, 45)' || y === 'rgb(166, 109, 0)'), 'gold', c);
     const grey = await x.$('.nx-ask textarea').getAttribute('placeholder');
     must(/Teaser/i.test(grey || ''), 'the block, in the ask', grey);
+  });
+
+  await step('a look shown on a phone: its sheet is as wide as its frame', async () => {
+    const x = await board(TWO);
+    await x.page.evaluate(() => window.__slBoard.select('look:teaser:night'));
+    await x.page.locator('button[aria-label="Desktop view: choices"]').locator('visible=true').first().click();
+    await x.page.locator('button[data-m=phone]').locator('visible=true').first().click();
+    await x.page.waitForSelector('[data-id="look:teaser:night"] .sl-bd-phone iframe', { timeout: h.T(8) });
+    await x.page.waitForTimeout(600);
+    const w = await x.page.evaluate(() => { const n = document.querySelector('[data-id="look:teaser:night"]'); return [n, n.querySelector('.sl-bd-phone'), n.querySelector('.sl-bd-phone iframe')].map((e) => Math.round(e.getBoundingClientRect().width)); });
+    must(Math.abs(w[0] - w[1]) < 2 && Math.abs(w[1] - w[2]) < 3, 'one width', w);
   });
 
   await step('a card\'s name ends before its buttons, in the narrowest panel', async () => {

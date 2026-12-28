@@ -30,6 +30,19 @@ export default async (h) => {
     await h.shot('block', x.page);
   });
 
+  await step('the same asked later, in the comment of a change that block has: its board and a comment of its own; the change stays, with nothing added', async () => {
+    const at = new Date().toISOString();
+    const T = { id: 't_red1', kind: 'designer', selector: 'main .teaser', offset: { x: 0.5, y: 0 }, label: 'Teaser', title: 'Teaser', createdAt: at, entries: [{ id: 'e_r1', author: 'designer', text: 'make it red', at }, { id: 'e_r2', author: 'stardust', text: 'Made it red.', at, proposal: { id: 'p_r1', note: 'Made it red.', shown: true, ops: [{ op: 'style', css: 'main .teaser { color: rgb(214, 0, 28); }' }] } }] };
+    const x = await up('/blocks', { space: PAGES_SPACE, data: async (y) => { y.world.threads.push(T); y.sent = []; await y.ctx.route('**/api/reply', (r) => { y.sent.push(r.request().postDataJSON()); return r.fulfill(sse({ type: 'done' })); }); } });
+    await point(x, 'main .teaser');
+    await x.ask('make two variants of this block: one with its parts side by side, one calmer');
+    await x.until(() => /sl-component=teaser/.test(location.href));
+    for (let i = 0; i < 120 && !x.sent.length; i += 1) await x.page.waitForTimeout(100);
+    await x.page.waitForTimeout(500);
+    must(x.sent.length === 1 && x.sent[0].reach?.canvas === 'teaser' && x.sent[0].threadId !== 't_red1', 'sent once, on its board, in a comment of its own', x.sent.map((b) => [b.text, b.threadId, b.reach]));
+    must(await x.page.evaluate(() => window.__stardustLive.state.threads.find((t) => t.id === 't_red1')?.entries.length) === 2, 'the change stays as it was', null);
+  });
+
   await step('both the block and the page asked for: the page\'s run knows the block, and the card says first what was guessed', async () => {
     const x = await up('/blocks', { space: PAGES_SPACE });
     await point(x, 'main .teaser h2');
