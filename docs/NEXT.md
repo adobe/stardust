@@ -488,6 +488,10 @@ an action to tick. Nothing is read of it before, and nothing there calls a model
 
 ## The navigator, and a block in place
 
+**Several at once.** ⌘-click (Ctrl on Windows) on a block or a page type takes one more, or takes it off; Shift-click takes every row up to it (`nxSomePress`). They stand
+side by side on the site's board, from whichever board they were chosen (`NX.site.some`, in the address as `sl-some`); the board's other frames are parked out of sight, not thrown
+away. "Put together" sets the chosen blocks one under the other in one frame. On a page's board the rows of its frames bring those frames into view together.
+
 One panel at the left of every board, `nxNav()` (`CV.nav`): the site in lists, an area each: Blocks, Page types, Foundations, then In progress and Signals. The
 same on the site's board, a page's and a block's; on the last two Blocks is told apart in "On this page" and "Not on this page" (two lists, `here` and
 `blocks`, drawn as one area), and no block is listed twice. Not at full size.

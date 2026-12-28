@@ -6735,7 +6735,7 @@ ${FD_CSS}
     P.set(root.id, { x: 0, y: 0 }); let x = bdW(root.id); for (const gen of gens) { x += g; gen.forEach((n, i) => { if (i) x += cg; P.set(n.id, { x, y: 0 }); x += bdW(n.id); }); }
     return { page: true, y: -26 }; }
   // the board's extent, its nodes' boxes
-  const bdBox = (ids = BD.model.map((n) => n.id)) => { const els = ids.map(bdEl).filter(Boolean); if (!els.length) return null;
+  const bdBox = (ids = (NEXT && nxSomeIds().length ? nxSomeIds() : BD.model.map((n) => n.id))) => { const els = ids.map(bdEl).filter(Boolean); if (!els.length) return null;
     return { x0: Math.min(...els.map((e) => e.offsetLeft)), y0: Math.min(...els.map((e) => e.offsetTop)), x1: Math.max(...els.map((e) => e.offsetLeft + e.offsetWidth)), y1: Math.max(...els.map((e) => e.offsetTop + e.offsetHeight)) }; };
   // it opens at real size, centred when it fits, from the left when it does not
   // zoom is said against the element itself: 100% is a node drawn at its real size (the selected one, else the root); the board's own
@@ -7770,6 +7770,8 @@ ${FD_CSS}
     ${H}.sl-nx-light{${NX_LIGHT}}
     ${H} .sl-bd-node:is(.sel,.dragging) :is(.sl-cv-box,.sl-bd-card),${H} .sl-bd-node:is(.sel,.dragging).sl-pv-frame .box{box-shadow:0 0 0 calc(1px * var(--bdi,1)) rgba(18,27,46,.12)}
     ${H}.sl-nx-point .sl-pv-frame:not([class*=sl-sys-]):is([data-state=ready],:not(.building)) .box{cursor:default}
+    ${H} .sl-bd-node.nx-out{visibility:hidden!important;pointer-events:none!important}
+    ${H} .sl-bd-node.nx-some .box{box-shadow:0 0 0 calc(2px * var(--bdi,1)) var(--nx-signal)}
     ${H} .sl-bd-node .sl-bd-asm .sl-cv-box{box-shadow:none}
     ${H} .sl-bd-node.sel .sl-bd-asm{box-shadow:0 0 0 calc(1px * var(--bdi,1)) rgba(18,27,46,.12)}
     ${H} .sl-bd-wires path{stroke:#5a729a;stroke-width:calc(2px * var(--bdi,1));vector-effect:none}
@@ -14188,7 +14190,7 @@ ${FD_CSS}
   // page when it is not the page itself ({ kind: 'draft' | 'newpage' | 'migrated', name, node, saved, approved }); `bar`: the top bar's own
   // crumbs and count, for a block's and a design's board
   NX.where = { at: null, bar: null, chip: null, gone: null, odd: '' };
-  const NX_VIEW = /^sl-(variants|root|draft|np|mig|ask|n|out|system|component|at|new-block|for|in)$/;
+  const NX_VIEW = /^sl-(variants|some|root|draft|np|mig|ask|n|out|system|component|at|new-block|for|in)$/;
   // (a word's name is read as the browser reads it: `sl%2Dask` is `sl-ask`)
   const nxOurWord = (x) => NX_VIEW.test([...new URLSearchParams(x).keys()][0] || '');
   // what an address asks for, in its query and after its #
@@ -14276,7 +14278,7 @@ ${FD_CSS}
       return c.root === undefined ? `<span>${esc(c.name)}</span>` : `<a href="${esc(c.href)}" data-root="${esc(c.root)}">${esc(c.name)}</a>`;
     };
     const [word] = String(w.state || '').split(' · ');
-    const drafts = CV.system && !nxSideOn(); // (the site as found and its drafts open from the word that says which one this is)
+    const drafts = CV.system && !nxSideOn() && !nxSomeIds().length; // (the site as found and its drafts open from the word that says which one this is)
     const state = !word ? '' : drafts ? `<button type="button" class="nx-state" data-nx-drafts data-t="drafts" aria-haspopup="menu" title="${esc(w.state)}"><span>${esc(word)}</span>${bdSvg('down')}</button>` : `<span class="nx-state" title="${esc(w.state)}">${esc(word)}</span>`;
     const size = CV.b || CV.page || CV.system;
     const pct = size ? Math.round((BD.view.s / bdReal(bdRef())) * 100) : 0;
@@ -14351,7 +14353,9 @@ ${FD_CSS}
     bar.querySelector('[data-size=fit]')?.addEventListener('click', () => nxSizeDo('fit'));
     nxInPlace(bar.querySelector('.nx-crumbs [data-nx-site]'), () => nxSiteMount());
     nxInPlace(bar.querySelector('.nx-crumbs [data-nx-blocks]'), () => nxToBlocks());
-    for (const a of bar.querySelectorAll('.nx-crumbs [data-nx-way]')) nxInPlace(a, a.dataset.nxWay === 'side' ? nxDesignsOpen : nxSideOut);
+    for (const a of bar.querySelectorAll('.nx-crumbs [data-nx-way]')) nxInPlace(a, { side: nxDesignsOpen, some: () => nxSomeSet([]) }[a.dataset.nxWay] || nxSideOut);
+    bar.querySelector('[data-nx-some]')?.addEventListener('click', () => nxSomeSet([]));
+    bar.querySelector('[data-nx-together]')?.addEventListener('click', nxTogether);
     const a = CV.page ? bar.querySelector('.nx-crumbs .sl-cv-back') : null; // (a block's and a design's: today's way back)
     nxInPlace(a, () => nxStepIn());
   }
@@ -17502,6 +17506,8 @@ ${FD_CSS}
   }
   // what "Fit" frames while it is on: the things that are lit
   function nxFitIds() {
+    if (CV.system && nxSomeIds().length) return nxSomeIds();
+    if (CV.page && NX.pageSome?.size > 1) return [...NX.pageSome].filter((id) => bdNode(id));
     if (!NX.prog.on || CV.system) return undefined;
     const ids = [...NX.prog.marks.keys()].filter((id) => bdNode(id));
     return ids.length ? ids : undefined;
@@ -19719,7 +19725,7 @@ ${FD_CSS}
   const NX_SITE_RG = 120; // between two rows: the site is seen from afar, where names and frames take more of the board
   const nxSiteId = (v) => (/^ds_[a-z0-9]{6,40}$/.test(v || '') ? v : null);
   // the address's word for it, and what the address asks for: undefined when it is not the site, null as found, else a draft's id
-  const nxSiteWord = (draft) => `${draft ? `sl-system=${draft}` : 'sl-system'}${NX.site.side ? '&sl-root=redesign' : ''}`;
+  const nxSiteWord = (draft) => `${draft ? `sl-system=${draft}` : 'sl-system'}${NX.site.side ? '&sl-root=redesign' : ''}${!NX.site.side && NX.site.some?.length ? `&sl-some=${NX.site.some.map(encodeURIComponent).join(',')}` : ''}`;
   const nxSiteAsked = () => { const q = new URLSearchParams(location.search); return q.has('sl-system') ? nxSiteId(q.get('sl-system')) : undefined; };
   const nxSiteHas = () => NEXT && !!S.page && !S.off?.has('variants');
   const nxSiteCrumb = () => ({ name: nxSiteName(), here: false, go: nxSiteHas() ? () => nxSiteMount() : null, site: true });
@@ -19756,6 +19762,8 @@ ${FD_CSS}
     }
     if (CV.on) nxBoardLeave(); else if (NX.draft) nxDraftLeft(); else nxPageLeft();
     NX.site.side = side;
+    NX.site.some = side ? [] : NX.someNext || nxSomeAsked();
+    NX.someNext = null;
     if (way) nxHistory(way, nxAddress(nxSiteWord(draft)), { slNx: 'site' });
     PV.pageW = Math.max(1024, Math.min(1920, document.documentElement.clientWidth || innerWidth));
     PV.vh = Math.max(640, innerHeight);
@@ -20010,7 +20018,7 @@ ${FD_CSS}
   function nxSiteFollow() {
     const to = nxSiteAsked();
     if (to !== undefined) {
-      if (CV.system) { nxSideSet(nxSideAsked(), null); nxSiteSwap(to, null); }
+      if (CV.system) { nxSideSet(nxSideAsked(), null); nxSomeSet(nxSomeAsked(), null); nxSiteSwap(to, null); }
       else nxMove1(() => nxSiteGo(to));
       return true;
     }
@@ -20229,6 +20237,13 @@ ${FD_CSS}
     // (no page type was found: the page that is open stands for the site)
     if (!RP.types.length && !s.reading && nxOwnPath(location.pathname)) out.push({ id: `ptype:${location.pathname.toLowerCase()}`, kind: 'ptype', sys: true, name: nxPageName(), sub: 'this page', url: `${location.origin}${location.pathname}`, type: { name: nxPageName(), example: location.pathname, pages: [], blocks: [] }, parent: rid, state: 'drawn' });
     for (const b of RP.blocks) out.push({ id: `sblock:${b.name}`, kind: 'sblock', sys: true, name: b.title || cvWords(b.name), sub: RP.els.get(`sblock:${b.name}`)?.classList.contains('failed') ? 'not drawn on its page' : b.design || s.of?.design?.state !== 'read' ? '' : 'read from its pages', block: b.name, url: nxOwnPath(b.where[0]).href, parent: rid, ...cover(covState(RP.coverage ? [RP.coverage.blocks.find((c) => c.block === b.name) || { block: b.name }].map((c) => ({ ...c, measured: !!c.w || !!c.findings })) : null)) });
+    for (const k of s.some || []) {
+      if (!k.startsWith('block:') || out.some((n) => n.id === nxSomeNode(k))) continue;
+      const name = k.slice(6);
+      const b = s.of?.blocks?.find((x) => x.name === name);
+      const at = b?.where?.length ? nxOwnPath(b.where[0]) : null;
+      out.push({ id: nxSomeNode(k), kind: 'sblock', sys: true, name: b?.title || cvWords(name), sub: at ? '' : s.reading || !s.of ? 'reading the site…' : 'on no page Stardust read', block: name, url: at?.href || '', parent: rid, state: 'drawn', wait: !at });
+    }
     if (sysDraft()) {
       for (const m of RP.pages) {
         const u = nxOwnPath(m.path);
@@ -20260,6 +20275,21 @@ ${FD_CSS}
   // the first card on the left; to its right the grids, each under its title
   function nxSitePlace(P, first) {
     const world = CV.stage.querySelector('.sl-bd-world');
+    // (some of them chosen in the navigator: those side by side, in the order they were chosen, the others out of sight and kept as they are)
+    const some = nxSomeIds();
+    for (const n of BD.model) bdEl(n.id)?.classList.toggle('nx-out', some.length > 0 && !some.includes(n.id));
+    if (some.length) {
+      for (const n of BD.model) P.set(n.id, { x: -90000, y: 0 });
+      const cols = some.length < 5 ? some.length : Math.ceil(Math.sqrt(some.length * 1.8));
+      let y = NX_AREA;
+      for (let i = 0; i < some.length; i += cols) {
+        const row = some.slice(i, i + cols);
+        row.forEach((id, c) => P.set(id, { x: c * (BD_W + 64), y, col: c }));
+        y += Math.max(...row.map((id) => bdH(id))) + NX_SITE_RG;
+      }
+      for (const el of world.querySelectorAll(':scope > .nx-area')) el.remove();
+      return;
+    }
     const moved = { ...(BD.store?.at?.[bdBoardRoot()] || {}), ...(BD.dragAt || {}) }[first.id] || [0, 0]; // (the first card dragged takes the board with it)
     const x0 = bdW(first.id) + BD_G[0];
     const seen = new Set();
@@ -20291,7 +20321,8 @@ ${FD_CSS}
     for (const el of world.querySelectorAll(':scope > .nx-area')) if (!seen.has(el.dataset.area)) el.remove();
   }
   // (one card alone while the site is read: not drawn larger than the board will be)
-  const nxSiteMax = (max) => (BD.model.length < 2 ? Math.min(max, 0.6) : max);
+  // (some chosen: as large as they fit)
+  const nxSiteMax = (max) => (BD.model.length < 2 ? Math.min(max, 0.6) : nxSomeIds().length ? max * 2.6 : max);
   function nxSiteLabel(el, n, lbl) {
     if (!CV.system) return undefined;
     const look = n.state === 'review' ? n.tip || 'Something to look at' : '';
@@ -20306,6 +20337,7 @@ ${FD_CSS}
   function nxSiteWhere() {
     const s = NX.site;
     if (nxSideOn()) return nxSideWhere();
+    if (nxSomeIds().length) return nxSomeWhere();
     const state = sysDraft() ? nxSysState() : ['As found', s.reading ? 'reading the site…' : s.here ? 'read from this page' : s.bad ? 'could not be read' : s.unmapped ? 'its pages could not be read' : nxFdNot() ? 'its styles could not be read' : 'read from the site'];
     return { view: 'site', crumbs: sysDraft() && nxDesigns().length > 1 ? [...nxSideCrumbs(), { name: RP.d?.name || nxDesigns().find((d) => d.id === sysDraft())?.name || 'The draft', here: true, go: null }] : [{ name: nxSiteName(), here: true, go: null }], state: state.filter(Boolean).join(' · '), on: BD.model[0]?.id || null };
   }
@@ -21274,7 +21306,8 @@ ${FD_CSS}
     const q = N.q.trim();
     const model = nxNavModel();
     const lit = nxNavLit();
-    const is = (r) => (r.kind === lit.kind && r.id === lit.id) || (r.kind === 'type' && r.id === lit.type);
+    const some = nxSomeKeys();
+    const is = (r) => (some.length ? some.includes(nxRowKey(r.kind, r.path || r.id)) : (r.kind === lit.kind && r.id === lit.id) || (r.kind === 'type' && r.id === lit.type));
     const folds = q ? new Set() : nxNavFolds();
     for (const g of model) {
       const most = q && !g.first ? 50 : N.more[g.key] ? Infinity : g.first || Infinity;
@@ -21285,7 +21318,7 @@ ${FD_CSS}
     N.model = model.filter((g) => !q || g.rows.length || (g.key === 'pages' && g.small));
     const row = (r) => {
       const tag = r.href ? 'a' : 'button';
-      return `<${tag}${r.href ? ` href="${esc(r.href)}"` : ' type="button"'} class="nx-nr${r.dim ? ' dim' : ''}" data-n="${r.kind}" data-i="${esc(r.path || r.id)}"${is(r) ? ' aria-current="true"' : ''} title="${esc([r.label, r.tip && r.tip !== r.label ? r.tip : ''].filter(Boolean).join(' · '))}"><em>${r.paint ? `<span style="background-color:${fdSafe(r.paint)}"></span>` : r.no || ''}</em><span>${esc(r.label)}</span>${r.show ? `<i class="nx-show" aria-label="${esc(r.says)}">${r.show}</i>` : r.says ? `<i>${esc(r.says)}</i>` : ''}</${tag}>`;
+      return `<${tag}${r.href ? ` href="${esc(r.href)}"` : ' type="button"'} class="nx-nr${r.dim ? ' dim' : ''}" data-n="${r.kind}" data-i="${esc(r.path || r.id)}"${is(r) ? ' aria-current="true"' : ''} title="${esc([r.label, r.tip && r.tip !== r.label ? r.tip : '', nxRowKey(r.kind, r.path || r.id) ? `${CV_MAC ? '⌘' : 'Ctrl'} click to see several` : ''].filter(Boolean).join(' · '))}"><em>${r.paint ? `<span style="background-color:${fdSafe(r.paint)}"></span>` : r.no || ''}</em><span>${esc(r.label)}</span>${r.show ? `<i class="nx-show" aria-label="${esc(r.says)}">${r.show}</i>` : r.says ? `<i>${esc(r.says)}</i>` : ''}</${tag}>`;
     };
     // (with a design open on the site's board a page can be drawn in it from here)
     const line = (r) => (r.kind === 'page' && CV.system && sysDraft() && RP.d ? `<div class="nx-nw">${row(r)}<button type="button" class="nx-nx" data-n="draw" data-i="${esc(r.path)}" aria-label="Show ${esc(r.label)} in this design" title="Show it in this design">${bdSvg('look')}</button></div>` : row(r));
@@ -21312,16 +21345,19 @@ ${FD_CSS}
     const b = e.target.closest('[data-n]');
     if (!b) return;
     const { n: kind, i } = b.dataset;
-    // ⌘-click puts a block under the ones shown, on a block's board; any other modified click on a link is the browser's: a new tab
-    const stack = kind === 'block' && !CV.page && !CV.system && CV.b && BD.model[0]?.frame && !e.button && !e.shiftKey && !e.altKey && (CV_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey);
-    if (nxMod(e) && !stack) return;
+    // ⌘-click: several of them on the canvas, one more or one less; with shift, every row from the last one. Any other modified click on a link is
+    // the browser's: a new tab
+    const key = nxRowKey(kind, i);
+    if (key && !e.button && !e.altKey && !NX.site.here && (e.shiftKey ? !e.metaKey && !e.ctrlKey : CV_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey)) { e.preventDefault(); nxSomePress(key, e.shiftKey); return; }
+    if (nxMod(e)) return;
     e.preventDefault();
+    if (key) { NX.nav.last = key; if (CV.page && NX.pageSome?.size) nxPageSome([]); }
     const does = {
       fold: () => nxNavFold(i),
       frame: () => nxPickFrame(i),
       again: () => { if (CV.system) nxSiteLoad(); nxNavRead(true); if (NX.nav.q.trim() && NX.nav.found?.bad) nxNavFind(NX.nav.q); },
       more: () => { NX.nav.more[i] = true; nxNavDraw(); },
-      block: () => { if (stack) { cvAsmKeep(); cvSwitch(i, { stack: true }); } else nxNavTo(() => nxBlockOpen(i), b); },
+      block: () => nxNavTo(() => nxBlockOpen(i), b),
       new: () => nxBlockOpen(''),
       group: () => nxToPlace({ group: i }),
       item: () => nxToPlace({ item: i }),
@@ -21331,6 +21367,75 @@ ${FD_CSS}
     };
     if (does[kind]) does[kind]();
     else nxSeam('nav:press', kind, i, b);
+  }
+  /* several rows at once. Blocks and page types stand side by side on the site's board, from whichever board they were chosen; which ones is in its
+     address (sl-some). The frames of a page's board are there already: they are brought into view together */
+  const nxRowKey = (kind, i) => (['block', 'type', 'frame'].includes(kind) && i ? `${kind}:${i}` : '');
+  const nxSomeNode = (k) => (k.startsWith('type:') ? `ptype:${k.slice(5).toLowerCase()}` : `sblock:${k.slice(6)}`);
+  const nxSomeAsked = () => (new URLSearchParams(location.search).get('sl-some') || '').split(',').filter((k) => /^(block:[a-z][a-z0-9-]{0,59}|type:\/[\w./-]*)$/.test(k)).slice(0, 24);
+  const nxSomeIds = () => (CV.system && !NX.site.side ? (NX.site.some || []).map(nxSomeNode).filter((id) => bdNode(id)) : []);
+  const nxSomeKeys = () => (CV.system ? NX.site.some || [] : CV.page ? [...(NX.pageSome || [])].map((id) => `frame:${id}`) : []);
+  function nxSomePress(key, all) {
+    const frame = key.startsWith('frame:');
+    let now = nxSomeKeys();
+    // (the one that is lit is the first of them)
+    if (!now.length || frame !== now[0].startsWith('frame:')) {
+      const lit = nxNavLit();
+      const n = CV.system && BD.sel ? bdNode(BD.sel) : null;
+      now = frame ? (lit.kind === 'frame' ? [`frame:${lit.id}`] : []) : n?.kind === 'ptype' ? [`type:${n.type.example}`] : lit.kind === 'block' && lit.id ? [`block:${lit.id}`] : [];
+    }
+    if (all) {
+      const rows = [...CV.nav.querySelectorAll('.nx-nl [data-n]')].map((b) => nxRowKey(b.dataset.n, b.dataset.i)).filter((k) => k && k.startsWith('frame:') === frame);
+      const from = Math.max(0, rows.indexOf(NX.nav.last || now.at(-1)));
+      const to = rows.indexOf(key);
+      now = [...new Set([...now, ...(from <= to ? rows.slice(from, to + 1) : rows.slice(to, from + 1).reverse())])];
+    } else now = now.includes(key) ? now.filter((k) => k !== key) : [...now, key];
+    NX.nav.last = key;
+    if (frame) { nxPageSome(now.map((k) => k.slice(6))); return; }
+    track('several', { n: now.length });
+    nxSomeSet(now.slice(0, 24));
+  }
+  function nxPageSome(ids) {
+    NX.pageSome = new Set(ids.filter((id) => bdNode(id)));
+    for (const [id, el] of BD.els) el.classList.toggle('nx-some', NX.pageSome.has(id));
+    if (NX.pageSome.size) { bdSelect(null); BD.touched = true; bdFitTo([...NX.pageSome]); bdApply(); bdSettled(); }
+    nxNavDraw();
+  }
+  // the site's board with these alone on it; none: the whole of it again
+  function nxSomeSet(some, way = 'pushState') {
+    const s = NX.site;
+    if (!CV.system) { if (some.length) { NX.someNext = some; nxSiteMount().then((ok) => { if (!ok) NX.someNext = null; }); } return; }
+    if (nxSideOn() && some.length) nxSideSet(false, null);
+    if ((s.some || []).join() === some.join()) return;
+    bdSelect(null);
+    s.sel = null;
+    s.some = some;
+    if (way) nxHistory(way, nxAddress(nxSiteWord(sysDraft())), { slNx: 'site' });
+    Object.assign(BD, { fit: true, touched: false });
+    nxSiteDraw();
+    bdFitTo();
+    bdApply();
+    bdSettled();
+    nxNavDraw();
+  }
+  function nxSomeWhere() {
+    const { some } = NX.site;
+    const n = nxSomeIds().length;
+    const link = `<a href="${esc(nxAddress(nxSiteWordAll()))}" data-nx-way="some" title="The whole site again">${esc(nxSiteName())}</a>`;
+    const asm = n > 1 && n < 9 && some.every((k) => k.startsWith('block:')) ? '<button type="button" class="nx-hb" data-nx-together title="One under the other, as on a page">Put together</button>' : '';
+    const here = `<b aria-current="page">${n} chosen</b><button type="button" class="nx-hb" data-nx-some title="The whole site again">Show all</button>${asm}`;
+    return { view: 'site', crumbs: [{ name: nxSiteName(), here: false, go: () => nxSomeSet([]), html: link }, { name: `${n} chosen`, here: true, go: null, html: here }], state: '', on: BD.model[0]?.id || null };
+  }
+  const nxSiteWordAll = () => (sysDraft() ? `sl-system=${sysDraft()}` : 'sl-system');
+  // the blocks that are chosen, one under the other in one frame, as they would stand on a page
+  async function nxTogether() {
+    const names = NX.site.some.map((k) => k.slice(6));
+    if (!(await nxBlockOpen(names[0]))) return;
+    for (const name of names.slice(1)) {
+      if (!CV.b || !BD.model[0]?.frame) return;
+      cvAsmKeep();
+      await cvSwitch(name, { stack: true });
+    }
   }
   // gone to from a row: another board has another navigator, and the cursor is on the same row there
   async function nxNavTo(go, b) {
@@ -21365,6 +21470,7 @@ ${FD_CSS}
   async function nxToPlace(want) {
     if (!CV.system && !(await nxSiteMount())) return;
     if (nxSideOn() && !want.node?.startsWith('design:')) nxSideSet(false);
+    if (nxSomeIds().length) nxSomeSet([]);
     NX.site.want = want;
     nxPlaceShow();
   }
@@ -23061,6 +23167,7 @@ ${FD_CSS}
     if (!CV.system || !!s.side === !!on) return;
     bdSelect(null);
     s.side = !!on;
+    s.some = [];
     s.sel = null;
     s.slow.clear();
     for (const el of RP.els.values()) el.remove();
