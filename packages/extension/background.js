@@ -470,7 +470,8 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // (from the bridge's own world: a page's message cannot carry it)
     if (m.automated && !m.pressed) { if (me) automated.add(me.id); return; }
     if (m.pressed) { if (me) { if (m.automated) automated.add(me.id); press.pressed(me.id, m.pressed).catch(() => {}); } return; }
-    if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold).slice(0, 20000)).catch(() => false) : false }); return; }
+    // (the words told at a press are kept whole, as a digest: the request that carries them is compared whole too)
+    if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold)).catch(() => false) : false }); return; }
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
     // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
     // (for the site the tab shows now: a page of another site loading in it later does not get the overlay)

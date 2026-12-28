@@ -407,7 +407,8 @@ overlay**. What it can then do is held in the background:
     migration's next pages. Other words, and anything else without words, wait for a press of their own. A look that comes later
     still is skipped, and the person is told so.
   - A request that leaves later than its press lasts (its board opens first, the page is looked at as drawn) is told to the background
-    at the press, as a digest of its words: it then goes once, within the hour. Both interfaces do so.
+    at the press, as a digest of its words, whole: it then goes once, within the hour. Today's interface tells every run it starts so;
+    the new one, a request that waits in line.
   - Only the extension has this witness. Where a site mounts the overlay itself (its own loader, a forwarded host), a script of that page
     can do what the person can there: the site vouches for its scripts.
 - **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`): every build is made without
