@@ -28,7 +28,7 @@ import { usageStore, hashOwner, dayOf } from '../src/model-usage.mjs';
 import { protectionOf, markProtected, refusalOf, isContentKey, keepFor, sweepRetention, dropSiteContent, forgetEverything, forgetQueued, writtenBy, FORGET_KEY } from '../src/retention.mjs';
 import { createEngine } from '../src/engine.mjs';
 import { nodeStore } from '../src/engine-node.mjs';
-import { engineProxy } from '../../worker/src/engine-proxy.mjs';
+import { engineProxy, kvStore } from '../../worker/src/engine-proxy.mjs';
 import { makeCtx, quiet, PID } from './helpers.mjs';
 
 const DAY = 86400e3; const T0 = Date.UTC(2026, 11, 17, 10, 0, 0);
@@ -392,8 +392,8 @@ describe('the engine\'s conversations of a person, deleted', () => {
 // What a person gave (an image, a file attached to a message) counts as removed only when it has gone from the store. Their account of
 // uploads names an attached file with the board it was kept on (ref:<board>:<id>), so it is found whether the request names that board or
 // not; where there is no database the store keeps who gave an image (usage:gave:img:<hash>), so one only they gave goes. What stays is
-// said (kept.uploads).
-describe('everything of a person deleted: what they gave is gone from the store, and the answer says what stays', () => {
+// said (kept.uploads), and so is what the store's listing did not reach (unseen, note).
+describe('everything of a person deleted: what they gave is gone from the store, and the answer says what stays and what was not looked at', () => {
   const BOTH = `img:${'c'.repeat(32)}`;
   // each of the two gives an image of their own and one the other gives too, attaches a file on their board and one with no board named
   const gave = async (ctx) => { const out = {};
@@ -422,4 +422,20 @@ describe('everything of a person deleted: what they gave is gone from the store,
     const r = await as(ctx, 'ben', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
     for (const k of Object.keys(kept)) assert.ok(await ctx.store.get(k), `stays: ${k}`);
     assert.equal(r.body.removed.uploads, 0, 'none counted as removed'); assert.match(r.body.kept.uploads || '', /^3 uploads stay/); });
+  // a Worker's store lists so many names and no more, in the order of the alphabet: a made-up namespace under the Worker's own store, with
+  // a small limit
+  const kvOf = (data = new Map()) => ({ data, get: async (k) => (data.has(k) ? JSON.parse(data.get(k)) : null), put: async (k, v) => { data.set(k, v); }, delete: async (k) => { data.delete(k); },
+    list: async ({ prefix = '', limit = 1000, cursor } = {}) => { const names = [...data.keys()].filter((k) => k.startsWith(prefix)).sort(); const from = cursor ? Number(cursor) : 0;
+      return { keys: names.slice(from, from + limit).map((name) => ({ name })), list_complete: from + limit >= names.length, cursor: String(from + limit) }; } });
+  test('a store that lists only so many names: the answer says that not everything was looked at and from which names on, and so does the list of what they wrote; a store with fewer names says nothing', async () => {
+    for (const others of [30, 60]) { const kv = kvOf(); const ctx = ctxOf({ db: false }); ctx.store = kvStore(kv, { listMax: 50 }); const cut = others > 50;
+      for (let i = 0; i < others; i += 1) await ctx.store.put(`designfiles:example/site-${String(i).padStart(3, '0')}`, { n: i });
+      await ctx.store.put(`threads:${PID}:sp_ana1`, THREADS('ana', 11)); await ctx.store.put(`views:${PID}:sp_ana1`, VIEWS('ana')); await ctx.store.put('board:sp_ana1', [{ id: 'r_aaaaaaaa1' }]);
+      const w = await as(ctx, 'ana', 'memory/written'); assert.equal(w.status, 200); const r = await as(ctx, 'ana', 'memory/forget', { all: true }); assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(kv.data.has('board:sp_ana1'), false, 'what the listing reached is gone');
+      if (!cut) { assert.equal(r.body.removed.threads, 1); assert.equal(r.body.unseen, undefined); assert.equal(r.body.note, undefined); assert.equal(w.body.unseen, undefined); assert.equal(kv.data.has(`threads:${PID}:sp_ana1`), false); continue; }
+      assert.equal(r.body.removed.threads, 0); assert.ok(kv.data.has(`threads:${PID}:sp_ana1`), 'what it did not reach is still there');
+      assert.deepEqual({ listed: r.body.unseen?.listed, from: r.body.unseen?.from }, { listed: 50, from: 'designfiles' }); assert.ok(['threads', 'views'].every((f) => r.body.unseen.families.includes(f)) && !r.body.unseen.families.includes('board'), JSON.stringify(r.body.unseen));
+      assert.match(r.body.note || '', /listed its first 50 names only/); assert.match(r.body.note, /not looked at/); assert.match(r.body.note, /threads/);
+      assert.deepEqual({ listed: w.body.unseen?.listed, from: w.body.unseen?.from }, { listed: 50, from: 'designfiles' }); } });
 });

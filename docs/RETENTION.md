@@ -90,6 +90,12 @@ removed, in counts:
   how many (`kept.uploads`): an image somebody else gave too (or one already there when the store's account of it began), a file on a
   board named by a plain word or that is someone else's browser, a file counted before its board was kept with it (`ref:<id>`) that did
   not go with a board of theirs.
+- **A store that lists only so many names.** A Worker's store lists 100,000 names at most, in the order of the alphabet (`kvStore`,
+  `listMax`). When a listing stopped there, the answer says that not everything was looked at: `unseen: { listed, from, families }` (how
+  many names were listed, the family the listing ended in, the families of a person's own keys it did not reach) and `note`, the same in
+  words. What was listed is deleted as always. `memory/written` and one site's content dropped answer `unseen` the same way. The
+  options page shows `note` (and `kept.named`, `kept.uploads`) under the counts, and then does not say that everything is deleted; the
+  overlay's own delete shows the note too.
 - A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
   one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
   away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its

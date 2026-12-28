@@ -23,6 +23,12 @@
 export const PERSONAL = new Set(['/api/memory/mine', '/api/memory/forget']);
 export const NOT_FOR_PAGES = 'That is asked from Stardust\'s own page, not from a site: open the extension\'s options.';
 export const OTHER_SITE = 'Only for the page\'s own site.';
+// What a delete of everything of a person's left, for the options page to say after the counts, in the server's own words (memory/forget's
+// answers, one a call): what stays (kept.named: under a space named in an address; kept.uploads: uploads that are not theirs alone) and
+// what the server could not look at (note: its store's listing was cut, or cannot list). Each line once. → { stays: [text], unseen: [text] }
+export function deleteLeft(answers) { const stays = new Set(); const unseen = new Set(); const text = (v) => typeof v === 'string' && v.length > 0;
+  for (const r of Array.isArray(answers) ? answers : []) { for (const k of ['named', 'uploads']) if (text(r?.kept?.[k])) stays.add(r.kept[k]); if (text(r?.note)) unseen.add(r.note); }
+  return { stays: [...stays], unseen: [...unseen] }; }
 // a page on this computer (a site's own development server) may name the page it stands for, as the local server takes such a page's word
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
