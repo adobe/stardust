@@ -10741,6 +10741,8 @@ ${FD_CSS}
     const w = el.ownerDocument.defaultView;
     let { left, right, top, bottom } = el.getBoundingClientRect();
     if (right - left < 1 || bottom - top < 1) return true; // (a line, an anchor: nothing to cut)
+    const wide = Math.min(2, right - left) - 0.01; // (a link may be a line of one pixel itself)
+    const tall = Math.min(2, bottom - top) - 0.01;
     for (let p = el.parentElement; p && p !== el.ownerDocument.body; p = p.parentElement) {
       const c = w.getComputedStyle(p);
       if (c.position === 'fixed') return true;
@@ -10748,7 +10750,7 @@ ${FD_CSS}
       const b = p.getBoundingClientRect();
       if (!b.width && !b.height) continue;
       left = Math.max(left, b.left); right = Math.min(right, b.right); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom);
-      if (right - left < 2 || bottom - top < 2) return false;
+      if (right - left < wide || bottom - top < tall) return false;
     }
     return true;
   }
