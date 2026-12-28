@@ -112,8 +112,9 @@ entered, and a picture another site does not share is left grey.
   parent, and only by name. In every tab and every other frame it returns at once. It has no extension API, no session and no token; it
   runs in the page's world with the page's own rights.
 - **A site that refuses frames is let into those frames alone.** A session rule (declarativeNetRequest) removes `X-Frame-Options` from the
-  answers to frames asked for by the extension's own page, outside any tab, for the hosts being looked at. If the page still does not open,
-  the look is tried once more with the site's `Content-Security-Policy` removed too, for the same frames. A tab's page, and a frame inside
+  answers to frames asked for by the extension's own page, outside any tab, for the hosts being looked at. That is the one header it
+  removes: a site's `Content-Security-Policy` is never taken off. A page that still does not open (its policy names who may frame it) is
+  looked at in the background tab, or on the board, like any page the frames cannot show. A tab's page, and a frame inside
   any page, keep the site's refusal. The rule and the content script are removed when the look ends.
 - **Only the tab's own site.** The operation is one of the background's named operations (`see`, in `ops.js`): the address must be the
   asking tab's site, a draft is a document to draw or an address on the same site (the same origin, or another branch of the same Edge

@@ -50,11 +50,12 @@ describe('what a page may ask to have looked at', () => {
 });
 
 describe('the rule that lets a site into the hidden frames', () => {
-  test('only frames this extension\'s own page asks for, outside any tab, of the looked-at hosts; the site\'s policy only when asked', () => {
+  test('only frames this extension\'s own page asks for, outside any tab, of the looked-at hosts; X-Frame-Options is the one header it removes', () => {
     const r = ruleFor(['main--web--acme.aem.page'], ID); assert.equal(r.id, SEE_RULE);
     assert.deepEqual(r.condition, { tabIds: [-1], initiatorDomains: [ID], requestDomains: ['main--web--acme.aem.page'], resourceTypes: ['sub_frame'] });
     assert.deepEqual(r.action, { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }] });
-    assert.deepEqual(ruleFor(['a.example'], ID, true).action.responseHeaders.map((h) => h.header), ['x-frame-options', 'content-security-policy']); });
+    // (the site's Content-Security-Policy stays, whatever else the rule is asked with)
+    assert.deepEqual(ruleFor(['a.example'], ID, true).action.responseHeaders.map((h) => h.header), ['x-frame-options']); });
 });
 
 // a page's side that answers each step from a script: what a frame or a tab would
@@ -171,13 +172,14 @@ describe('which route a look takes', () => {
     const api = fakeChrome({ host: async (job) => ({ gate: { desktop: { one: { sections: [] } }, phone: { one: { sections: [] } } }, drafts: job.drafts.length }) }); const see = createSee({ exclusive, siteKey, api });
     const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, 'hidden frames'); assert.equal(r.drafts, 1); assert.ok(r.gate.desktop.one);
     assert.deepEqual(api.log, ['script off', 'rule off', 'rule on', 'script on https://main--web--acme.aem.page/* MAIN true document_start', 'doc see.html IFRAME_SCRIPTING+DOM_SCRAPING', 'doc closed', 'script off', 'rule off']); });
-  test('a site that will not be framed even so: once more with its policy lifted for those frames, and only then', async () => { let n = 0;
+  test('a site that will not be framed even so: the hidden frames are tried once, its policy is kept, and the look goes on as for any page the frames cannot show', async () => { let n = 0;
     const api = fakeChrome({ host: async () => { n += 1; return n === 1 ? { blocked: 'the page did not open in a hidden frame', refused: true } : { gate: { desktop: {}, phone: {} } }; } }); const see = createSee({ exclusive, siteKey, api });
-    const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, 'hidden frames'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on', 'rule on (policy too)']); assert.equal(api.log.at(-1), 'rule off'); });
+    const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(n, 1, 'one try in the hidden frames'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on']); assert.equal(api.log.at(-1), 'rule off');
+    assert.equal(r.via, undefined); assert.equal(r.error, 'the page did not open in a hidden frame'); assert.match(r.left, /cannot show this page \(the page did not open in a hidden frame\).*looks at the screen instead/); });
   test('a page the frames cannot show, no leave to take screenshots: asked once in the extension\'s own window; a no is kept and said', async () => { const asks = [];
     const api = fakeChrome({ host: async () => ({ blocked: 'it is behind a login' }) }); const see = createSee({ exclusive, siteKey, api, ask: async (tab, why) => { asks.push([tab.id, why]); return 'no'; } });
     const r = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(r.via, undefined); assert.equal(r.error, 'it is behind a login'); assert.equal(r.asked, 'no'); assert.match(r.left, /cannot show this page \(it is behind a login\).*turned off.*looks at the screen instead/);
-    assert.deepEqual(asks, [[7, 'it is behind a login']]); assert.equal(api.data.seeAsked, 'no'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on'], 'a page that opened and is not the site\'s is not tried again with the policy lifted');
+    assert.deepEqual(asks, [[7, 'it is behind a login']]); assert.equal(api.data.seeAsked, 'no'); assert.deepEqual(api.log.filter((l) => /^rule on/.test(l)), ['rule on'], 'the hidden frames are tried once');
     const again = await see.see({ url: PAGE, job: raw }, null, { id: 7, url: PAGE }); assert.equal(asks.length, 1, 'not asked a second time'); assert.match(again.left, /turned off/); });
   test('Chrome or a policy refuses the permission: said so, and not asked again; no answer in time: asked another time', async () => {
     const api = fakeChrome({ host: async () => ({ blocked: 'it is behind a login' }) }); const see = createSee({ exclusive, siteKey, api, ask: async () => 'refused' });
