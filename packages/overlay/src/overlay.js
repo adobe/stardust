@@ -12,6 +12,9 @@
 /* Stardust — the overlay. One classic script, host-agnostic: injected by the extension (main world) or appended by the viewer.
    Nothing here edits the page's source. Changes are DOM patches applied in the browser and persisted by the API as views. */
 (function () {
+  // An extension carries its own build of this file: packages/extension/build.mjs makes the next line true there, and nowhere else. That
+  // build starts nothing by itself: it asks its bridge and starts with the values the bridge gives (the last lines of this file)
+  const CARRIED = false;
   const script = document.currentScript; const VERSION = '0.1.0'; const PRIOR_STARDUST = window.Stardust; const PRIOR_STARDUST_METHODS = PRIOR_STARDUST && ['mount', 'use'].map((k) => [k, Object.getOwnPropertyDescriptor(PRIOR_STARDUST, k)]); const KEEP_STARDUST = !!window.__stardustLive && (window.__stardustLive.forwarded || script?.dataset.auth === 'forwarded');
   const restorePriorStardust = () => { if (!PRIOR_STARDUST) return; for (const [k, d] of PRIOR_STARDUST_METHODS) { if (d) Object.defineProperty(PRIOR_STARDUST, k, d); else delete PRIOR_STARDUST[k]; } window.Stardust = PRIOR_STARDUST; };
   let mounted = null; let publishedMount = null;
@@ -33,6 +36,9 @@
     window.__stardustLive.toggle(); return window.__stardustLive; }
   const here = location.origin;
   const own = (() => { try { return script?.src ? new URL(script.src).origin : null; } catch { return null; } })();
+  // (the address at the end is for a site's own copy of this file in local development. The build an extension carries, and an overlay
+  // that talks through a bridge, have the server they are given: without one they do not start)
+  if (!O.api && !own && (CARRIED || O.transport === 'bridge')) return null;
   const API = (O.api || own || (location.port === '4330' ? here : 'http://127.0.0.1:4330')).replace(/\/$/, '');
   const ASSETS = API; const MODE = O.mode || 'extension'; const FORWARDED = O.auth === 'forwarded';
   // The new interface (docs/NEXT.md): one constant, the same for as long as the overlay is mounted. First that speaks: a build without the
@@ -277,6 +283,8 @@
   const setZoom = (z) => { TZ = z > 0 ? z : 1; fit(); render(); };
   const relayOut = (data) => { if (BR) window.postMessage({ __sl: 'relay-out', data }, '*'); };
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window) return; if (e.data?.__sl === 'zoom') setZoom(e.data.z * FS); if (e.data?.__sl === 'relay') onRelay(e.data.data); if (e.data?.__sl === 'split') { S.split = !!e.data.on; render(); } });
+  // the bridge says it is gone (the extension is no longer there for this document): the overlay takes itself away, and the next start is a whole one
+  if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'gone' || !mounted || window.__stardustLive !== mounted) return; if (S.visible) toggle(); host.remove(); delete window.__stardustLive; });
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'res') return; const h = pending[e.data.id]; if (!h) return; if (e.data.ev) { try { h.onEvent?.(JSON.parse(e.data.ev)); } catch {} } if (e.data.done) { delete pending[e.data.id]; h.resolve(e.data); } });
   // the extension's sign-in: asked of the background, which holds the session; the page only learns who it is
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
@@ -24792,7 +24800,16 @@ ${FD_CSS}
   // route. Other site-installed copies still step aside as before.
   // The extension comes only on a site the person turned on (or a tab it opened): elsewhere it says no (stardust:extension-declined), and the
   // site's own copy mounts as it would without the extension; a click on the extension's icon then shows and hides that copy
-  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
+  // The build an extension carries asks its bridge instead ('start?', a message of this window to itself that names the question). The
+  // bridge answers once the extension has said that this document may have the overlay, with the values the extension gives (the server's
+  // address among them): they are put where fromPage reads them, and the overlay starts. Only a message of this window to itself is read,
+  // so no other document can give that answer. Without an answer nothing starts, and what this file put on the window is taken back
+  if (CARRIED) { if (!manual) { const ask = `s${Math.random().toString(36).slice(2, 12)}`; let wait = 0;
+    const on = (e) => { if (e.source !== window || e.data?.__sl !== 'start' || e.data.ask !== ask) return; window.removeEventListener('message', on); clearTimeout(wait);
+      for (const [k, v] of Object.entries(e.data.values || {})) if (/^__SL_[A-Z]+$/.test(k)) window[k] = v; start(opt(fromPage())); };
+    window.addEventListener('message', on); window.postMessage({ __sl: 'start?', ask }, '*');
+    wait = setTimeout(() => { window.removeEventListener('message', on); if (KEEP_STARDUST || window.__stardustLive || window.Stardust?.mount !== publishedMount) return; if (PRIOR_STARDUST) restorePriorStardust(); else delete window.Stardust; }, 15000); } }
+  else if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
     document.addEventListener('stardust:extension-declined', () => { if (!window.__SL_BRIDGE && !window.__stardustLive) start(initial); }, { once: true });
     document.dispatchEvent(new CustomEvent('stardust:extension-wanted')); }
   else if (!manual) start(initial);

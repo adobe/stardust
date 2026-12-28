@@ -64,6 +64,41 @@ describe('where the overlay comes without a click', () => {
     assert.equal(await gate.frameOk(9, SITE, SITE), true); assert.equal(await gate.frameOk(9, SITE, 'https://www.example.com/'), false); });
 });
 
+describe('the bridge\'s question: may the document that asks have the overlay', () => {
+  let local; let session; let gate; let clock; const PAGE = 'https://www.example.com/a'; const ELSE = 'https://www.example.org/';
+  beforeEach(() => { local = area(); session = area(); clock = 1e12; gate = createGate({ storage: { local, session }, siteKey, now: () => clock }); });
+  const top = (url, tabId = 7) => gate.hello({ tabId, tabUrl: url, url, frameId: 0 });
+  test('a tab\'s top document: on a tab marked for its site, on a site the person turned on, nowhere else', async () => {
+    assert.equal(await top(SITE), false);
+    await gate.mark(7, siteKey(SITE)); assert.equal(await top(SITE), true); assert.equal(await top(BRANCH), true); assert.equal(await top(OTHER), false);
+    await gate.setAlways(siteKey(OTHER), true); assert.equal(await top(OTHER), true); assert.equal(await top(OTHER, 8), true); assert.equal(await top(ELSE, 8), false);
+    // (a mark without a site, as a test or an older build leaves it, is for the page it first meets)
+    session.data['on:9'] = true; assert.equal(await top(ELSE, 9), true); });
+  test('the answer keeps and drops nothing: the tab\'s mark and its pass are as they were', async () => {
+    await gate.mark(7, siteKey(SITE)); await gate.pass(7, siteKey(OTHER)); const before = JSON.stringify(session.data);
+    assert.equal(await top(OTHER), false); assert.equal(await top(SITE), true); assert.equal(JSON.stringify(session.data), before); });
+  test('a tab\'s top document the background starts the overlay in now: for the site it started it for, for a moment', async () => {
+    gate.starting(7, PAGE); assert.equal(await top(PAGE), true); assert.equal(await top('https://www.example.com/b'), true);
+    assert.equal(await top(ELSE), false); assert.equal(await top(PAGE, 8), false);
+    clock += 31e3; assert.equal(await top(PAGE), false);
+    gate.starting(7, 'about:blank'); assert.equal(await top('about:blank'), false); });
+  test('a frame of the tab\'s own site gets a yes', async () => {
+    await gate.mark(7, siteKey(SITE)); assert.equal(await gate.hello({ tabId: 7, tabUrl: SITE, url: BRANCH, frameId: 12 }), true);
+    assert.equal(await gate.hello({ tabId: 8, tabUrl: PAGE, url: 'https://www.example.com/framed', frameId: 3 }), true); });
+  test('a frame of another site gets a no, also a site the person turned on, and one the overlay is being started for in the tab', async () => {
+    await gate.mark(7, siteKey(SITE)); await gate.setAlways(siteKey(OTHER), true); gate.starting(7, OTHER);
+    assert.equal(await gate.hello({ tabId: 7, tabUrl: SITE, url: OTHER, frameId: 12 }), false);
+    assert.equal(await gate.hello({ tabId: 8, tabUrl: PAGE, url: ELSE, frameId: 3 }), false); });
+  test('the answer is for the address the asking document has: a frame that showed the tab\'s site and shows another one now gets a no', async () => {
+    await gate.mark(7, siteKey(SITE)); const frame = { tabId: 7, tabUrl: SITE, frameId: 12 };
+    assert.equal(await gate.frameOk(7, SITE, SITE), true);
+    assert.equal(await gate.hello({ ...frame, url: OTHER }), false); assert.equal(await gate.hello({ ...frame, url: SITE }), true); });
+  test('a document without a tab or without a site gets a no', async () => {
+    await gate.mark(7, siteKey(SITE));
+    assert.equal(await gate.hello({ tabId: null, tabUrl: SITE, url: SITE, frameId: 0 }), false);
+    for (const url of ['about:blank', 'about:srcdoc', 'data:text/html,x', 'chrome-extension://abc/options.html', '', undefined]) { assert.equal(await gate.hello({ tabId: 7, tabUrl: SITE, url, frameId: 0 }), false, String(url)); assert.equal(await gate.hello({ tabId: 7, tabUrl: SITE, url, frameId: 4 }), false, String(url)); } });
+});
+
 describe('what a page may ask of the server', () => {
   const gate = createGate({ storage: { local: area(), session: area() }, siteKey });
   const ask = (route, { body, query = '', from = SITE } = {}) => gate.apiScope({ route, url: new URL(`${API}${route}${query}`), body: body === undefined ? '' : JSON.stringify(body), senderUrl: from, api: API });
