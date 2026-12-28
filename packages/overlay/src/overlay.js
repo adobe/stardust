@@ -2004,7 +2004,28 @@
   }
   window.__slPress = pvPress; /* (for tests) */
   window.__slTight = pvTight; /* (for tests) */
-  Object.assign(window, { __slCut: pvCut, __slLined: pvLined, __slEdges: pvEdges }); /* (for tests) */
+  // A new block on its own board, whose words touch the side of the screen: many a site gives a block no room at its sides (each block brings its
+  // own), and with no other heading on the board there is no line to hold it against (pvEdges)
+  function pvAtSide(el, at) {
+    const win = el.ownerDocument.defaultView;
+    const whole = el.getBoundingClientRect();
+    const k = el.offsetWidth ? whole.width / el.offsetWidth : 1;
+    const off = [];
+    for (const x of [...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, label')].slice(0, 200)) {
+      if (!x.textContent.trim() || x.offsetParent === null || win.getComputedStyle(x).visibility === 'hidden' || pvOffSlide(x)) continue;
+      const g = el.ownerDocument.createRange();
+      g.selectNodeContents(x);
+      const r = g.getBoundingClientRect();
+      if (r.width < 4 * k || r.height < 4 * k) continue;
+      const l = Math.round((r.left - whole.left) / k);
+      const e = Math.round((whole.right - r.right) / k);
+      if ((l >= 0 && l < 8) || (e >= 0 && e < 8)) off.push({ x, side: l >= 0 && l < 8 ? 'left' : 'right', d: l >= 0 && l < 8 ? l : e });
+    }
+    if (!off.length) return [];
+    const { x, side, d } = off[0];
+    return [`${at}: its words touch the side of the screen ("${x.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}", ${d}px from the ${side}): nothing around a block gives it room there, so the block brings its own: as wide as the site's own content, centred, with the site's side padding (a coloured ground may still run across)`];
+  }
+  Object.assign(window, { __slCut: pvCut, __slLined: pvLined, __slEdges: pvEdges, __slAtSide: pvAtSide }); /* (for tests) */
   function pvPieceFindings({ el, what }, label, dev, alone = false) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
@@ -2103,7 +2124,7 @@
   async function nxSeeAgain(st, say) { const vs = st.variants.filter(pvShown); if (!BR || SERVER_ONLY || SEE_OFF || vs.some((v) => !v.draft)) return null; const all = await pvSeeJob(st, vs, { review: { pieces: 12, total: 12, each: 0, joins: true }, gate: true }).catch(() => null); if (!all) return null;
     const drafts = all.drafts.filter((d) => !nxGated.has(nxGateKey(all, d))); if (!drafts.length) return { images: [], findings: [] }; const job = { ...all, drafts }; const seen = await pvSee(job, say); if (!seen?.review) return null; nxGateKeep(job, seen); return pvSeeReviewOf({ review: { pieces: seen.review.pieces, measured: seen.review.measured } }, vs); }
   // what is still measured after the last round is said as it is, whatever the answers said was put right (PV_HARD, and what is out of line)
-  const nxFirmRe = () => new RegExp(`${PV_HARD.source}|have to be one line|have to be level|needs the same left edge|room under it|covers it`);
+  const nxFirmRe = () => new RegExp(`${PV_HARD.source}|have to be one line|have to be level|needs the same left edge|touch the side of the screen|room under it|covers it`);
   const nxFirm = (findings) => [...new Set((findings || []).filter((f) => nxFirmRe().test(f)))];
   function nxNotRight(findings, say) { const left = [...new Set(nxFirm(findings).map((f) => f.replace(/^[^:]*: /, '').replace(/, \d+px further.*$/, '')))]; if (left.length) say(`Measured again, and still not right: ${esc(left.slice(0, 3).join('; '))}${left.length > 3 ? `; and ${left.length - 3} more` : ''}.`, nxMissed()); return left.length; }
   // the gate's own look: only the drafts whose answer is not kept are opened again
@@ -7446,7 +7467,7 @@ ${FD_CSS}
         BD.view = { s, x: room.w / 2 - (el.offsetLeft + w / 2) * s, y: room.h / 2 - (el.offsetTop + el.offsetHeight / 2) * s }; bdApply(); await pause(450); data = await shotOf(cvBox(f), 1200, { stay: true }); }
       // (a revision: of what its node shows, only what a change of layout brings: a row that spills, a label broken inside a word; how the
       // block read before is not the revision's)
-      if (data) images.push({ data, label: `${label}, as drawn` }); if (NEXT && (!rev || I[f.i]?.look)) findings.push(...pvLined(f.area, label)); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
+      if (data) images.push({ data, label: `${label}, as drawn` }); if (NEXT && (!rev || I[f.i]?.look)) findings.push(...pvLined(f.area, label)); if (NEXT && !rev && (f.made || CV.b?.made)) findings.push(...pvAtSide(f.area, label)); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
     // a revision changes every page that uses the block (FEEDBACK F46): it is also drawn on the pages that use it most, on a desktop and a
     // phone, in the extension's hidden frames, and what is off there is sent back with the rest
     if (rev) { try { const block = CV.id; const code = cvCodeOf(block); const here = location.pathname.replace(/\.html$/, ''); const pages = [...new Set(CV.where?.[block] || [])].filter((p) => p !== here).slice(0, 2);

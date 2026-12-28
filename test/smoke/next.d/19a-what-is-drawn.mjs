@@ -45,6 +45,14 @@ export default async (h) => {
     await till(x, (d) => (!d.querySelector('.t-new, .t-wrap') && d.querySelector('.quote-wrapper > .quote > p') && !d.querySelector('main h2').dataset.was && d.querySelector('main h2').textContent !== 'Other words') || d.querySelector('main h2').outerHTML, 'taken off');
   });
 
+  await step('words of a new block that touch the side of the screen are said; with room of its own, or a coloured ground that runs across, nothing is', async () => {
+    const x = await up('/demo');
+    const of = (style) => x.page.evaluate((css) => { const d = document.createElement('div'); d.style.cssText = 'width:1000px;position:relative'; d.innerHTML = `<div style="${css}"><h2>Three loans side by side</h2><p>Words under it.</p></div>`; document.body.append(d); const l = window.__slAtSide(d, 'Loans'); d.remove(); return l; }, style);
+    const bare = await of('padding:0');
+    must(bare.length === 1 && /^Loans: its words touch the side of the screen \("Three loans side by side", 0px from the left\)/.test(bare[0]), 'said once', bare);
+    must(!(await of('padding:0 40px;background:#eee')).length, 'room of its own', null);
+  });
+
   await step('a question about a part keeps the part: "No, just these, here" goes there with both the words; anything else is the page\'s', async () => {
     const x = await up('/demo', { data: async (y) => { y.sent = []; await y.ctx.route('**/api/reply', (r) => { y.sent.push(r.request().postDataJSON()); return r.fulfill(sse({ type: 'done' })); }); } });
     const ask = async () => {
