@@ -126,6 +126,10 @@ export async function pressToday({ steps }) {
     const evil = (route, body) => page.evaluate(async ([api, rt, b]) => { const k = window.evil.heard.find((h) => h.body.space)?.body || {}; const r = await window.evil.post({ url: `${api}/api/${rt}`, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: location.href, space: k.space, board: k.board, ...b }) } }); return { status: r.status, error: r.error, ...(() => { try { return JSON.parse(r.text); } catch { return {}; } })() }; }, [API, route, body]);
     const card = () => page.evaluate(() => window.evil.post({ op: { name: 'confirmWrites', url: location.href, plan: { kind: 'drafts', docs: ['/x/variants/set-a/x'], preview: [] } } }));
     const refused = (r, what) => { if (r.code !== 'not_pressed' || r.status !== 409) throw new Error(`${what}: ${JSON.stringify(r).slice(0, 300)}`); };
+    // the bridge is in the page's document and answers: it goes in a moment after the page has loaded, and what a page asks before that is
+    // not heard. A question that keeps nothing (splitState), asked until it is answered
+    const bridged = async () => { for (let i = 0; i < 100; i += 1) { if (await page.evaluate(() => new Promise((ok) => { const id = `evil${Math.random()}`; const on = (e) => { if (e.data?.__sl !== 'res' || e.data.id !== id || !e.data.done) return; removeEventListener('message', on); ok(true); };
+      addEventListener('message', on); postMessage({ __sl: 'req', id, splitState: true }, '*'); setTimeout(() => { removeEventListener('message', on); ok(false); }, 150); })).catch(() => false)) return; } throw new Error('the bridge does not answer on the page'); };
     const own = async () => { const l = await page.evaluate(() => window.evil.unpressed); if (l.length) throw new Error(`${l.length} of Stardust's own requests were refused for want of a press`); };
     // a comment of the person's on the heading: the part, words, Enter; until Stardust has answered
     const comment = async (words) => { const had = new Set((await threads()).map((t) => t.id)); if (!(await $('.bar .sel.on').count())) await $('.bar .sel').click();
@@ -171,7 +175,7 @@ export async function pressToday({ steps }) {
       const from = asked.length; let stopped = null; const pressing = press().catch((e) => { stopped = e; });
       try { for (let i = 0; i < 100 && !there && !stopped; i += 1) await page.waitForTimeout(300); if (stopped) throw stopped; if (!there) throw new Error('the board was not asked for'); await page.waitForTimeout(400);
         const kept = await told(); await older(61e3);
-        go(); await pressing; if (stopped) throw stopped; await page.waitForURL(/sl-variants/, { timeout: T(30) }); await page.waitForFunction(() => !!window.evil, null, { timeout: T(20) });
+        go(); await pressing; if (stopped) throw stopped; await page.waitForURL(/sl-variants/, { timeout: T(30) }); await page.waitForFunction(() => !!window.evil, null, { timeout: T(20) }); await bridged();
         refused(await evil('variants/make', { followUp: 'Other words' }), 'other words meanwhile'); refused(await evil('reply', { threadId: 't_x', text: 'Other words' }), 'other words meanwhile, in a reply');
         went(await answered(route, from), `${route}, a minute after its press`); allWent(from);
         if (kept !== 1 || await told()) throw new Error(`told at the press: ${kept} (one), still kept after it went: ${await told()} (none)`); }
