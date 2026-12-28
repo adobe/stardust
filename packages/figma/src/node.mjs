@@ -15,7 +15,8 @@
 // plugin restarted (desktop.mjs, macOS). Those last three answer only a request `guard` lets through: by default, one from this computer.
 //   const figma = figmaNodeRoutes();  startServer({ modules: [figmaModule()], routes: (req, res, url, tools) => figma(req, res, url, tools) })
 import path from 'node:path'; import { writeFile, mkdir } from 'node:fs/promises'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { FIGMA_CAPTURE } from './worker.mjs';
+import { FIGMA_CAPTURE, IMG_TYPES } from './worker.mjs';
+import { inertHeaders } from '../../server/src/raw-answer.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const ADDON = path.resolve(HERE, '../addon');
 let capture = null;
@@ -38,7 +39,7 @@ export function figmaNodeRoutes({ guard = null, env = process.env, pluginName = 
       if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return J(res, 400, { error: typeof body.data === 'string' && body.data.length > 20e6 ? 'the image is too large' : 'image needs a hash and data' });
       const buf = Buffer.from(body.data, 'base64'); const ext = buf[0] === 0x89 ? 'png' : buf[0] === 0xff ? 'jpg' : buf.slice(0, 4).toString() === 'GIF8' ? 'gif' : buf.slice(8, 12).toString() === 'WEBP' ? 'webp' : null; if (!ext) return J(res, 400, { error: 'not an image' });
       await mkdir(IMG, { recursive: true }); await writeFile(path.join(IMG, `${hash}.${ext}`), buf); return J(res, 200, { url: `http://localhost:${port}/figma/img/${hash}.${ext}` }); }
-    if (p.startsWith('/figma/img/')) return F(req, res, path.join(IMG, path.basename(p)));
+    if (p.startsWith('/figma/img/')) return F(req, res, path.join(IMG, path.basename(p)), inertHeaders(IMG_TYPES[path.extname(p).slice(1).toLowerCase()]));
     if (['/api/figma/fonts', '/api/figma/open', '/api/figma/plugin/restart'].includes(p) && req.method === 'POST' && await local(req, res, tools)) return true;
     // the site's fonts for Figma: converted and renamed as Figma's importer asks for them
     if (p === '/api/figma/fonts' && req.method === 'POST') { const body = await readBody(req); const faces = (Array.isArray(body.faces) ? body.faces : []).filter((f) => /^https?:\/\//.test(String(f?.url || ''))).slice(0, 24); if (!faces.length) return J(res, 400, { error: 'no font files' });

@@ -75,6 +75,7 @@ is only what was neither.
 | Requests that start model work, per person, per hour | 60 | `SL_RATE_HOUR` (`off`: none) | 429, with when the next one can go |
 | The overlay's own helpers that reach the model (suggestions, routing, names), per person, per hour | 5 times as many | `SL_RATE_HOUR_LIGHT` | the helper answers empty; the model is not called |
 | One upload (an image, a file attached to a message) | 10 MB | `SL_UPLOAD_MAX_MB` | 413 |
+| One SVG picture (it is read and cleaned before it is kept) | 200 KB | `SL_SVG_MAX_KB` | 400 |
 | A person's uploads together | 200 MB | `SL_UPLOAD_TOTAL_MB` | 413 |
 | The day's estimated cost, everyone together (UTC day) | none | `SL_DAILY_CAP_USD` | 503 until midnight UTC |
 
