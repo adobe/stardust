@@ -74,6 +74,15 @@ or read, a redesign's drafts with their versions, pages and coverage, what is ag
     of before), which were nobody else's already, so nobody loses their own comments and drafts when a site's reach is personal. Only a
     space named as the overlay names one (`sp_…`) is taken so: a space named like a page's id or a block would otherwise make a shared key
     look like one of its own.
+- **A browser's space is the person's who first used it**, whatever its name (`site-access.mjs`, `spaceFor`). A request never has a space
+  because it names it: the claim is the memory's (`spaces`) where there is a database, else the store's (`space:<name>`, holding the
+  person's own id and nothing else of them), and it is known before the request reads or keeps anything. Anyone else who names the space
+  keeps their own behind the same name (`<key>:<space>:me~…`), in a shared reach and in a personal one: they read and change nothing of
+  the first person's, and nothing is refused. So two people who use one browser, or who open the same `#space=` address, each have their
+  own threads, versions and drafts there. A name once claimed is never given to anyone else: after a delete of everything of theirs, the
+  names of a person's spaces stay taken, by nobody (nothing is kept of who had them), and whoever names one afterwards, they too, has
+  their own behind it. A board named by a space that someone else has is the person's own instead. The overlay makes a space from
+  the browser's random source, never lets an address replace the one it keeps, and takes none from an address where the extension put it.
 
   A family nobody listed is the person's own, never shared. What a database keeps per site (what is agreed for it, the records that are
   the site's, design drafts) is keyed by `ctx.siteKey(key)`: the site's when shared, `<key>~me~…` otherwise. A run started by such a
@@ -223,12 +232,12 @@ trusted service that has signed the person in already:
   made (`sp_…`); in another space (one a page's address names, `#space=team-review`) or none it is written as the person's own
   (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. The inspiration board is the exception: it is kept by its own id,
   and its keys (`board`, `ref`) are kept as written in every reach. Its id is the extension's board id when there is one, else the
-  request's space, and then it is not kept apart; with neither, the person's own id (`board:me~…`, in a personal reach or a shared one),
-  and then it is. The overlay always sends a space, so that last case is a call made without the overlay. Two people who open
-  `#space=team-review` without the extension see one board; with the extension, two people on one browser share its board in every space.
+  request's space when it is the person's own, and then it is not kept apart; with neither, the person's own id (`board:me~…`, in a
+  personal reach or a shared one), and then it is. The overlay always sends a space, so that last case is a call made without the overlay. Two people who open
+  `#space=team-review` without the extension each have their own board (the first to use the name has the space); with the extension, two people on one browser share its board in every space.
   A person signed in with a session has a personal reach too unless the site's read holds; in a shared reach every key is kept as written,
   so what is kept in a browser's space, whatever its name, is
-  shared by whoever uses that browser, and what is kept in none by everyone who can read the site (such a person has no realm). A delete
+  the person's who has that space (above), and what is kept in none is shared by everyone who can read the site (such a person has no realm). A delete
   of everything of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are
   made only by `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without
   a database, the host's store keeps under the person's name only their access as checked, taste, model use and uploads' account; a

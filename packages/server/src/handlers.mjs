@@ -28,7 +28,7 @@ import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
 import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry, plainThumb } from './board.mjs';
 import { edsOf, sitePath, pathKey } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf, spaceOwner, spaceHolder } from './memorydb.mjs';
 import { guidePack, sitePack, answerFor, nowOf } from './answer.mjs';
 import { guideSections } from './guide.mjs';
 import { locatePart } from './part.mjs';
@@ -86,7 +86,7 @@ import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hre
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
 import { requestToken } from './auth-ims.mjs';
-import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
+import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
 import { noteLlm } from './trace.mjs';
 import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
 import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
@@ -1405,7 +1405,12 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // Who sees what this request reads and keeps (site-access.mjs): shared with the people who can read the site only for a session's person
   // on an Edge Delivery page with a yes of the site's content store still holding; otherwise the person's own: the store is then a view
   // that keeps every key of a site's data as theirs, and what a database keeps per site is keyed as theirs (ctx.siteKey)
-  ctx.memory = null; ctx.store = unscoped(ctx.store); ctx.reach = await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) });
+  ctx.memory = null; ctx.store = unscoped(ctx.store);
+  // whose that space is (site-access.mjs spaceFor): where there are people, the person's who first used it, known before anything is read
+  // or kept. For anyone else the space is one of their own behind the same name (<name>:<their own id>): its keys, the page's turn and what
+  // a run keeps of it are theirs alone. With no people a space is the request's, as it names it
+  const person = personOf(user); let ownSpace = true; if (ctx.space && person) { const named = ctx.space; ctx.space = await spaceFor(ctx, { space: named, person, claimed: ctx.db ? async (s) => (await spaceOwner(ctx.db, person, s)) === ownerOf(person, '') : null }); ownSpace = ctx.space === named; }
+  ctx.reach = await reachFor(ctx, { user, url, page, person, access: (k) => memoryFor(ctx).access(k) });
   if (!ctx.reach.shared && ctx.reach.me) { let theirs = []; // (their other browsers' spaces, as the memory's database has them claimed: their keys are theirs too)
     if (ctx.db) { try { theirs = ((await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ? LIMIT 50').bind(ownerOf(personOf(user), '')).all())?.results || []).map((r) => r.space); } catch {} }
     ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space, spaces: theirs }); ctx.memory = null; } // (the memory, made again over the person's own store)
@@ -1431,8 +1436,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (ctx.env?.SL_BOARD_SEED && ctx.store && !ctx.store.seeded) { const seed = ctx.env.SL_BOARD_SEED, base = ctx.store;
     ctx.store = { ...base, seeded: true, get: async (k) => { const v = await base.get(k); if (v != null || !/^(board|ref):/.test(k)) return v; return base.get(k.replace(/^(board|ref):[^:]+/, `$1:${seed}`)); } }; }
   // the inspiration board follows the designer across sites (the extension's board id), else this browser's space
-  // (with neither, where there are people: the person's own, never one board for everybody)
-  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space || ctx.reach.me || '';
+  // (with neither, or in a space that is someone else's, where there are people: the person's own, never one board for everybody; a board
+  // named by the space's own name, as the overlay names it without the extension, is that space's and follows it)
+  const boardNamed = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : '';
+  // (and a board named by a space that someone else has, whatever space comes with it, is not this person's: theirs is their own. An id
+  // of the extension's own making, bd_…, is no space's name and is taken as it is named)
+  let boardOk = !!boardNamed && (ownSpace || boardNamed !== spaceRaw);
+  if (boardOk && person && boardNamed !== spaceRaw && !/^bd_[0-9a-f]{12}$/.test(boardNamed)) boardOk = !(await spaceOthers(ctx, { space: boardNamed, person, taken: ctx.db ? async (s) => { const o = await spaceHolder(ctx.db, s); return !!o && o !== ownerOf(person, ''); } : null }));
+  const board = (boardOk ? boardNamed : '') || (ownSpace ? ctx.space : '') || ctx.reach.me || '';
   // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
   // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
   const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
@@ -1751,7 +1762,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // it is, what the tokens lack filled from the site's own CSS, the roles and how text reads, what is missing or broken
   if (route === 'design/foundation') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
     const got = await foundationFor(ctx, url, { draft: body.id, keep: body.keep === true, again: body.again === true }); return got.error ? err(got.error, got.status) : ok({ of: got.of, foundation: got.foundation, css: got.css }); }
-  if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
+  if (route === 'design/remove') { if (method !== 'POST') return err('Remove it with a POST.', 405); if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
@@ -2025,7 +2036,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     try { return ok(await siteProgress(ctx, page, url)); } catch (e) { console.error('[progress]', e?.message || e); return err('What is not saved yet could not be read. Try again.', 503); } }
   if (route === 'views' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ views: await loadViews(ctx, pid) }); }
   // reset = this page from scratch: threads, views, the kept OpTel reads, and the cached pull (the next read pulls the visits again)
-  if (route === 'reset') { const bad = needPage(); if (bad) return bad; const all = await loadThreads(ctx, pid);
+  if (route === 'reset') { if (method !== 'POST') return err('Reset with a POST.', 405); const bad = needPage(); if (bad) return bad; const all = await loadThreads(ctx, pid);
     // (a new page not saved yet can be put back for a week, as when it is deleted by itself)
     for (const [i, t] of all.entries()) { const np = t.newPage && [...t.entries].reverse().find((x) => x.newPage && !x.newPage.replacedBy)?.newPage; if (np && !np.written) await keepRemoved(ctx.store, removedKey(pid, ctx.space), { id: `page:${t.id}`, kind: 'page', title: clip(np.title || np.path || 'A new page', 120), i, thread: t }).catch((er) => console.error('[removed]', er?.message || er)); }
     for (const t of all) gone(t.id); await saveThreads(ctx, pid, []); await saveViews(ctx, pid, []); await memoryFor(ctx).clearDecisions(pid); await ctx.store.put(`fixes:${sp(ctx, pid)}`, null);
@@ -2183,7 +2194,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'findings/attachments') { const whole = body.site === true ? siteAt(url, ctx.profiles) : null; if (body.site === true && !whole) return err('This page is not on a site Stardust knows.'); const bad = whole ? null : needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return err('Reading files needs the model (no model key on this server).', 503);
     const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
     const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
-    const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
+    const pk = await boardPack(ctx, board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
     // (for the whole site: where each finding is, by its page, block or part; the site's blocks named, as far as its map has them)
     const map = whole ? await ctx.store.get(mapKey(whole.site)).catch(() => null) : null; const ask = whole ? siteEvidenceAsk(Object.keys(map?.where || {}).filter((b) => BLOCK_NAME.test(b) && !/^(section-)?metadata$/.test(b))) : 'Read these attachments into findings.';
     try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: ask }] }] });

@@ -84,9 +84,13 @@ removed, in counts:
 - A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
   one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
   away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its
-  family. What was kept under a space given any other name (one named in an address) is not one person's: it stays, here and where one
-  site's content is dropped, and is not listed among what they wrote. The answer then says so (`kept.named`). A usage read
+  family. What was kept under a space given any other name (one named in an address) is not matched by that name: it stays, here and
+  where one site's content is dropped, and is not listed among what they wrote. The answer then says so (`kept.named`). A usage read
   (`optelread:<page>:<space>:<device>`) is matched by the space before its device, the same way.
+- A space a person was given behind a name that is someone else's (`<name>:<their own id>`, `docs/security.md`) ends in their own id.
+  So what they kept there is theirs: its keys, its usage reads and the captures made in it go with them, from whichever browser they
+  ask, and the answer names nothing left. What the name's own person kept is not touched; their delete takes none of the second person's.
+  A name stays taken after its person deleted everything, so what stayed under a name from an address is read by nobody who names it later.
 - A board and what is on it go when the board's id is one a client makes at random (the extension's `bd_` and 12 hex, a browser's space
   of the overlay's) or the person's own id. A board named by a plain word (the one of a request that names none, a name from an address)
   is no one person's and stays.

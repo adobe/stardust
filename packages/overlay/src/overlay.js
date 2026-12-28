@@ -199,7 +199,10 @@
   const COPY = !!PAGE_URL() && location.origin === API; const pageUrl = () => PAGE_URL() || location.href.split('#')[0];
   const copyUrl = (u) => { if (!COPY) return u; try { const x = new URL(u, pageUrl()); return `${location.origin}/s/${x.host}${x.pathname}${x.search}`; } catch { return u; } };
   const code = () => O.code || localStorage.getItem('sl:code') || '';
-  const SPACE = (() => { const m = (location.hash + '&' + location.search).match(/[#&?]space=([a-z0-9_-]{4,40})/i); let v = m ? m[1] : localStorage.getItem('sl:space'); if (!v) v = `sp_${Math.random().toString(36).slice(2, 10)}`; localStorage.setItem('sl:space', v); return v; })();
+  // this browser's space: the one it keeps; else, on a page that mounts the overlay itself, the one its address names; else a new one, made
+  // from the browser's random source. An address never replaces a space that is kept, and names none where the extension put the overlay
+  const spaceOf = ({ kept, address = '', extension = false, random }) => { if (kept) return kept; const m = extension ? null : /[#&?]space=([a-z0-9_-]{4,40})/i.exec(address); if (m) return m[1]; const A = 'abcdefghijklmnopqrstuvwxyz0123456789'; let v = 'sp_'; while (v.length < 23) { for (const b of random(new Uint8Array(32))) { if (b < 252 && v.length < 23) v += A[b % 36]; } } return v; };
+  const SPACE = (() => { const v = spaceOf({ kept: localStorage.getItem('sl:space'), address: `${location.hash}&${location.search}`, extension: O.transport === 'bridge', random: (a) => crypto.getRandomValues(a) }); localStorage.setItem('sl:space', v); return v; })();
   // usage analytics (when the server keeps them): this visit's id (this tab; a new one after 30 idle minutes) goes with every API call, and what only the
   // page sees (a change applied or not, the on-page check, toasts, script errors, leaving) goes to /api/t in small batches. Headless runs are internal.
   const SESS = (() => { try { const o = JSON.parse(sessionStorage.getItem('sl:sess') || 'null'); if (o?.id && Date.now() - o.t < 30 * 60e3) return o.id; } catch {} return `ss_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; })();
