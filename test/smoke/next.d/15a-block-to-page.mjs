@@ -173,11 +173,11 @@ export default async (h) => {
     const part = x.page.locator('main .teaser :is(h2, h3, p)').first();
     await part.scrollIntoViewIfNeeded();
     await part.hover();
-    const lab = x.$('.xchip.ghost');
+    const lab = x.$('.xhovchip');
     await lab.waitFor();
     const r = await lab.boundingBox();
     const p = await part.boundingBox();
-    const seg = await lab.locator('.xseg.k-block').last().boundingBox();
+    const seg = await lab.locator('.walk').last().boundingBox();
     for (let i = 0; i <= 12; i += 1) await x.page.mouse.move(p.x + 6 + ((seg.x + 8 - p.x - 6) * i) / 12, p.y + 4 + ((seg.y + seg.height / 2 - p.y - 4) * i) / 12);
     const r2 = await lab.boundingBox();
     must(Math.abs(r2.x - r.x) < 1 && Math.abs(r2.y - r.y) < 1, 'it stands', [r, r2]);

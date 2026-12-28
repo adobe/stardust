@@ -83,6 +83,10 @@ one sync after the current work, and is what a seam calls.
 - **It is sent** by a real press or Enter (`isTrusted`). With the extension, the background refuses a run, a save or a removal that no such
   press came before, also one a script of the page asks for itself (`security.md`, "The extension").
 - **A new page** asked for in words opens the ask's form first: the path and each file's role. `xrAct` opens it for every way in.
+- A chosen part has a 2 px square outline on its own box and a pill with its path (`nxRimOf`: gold when selected, blue under the pointer, the same shape). Where the part is
+  not in sight the ask says so in its gold label ("not in sight"), and a press on it brings it back (`nxBringBack`).
+- A carousel is held at the slide a selected part is in (`nxHoldSync`). A site's clock cannot be stopped, so its turn is taken back in the same moment, before it is drawn:
+  at the carousel's own control for that slide (`nxTurnTo`), or where it scrolls. It turns again when the part is let go, and a slide the person turns to stays.
 - As it leaves the toolbar a picture of it fades (`.nx-ask-ghost`, 220 ms). It is not the ask: reach the ask's pieces by `.nx-ask …`.
 
 `window.__slNext.ask()` answers `{ at, about, words, label, files, form, n }`: the place, the grey words, the labels above the line, the names of the
@@ -736,7 +740,7 @@ answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One 
 | `render`, `xrDismiss`, `xrAskBarScope`, `bdSelect` | the ask follows (`nxAskTick`) | step 1 |
 | `xrAskBar`; `bdAct`'s Ask and the Ask menu's choice | `nxAskFocus`: the cursor in the ask; a frame's Ask closes the open card first | step 1 |
 | `xrPin`, `xrLevel`; `onClick`, with shift | `nxAskAt`, `nxAskLevel`; `nxAskAdd` | step 1 |
-| `xrHover` | `nxPathPlace`: the path over the outline | step 1 |
+| `xrHover` | `nxHover`: the shape of a selected part, in blue (`nxRimOf`) | step 1 |
 | the presses that let a part go (`pointerdown`, `dblclick`) | not one in the ask (`nxAskKeep`) | step 1 |
 | `askHere`; `xrAct`, a new page | `nxAskHere`; `nxAskForm` | step 1 |
 | `fsugLoad` | no suggested requests asked for | step 1 |

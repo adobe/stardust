@@ -936,7 +936,7 @@
     return out.filter((x) => x.kind !== 'site' || x.label); }
   // a box that follows its element as the page moves (one loop for all of them)
   function xrBox(node, cls, label) { const b = document.createElement('div'); b.className = `xbox ${cls}`; if (label) { const t = document.createElement('span'); t.className = 'xtag'; t.textContent = label; b.append(t); } xl.prepend(b); const it = { node, b }; XR.track.add(it); xrPlace(it); xrLoop(); return { remove() { b.remove(); XR.track.delete(it); } }; }
-  function xrPlace(it) { const r = it.node.getBoundingClientRect(); Object.assign(it.b.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, display: r.width || r.height ? '' : 'none' }); if (NEXT && !it.after) it.b.style.setProperty('--in', `${-nxAir(r, 4)}px`); it.after?.(r); }
+  function xrPlace(it) { const r = it.node.getBoundingClientRect(); Object.assign(it.b.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, display: r.width || r.height ? '' : 'none' }); it.after?.(r); }
   function xrLoop() { if (XR.raf) return; const f = () => { XR.raf = 0; if (!XR.track.size) return; XR.track.forEach(xrPlace); XR.raf = requestAnimationFrame(f); }; XR.raf = requestAnimationFrame(f); }
   // a card in page coordinates: kept inside the window, clear of the toolbar at the bottom (the card is zoomed with the rest of our UI)
   function xrAt(c, x, y, bottom = 96) { const r = c.getBoundingClientRect(); const l = Math.max(8, Math.min(x, innerWidth - r.width - 8)), t = Math.max(8, Math.min(y, innerHeight - r.height - bottom)); c.style.left = `${l / UZ}px`; c.style.top = `${t / UZ}px`; }
@@ -954,12 +954,12 @@
     return cr; }
   function xrHoverOff() { if (!XR) return; XR.ghost?.remove(); XR.ghost = null; XR.ghostFor = null; XR.hover?.forEach((h) => h.remove()); XR.hover = null; }
   // the pointed part (Stardust's pick: a component, not a text run; ↑ ↓ walk it): its block dashed with its name, the part soft, the ghost
-  function xrHover(n) { if (XR.card) return xrHoverOff(); // the element under the pointer, as AWT names it; the pick once ↑ / ↓ walked it
+  function xrHover(n) { if (NEXT) return nxHover(n); if (XR.card) return xrHoverOff(); // the element under the pointer, as AWT names it; the pick once ↑ / ↓ walked it
     if (!S.pick?.manual && XR.pointed && n.contains(XR.pointed) && !ours(XR.pointed)) n = XR.pointed;
     if (n !== XR.ghostFor) { xrHoverOff(); XR.ghostFor = n; const lv = xrLevels(n); const b = lv.findLast((x) => x.kind === 'block');
       XR.hover = [b ? xrBox(b.el, 'dashed', b.label) : null, n !== b?.el ? xrBox(n, 'soft') : null].filter(Boolean);
       const g = document.createElement('div'); g.className = 'xchip ghost'; g.append(xrCrumbs(lv, false)); xl.append(g); XR.ghost = g; }
-    if (NEXT) nxPathPlace(n); else xrAt(XR.ghost, XR.mx + 14, XR.my + 18); }
+    xrAt(XR.ghost, XR.mx + 14, XR.my + 18); }
   // the selection: an outline on the level asked about, and a chip to walk it: ↑ to the section, ↓ into the block, its items
   function xrItems(block) { const q = [block]; while (q.length) { const n = q.shift(); const kids = [...n.children].filter((k) => k.getClientRects().length && !ours(k)); if (kids.length >= 2 && kids.every((k) => k.className === kids[0].className && k.localName === kids[0].localName)) return kids; q.push(...kids); } return []; }
   function xrSelect() { XR.sel?.remove(); XR.sel = null; const lv = XR.level; if (!lv?.el) return; if (NEXT) return nxRimSelect(lv); const sec = XR.levels.find((x) => x.kind === 'section'); const blk = XR.levels.findLast((x) => x.kind === 'block');
@@ -7681,7 +7681,7 @@ ${FD_CSS}
   const NX_TOKENS = `--nx-ground:#121b2e;--nx-box:#222e46;--nx-area:#1d2a43;--nx-line:#5a729a;--nx-line-2:#5a729a;
     --nx-ink:#f5f5f5;--nx-ink-2:#9cabbd;--nx-ink-3:#9cabbd;--nx-icon:#5a729a;--nx-name:#dbd5cc;--nx-fill:#1e489d;--nx-fill-ink:#f5f5f5;--nx-fill-hover:#2a57b3;
     --nx-signal:#e7a52d;--nx-signal-ink:#121b2e;--nx-signal-edge:#e7a52d;--nx-signal-soft:rgba(231,165,45,.2);
-    --nx-said:#1e489d;--nx-said-ink:#f5f5f5;--nx-tab:#5a729a;--nx-tab-ink:#f5f5f5;--nx-lit:rgba(90,114,154,.45);--nx-hover:rgba(90,114,154,.22);--nx-focus:#f5f5f5;
+    --nx-said:#1e489d;--nx-said-ink:#f5f5f5;--nx-tab:#5a729a;--nx-tab-ink:#f5f5f5;--nx-lit:rgba(90,114,154,.45);--nx-hover:rgba(90,114,154,.22);--nx-focus:#f5f5f5;--nx-point:#1e489d;--nx-point-ink:#f5f5f5;
     --nx-good:#7d9a7c;--nx-check:#e7a52d;--nx-bad:#d07168;--nx-bad-ink:#b4534a;--nx-board:#e8ebf1;--nx-dot:#c3ccda;
     --nx-shadow:0 1px 2px rgba(18,27,46,.2),0 6px 14px rgba(18,27,46,.12),0 18px 36px rgba(18,27,46,.14);--nx-shadow-1:0 1px 2px rgba(18,27,46,.18),0 4px 10px rgba(18,27,46,.12);
     --nx-d1:#00a888;--nx-d1-soft:rgba(0,168,136,.4);--nx-d2:#9887ef;--nx-d3:#e24d8b`;
@@ -7707,9 +7707,10 @@ ${FD_CSS}
     ${H} .hl .tag :is(.ic,.w){color:inherit}
     ${H} .hl.tap .tag button[data-k=go]{background:var(--nx-signal-ink);color:#f5f5f5}
     ${H} :is(.xsel,.xbox:not(.nx-cand,.nx-pulse)){border:0;border-radius:0;background:none;box-shadow:none}
-    ${H} .xbox:not(.nx-cand,.nx-pulse)::before{content:"";position:absolute;inset:var(--in,-4px);border:1.5px dashed var(--nx-signal);border-radius:12px}
+    ${H} .xbox:not(.nx-cand,.nx-pulse)::before{content:"";position:absolute;inset:0;border:2px solid var(--nx-point)}
+    ${H} .xbox.nx-add::before{border-color:var(--nx-signal)}
     ${H} .xbox.dashed:not(.nx-add,.nx-cand,.nx-pulse){display:none!important}
-    ${H} .xbox>.xtag{top:-32px;left:-4px;padding:5px 10px;border-radius:10px;background:var(--nx-signal);color:var(--nx-signal-ink);font:600 12px/16px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+    ${H} .xbox>.xtag{top:-24px;left:0;padding:5px 10px;border-radius:0;background:var(--nx-signal);color:var(--nx-signal-ink);font:600 12px/16px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
     ${H} .cpn .cp:not(.off){background:var(--nx-signal);color:var(--nx-signal-ink)}
     ${H} :is(.card.lit,.card.min:hover){border-color:var(--nx-signal-edge)}
     ${H} .selbox{--g:linear-gradient(var(--nx-signal) 0 0);box-shadow:inset 0 0 0 1px rgba(231,165,45,.45)}
@@ -7749,8 +7750,6 @@ ${FD_CSS}
     :host([data-ui="next"]:not(.t-light)) .tnf.off>label{color:var(--nx-bad)}
     ${H} .optel-read li.now::before{background:var(--nx-ink)}
     ${H} .optel-read .fx.writing .ps::before{border-color:var(--nx-ink);border-top-color:transparent}
-    :host([data-ui="next"].t-light) .xchip.ghost .xseg{color:var(--nx-ink-2)}
-    :host([data-ui="next"].t-light) .xchip.ghost .xseg.k-element{color:var(--nx-ink)}
     ${H} .xchip button.xseg:focus-visible{outline-color:var(--nx-focus)}
     ${H} .gal .gt:focus-visible :is(img,.gi){box-shadow:0 0 0 2px var(--nx-focus)}
     ${H} :is(.bar,.menu) button:focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
@@ -7913,6 +7912,12 @@ ${FD_CSS}
     ${H} .nx-ask-lab>svg{color:var(--nx-icon)}
     ${H} .nx-ask-lab b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     ${H} .making .nx-ask-lab{max-width:100%}
+    ${H} .nx-ask-lab.sel{background:var(--nx-signal);box-shadow:none;color:var(--nx-signal-ink)}
+    ${H} .nx-ask-lab.sel>svg,${H} .nx-ask-lab.sel .nx-ti{color:inherit}
+    ${H} .nx-ask-lab.sel button[data-k]:hover{background:rgba(18,27,46,.16)}
+    ${H} .nx-ask-lab button.nx-ask-go{min-width:0;margin:0;padding:0;font:inherit;color:inherit}
+    ${H} .nx-ask-lab button.nx-ask-go i{flex:none;font-style:normal;white-space:pre}
+    ${H} .nx-ask-lab button.nx-ask-go:hover{background:none;text-decoration:underline;text-underline-offset:3px}
     ${H} .nx-ask-lab.nx-ask-file{background:var(--nx-box);box-shadow:none;color:var(--nx-ink)}
     ${H} .nx-ask-file.no b{text-decoration:line-through;color:var(--nx-ink-2)}
     ${H} .nx-ask-lab svg{width:14px;height:14px}
@@ -7956,16 +7961,8 @@ ${FD_CSS}
     ${H} .nx-ask [data-tip]:is(:hover,:focus-visible):not([aria-expanded=true])::after{opacity:1;transition-delay:.35s}
     ${H} .nx-ask [data-k=attach]::after{left:-4px;transform:none}
     ${H} .nx-ask :is(.nx-send,[data-k=reach])::after{left:auto;right:-4px;transform:none}
-    ${H} .xchip.ghost .xcrumbs{pointer-events:auto}
-    ${H} .xchip.ghost .xopen{pointer-events:none}
-    ${H} .xchip.ghost .xseg{cursor:pointer}
-    ${H} .xchip.ghost .xseg.nx-on::before{content:none}
-    ${H} .xchip.ghost .xseg:hover{text-decoration:underline;text-underline-offset:3px}
-    ${H} .xchip.ghost .xseg.nx-on{font-weight:600;color:var(--nx-ink)}
-    ${H} .xchip.ghost{height:26px;padding:0 9px;border-radius:8px;justify-content:center;background:var(--nx-ground);border-color:var(--nx-line-2);backdrop-filter:none;-webkit-backdrop-filter:none}
     ${H} .xbox.nx-add{z-index:1}
-    ${H} .xbox.nx-add>.xtag{left:auto;right:-4px}
-    ${H} .nx-keys{padding-left:6px;color:var(--nx-ink-2)}
+    ${H} .xbox.nx-add>.xtag{left:auto;right:0}
     @media (prefers-reduced-motion:reduce){${H} .xr>.nx-ask.in{animation:none} ${H} .nx-ask-line::after{animation:none;width:100%} ${H} .nx-ask-spin{animation-duration:2.4s}}`)(NX_H);
   // what is attached: the open card's, else the ask's own (the same at a part and above the toolbar)
   const nxAskHolder = () => NX.ask.t || XB;
@@ -8072,6 +8069,7 @@ ${FD_CSS}
       else if (k === 'reach') { nxAskReach(); if (!e.detail) A.menu?.querySelector('button').focus(); }
       else if (k === 'to') nxAskReachTo(b.dataset.to);
       else if (k === 'twin') { nxTwinSet(!nxTwinOn()); nxAskSync(); }
+      else if (k === 'show') nxBringBack(nxAskOn()[0]);
       else if (k === 'leave') { A.form = null; nxAskNote(''); nxAskPut(); }
       else if (k === 'off') { if (A.about === 'part' && A.parts.length) nxAskDrop(Number(i)); else if (A.about === 'page' || (A.t && nxPicked(A.t))) bdSelect(null); else { nxAskLoose(); nxAskPut(); } }
       else if (k === 'cmp') { if (!nxHeldNow()) nxCompare(NX.cmp === A.t.id ? null : A.t, true); }
@@ -8341,7 +8339,7 @@ ${FD_CSS}
     read(kids(doc.documentElement, 'body')[0] || doc.documentElement);
     return { text: out.filter(Boolean).join('\n\n').replace(/^(- .*)\n\n(?=- )/gm, '$1\n'), pictures };
   }
-  const nxAskLab = (text, k, i, cls = '', icon = '') => `<span class="nx-ask-lab ${cls}">${icon ? `<span class="nx-ti">${icon}</span>` : ''}<b>${esc(text)}</b>${k ? `<button type="button" data-k="${k}" data-i="${esc(String(i))}" aria-label="Take ${esc(text)} off">${bdSvg('close')}</button>` : ''}</span>`;
+  const nxAskLab = (text, k, i, cls = '', icon = '') => `<span class="nx-ask-lab ${cls}">${icon ? `<span class="nx-ti">${icon}</span>` : ''}${/\blost\b/.test(cls) ? `<button type="button" class="nx-ask-go" data-k="show" title="Bring it back into sight"><b>${esc(text)}</b><i> · not in sight</i></button>` : `<b>${esc(text)}</b>`}${k ? `<button type="button" data-k="${k}" data-i="${esc(String(i))}" aria-label="Take ${esc(text)} off">${bdSvg('close')}</button>` : ''}</span>`;
 
   // the screen made to agree with the state: one element, in the place nxAskWhere names, with that place's words, labels and send. Never
   // draws anything else (render calls it)
@@ -8368,6 +8366,7 @@ ${FD_CSS}
     }
     A.at = at;
     nxAskFollow();
+    nxHoldSync();
     if (!home) { el.remove(); return; }
     const redrawn = el.parentNode !== home;
     if (redrawn) home.append(el);
@@ -8390,8 +8389,9 @@ ${FD_CSS}
     // the row above: what the words are about where the place does not say it, the new page's path, what is attached
     const form = page ? A.form : null;
     const node = (page && !form) || (t && nxPicked(t)) ? nxAskNode() : null;
-    const parts = A.about === 'part' && (A.parts.length || at !== 'part') ? nxNamesOf([XR.level.el, ...A.parts]) : t && at !== 'part' ? [nxName(t)] : [];
-    nxHtml(el.querySelector('.nx-ask-labs'), form ? nxAskLab('New page') : page && run ? nxAskLab(nxAskMaking(run)) : node ? nxAskLab(nxNodeName(node), 'off', 0) : page && nxOnBlock() && CV.b && nxBlockHere() ? nxAskLab(cvWords(nxBlockHere()), '', 0, '', PN_ICON.block) : parts.map((x, i) => nxAskLab(x.name, 'off', i, '', x.icon)).join(''));
+    const lost = nxLostNow();
+    const parts = A.about === 'part' && (A.parts.length || at !== 'part' || lost) ? nxNamesOf([XR.level.el, ...A.parts]) : t && (at !== 'part' || lost) ? [nxName(t)] : [];
+    nxHtml(el.querySelector('.nx-ask-labs'), form ? nxAskLab('New page') : page && run ? nxAskLab(nxAskMaking(run)) : node ? nxAskLab(nxNodeName(node), 'off', 0) : page && nxOnBlock() && CV.b && nxBlockHere() ? nxAskLab(cvWords(nxBlockHere()), '', 0, '', PN_ICON.block) : parts.map((x, i) => nxAskLab(x.name, 'off', i, `${x.page ? '' : 'sel'}${lost && !i ? ' lost' : ''}`, x.icon)).join(''));
     const path = el.querySelector('.nx-ask-path');
     path.hidden = !form;
     if (form && !form.edited) { // (it follows the words and the files, as they are read)
@@ -8938,24 +8938,25 @@ ${FD_CSS}
     queueMicrotask(() => { if (A.follow) xrPlace(A.follow); });
     xrLoop();
   }
-  // 10 px under the part's frame (the lowest, once a second is added), its left edge on the frame's; with no room there, 10 px over its pill. Inside
+  // 10 px under the part (the lowest, once a second is added), its left edge on the part's; with no room there, 10 px over its pill. Inside
   // the window, clear of the toolbar and the panel. A part the page took away lets the ask go
   function nxAskUnder(r) {
     const { el, at, follow } = NX.ask;
     if (!follow?.node.isConnected) { nxAskTick(); return; }
+    if (nxLostNow() !== !!NX.ask.lost) { NX.ask.lost = !NX.ask.lost; nxAskTick(); }
     if (at !== 'part' || !(r.width || r.height)) return;
     const w = el.offsetWidth * UZ;
     const h = el.offsetHeight * UZ;
     // (what stands at the foot of the window: the toolbar, and the address beside it)
     const foot = [bar, NX.where.chip].map((x) => (x && !x.hidden && x.style.visibility !== 'hidden' ? x.getBoundingClientRect() : null)).filter((x) => x?.width);
     const right = Math.min(nxRoomRight(), innerWidth - 8);
-    const left = Math.max(8, Math.min(r.left - 6, right - w));
+    const left = Math.max(8, Math.min(r.left, right - w));
     const on = nxAskOn().map((x) => x.getBoundingClientRect());
     const rim = XR.sel?.box || NX.marks?.find((m) => m.kind === 'tag' && m.el === follow.node)?.b;
     const pill = (NX_PILL - 2) * UZ;
-    const low = Math.max(...on.map((x) => x.bottom)) + 16 + (rim?.dataset.at === 'under' ? pill : 0);
+    const low = Math.max(...on.map((x) => x.bottom)) + 10 + (rim?.dataset.at === 'under' ? pill : 0);
     const free = Math.min(innerHeight - 8, ...foot.filter((b) => left < b.right && left + w > b.left).map((b) => b.top - 12));
-    const high = Math.min(...on.map((x) => x.top)) - 16 - (rim?.dataset.at === 'over' ? pill : 0) - h;
+    const high = Math.min(...on.map((x) => x.top)) - 10 - (rim?.dataset.at === 'over' ? pill : 0) - h;
     const top = low + h <= free ? Math.max(8, low) : high >= 8 ? Math.min(high, free - h) : Math.max(8, free - h);
     el.style.left = `${left / UZ}px`;
     el.style.top = `${top / UZ}px`;
@@ -8996,6 +8997,7 @@ ${FD_CSS}
     if (over === A.over) return;
     A.overBox?.remove();
     A.over = over;
+    if (over) xrHoverOff(); // (one frame round it, which says what the click does)
     A.overBox = over ? xrBox(over, 'dashed nx-add', 'Shift-click to add it to the request') : null;
   }
   // sent from a part: the part becomes a comment, both parts when there are two, the words its first request
@@ -9135,20 +9137,6 @@ ${FD_CSS}
     if (t && was !== lv) rescope(t, lv);
   }
 
-  // the path of the part under the pointer: over the outline's top left, inside it when there is no room; the last step is what a click takes
-  function nxPathPlace(n) {
-    const g = XR.ghost;
-    if (!g.querySelector('.nx-keys')) {
-      const segs = [...g.querySelectorAll('.xseg')];
-      segs.at(-1)?.classList.add('nx-on');
-      // (a press on a name takes that part)
-      for (const x of segs) x.addEventListener('click', (e) => { if (!x._lv?.el || !nxByHand(e, x)) return; e.stopPropagation(); nxPathTake(x._lv.el, e.clientX, e.clientY); });
-      g.firstChild.insertAdjacentHTML('beforeend', '<span class="nx-keys" aria-hidden="true">↑ ↓</span>');
-    }
-    const r = n.getBoundingClientRect();
-    const h = g.offsetHeight * UZ;
-    xrAt(g, r.left - nxAir(r, 4), r.top - h - 9 >= 8 ? r.top - h - 9 : r.top + 6, 8);
-  }
   // The label stands while the pointer is on it or within reach of it: it is gone to, to press one of its names
   function nxPathHeld(e) {
     const g = XR?.ghost;
@@ -9489,15 +9477,19 @@ ${FD_CSS}
     ${H} .nx-doner .nx-btn{height:24px;margin-left:auto}
 
     ${H} .pins .nx-on{position:fixed;pointer-events:none}
-    ${H} :is(.nx-on,.xsel)::before{content:"";position:absolute;inset:var(--in,-6px);box-sizing:border-box;border:2px solid var(--nx-signal);border-radius:var(--round,0 12px 12px 12px)}
+    ${H} :is(.nx-on,.xsel,.xhov)::before{content:"";position:absolute;inset:0;box-sizing:border-box;border:2px solid var(--nx-signal)}
+    ${H} .xhov{position:fixed;pointer-events:none}
+    ${H} .xhov::before{border-color:var(--nx-point)}
+    ${H} .xhovchip{--nx-signal:var(--nx-point);--nx-signal-ink:var(--nx-point-ink);pointer-events:auto}
+    ${H} :is(.xsel,.xhov,.nx-on).lost{display:none!important}
     ${H} .nx-on.dash::before{border-style:dashed}
     ${H} .pins:has(.nx-on) .edsel:not(.typing,.drag){outline-color:transparent}
-    ${H} :is(.nx-tg,.xselchip){position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:5px;width:max-content;max-width:min(480px,calc(100vw / var(--uz,1) - 8px));height:26px;padding:0 11px 0 8px;overflow:hidden;background:var(--nx-signal);box-shadow:none;color:var(--nx-signal-ink);font:600 12px/26px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
+    ${H} :is(.nx-tg,.xselchip,.xhovchip){position:absolute;box-sizing:border-box;display:flex;align-items:center;gap:5px;width:max-content;max-width:min(480px,calc(100vw / var(--uz,1) - 8px));height:26px;padding:0 11px 0 8px;overflow:hidden;background:var(--nx-signal);box-shadow:none;color:var(--nx-signal-ink);font:600 12px/26px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;white-space:nowrap;zoom:var(--uz,1)}
     ${H} .nx-tg:not(:has(.walk)):has(.nx-n){padding-left:6px}
-    ${H} :is(.nx-tg,.xselchip) b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+    ${H} :is(.nx-tg,.xselchip,.xhovchip) b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
     ${H} .nx-tg .nx-tag{height:26px;padding:0;gap:5px;border-radius:0;background:none;line-height:26px}
-    ${H} :is(.nx-tg,.xselchip) .walk{all:unset;box-sizing:border-box;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;height:18px;margin:0 -3px;padding:0 5px;border-radius:4px;color:inherit;font-size:12px;font-weight:400;line-height:18px;pointer-events:auto;cursor:pointer}
-    ${H} :is(.nx-tg,.xselchip) .walk:hover{background:var(--nx-signal-ink);color:var(--nx-signal)}
+    ${H} :is(.nx-tg,.xselchip,.xhovchip) .walk{all:unset;box-sizing:border-box;flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;height:18px;margin:0 -3px;padding:0 5px;border-radius:4px;color:inherit;font-size:12px;font-weight:400;line-height:18px;pointer-events:auto;cursor:pointer}
+    ${H} :is(.nx-tg,.xselchip,.xhovchip) .walk:hover{background:var(--nx-signal-ink);color:var(--nx-signal)}
     ${H} :is(.nx-tg,.xselchip) .walk:focus-visible{outline:2px solid var(--nx-signal-ink);outline-offset:-1px}
     ${H} .nx-sep{flex:none;width:8px;height:8px}
     ${H} .pins .nx-pn{position:fixed;pointer-events:none}
@@ -10519,9 +10511,9 @@ ${FD_CSS}
   }
 
   /* ---------- next: a part's frame and its pill ----------
-     One shape (DESIGN.md, "The pill"): round outside, sharp where the pill meets the frame, the same as in the card. A part without a card
-     wears it as .xsel with .xselchip in it, one with a card as .nx-on with .nx-tg. The pill stands over the top left corner; where that is
-     taken, nxRim finds it another place and says which corners are round */
+     The outline is the element's own box, as the browser has it: no air round it, square corners. A part without a card wears it as .xsel with
+     .xselchip in it, one with a card as .nx-on with .nx-tg; the one under the pointer as .xhov with .xhovchip: the same shape, place and words,
+     blue where a selected one is gold. The pill stands on the top left corner; where that is taken, nxRim finds it another place */
   const NX_PILL = 26;
   const NX_SEP = '<svg class="nx-sep" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 1.2 5.4 4 2.6 6.8"/></svg>';
   // what a part is in, from its section down: each a press that takes it
@@ -10540,11 +10532,8 @@ ${FD_CSS}
     const p = NX.panel?.open ? NX.panel.el?.getBoundingClientRect() : null;
     return p?.width && p.left > innerWidth / 3 ? p.left - 12 : innerWidth - 4;
   }
-  // the air between a part and what is drawn round it, never out of the window
-  const nxAir = (r, most) => Math.max(0, Math.min(most, r.left - 2, innerWidth - r.right - 2, r.top > 0 ? r.top - 2 : most));
   function nxRim(box, tab, r) {
-    const air = nxAir(r, 6);
-    const [L, T, R, B] = [r.left - air, r.top - air, r.right + air, r.bottom + air];
+    const { left: L, top: T, right: R, bottom: B } = r;
     const W = tab.offsetWidth * UZ;
     const H = NX_PILL * UZ;
     const end = nxRoomRight();
@@ -10554,52 +10543,176 @@ ${FD_CSS}
     if (L < 0 || L + W > end) {
       if (L >= 0 && R <= end && R - W >= 4) { x = R - W; how = 'end'; } else { x = Math.max(4, Math.min(L, end - W)); how = 'slid'; }
     }
-    let y = T + 2 - H; // (over the frame's own 2 px)
+    let y = T + 2 - H; // (over the outline's own 2 px)
     let at = 'over';
     if (y < 2) {
       y = B - 2;
       at = 'under';
       if (y + H > innerHeight - 4 || foot.some((b) => x < b.right && x + W > b.left && y + H > b.top - 4 && y < b.bottom)) { at = 'in'; y = Math.max(T, 4); }
     }
-    let pill;
-    const frame = [12, 12, 12, 12];
-    if (at === 'in') {
-      if (y > T || how === 'slid') { pill = [10, 10, 10, 10]; if (how === 'start') x = L + 6; if (y === T) y += 6; } else pill = how === 'end' ? [0, 12, 0, 12] : [12, 0, 12, 0];
-    } else {
-      const wide = x + W > R - 12;
-      const out = x < L + 12;
-      pill = how === 'start' ? [12, 10, wide ? 10 : 0, 0] : how === 'end' ? [10, 12, 0, out ? 10 : 0] : [10, 10, wide ? 10 : 0, out ? 10 : 0];
-      if (how === 'start' || (how === 'end' && out) || (how === 'slid' && x <= L)) frame[0] = 0;
-      if (how === 'end' || (how === 'start' && wide) || (how === 'slid' && x + W >= R)) frame[1] = 0;
-      if (at === 'under') { pill = [pill[3], pill[2], pill[1], pill[0]]; frame.reverse(); }
-    }
-    const say = [air, x - r.left, y - r.top, pill, frame, UZ].join();
+    const say = [x - r.left, y - r.top, UZ].join();
     if (box._rim === say) return;
     box._rim = say;
     box.dataset.at = at;
-    box.style.setProperty('--in', `${-air}px`);
-    box.style.setProperty('--round', frame.map((n) => `${n}px`).join(' '));
-    Object.assign(tab.style, { left: `${(x - r.left) / UZ}px`, top: `${(y - r.top) / UZ}px`, borderRadius: pill.map((n) => `${n}px`).join(' ') });
+    Object.assign(tab.style, { left: `${(x - r.left) / UZ}px`, top: `${(y - r.top) / UZ}px` });
   }
-  // the part the ask is about while it has no card
-  function nxRimSelect(lv) {
+  // the outline and the pill of a part that has no card: the one the ask is about, and the one under the pointer
+  function nxRimOf(lv, cls) {
     const way = nxInto(lv.el);
     const { icon } = nxNameOf(lv.el);
     const tab = document.createElement('span');
-    tab.className = 'xselchip';
+    tab.className = `${cls}chip`;
     tab.setAttribute('role', 'group');
-    tab.setAttribute('aria-label', 'Selection');
+    tab.setAttribute('aria-label', cls === 'xsel' ? 'Selection' : 'Under the pointer');
     tab.innerHTML = `${nxIntoHtml(way)}<span class="nx-ti">${PN_ICON[lv.kind === 'element' ? '' : lv.kind] || icon}</span><b aria-current="true">${esc(lv.label)}</b>`;
     nxIntoWire(tab, () => way);
     const box = document.createElement('div');
-    box.className = 'xsel';
+    box.className = cls;
     box.append(tab);
     xl.prepend(box);
-    const it = { node: lv.el, b: box, after: (r) => nxRim(box, tab, r) };
+    const it = { node: lv.el, b: box, after: (r) => { nxRim(box, tab, r); box.classList.toggle('lost', nxGone1(lv.el)); } };
     XR.track.add(it);
     xrPlace(it);
     xrLoop();
-    XR.sel = { box, remove() { tab._off(); box.remove(); XR.track.delete(it); } };
+    return { box, tab, remove() { tab._off(); box.remove(); XR.track.delete(it); } };
+  }
+  function nxRimSelect(lv) { XR.sel = nxRimOf(lv, 'xsel'); }
+  // the part a click would take; a part that is selected already wears its own
+  function nxHover(n) {
+    if (!S.pick?.manual && XR.pointed && n.contains(XR.pointed) && !ours(XR.pointed)) n = XR.pointed;
+    if (NX.ask.over || XR.level?.el === n || NX.ask.parts.includes(n) || NX.marks.some((m) => m.kind === 'tag' && m.el === n)) { xrHoverOff(); return; }
+    if (n === XR.ghostFor) return;
+    xrHoverOff();
+    const rim = nxRimOf(xrLevels(n).at(-1), 'xhov');
+    Object.assign(XR, { ghostFor: n, hover: [rim], ghost: rim.tab });
+  }
+
+  /* a part that is turned away: the slide of a carousel, a tab. What is selected stays in front of the person: a carousel that turns by itself is
+     held while a part of it is selected, and goes on when it is let go. A script's clock cannot be stopped from here, so its turn is taken back
+     in the same moment, before anything of it is drawn: at the carousel's own control for that slide, or where it scrolls */
+  // drawn, and not cut off by what it is in
+  function nxDrawn1(el) {
+    if (!el?.isConnected || !el.getClientRects().length) return false;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const w = el.ownerDocument.defaultView;
+    let { left, right, top, bottom } = el.getBoundingClientRect();
+    if (right - left < 1 || bottom - top < 1) return true; // (a line, an anchor: nothing to cut)
+    for (let p = el.parentElement; p && p !== el.ownerDocument.body; p = p.parentElement) {
+      const c = w.getComputedStyle(p);
+      if (c.position === 'fixed') return true;
+      if (c.overflowX === 'visible' && c.overflowY === 'visible') continue;
+      const b = p.getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      left = Math.max(left, b.left); right = Math.min(right, b.right); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom);
+      if (right - left < 2 || bottom - top < 2) return false;
+    }
+    return true;
+  }
+  // (asked at every frame while a part is followed: answered anew eight times a second)
+  const nxGones = new WeakMap();
+  function nxGone1(el) {
+    const had = nxGones.get(el);
+    if (had && nowMs() - had.at < 120) return had.is;
+    const is = !nxDrawn1(el);
+    nxGones.set(el, { is, at: nowMs() });
+    return is;
+  }
+  // the part the ask is about, out of sight: turned away, or scrolled past the window's edge
+  function nxLostNow() {
+    if (CV.on || nxUnder() || !S.visible) return false;
+    const el = nxAskOn()[0];
+    return !!el?.isConnected && (nxGone1(el) || !nxInSight(el.getBoundingClientRect()));
+  }
+  // the one of several alike, side by side in the page's code, that a part is in, where not all of them are shown: { slide, all }, the outermost first
+  function nxSlides(el) {
+    const out = [];
+    const { body } = el.ownerDocument;
+    for (let s = el; s?.parentElement && s.parentElement !== body && s.parentElement.localName !== 'main'; s = s.parentElement) {
+      const all = [...s.parentElement.children].filter((x) => x.localName === s.localName && !ours(x));
+      if (all.length > 1 && all.some((x) => x !== s && nxDrawn1(x) !== nxDrawn1(s))) out.unshift({ slide: s, all });
+    }
+    return out;
+  }
+  // the carousel turned to the slide a part is in. True when the part is there again
+  function nxTurnTo(el) {
+    const done = () => { nxGones.delete(el); return nxDrawn1(el); };
+    for (const { slide, all } of nxSlides(el)) {
+      if (nxDrawn1(slide)) continue;
+      const doc = slide.ownerDocument;
+      const i = all.indexOf(slide);
+      for (let p = slide.parentElement, n = 0; p && n < 4; p = p.parentElement, n += 1) {
+        if (p.scrollWidth <= p.clientWidth + 4 || !slide.getClientRects().length) continue;
+        p.scrollTo({ left: p.scrollLeft + slide.getBoundingClientRect().left - p.getBoundingClientRect().left, behavior: 'instant' });
+        if (done()) return true;
+      }
+      const scope = slide.closest('.block, section, [data-block-name]') || slide.parentElement.parentElement || slide.parentElement;
+      // (a script's press: heard up to the page's own part that holds the carousel and nowhere above, and no link is followed)
+      let edge = scope;
+      while (edge.parentElement && edge.parentElement !== doc.body && edge.parentElement.localName !== 'main') edge = edge.parentElement;
+      const press = (c) => { edge.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); }, { once: true }); c.click(); return done(); };
+      const seen = (l) => [...l].filter((c) => !ours(c) && nxDrawn1(c));
+      if (slide.id) for (const c of seen(doc.querySelectorAll(`a[href="#${CSS.escape(slide.id)}"], [aria-controls="${CSS.escape(slide.id)}"]`)).slice(0, 2)) if (scope.contains(c) && press(c)) return true;
+      const lists = new Map();
+      for (const c of seen(scope.querySelectorAll('button, [role=tab], [role=button], a[href^="#"]'))) {
+        let item = c;
+        while (item.parentElement !== scope && item.parentElement?.children.length === 1) item = item.parentElement;
+        lists.set(item.parentElement, [...(lists.get(item.parentElement) || []), c]);
+      }
+      for (const l of lists.values()) if (l.length === all.length && press(l[i])) return true;
+      const by = i - all.findIndex((x) => nxDrawn1(x));
+      const step = [...lists.values()].flat().find((c) => (by > 0 ? /next|forward/i : /prev|back/i).test(`${c.className} ${c.getAttribute('aria-label') || ''} ${c.title}`));
+      for (let n = Math.abs(by); step && n > 0; n -= 1) if (press(step)) return true;
+    }
+    return done();
+  }
+  function nxBringBack(el) {
+    if (!el) return;
+    if (nxGone1(el)) nxTurnTo(el);
+    const r = el.getBoundingClientRect();
+    if (!nxInSight(r)) el.scrollIntoView({ block: r.height > innerHeight * 0.7 ? 'start' : 'center', behavior: NX_STILL.matches ? 'auto' : 'smooth' });
+    nxAskTick();
+  }
+  // held: { el, root, off, tries, still: the animations stopped }
+  function nxHoldSync() {
+    const el = (!CV.on && !nxUnder() && S.visible && !forwardedOut && NX.ask.about !== 'page' && nxAskOn()[0]) || null;
+    if ((NX.steady?.el || null) === el) return;
+    NX.steady?.off();
+    NX.steady = null;
+    if (!el || !el.isConnected) return;
+    const l = nxSlides(el);
+    const root = l[0]?.slide.parentElement;
+    const still = [];
+    // (a strip that runs by a CSS animation is stopped where it is)
+    for (let p = el; p && p !== document.body; p = p.parentElement) for (const a of p.getAnimations()) if (a.playState === 'running' && a.effect?.getTiming().iterations === Infinity && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'left' in k || 'marginLeft' in k)) { a.pause(); still.push(a); }
+    const held = { el, root, tries: [], still, off() { this.stop?.(); for (const a of still) try { a.play(); } catch {} } };
+    NX.steady = held;
+    if (!root) return;
+    const look = () => {
+      if (NX.steady !== held || nxDrawn1(el)) return;
+      nxGones.delete(el);
+      const now = nowMs();
+      if (now - (held.hand || -1e9) < 1500) { held.stop(); return; } // (turned by the person: theirs)
+      held.tries = [...held.tries.filter((x) => now - x < 3000), now];
+      if (held.tries.length > 3 || !el.isConnected) { held.stop(); nxAskTick(); return; }
+      nxTurnTo(el);
+    };
+    // (a strip that scrolls: put back where it stood at its first step, so that a slow turn does not show half of the next one)
+    let strip = root;
+    while (strip && strip !== document.body && strip.scrollWidth <= strip.clientWidth + 4) strip = strip.parentElement;
+    const stood = strip?.scrollLeft;
+    let back = 0;
+    const slid = (e) => {
+      if (e.target !== strip || NX.steady !== held || strip.scrollLeft === stood || nowMs() - (held.hand || -1e9) < 1500) return;
+      if (nowMs() - back < 3) return;
+      back = nowMs();
+      strip.scrollTo({ left: stood, behavior: 'instant' });
+    };
+    const mo = new MutationObserver(look);
+    mo.observe(root, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
+    const hand = (e) => { if (e.isTrusted && (!S.select || e.type === 'wheel') && e.composedPath().includes(strip === document.body ? root : strip || root)) held.hand = nowMs(); };
+    document.addEventListener('scroll', slid, true);
+    for (const ty of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ty, hand, { capture: true, passive: true });
+    held.stop = () => { mo.disconnect(); document.removeEventListener('scroll', slid, true); for (const ty of ['pointerdown', 'keydown', 'wheel']) window.removeEventListener(ty, hand, true); held.stop = null; };
   }
 
   /* what the parts wear */
@@ -10698,6 +10811,7 @@ ${FD_CSS}
       return;
     }
     m.b.style.visibility = nxInSight(r) ? '' : 'hidden';
+    m.b.classList.toggle('lost', nxGone1(m.el));
     nxRim(m.b, m.tag, r);
     if (m.edge) nxEdge(m, r);
   }
@@ -10718,6 +10832,7 @@ ${FD_CSS}
   function nxShowPart(t) {
     const el = nxPartsOf(t)[0];
     if (!el) return;
+    if (!nxUnder() && nxGone1(el)) nxTurnTo(el);
     if (nxUnder() && !bdOn(el)) {
       nxStepIn(undefined, { still: true }).then((ok) => { if (ok && !forwardedOut) nxShowPart(t); });
       return;
@@ -11804,6 +11919,7 @@ ${FD_CSS}
     return Math.max(el.getBoundingClientRect().width, el.matches('.start:not(:has(.nx-gate))') ? 480 * UZ : 0);
   }
   // the place a card on the toolbar points at
+    nxOn('shut', () => { NX.steady?.off(); NX.steady = null; });
   const nxBarFrom = (c) => { const k = c.querySelector('[data-kind]')?.dataset.kind; return k ? nxBarItem(k === 'optel' ? 'used' : 'mark') : null; };
   // a menu opened or closed: its place says so, and the keyboard goes in and comes back
   function nxMenuOn(m, from) {
@@ -25056,7 +25172,7 @@ ${FD_CSS}
     nxNamesFace();
     const face = (H, l) => l.map((c) => `${H} ${c},${H} ${c} *`).join(',');
     nxCss(((H) => `
-    ${face(H, ['.nx-tag', '.nx-tg', '.xselchip', '.xbox>.xtag', '.nx-edge', '.nx-title', '.nx-kind>h3', '.nx-count', '.nx-wip', '.nx-stops'])},${H} :is(.nx-n,.nx-pin),${H} :is(.nx-tun,.nx-mtn) .tnc :is(.ein,.tnu,.nx-tkn,.nx-was,b),${H} .tnh .pill,${H} .nx-tale .now::after{font-family:${NX_NAMES}}
+    ${face(H, ['.nx-tag', '.nx-tg', '.xselchip', '.xhovchip', '.xbox>.xtag', '.nx-edge', '.nx-title', '.nx-kind>h3', '.nx-count', '.nx-wip', '.nx-stops'])},${H} :is(.nx-n,.nx-pin),${H} :is(.nx-tun,.nx-mtn) .tnc :is(.ein,.tnu,.nx-tkn,.nx-was,b),${H} .tnh .pill,${H} .nx-tale .now::after{font-family:${NX_NAMES}}
     ${H} .nx-card.open :is(.nx-earl,.nx-ask1,.nx-need) .nx-req{align-self:stretch;width:auto;max-width:none;margin:0 -12px;padding:8px 12px 9px;border-radius:0;font-size:14px;line-height:20px}
     ${H} .nx-card.open>:is(.nx-earl,.nx-ask1):not(:empty){padding-top:0}
     ${H} .nx-card.open>.nx-earl:not(:empty){padding-bottom:8px}

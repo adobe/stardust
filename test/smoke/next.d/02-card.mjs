@@ -645,7 +645,7 @@ export default async (h) => {
     const b = await z.$('.nx-panel').boundingBox();
     const t = await z.$('.nx-on .nx-tg').boundingBox();
     const r = await z.h1.boundingBox();
-    must(Math.abs(b.width - 360 / 0.7) < 4 && Math.abs(t.y + t.height - (r.y - 4)) < 3 && Math.abs(t.x - (r.x - 6)) < 4, 'zoomed', { b, t, r });
+    must(Math.abs(b.width - 360 / 0.7) < 4 && Math.abs(t.y + t.height - r.y) < 3 && Math.abs(t.x - r.x) < 4, 'zoomed', { b, t, r });
   });
 
   // what the second reading of this step found
