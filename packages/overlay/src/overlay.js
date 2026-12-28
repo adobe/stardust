@@ -21003,7 +21003,10 @@ ${FD_CSS}
     // (on the site's board the rest is the board's to read: one reading, the same words on both)
     if (CV.system) { N.reading = ''; nxNavDraw(); return; }
     take('drafts', nxAskFor('design/drafts').then((r) => { N.draftsBad = r.error || ''; return r.drafts || null; }));
-    take('fd', nxAskFor('design/foundation', { id: sysProject() || undefined }).then((r) => (r.error && sysProject() ? nxAskFor('design/foundation') : r)).then((r) => r.foundation || { bad: true }));
+    // (the draft this site opens on was removed, here or elsewhere: it is let go, so it is not asked for again)
+    const id = sysProject();
+    const gone = (r) => { if (!/no such draft/i.test(r.error || '')) return; try { if (localStorage.getItem(`sl:project:${sysSite()}`) === id) nxSiteKeep(null); } catch {} };
+    take('fd', nxAskFor('design/foundation', { id: id || undefined }).then((r) => { if (!r.error || !id) return r; gone(r); return nxAskFor('design/foundation'); }).then((r) => r.foundation || { bad: true }));
     await designReady(); // (what the extension reads of it with the person's token comes first)
     if (old()) return;
     let of = await nxAskFor('design/site');

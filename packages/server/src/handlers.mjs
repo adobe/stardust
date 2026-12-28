@@ -15,7 +15,7 @@
 //   modules  optional features outside the core, each { name, features, overlay?: [add-on scripts], route(kit), open(route), reset(ctx, where),
 //            promptSetup?: the setup lines of the whole-site prompt (push.mjs designPrompt) } (see README); identify names the add-on scripts of
 //            the modules whose features are on, and the overlay loads them
-import { pageFor, profilesOf } from './registry.mjs';
+import { pageFor, profilesOf, sharedIdOf } from './registry.mjs';
 import { buildComments, audienceLine } from './analyse.mjs';
 import { system, userMessage, impactMessage, events, parseParts, matchCandidate, tunersFor, tunerList, TN_CHOICES, suggestFor, quickTuners, quickDefaults } from './llm.mjs';
 import { id as mkId, words, closing, pct, suggestions, countWords, sentences, firstSentence, plainLine } from './text.mjs';
@@ -125,8 +125,10 @@ const lessonsById = (all, ids) => (ids || []).map((i) => all.find((l) => l.id ==
 // the designer's space (see README, "Keeping your overlays") is per request, on ctx: a streamed reply saves under the space it started in,
 // whatever requests arrive meanwhile
 const sp = (ctx, p) => (ctx.space ? `${p}:${ctx.space}` : p);
-const loadThreads = (ctx, p) => ctx.store.get(`threads:${sp(ctx, p)}`).then((v) => v || []);
-const loadViews = (ctx, p) => ctx.store.get(`views:${sp(ctx, p)}`).then((v) => v || []);
+// (a variant's page whose id was once shared by its set: what was kept there, until it has its own; registry.mjs sharedIdOf)
+const keptOf = async (ctx, what, p) => { const v = await ctx.store.get(`${what}:${sp(ctx, p)}`); const was = v ? null : sharedIdOf(p); return v || (was && structuredClone(await ctx.store.get(`${what}:${sp(ctx, was)}`))) || []; };
+const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p);
+const loadViews = (ctx, p) => keptOf(ctx, 'views', p);
 const saveThreads = (ctx, p, t) => ctx.store.put(`threads:${sp(ctx, p)}`, t);
 const saveViews = (ctx, p, v) => ctx.store.put(`views:${sp(ctx, p)}`, v);
 // the page's memory across comments (memory.mjs): the records of the person signed in (memorydb.mjs), else of this browser's space
