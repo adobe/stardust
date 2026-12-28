@@ -31,7 +31,7 @@
 import { cp, mkdir, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
-import { withoutTestHooks, storeLeftovers } from './ship.mjs';
+import { withoutTestHooks, storeLeftovers, carried } from './ship.mjs';
 import { buildSeeFrame } from './see-build.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,8 +53,9 @@ await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
-// (every build but a tests' one, with the new interface's switch or without it: without what the overlay keeps on the window for the tests: ship.mjs)
-if (!TEST_HOSTS) await writeFile(path.join(OUT, 'overlay.js'), withoutTestHooks(await readFile(OVERLAY[0], 'utf8')));
+// (every build but a tests' one, with the new interface's switch or without it: without what the overlay keeps on the window for the tests;
+// and every build: the overlay as an extension carries it, which starts at its bridge's word: ship.mjs)
+{ const source = await readFile(OVERLAY[0], 'utf8'); await writeFile(path.join(OUT, 'overlay.js'), carried(TEST_HOSTS ? source : withoutTestHooks(source))); }
 for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {

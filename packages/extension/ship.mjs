@@ -35,6 +35,14 @@ export function withoutTestHooks(source) {
 }
 export const TEST_HOOKS = NAMES;
 
+// The overlay as an extension carries it: the same file with one line changed, so that it starts nothing by itself and waits for its
+// bridge's word (overlay.js: CARRIED, and its last lines). The source as a site loads it starts by itself, as before. The line must be
+// there exactly once: a build that finds it changed fails and says so
+const SITE_COPY = '\n  const CARRIED = false;\n'; const CARRIED_COPY = '\n  const CARRIED = true;\n';
+export function carried(source) { const n = source.split(SITE_COPY).length - 1;
+  if (n !== 1) throw new Error(`the overlay's "const CARRIED = false;" is there ${n} times, not once: packages/extension/ship.mjs makes the build an extension carries from it`);
+  return source.replace(SITE_COPY, () => CARRIED_COPY); }
+
 // What a build for the store must not hold in any of its files, called or not (the store reads the package, not what runs): the address of
 // Adobe Express's SDK and of Figma's capture script, which an add-on loads into the page from elsewhere (such add-ons are for the builds we
 // run ourselves); and what only a test build has: the functions above on the window, the test sources and the test hosts.

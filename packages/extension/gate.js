@@ -14,6 +14,7 @@
 //   1. A page never starts the overlay. It comes on the person's click on the toolbar icon, on a site they turned on ("Always on this site",
 //      kept here, in chrome.storage.local, where no page can write), or in a tab the background itself opened or sent on (a mark it keeps in
 //      chrome.storage.session: never anything in the address or the page). A mark is for one site: a tab that goes to another site loses it.
+//      And where it comes, nothing starts before the bridge has asked for its own document and got a yes (hello, below).
 //   2. What a page asks of the server is about its own site: a request that names another site's address is refused here.
 //   3. What is the person's own across sites (everything Stardust remembers of them: to see, export or delete) is asked from the extension's
 //      own pages only, never for a page.
@@ -69,8 +70,24 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
     if (site && await isAlways(site)) { await mark(tabId, site); return { opts: {} }; }
     if (m) await session.remove(onKey(tabId));
     return null; }
-  // a frame of a tab (the wall's): the overlay only where it shows the tab's own site, or a site turned on
-  async function frameOk(tabId, tabUrl, frameUrl) { const f = siteOf(frameUrl); if (!f) return false; const m = await markOf(tabId); return f === (m?.site || siteOf(tabUrl)) || isAlways(f); }
+  // the site a tab's overlay is on: its mark's, else its address's
+  const tabSite = async (tabId, tabUrl) => (await markOf(tabId))?.site || siteOf(tabUrl);
+  // a frame of a tab (the wall's): the overlay only where it shows the tab's own site. A site the person turned on gets it in its own tabs
+  async function frameOk(tabId, tabUrl, frameUrl) { const f = siteOf(frameUrl); return !!f && f === await tabSite(tabId, tabUrl); }
+
+  // ---------- the bridge's question ----------
+  // The bridge asks the background, when it starts in a document, whether that document may have the overlay (bridge.js: the hello), and
+  // nothing starts or passes there before a yes. The answer is for the document that asks, by what the browser says of it (its tab, its
+  // frame, its own address: url), never by anything a page says: a tab's top document on a tab marked for its site, on a site the person
+  // turned on, or where the background starts the overlay now (below); a frame where it shows the tab's own site (frameOk). Asking keeps
+  // and drops nothing: the tab's mark and its pass are as they were
+  async function hello({ tabId, tabUrl = '', url, frameId = 0 }) { const site = siteOf(url); if (tabId == null || !site) return false;
+    if (frameId) return frameOk(tabId, tabUrl, url);
+    const s = starts.get(tabId); if (s && s.until <= now()) starts.delete(tabId); else if (s && s.site === site) return true;
+    const m = await markOf(tabId); return (!!m && (m.site === site || m.site === null)) || isAlways(site); }
+  // the background starts the overlay on a tab's page without a mark (the icon's click, a pane of a split, a reference opened beside the
+  // page): for the site of the address it started it on, for the moment the start takes; kept in memory only
+  const starts = new Map(); const starting = (tabId, url) => { const site = siteOf(url); if (tabId != null && site) starts.set(tabId, { site, until: now() + 30e3 }); };
 
   // ---------- what a page may ask of the server ----------
   // the site a sender stands for: its own; a hosted copy on the server's own origin (/s/<host>/…) stands for that host
@@ -97,5 +114,5 @@ export function createGate({ storage, siteKey, now = () => Date.now() }) {
     for (const n of named) { const s = typeof n === 'string' ? siteOf(n) : null; if (!s || s !== mine) return OTHER_SITE; }
     return null; }
 
-  return { siteOf, always, isAlways, setAlways, markOf, mark, unmark, pass, wants, frameOk, senderSite, apiScope };
+  return { siteOf, always, isAlways, setAlways, markOf, mark, unmark, pass, wants, tabSite, frameOk, hello, starting, senderSite, apiScope };
 }

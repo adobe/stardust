@@ -14,6 +14,7 @@
 // stay SVG, and applyPatch puts markup in only through it. The Figma add-on's reading of an icon (figma.js iconIn) is held the same way.
 //   node test/smoke/op-markup.mjs
 import { chromium } from 'playwright';
+import { fenced } from './harness.mjs';
 import { readFile } from 'node:fs/promises'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const src = await readFile(path.join(HERE, '../../packages/overlay/src/overlay.js'), 'utf8');
@@ -23,7 +24,7 @@ const a = src.indexOf('// [op-markup]'), b = src.indexOf('// [/op-markup]'); che
 const lines = src.split('\n'); const used = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /innerHTML = (String\()?o\.html/.test(l)).map(([n]) => n);
 check(a > 0 && used.length === 0, "no line sets an operation's markup as innerHTML by itself", `lines ${used.join(', ')}`);
 if (a > 0 && b > a) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await page.setContent('<main><div class="hero"><h1>Title</h1><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></div></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opMarkup = new Function(`${fn}\nreturn opMarkup;`)(); const hero = document.querySelector('.hero'); const put = (html) => { const box = document.createElement('div'); box.append(...opMarkup(html).content.childNodes); hero.append(box); return box; };
@@ -49,7 +50,7 @@ if (a > 0 && b > a) {
 const loops = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /of Object\.entries\(o\.set \|\| \{\}\)\) \w+\.setAttribute\(k, v\)/.test(l)).map(([n]) => n);
 check(a > 0 && /function opAttr\(/.test(src.slice(a, b)) && loops.length === 0, "no line sets an operation's attributes by itself (opAttr says what may be set where)", `lines ${loops.join(', ')}`);
 if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
-  const browser = await chromium.launch(); const page = await browser.newPage();
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage();
   await page.setContent('<head><link id="x6" rel="stylesheet" href="data:text/css,"></head><main><a id="x1" href="/ok">a</a><iframe id="x2" src="about:blank"></iframe><form id="x3" action="/ok"></form><p id="x4">p</p><img id="x5" src="./a.png" srcset="./a.png 2x"></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opAttr = new Function(`${fn}\nreturn opAttr;`)(); const put = (id, o) => { const el = document.getElementById(id); const may = opAttr(el, o); if (!may) return null; for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); return may.set.map(([k]) => k).join(); };
@@ -94,7 +95,7 @@ if (a > 0 && /function opClean\(root\)/.test(src.slice(a, b))) {
 const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
 check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
 if (fa > 0 && fb > fa) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const iconIn = new Function(`${fn}\nreturn iconIn;`)();
     const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="window.MARKER = 20" viewBox="0 0 24 24"><g onclick ="window.MARKER = 21" id="g1"><path d="M1 1L9 9" fill="url(#p)"/></g><script>window.MARKER = 22</script><a id="a1" xlink:href="javascript:window.MARKER = 23"><circle cx="5" cy="5" r="2"/></a><foreignObject><p onclick="window.MARKER = 24">x</p></foreignObject></svg>', 'image/svg+xml');
