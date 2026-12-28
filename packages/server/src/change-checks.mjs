@@ -29,7 +29,7 @@ export function cleanHtml(html) { if (typeof html !== 'string' || html.length > 
   return !/[<>]/.test(rest); } // every tag was one of ours, whole and well formed: nothing else with an angle bracket is left
 // (behavior: the old property by that name only, not the end of scroll-behavior or overscroll-behavior)
 const CSS_AT = /^(media|supports|keyframes|-webkit-keyframes|container|layer|font-face|property|starting-style|scope)$/;
-export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|(?<![\w-])behavior\s*:|-moz-binding/i.test(css)) return false; const bare = css.replace(/\/\*[\s\S]*?\*\//g, ''); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no import, no escapes)
+export function cleanCss(css) { if (typeof css !== 'string' || css.length > 120000 || cssRuns(css)) return false; const bare = cutSpans(css, '/*', '*/'); for (const m of bare.matchAll(/@([^\s{;(]*)/g)) if (!CSS_AT.test(m[1].toLowerCase())) return false; return true; } // every at-rule is one of the layout ones, spelled plainly (no escapes), and nothing in it runs or loads another sheet however it is read (cssRuns: an import behind a string or a comment too)
 // a link on the way to a picture (a > img, a picture img): the picture inside it is the target, never the link itself
 const VIA_LINK = /(^|[\s>])a(?![\w-])\s*(?::nth-(?:of-type|child)\(\d+\)\s*)?(?=>\s*[a-zA-Z]|(?<=\s)[a-zA-Z])/g;
 const OP_URL = (v) => /^(https?:\/\/|\/(?!\/)|\.\.?\/)[^\s"'<>`\\\u0000-\u001f]*$/.test(v);
@@ -67,25 +67,57 @@ const NO_ADDR = 'an address that is not a web address, a path or an anchor';
 const IC_TAG = /^(style|filter|fe(?!image)[a-z]+|pattern|marker|image)$/;
 const IC_ATTR = /^(filter|filterunits|primitiveunits|color-interpolation-filters|flood-color|flood-opacity|in|in2|result|values|stddeviation|operator|mode|k[1-4]|radius|scale|edgemode|patternunits|patterncontentunits|patterntransform|maskunits|maskcontentunits|mask-type|clippathunits|markerwidth|markerheight|markerunits|refx|refy|orient|marker-(?:start|mid|end)|color|display|visibility|overflow|paint-order|shape-rendering|image-rendering|xml:space|enable-background)$/;
 const IC_ELSEWHERE = /url\s*\(\s*["']?(?!#)/i;
+// A document of sections (a new page, a variant of a page, a page migrated, a design's example page: default content and blocks as an author
+// writes them, between an empty header and footer) is read by the same reader with a second list, as narrow as such a document needs: the
+// fragment's tags and the document's own frame (body); no style attribute; an address read as a browser reads it (white space and control
+// characters out, then its scheme: none, which is a path of the site, or http and https, and for a link mailto, tel and sms; a character
+// reference where a scheme would stand is refused, so none can spell one); a picture attached to a new page by its number (attachment:N).
+// Never a head, a meta, a link, a script, a style sheet, a frame or a comment: a document of sections holds none
+const DOC_TAG = /^body$/; const DOC_LINK = /^(https?|mailto|tel|sms):$/i; const DOC_LOAD = /^https?:$/i; const DOC_PIC = /^attachment:\d{1,4}$/;
+const docAddr = (v, schemes) => { const head = /^[^/?#]*/.exec(v.replace(/[\u0000-\u0020]+/g, ''))[0]; const c = head.indexOf(':'); return c < 0 ? !head.includes('&') : schemes.test(head.slice(0, c + 1)); };
 // one attribute of a tag, by its name and its value ('' : it may be kept)
-export function attrFinding(tag, name, value, icon = false) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if (!MK_ATTR.test(k) && !(icon && IC_ATTR.test(k))) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 200000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
-  const src = (u) => MK_ADDR.test(u) || MK_PIC.test(u);
+export function attrFinding(tag, name, value, icon = false, doc = false) { const k = String(name).toLowerCase(), v = typeof value === 'string' ? value : null; if ((!MK_ATTR.test(k) && !(icon && IC_ATTR.test(k))) || (doc && k === 'style')) return `the attribute ${k.slice(0, 30)}`; if (v == null || v.length > 200000 || /[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) return `a value of ${k} that is not plain text`;
+  const src = (u) => (doc ? docAddr(u, DOC_LOAD) || (tag === 'img' && DOC_PIC.test(u)) : MK_ADDR.test(u)) || MK_PIC.test(u);
   if (icon && IC_ELSEWHERE.test(v)) return 'an address outside the icon'; if (icon && tag === 'image' && (k === 'href' || k === 'xlink:href')) return MK_PIC.test(v) ? '' : 'a picture that is not held in the icon itself';
-  if (k === 'href') return v === '' || (tag === 'a' ? MK_ADDR.test(v) || /^(mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/.test(v) : /^#[\w.:-]*$/.test(v)) ? '' : NO_ADDR; // (a link goes anywhere on the web; an icon's part points inside its own drawing)
+  if (k === 'href') return v === '' || (tag === 'a' ? (doc ? docAddr(v, DOC_LINK) : MK_ADDR.test(v) || /^(mailto:|tel:)[^\s"'<>`\\&\u0000-\u001f]*$/.test(v)) : /^#[\w.:-]*$/.test(v)) ? '' : NO_ADDR; // (a link goes anywhere on the web; an icon's part points inside its own drawing)
   if (k === 'xlink:href') return /^#[\w.:-]*$/.test(v) ? '' : NO_ADDR;
   if (k === 'src' || k === 'poster') return v === '' || src(v) ? '' : NO_ADDR;
   if (k === 'srcset') return v.split(',').every((c) => { const [u, ...d] = c.trim().split(/\s+/); return src(u || '') && /^[\w.]*$/.test(d.join('')); }) ? '' : NO_ADDR;
   if (k === 'style') return /expression|javascript|(?<![\w-])behavior\s*:|binding|[@\\]/i.test(v) ? 'a style attribute that runs or loads something' : '';
   return ''; }
-export function markupFinding(html, max = 120000, icon = false) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
-  const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag) && !(icon && IC_TAG.test(tag))) return m; if (close) return attrs ? m : '';
-    for (const a of attrs.matchAll(/\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'=<>`]+)))?/g)) { const no = attrFinding(tag, a[1], a[2] ?? a[3] ?? a[4] ?? '', icon); if (no) { why ||= `${no} on <${tag}>`; return m; } }
+export function markupFinding(html, max = 120000, icon = false, doc = false) { if (typeof html !== 'string') return 'markup that is not text'; if (html.length > max) return 'markup that is too long to keep'; if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(html)) return 'markup with control characters'; let why = '';
+  const rest = html.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g, (m, close, name, attrs) => { const tag = name.toLowerCase(); if (!MK_TAG.test(tag) && !(icon && IC_TAG.test(tag)) && !(doc && DOC_TAG.test(tag))) return m; if (close) return attrs ? m : '';
+    for (const a of attrs.matchAll(/\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'=<>`]+)))?/g)) { const no = attrFinding(tag, a[1], a[2] ?? a[3] ?? a[4] ?? '', icon, doc); if (no) { why ||= `${no} on <${tag}>`; return m; } }
     return ''; });
   if (why) return why; const left = /<\s*\/?\s*([a-zA-Z][\w:-]*)?/.exec(rest);
   // (an icon's style sheets: each plain CSS between its two tags, read as a style is, with no address but a part of the icon and no font to load)
   if (!left && icon) { const sheets = [...html.matchAll(/<style\b[^>]*>([^<]*)<\/style\s*>/gi)]; if (sheets.length !== (html.match(/<style\b/gi) || []).length || !sheets.every((m) => cleanCss(m[1]) && !IC_ELSEWHERE.test(m[1]) && !/@font-face/i.test(m[1]))) return 'a style sheet in the icon that loads something, or is not plain CSS'; }
   if (!left) return ''; // every tag was one of the list, whole and well formed: no other angle bracket opens anything
-  return left[1] && !MK_TAG.test(left[1].toLowerCase()) && !(icon && IC_TAG.test(left[1].toLowerCase())) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
+  return left[1] && !MK_TAG.test(left[1].toLowerCase()) && !(icon && IC_TAG.test(left[1].toLowerCase())) && !(doc && DOC_TAG.test(left[1].toLowerCase())) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
+// a document of sections read: '' when it may be kept, handed to a page, saved or pushed, else what stands in the way
+export const docFinding = (html, max = 400000) => markupFinding(html, max, false, true);
+// Stretches of a text taken out, each read once: from every opening mark to the closing mark after it (comments); an element with all it
+// holds, by its name (the first closing tag of that name after it; a name with none left is not looked for again). What has no end is left
+// where it is, for the reader
+export const cutSpans = (s, open, close) => { let out = '', at = 0; for (;;) { const i = s.indexOf(open, at); const j = i < 0 ? -1 : s.indexOf(close, i + open.length); if (j < 0) break; out += s.slice(at, i); at = j + close.length; } return at ? out + s.slice(at) : s; };
+export function cutWhole(s, names = 'script|style|iframe|object|embed|template|noscript') { const open = new RegExp(`<(${names})\\b`, 'gi'); const none = new Set(); let out = '', at = 0;
+  for (let m; (m = open.exec(s));) { const n = m[1].toLowerCase(); if (none.has(n)) continue; const end = new RegExp(`</${n}\\s*>`, 'gi'); end.lastIndex = open.lastIndex; const e = end.exec(s); if (!e) { none.add(n); continue; } out += s.slice(at, m.index); at = e.index + e[0].length; open.lastIndex = at; }
+  return at ? out + s.slice(at) : s; }
+// A document mended before it is read, so that one stray tag does not cost the whole of it: its comments, and what runs or draws from
+// elsewhere with all it holds (a script, a style sheet, a frame, an object, an embed, a template, a noscript), are taken out; then, tag by
+// tag, a tag that is not on the document's list is taken out (its words stay), an attribute that is not is taken off its tag, a tag that
+// cannot be read as one is taken out whole, and an angle bracket that opens none is written as text (&lt;); a > inside a quoted value is
+// written &gt;. A tag with nothing to take off stays exactly as written. Each step reads the text once. Taking a piece out can put another
+// together, so what this answers is still read by docFinding, which has the last word. { html, out: what was taken out, in a few words }
+const DOC_TAGS = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|<[a-zA-Z/!?][^<>]*>|</g;
+const DOC_ATTRS = /\s+([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"<]*)"|'([^'<]*)'|([^\s"'=<>`]+)))?/g;
+export function docMended(html) { const out = new Set(); const note = (x) => { if (out.size < 12) out.add(x); };
+  const s = cutWhole(cutSpans(String(html ?? ''), '<!--', '-->')).replace(DOC_TAGS, (m, close, name, attrs, self) => {
+    if (name == null) { if (m.length === 1) return '&lt;'; if (!/^<[!?]/.test(m)) note('a tag that cannot be read as one'); return ''; }
+    const tag = name.toLowerCase(); if (!MK_TAG.test(tag) && !DOC_TAG.test(tag)) { note(`a <${tag.slice(0, 24)}> tag`); return ''; } if (close) return attrs ? `</${name}>` : m;
+    let kept = '', same = !attrs.includes('>'); for (const a of attrs.matchAll(DOC_ATTRS)) { const no = attrFinding(tag, a[1], (a[2] ?? a[3] ?? a[4] ?? '').replace(/>/g, '&gt;'), false, true); if (no) { same = false; note(`${no} on <${tag}>`); } else kept += a[0].replace(/>/g, '&gt;'); }
+    return same ? m : `<${name}${kept}${self ? ' /' : ''}>`; });
+  return { html: s, out: [...out] }; }
 // One part of a change, whoever wrote it, by its kind: a style by cleanCss, a script by the rules for generated scripts, markup by markupFinding,
 // an attribute by its name and value, a selector as text (icon: an element's contents read with the list for an icon). '' when the part may be
 // kept, else why not, as a phrase
@@ -120,8 +152,14 @@ export function addonOps(raw, held = [], max = 400) { if (!Array.isArray(raw)) r
     if (!['style', 'attr', 'content', 'move'].includes(o.op)) return { error: `a ${String(o.op).slice(0, 20)} cannot be kept from the page` }; const no = addonFinding(o); if (no) return { error: `the change cannot be kept: ${no}` }; }
   return { ops: raw }; }
 
-// a CSS that runs or loads something (a script, an expression, a binding, an import): never written into a site's code
-export const cssRuns = (css) => /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|(?<![\w-])behavior\s*:|-moz-binding|@import\b/i.test(String(css || ''));
+// a CSS that runs or loads something (a script, an expression, a binding, an import of another sheet): never written into a site's code.
+// Read as a browser reads it before it is judged: as written, with its escapes decoded (\69, \000069 and the white space after it, \i: an
+// escape spells any letter of a name), and once more with its comments taken out. One of the three readings showing it is enough, so a
+// comment or a string that hides a rule from one reading does not hide it. Any other at-rule passes (a site's own CSS has @page,
+// @counter-style, @font-face, @namespace): only what loads another sheet or runs is refused
+const CSS_RUNS = /<\/?\s*(style|script)|expression\s*\(|javascript\s*:|(?<![\w-])behavior\s*:|-moz-binding|@import\b/i;
+export const cssText = (css) => String(css ?? '').replace(/\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([\s\S]))/g, (m, hex, nl, ch) => { if (!hex) return nl ? '' : ch; const n = parseInt(hex, 16); return n === 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff) ? '\ufffd' : String.fromCodePoint(n); });
+export const cssRuns = (css) => { const raw = String(css || ''); if (CSS_RUNS.test(raw)) return true; const read = raw.includes('\\') ? cssText(raw) : raw; return (read !== raw && CSS_RUNS.test(read)) || (read.includes('/*') && CSS_RUNS.test(cutSpans(read, '/*', '*/'))); };
 // The code a write takes from a client (a set's or a new page's new blocks and looks, as the overlay holds them): a block's module that would
 // not run as one (block.mjs), a look's or a block's CSS that runs something, a look's script the behaviour rules refuse. [] when it may be written
 export function codeFindings({ blocks = [], looks = [], revisions = [] } = {}) { const out = [];

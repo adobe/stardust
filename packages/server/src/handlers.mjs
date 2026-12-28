@@ -61,7 +61,7 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, docMended, docFinding, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
 // extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
@@ -2265,8 +2265,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const looks = (Array.isArray(r.looks) ? r.looks : []).filter((l) => BLOCK_NAME.test(l?.block || '') && /^[a-z0-9-]{1,60}$/.test(l?.class || '')); const blocks = (Array.isArray(r.blocks) ? r.blocks : []).filter((b) => BLOCK_NAME.test(b || ''));
       const sections = (Array.isArray(r.sections) ? r.sections : []).filter(Number.isInteger); if (!looks.length && !blocks.length && !sections.length) continue;
       const rv = revertVariant(e.variant.html, { looks, blocks, sections, plan: e.variant.plan, from: e.variant.from, changed: Array.isArray(e.variant.changed) ? [...e.variant.changed] : null, original: sections.length ? await own() : [] }); if (!rv.done.length) continue;
+      // (a section given back comes from the page's own document as it was sent or read: the variant's document is mended and read again as any
+      // document of sections is, and one the reader does not pass stays as it was)
+      const back = docMended(sitePictures(rv.html, set.doc?.url || url)); if (docFinding(back.html)) continue;
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => clip(x, 300)).filter(Boolean).slice(0, 6);
-      e.variant.html = sitePictures(rv.html, set.doc?.url || url); e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
+      e.variant.html = back.html; e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
       e.variant.reverted = [...(e.variant.reverted || []), ...rv.done.map((d, i) => `${d}${why[i] || why[0] ? `: ${why[i] || why[0]}` : ''}`)].slice(-12);
       if (rv.from) e.variant.from = rv.from; if (rv.changed) { e.variant.changed = rv.changed; v.changed = rv.changed; } e.variant.drawn = drawnOf(e.variant.html); v.drawn = e.variant.drawn; v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; if (rv.from) v.from = rv.from; done.push(...rv.done.map((d) => `${v.slug}: ${d}`));
       const why0 = why.join('; ') || 'still broken after looking'; const name = v.title || v.slug;

@@ -15,6 +15,7 @@
 // title and description as its metadata.
 import { offPattern } from './usage.mjs';
 import { previewOrigin } from './eds-url.mjs';
+import { docMended, docFinding, cutWhole } from './change-checks.mjs';
 
 export const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
 // an attribute of a tag as written, up to its own closing quote (a description may hold the other one: "the bank's app"), its entities read
@@ -72,10 +73,19 @@ export function outlineBands(text) { const t = String(text || ''); const n = (t.
 // the top-level <div>s of a fragment, each with its markup
 export function topDivs(html) { const out = []; let depth = 0, start = -1; for (const t of html.matchAll(/<(\/?)div\b[^>]*>/gi)) { if (!t[1]) { if (!depth) start = t.index; depth += 1; } else if (depth) { depth -= 1; if (!depth) out.push(html.slice(start, t.index + t[0].length)); } } return out; }
 
-export function cleanMarkup(html) {
-  return String(html || '').replace(/<(script|style|iframe|object|embed|form|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(link|meta|base|input|button)\b[^>]*>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(href|src)\s*=\s*(["'])\s*(?:javascript|data|vbscript):[^"']*\2/gi, ' $1=$2#$2').replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/gi, '');
+// A new page's markup, cleaned: what a page's document never holds is taken out by name (a script, a style sheet, a frame, an object, an
+// embed, a form, a template and a noscript with all they hold; a link, a meta, a base, a field and a button; handlers; an address that runs;
+// style attributes), each pattern reading the text once (a run of white space from its first character, a tag up to the next angle bracket).
+// A removal by a pattern can put together what it meant to take out, so what is left is mended tag by tag against the list for a document
+// and then read by the reader, which has the last word (change-checks.mjs docMended, docFinding). { html, out: what the mending took out }
+// or { error: what the reader still found }
+function pageMarkup(html) {
+  const s = cutWhole(String(html || ''), 'script|style|iframe|object|embed|form|template|noscript').replace(/<(link|meta|base|input|button)\b[^<>]*>/gi, '')
+    .replace(/(?<!\s)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(href|src)\s*=\s*(["'])\s*(?:javascript|data|vbscript):[^"']*\2/gi, ' $1=$2#$2').replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/gi, '');
+  const m = docMended(s); const no = docFinding(m.html, 1e6); return no ? { error: no } : m;
 }
+// the same as text: the cleaned markup, or nothing when the reader did not pass it (never markup that was not read)
+export function cleanMarkup(html) { return pageMarkup(html).html || ''; }
 
 // what a new page takes from the page it was started from: the look the site gives that page as a whole (its theme and template, as its
 // metadata says them), so that the page saved is the page that was drawn
@@ -88,9 +98,10 @@ export function pageLookOf(raw) { const word = (v) => (typeof v === 'string' && 
 export function pageDocOf({ title, description, html }, { known = new Set(), images = [], site = null, meta = {}, usage = null, fresh = [], declared = {} } = {}) {
   const tt = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 140); if (!tt) return { error: 'The page needs a title.' };
   const desc = String(description || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  const body = cleanMarkup(String(html || '').slice(0, 200000)).replace(/^[\s\S]*?<main[^>]*>|<\/main>[\s\S]*$/gi, '').trim();
+  const read = pageMarkup(String(html || '').slice(0, 200000)); if (read.error) return { error: `The page cannot be kept as written (${read.error}): write it as an author would, with a page's ordinary tags only.` };
+  const body = read.html.replace(/^[\s\S]*?<main[^>]*>|<\/main>[\s\S]*$/gi, '').trim();
   let sections = topDivs(body); if (!sections.length) return { error: 'The page has no sections: each section is a <div>, its blocks <div class="name"> inside it.' };
-  const left = []; const used = new Set(), unknown = new Set(), att = new Set(), odd = [];
+  const left = read.out.length ? [`what a page's document does not hold was left out (${read.out.slice(0, 4).join(', ')})`] : []; const used = new Set(), unknown = new Set(), att = new Set(), odd = [];
   sections = sections.map((sec) => { const inner = sec.replace(/^<div\b[^>]*>/i, '').replace(/<\/div>$/i, '');
     for (const b of topDivs(inner)) { const cls = (/^<div\s+class\s*=\s*["']([^"']+)["']/i.exec(b)?.[1] || '').toLowerCase().split(/\s+/).filter(Boolean); const name = cls[0]; if (!name) continue; if (DOC_BLOCKS.has(name)) continue;
       if (known.has(name)) { used.add(name); const why = offPattern(usage, name, cls.slice(1), { fresh, declared: declared?.[name] }); if (why && !odd.includes(why)) odd.push(why); } else unknown.add(name); }
@@ -106,7 +117,9 @@ export function pageDocOf({ title, description, html }, { known = new Set(), ima
   if (odd.length) return { error: `Blocks written the way this site never writes them: ${odd.join(' ')}` };
   const rows = [['Title', tt], ...(desc ? [['Description', desc]] : []), ...Object.entries(meta).filter(([, v]) => v)].map(([k, v]) => `<div><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join('');
   sections[sections.length - 1] = sections[sections.length - 1].replace(/<\/div>$/, `<div class="metadata">${rows}</div></div>`);
-  return { html: `<body><header></header><main>${sections.join('')}</main><footer></footer></body>`, title: tt, description: desc, blocks: [...used], images: [...att], sections: sections.length, left: [...new Set(left)] };
+  // the document as it will be kept, drawn and saved, read once more whole: none leaves here that the reader has not passed
+  const doc = `<body><header></header><main>${sections.join('')}</main><footer></footer></body>`; { const no = docFinding(doc); if (no) return { error: `The page cannot be kept as written (${no}): write it as an author would, with a page's ordinary tags only.` }; }
+  return { html: doc, title: tt, description: desc, blocks: [...used], images: [...att], sections: sections.length, left: [...new Set(left)] };
 }
 
 // a document's pictures of the site in one form: the site's preview address and the picture's path (/media_<hash>.<ext>, its query kept),
