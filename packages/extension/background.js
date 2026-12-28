@@ -534,8 +534,10 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     // a page's usage data key is given in the extension's own window, never in the page
     if (m.optelKey) { try { await keyPage(me); port.postMessage({ id, done: true }); } catch (e) { port.postMessage({ id, done: true, error: String(e?.message || e) }); } return; }
     if (m.tour) { if (m.tour === 'done') await chrome.storage.local.set({ tourSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('tourSeen')).tourSeen }); return; }
-    // the new interface's first-time card, seen once for every site
-    if (m.first) { if (m.first === 'done') await chrome.storage.local.set({ firstSeen: true }); port.postMessage({ id, done: true, seen: !!(await chrome.storage.local.get('firstSeen')).firstSeen }); return; }
+    // the new interface's "Get started": seen once for every site, and which of its four things were done (their numbers, nothing else: a page
+    // may ask for this, so nothing of a site is kept in it; what was done stays done)
+    if (m.first) { const had = await chrome.storage.local.get(['firstSeen', 'firstGuide']); const guide = [1, 2, 3, 4].filter((n) => (had.firstGuide || []).includes(n) || (m.first === 'done' && Array.isArray(m.guide) && m.guide.includes(n)));
+      if (m.first === 'done') await chrome.storage.local.set({ firstSeen: true, firstGuide: guide }); port.postMessage({ id, done: true, seen: m.first === 'done' || !!had.firstSeen, guide }); return; }
     // a named operation (ops.js), for this tab's own site
     if (m.op) { const a = m.op?.name === 'confirmWrites' ? { act: 'save' } : null;
       if (a && !(await mayAct(me?.id, a))) { port.postMessage({ id, done: true, result: { error: NOT_PRESSED, code: 'not_pressed' } }); return; }

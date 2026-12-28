@@ -373,9 +373,9 @@ export default async (h) => {
     await x.place('mark').focus();
     await x.page.keyboard.press('Enter');
     const at = () => x.shadow((root) => root.activeElement?.dataset.a || root.activeElement?.dataset.n || null);
-    must(await at() === 'key', 'into the menu', await at());
+    must(await at() === 'guide', 'into the menu', await at());
     await x.page.keyboard.press('ArrowDown');
-    must(await at() === 'theme', 'down', await at());
+    must(await at() === 'key', 'down', await at());
     await x.page.keyboard.press('ArrowUp');
     await x.page.keyboard.press('ArrowUp');
     must(await at() === 'close', 'round from the first to the last', await at());

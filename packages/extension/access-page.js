@@ -16,8 +16,8 @@ const $ = (id) => document.getElementById(id); const id = location.hash.slice(1)
 const tell = (answer) => chrome.runtime.sendMessage({ type: 'sl-access-answer', id, answer }).catch(() => {}).then(() => window.close());
 const asked = await chrome.runtime.sendMessage({ type: 'sl-access-ask', id }).catch(() => ({})); const origins = Array.isArray(asked?.origins) ? asked.origins : [];
 if (asked?.name) $('site').textContent = asked.name;
-if (asked?.key === 'edge') $('lead').textContent = 'One answer for every Edge Delivery site: every aem.page, aem.live and preview.aem.new address (a site\'s branches, versions and variants each have an address of their own, and Chrome cannot be asked for one site\'s only).';
-else if (asked?.name) $('lead').textContent = `Stardust asks for each site the first time you use it there. This is for ${asked.name} only.`;
+if (asked?.key === 'edge') $('lead').textContent = 'This covers every aem.page, aem.live and preview.aem.new address.';
+else if (asked?.name) $('lead').textContent = `This is for ${asked.name} only.`;
 if (asked?.why) $('with').textContent = `${asked.why} ${$('with').textContent}`;
 if (!origins.length) { $('lead').textContent = 'The page this was opened for is gone: close this window and click the Stardust icon on the page again.'; $('yes').disabled = true; }
 // (the site is asked for in the click itself: Chrome gives it only to a person's own action)

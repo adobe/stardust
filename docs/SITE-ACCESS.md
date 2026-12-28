@@ -26,7 +26,7 @@ grants; `background.js` asks and checks; the options page lists, gives and remov
 ## When a site is asked for
 
 1. **The icon's click.** The overlay comes at once (activeTab). If the site is not granted and was never refused, the extension's window
-   (`access.html`) opens: what the grant is for, what works without it, "Not now" and "Allow". Allow asks Chrome, in that click.
+   (`access.html`) opens, in three sentences: what the grant is for, which addresses it covers, what works without it; "Not now" and "Allow". Allow asks Chrome, in that click.
 2. **Something that needs the site and has no click of its own**: a tab Stardust opens for the page (a variant, a version, a block's
    board), a page opened beside it, a reference followed in the background. Asked for the same way; without it the page opens
    without Stardust, and the person is told in the tab they are on.

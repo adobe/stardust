@@ -111,7 +111,7 @@ export const opportunityLine = (o) => [o.who?.label, o.where?.block ? `the ${o.w
 // splitOf     what goes into the page itself and what becomes a variant, for the actions a person ticked, before anything is made:
 //             an action for everyone that competes with no other ticked change goes into the page (all of them together, one changed
 //             page); one aimed at an audience (who: a segment of the visitors), or competing with another on the same part of the page,
-//             is a variant tested against the page; one routed to a block for every page is a block fix. A side the person chose stays.
+//             is a variant to compare with the page; one routed to a block for every page is a block fix. A side the person chose stays.
 // runsOf      what "Do these" starts: one changed page for the page's side, one run of variants (one each), the block fixes. Each
 //             request starts with the action's own words, as the person left them: what it makes is called by them.
 const unquote = (x) => String(x ?? '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
@@ -180,7 +180,7 @@ export function splitOf(ticked = []) { const list = (ticked || []).filter((a) =>
 // the split, said before anything is made
 export function splitSays(list, sides) { const of = (side) => list.filter((a) => sides[a.id]?.side === side); const p = of('page'), v = of('variant'), b = of('block'); const out = [];
   if (p.length) out.push(`${p.length === 1 ? 'This goes' : `These ${p.length} go`} into the page itself${p.length > 1 ? ', together, as one changed page' : ', as a changed page'}`);
-  if (v.length) { const whos = [...new Set(v.map((a) => a.who?.label).filter(Boolean))]; out.push(`${v.length === 1 ? 'this is a variant' : `these ${v.length} are variants`}${whos.length ? ` for ${whos.map(lowerFirst).join(', and for ')}` : ''}, tested against the page`); }
+  if (v.length) { const whos = [...new Set(v.map((a) => a.who?.label).filter(Boolean))]; out.push(`${v.length === 1 ? 'this is a variant' : `these ${v.length} are variants`}${whos.length ? ` for ${whos.map(lowerFirst).join(', and for ')}` : ''}, to compare with the page`); }
   if (b.length) out.push(`${b.length === 1 ? 'this is' : `these ${b.length} are`} for ${[...new Set(b.map((a) => `the ${a.where.block} block`))].join(' and ')} on every page that uses it, made on its own board`);
   const s = out.join('; '); return s ? `${s[0].toUpperCase()}${s.slice(1)}.` : ''; }
 // What "Do these" starts, from the ticked actions (each with its words as the person left them: says) and their split. A request is named
@@ -193,7 +193,7 @@ export function runsOf(ticked = [], split = splitOf(ticked)) { const by = new Ma
     // (one variant for an audience: the run is given who it is for, as the routing's own: never read from memory or the findings)
     const only = ids.length === 1 ? unquote(by.get(ids[0])?.who?.label || '') : '';
     runs.push({ output: 'variants', n: ids.length, ids, names: ids.map(words), findings: rests(ids), ...(only ? { audience: only } : {}),
-      text: ids.length === 1 ? `Make a variant of this page, tested against it. ${one(ids[0])}` : `Make ${ids.length} variants of this page, one for each of these, each tested against the page:\n${ids.map((id, i) => `${i + 1}. ${one(id)}`).join('\n')}` }); }
+      text: ids.length === 1 ? `Make a variant of this page, to compare with it. ${one(ids[0])}` : `Make ${ids.length} variants of this page, one for each of these, each to compare with the page:\n${ids.map((id, i) => `${i + 1}. ${one(id)}`).join('\n')}` }); }
   for (const id of split.blocks) { const a = by.get(id); runs.push({ output: 'block', ids: [id], block: a.where.block, name: words(id), findings: rests([id]), text: `${words(id)} For the ${a.where.block} block on every page that uses it.` }); }
   return runs; }
 
