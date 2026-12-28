@@ -33,7 +33,8 @@ export async function startApi({ port, env: more = {} }) {
 // The smoke's browsers ask only the smoke's own servers: in a context that is fenced, a request to this computer (127.0.0.1, localhost) on
 // a port the smoke did not start is refused. own(port) names a server the smoke started (startApi names its own); fenced(ctx) is called on
 // every context before a page opens in it. The refusal comes before any handler a step gives for a request (ctx.route, page.route), so
-// none of them answers or passes on such a request
+// none of them answers or passes on such a request (run.mjs, press.mjs, wall.mjs, next.mjs and op-markup.mjs call it; forwarded.mjs has servers and
+// contexts of its own and does not)
 const OWN = new Set(); export const own = (port) => { OWN.add(Number(port)); return port; };
 const LOCAL = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
 const others = (url) => { if (!LOCAL.test(url)) return false; const u = new URL(url); return !OWN.has(Number(u.port) || (/^(https|wss):$/.test(u.protocol) ? 443 : 80)); };

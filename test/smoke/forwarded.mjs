@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { servedOverlay } from '../../packages/overlay/served.mjs';
 import { chromium } from 'playwright';
-import { fenced, own } from './harness.mjs';
 
 // where a request is typed, and the ask at a part: today's bar and card, or the new interface's one ask (E2E_UI=next, docs/NEXT.md)
 const NEXT = process.env.E2E_UI === 'next'; const ASK = NEXT ? '.nx-ask' : '.xaskbar'; const PART = NEXT ? '.nx-ask[data-at="part"]' : '.xchip';
@@ -178,7 +177,7 @@ const fail = (message) => { throw new Error(message); };
 const waitFor = async (page, test, what, timeout = 7000) => { const end = Date.now() + timeout; while (Date.now() < end) { if (await test()) return; await page.waitForTimeout(80); } fail(`timed out waiting for ${what}`); };
 const request = (route, after = 0) => state.hostReqs.find((r, i) => i >= after && r.route === route);
 async function open(kind = 'tag', options = {}) {
-  const ctx = await fenced(await browser.newContext({ viewport: options.viewport || { width: 1280, height: 800 } }));
+  const ctx = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 800 } });
   lastOpenContext = ctx;
   try {
     await ctx.addInitScript(({ session, fast, beaconFalse, seedLib, noMap, holdTimer, bridge, trackAnimations, trackClock }) => {
@@ -257,8 +256,8 @@ async function step(label, setup, run) {
 }
 
 try {
-  await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve)); apiBase = `http://127.0.0.1:${own(apiServer.address().port)}`;
-  await new Promise((resolve) => hostServer.listen(0, '127.0.0.1', resolve)); hostBase = `http://127.0.0.1:${own(hostServer.address().port)}`;
+  await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve)); apiBase = `http://127.0.0.1:${apiServer.address().port}`;
+  await new Promise((resolve) => hostServer.listen(0, '127.0.0.1', resolve)); hostBase = `http://127.0.0.1:${hostServer.address().port}`;
   await rm(OUT, { recursive: true, force: true }); await mkdir(OUT, { recursive: true });
   browser = await chromium.launch({ headless: !HEADED, args: ['--host-resolver-rules=MAP main--repo--owner.aem.page 127.0.0.1'] });
   await step('script tag forwarded mode has no page session and shows the person', { kind: 'tag' }, async (x) => {
