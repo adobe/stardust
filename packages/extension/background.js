@@ -167,7 +167,7 @@ async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(page
   const { [k]: had } = await chrome.storage.session.get(k); if (had && had.session === a.session && Date.now() - had.at < (had.shared ? 3600e3 : 600e3)) return;
   if (proving.has(k)) return proving.get(k);
   const p = (async () => { const token = await adobeFor(api); if (!token) return;
-    const r = await fetch(`${api}/api/site/access`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session, 'x-sl-adobe-token': token }, body: JSON.stringify({ url: String(pageUrl).split('#')[0] }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const r = await fetch(`${api}/api/site/access`, { method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { 'content-type': 'application/json', 'x-sl-session': a.session, 'x-sl-adobe-token': token }, body: JSON.stringify({ url: String(pageUrl).split('#')[0] }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (r && typeof r.shared === 'boolean') await chrome.storage.session.set({ [k]: { session: a.session, at: Date.now(), shared: r.shared } }); })().finally(() => proving.delete(k));
   proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
@@ -554,7 +554,7 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       // what a page asks of the server is about its own site, and never what is the person's own across sites (gate.js)
       if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api, own: OWN_ROUTES }); if (bad) throw new Error(bad); }
       if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(api); if (a) h['x-sl-session'] = a.session; // (the session of this server, signin.js)
-        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me, api); await adobeFirst(rt, req, me, api);
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store', redirect: 'error' }; /* (what the person holds goes to the server and no further: an answer that sends the request on is an error) */ const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me, api); await adobeFirst(rt, req, me, api);
         let said = {}; try { said = JSON.parse(init?.body || '{}'); } catch {} const a2 = shared.acts.actOf(decodeURIComponent(rt), said);
         if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed(a2) }); return; } acted = a2; }
         if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});

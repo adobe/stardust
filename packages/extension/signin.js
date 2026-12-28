@@ -64,9 +64,11 @@ export function createSignin({ api: c = chrome, apiBase, fetch: get = (...a) => 
     const cfg = await config(asked || undefined); if (!cfg?.signIn || sender?.origin !== new URL(cfg.signIn).origin) return { reply: { error: 'Not the sign-in website of this Stardust server.' } };
     if (!signin || m?.state !== signin.state || now() - signin.at > 15 * 60e3) return { reply: { error: 'This sign-in was not started from the Stardust toolbar.' } };
     await c.storage.session.remove('signin');
+    // (a website that names no server at all is one from before it was told which: the person reads that, not a riddle)
+    if (m?.api == null) return { reply: { error: 'The sign-in website did not sign you in for the Stardust server this extension asked for: it names no server at all, so it is older than this extension. Nothing was sent. The website needs its update first; then sign in again.' } };
     if (!asked || m.api !== asked) return { reply: { error: 'The sign-in website did not sign you in for the Stardust server this extension asked for. Click Sign in on the Stardust toolbar again.' } };
     const token = String(m.token || '');
-    const r = await get(`${asked}/api/auth/session`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
+    const r = await get(`${asked}/api/auth/session`, { method: 'POST', credentials: 'omit', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
     if (!r.session) return { reply: { error: r.error || 'Stardust could not sign you in.' } };
     // (the token first: a session is one only with its token, session above)
     const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api: asked }; await c.storage.session.set({ [ADOBE]: { token, api: asked, exp: r.exp } });

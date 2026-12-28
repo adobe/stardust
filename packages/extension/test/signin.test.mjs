@@ -63,6 +63,17 @@ describe('a sign-in', () => {
     assert.equal((await w.signin.finish({ type: 'sl-signin', token: TOKEN, state: STATE, api: A }, { origin: 'https://elsewhere.example' })).reply.error, 'Not the sign-in website of this Stardust server.');
     assert.equal((await w.answer({ api: A, state: 'cd'.repeat(16) })).reply.error, 'This sign-in was not started from the Stardust toolbar.');
     w.later(16 * 60e3); assert.equal((await w.answer({ api: A })).reply.error, 'This sign-in was not started from the Stardust toolbar.'); assert.deepEqual(w.posted(), []); });
+  test('an answer that names no server at all is refused in words that say the sign-in website is older than this extension', async () => {
+    const w = world(); await w.signin.start(null); const r = await w.answer({});
+    assert.match(r.reply.error, /older than this extension/); assert.match(r.reply.error, /Nothing was sent/); assert.deepEqual(w.posted(), []); assert.equal(w.data.local.auth, undefined); });
+  test('the token is posted so that it follows no redirect: an answer that sends it on is taken as the server not reached', async () => {
+    const seen = []; const data = { local: {}, session: {}, sync: { api: A } }; const area = (d) => ({ get: async (k) => ({ [k]: d[k] }), set: async (v) => { Object.assign(d, v); }, remove: async (k) => { delete d[k]; } });
+    const fetch = async (url, init = {}) => { const u = new URL(url); seen.push({ route: u.pathname, redirect: init.redirect || null }); const json = (o) => ({ ok: true, json: async () => o });
+      return json(u.pathname === '/api/auth/config' ? { required: true, signIn: `${SITE}/` } : { session: 'as_1', name: 'Kim Lee', first: 'Kim', email: 'kim@corp.example', exp: 1e12 + 3600e3 }); };
+    const chrome = { storage: { local: area(data.local), session: area(data.session), sync: area(data.sync) }, tabs: { create: async () => ({ id: 7 }) }, runtime: { id: 'the-extension' } };
+    const signin = createSignin({ api: chrome, apiBase: async () => A, fetch, now: () => 1e12, hex: () => STATE });
+    await signin.start(null); const r = await signin.finish({ type: 'sl-signin', token: TOKEN, state: STATE, api: A }, { origin: SITE, tab: { id: 7 } });
+    assert.equal(r.done, true); assert.deepEqual(seen.filter((c) => c.route === '/api/auth/session'), [{ route: '/api/auth/session', redirect: 'error' }]); });
   test('a server whose address is not one opens no sign-in', async () => { const w = world({ api: 'http://stardust.example' }); await w.signin.start(null); assert.deepEqual(w.tabs, []); assert.deepEqual(w.calls, []); });
 });
 
