@@ -25,6 +25,10 @@ const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 
 //   SL_FIGMA_CAPTURE_MAX_CHARS    a capture's tree and map as sent, and the edits it holds, as JSON: 8 million characters each
 export const figmaLimits = (env = {}) => ({ bytes: num(env?.SL_FIGMA_IMAGE_MAX_BYTES, 8 * 1024 * 1024), count: num(env?.SL_FIGMA_IMAGES_PER_CAPTURE, 40), keep: num(env?.SL_UPLOAD_TTL_S, 30 * 86400),
   capture: num(env?.SL_FIGMA_CAPTURE_TTL_S, 7 * 86400), chars: num(env?.SL_FIGMA_CAPTURE_MAX_CHARS, 8e6) });
+// A capture is ended when its last write (seen; one kept before that was noted: its making, at) is longer ago than its time, whatever the
+// store still holds of it: it then reads as no such capture. (now: the request's clock, in ms)
+export const captureEnded = (c, env, now = Date.now()) => { const t = Date.parse(c?.seen || c?.at || ''); return Number.isFinite(t) && now - t > figmaLimits(env).capture * 1000; };
+export const captureOf = async (store, env, cap, now = Date.now()) => { const c = CAP_ID.test(String(cap || '')) ? await store.get(`figma:${cap}`) : null; return c && !captureEnded(c, env, now) ? c : null; };
 const base64Chars = (bytes) => Math.ceil(bytes / 3) * 4;
 // a request's body is not read at all when it says it is longer than a picture of that size can be (the JSON around it: 4,096 more)
 export const imageBodyTooLong = (length, env) => Number(length) > base64Chars(figmaLimits(env).bytes) + 4096;
@@ -48,7 +52,7 @@ export async function takeImage(store, env, body, keep) { const lim = figmaLimit
   if (!CAP_ID.test(cap)) return { status: 400, error: 'an image is kept for a part sent to Figma: the request names its capture (cap)' };
   if (typeof body.data !== 'string' || !body.data) return { status: 400, error: 'image needs data' };
   if (body.data.length > base64Chars(lim.bytes)) return tooLarge(lim);
-  if (!(await store.get(`figma:${cap}`))) return { status: 404, error: 'no such capture' };
+  if (!(await captureOf(store, env, cap))) return { status: 404, error: 'no such capture' };
   let bytes; try { const bin = atob(body.data); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i); } catch { return { status: 400, error: 'not an image' }; }
   if (bytes.length > lim.bytes) return tooLarge(lim);
   const ext = kindOf(bytes); if (!ext) return { status: 400, error: 'not an image' };

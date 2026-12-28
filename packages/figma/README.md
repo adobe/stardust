@@ -118,8 +118,8 @@ made-up payloads and layers (`test/plugin.test.mjs`).
 
 - The plugin's calls hold no session: they name a capture by its id, `c` and 20 letters or digits from the browser's random source
   (`addon/figma.js`; the server and the plugin read up to 32, and the shorter ids made before). A capture is kept 7 days from its last
-  write (`SL_FIGMA_CAPTURE_TTL_S`, in seconds; a site behind a login: the shorter of the two times): past it the plugin is told there is
-  no such capture, and the part is opened again from the page. Its tree and map as sent, and the edits it holds, stay within
+  write (`SL_FIGMA_CAPTURE_TTL_S`, in seconds; a site behind a login: the shorter of the two times; a capture made before captures had
+  an end: from its making): past it, whatever the store still holds, the plugin is told there is no such capture, and the part is opened again from the page. Its tree and map as sent, and the edits it holds, stay within
   `SL_FIGMA_CAPTURE_MAX_CHARS` (8 million characters of JSON each). An id that is already another space's or page's capture is refused.
 - An image uploaded from the plugin (`src/image.mjs`, the same on both hosts) is kept only for a capture that exists: the request names it
   (`cap`). Its name is made by the server from its content, so the same image twice is one and none is written over; it is a PNG, JPEG,

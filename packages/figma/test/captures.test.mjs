@@ -152,3 +152,15 @@ test("the self-test's result does not keep the capture's id: what anyone reads t
   const ctx = makeCtx(); await call(ctx, 'figma/capture', { cap: CAP, tree: { tag: 'div' } }); await call(ctx, 'figma/selftest', { cap: CAP, summary: { pass: 1 }, rows: [{ name: 'TEXT', status: 'pass' }] }, { local: false });
   const read = await h({ method: 'GET', route: 'figma/selftest', body: {}, query: {} }, ctx); assert.equal(read.status, 200); assert.deepEqual(read.body.rows, [{ name: 'TEXT', status: 'pass' }]);
   assert.equal('cap' in read.body, false); assert.equal(JSON.stringify(read.body).includes(CAP), false); });
+
+test('a capture last written longer ago than its time is ended when it is read, whatever the store still holds; one written since is not', async () => {
+  const now = Date.parse('2026-03-20T00:00:00Z'); const DAY = 864e5; const ago = (d) => new Date(now - d * DAY).toISOString(); const ctx = makeCtx({ clock: () => now });
+  const old = 'cmjq1x2y3ab12', live = 'cmjq1x2y3ab13', seen = 'cmjq1x2y3ab14'; // (made before captures had an end: nothing in the store ends them)
+  await ctx.store.put(`figma:${old}`, { ...part, cap: old, at: ago(8) }); await ctx.store.put(`figma:${live}`, { ...part, cap: live, at: ago(6) }); await ctx.store.put(`figma:${seen}`, { ...part, cap: seen, at: ago(30), seen: ago(1) }); await ctx.store.put(`figma-page:${URL_ATTEND}`, [old, live, seen]);
+  const asked = async (cap) => [(await h({ method: 'GET', route: 'figma/cap', body: {}, query: { cap } }, ctx)).status, (await call(ctx, 'figma/edit', { cap, edits: [{ n: '1', text: 'x' }] }, { local: false })).status, (await call(ctx, 'figma/linked', { cap }, { local: false })).status,
+    (await call(ctx, 'figma/closed', { cap }, { local: false })).status, (await call(ctx, 'figma/selftest', { cap, summary: {}, rows: [] }, { local: false })).status];
+  assert.deepEqual(await asked(old), [404, 404, 404, 404, 404]); assert.deepEqual(await asked(live), [200, 200, 200, 200, 200]); assert.deepEqual(await asked(seen), [200, 200, 200, 200, 200]);
+  assert.deepEqual((await call(ctx, 'figma/state')).body.caps.map((c) => c.cap), [live, seen]);
+  // an edit is a write: the capture's time counts from it. The picture route reads a capture the same way
+  assert.equal(Date.parse((await ctx.store.get(`figma:${live}`)).seen), now);
+  const w = worker(); w.m.set(`figma:${old}`, JSON.stringify({ ...part, cap: old, at: new Date(Date.now() - 8 * DAY).toISOString() })); assert.equal((await w.send({ data: b64(A), cap: old })).status, 404); assert.equal((await w.send({ data: b64(A), cap: CAP })).status, 200); });

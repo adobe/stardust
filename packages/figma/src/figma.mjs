@@ -15,7 +15,7 @@
 // the page is keyed by space + page (another visitor of the page doesn't get this designer's edits): in memory (SSE) on the
 // local server; on a Worker host, ctx.relay (relay.mjs: the relay Worker of relay/, a Durable Object per key, WebSockets).
 import { handoffBoth } from './handoff.mjs';
-import { CAP_ID, figmaLimits } from './image.mjs';
+import { CAP_ID, figmaLimits, captureEnded, captureOf } from './image.mjs';
 
 const subs = new Map(); // space|page → Set of push(ev)
 const ok = (body, status = 200) => ({ status, body });
@@ -24,6 +24,9 @@ const capOk = (c) => CAP_ID.test(String(c || ''));
 // how much is kept, as the JSON it is kept in
 const sizeOf = (x) => { try { return JSON.stringify(x ?? null).length; } catch { return Infinity; } };
 const SELFTEST_MAX = 300000;
+// the request's clock; a capture as a request reads it: there, and not ended (image.mjs captureOf)
+const nowOf = (ctx) => (typeof ctx?.clock === 'function' ? ctx.clock() : Date.now());
+const capFor = (ctx, cap) => captureOf(ctx.store, ctx.env, cap, nowOf(ctx));
 const pageKey = (u) => String(u || '').split('#')[0];
 // a space as a request has it: the browser's own name, or the one the server gives a person in a space that is someone else's
 // (<name>:<their own id>: site-access.mjs spaceFor); the request's is the handler's (ctx.space), else, without one, what it sent
@@ -101,12 +104,12 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
     if (sizeOf(tree) > lim.chars || sizeOf(map) > lim.chars) return err('this part is too large to send to Figma', 413);
     // an id that is already the capture of another space or page is not written over (a space sends its own again); a capture is kept
     // for a time from its last write (image.mjs figmaLimits): past it, it reads as no such capture
-    const page = pageKey(url); const space = spaceIn(ctx, body, query); const had = await ctx.store.get(`figma:${cap}`); if (had && lineKey(had.space, had.url) !== lineKey(space, page)) return err('this capture id is taken', 409);
-    await ctx.store.put(`figma:${cap}`, { cap, url: page, space, label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() }, { ttl: lim.capture });
+    const page = pageKey(url); const space = spaceIn(ctx, body, query); const had = await capFor(ctx, cap); if (had && lineKey(had.space, had.url) !== lineKey(space, page)) return err('this capture id is taken', 409);
+    await ctx.store.put(`figma:${cap}`, { cap, url: page, space, label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date(nowOf(ctx)).toISOString() }, { ttl: lim.capture });
     const list = (await ctx.store.get(`figma-page:${page}`)) || []; if (!list.includes(cap)) list.push(cap); await ctx.store.put(`figma-page:${page}`, list.slice(-40));
     return ok({ cap }); }
-  if (route === 'figma/cap') { const c = capOk(query.cap) && await ctx.store.get(`figma:${query.cap}`); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
-  if (route === 'figma/edit') { const cap = body.cap; const c = capOk(cap) && await ctx.store.get(`figma:${cap}`); if (!c) return err('no such capture', 404);
+  if (route === 'figma/cap') { const c = await capFor(ctx, query.cap); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
+  if (route === 'figma/edit') { const cap = body.cap; const c = await capFor(ctx, cap); if (!c) return err('no such capture', 404);
     const edits = (Array.isArray(body.edits) ? body.edits : []).map((e) => clean(e, markupFinding)).filter(Boolean).slice(0, 200); if (!edits.length) return ok({ applied: 0 });
     // live (body.live): to the page at once, nothing written; the plugin saves the merged edits apart, about once a second (a store such as
     // Workers KV takes about one write a second per key: a dragged colour picker sends many more). A save the store refuses still reaches
@@ -117,27 +120,28 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST', { mar
       if (e.css) cur.css = { ...(cur.css || {}), ...e.css }; for (const k of FIELDS) if (k in e) cur[k] = e[k]; c.edits[e.n] = cur; }
     // (the edits a capture holds stay within a size: past it they have reached the page and are not saved)
     const lim = figmaLimits(ctx.env); if (sizeOf(c.edits) > lim.chars) return ok({ applied: edits.length, listening: sent?.listening || 0, saved: false, error: 'this part holds all the edits it can keep' }, 413);
+    c.seen = new Date(nowOf(ctx)).toISOString(); // (its last write: its time counts from here)
     let saved = true; try { await ctx.store.put(`figma:${cap}`, c, { ttl: lim.capture }); } catch { saved = false; }
     return ok({ applied: edits.length, listening: sent?.listening || 0, saved }); }
   if (route === 'figma/state') { const page = pageKey(query.url || body.url); const list = (await ctx.store.get(`figma-page:${page}`)) || []; const mine = lineKey(spaceIn(ctx, body, query), page);
-    const caps = (await Promise.all(list.map((k) => ctx.store.get(`figma:${k}`)))).filter((c) => c && lineKey(c.space, c.url) === mine).map((c) => ({ cap: c.cap, label: c.label, map: c.map, edits: c.edits, threadId: c.threadId || null, session: c.session || null }));
+    const caps = (await Promise.all(list.map((k) => ctx.store.get(`figma:${k}`)))).filter((c) => c && !captureEnded(c, ctx.env, nowOf(ctx)) && lineKey(c.space, c.url) === mine).map((c) => ({ cap: c.cap, label: c.label, map: c.map, edits: c.edits, threadId: c.threadId || null, session: c.session || null }));
     return ok({ caps }); }
   if (route === 'figma/hello') { const f = body.file || {}; plugin = { ...(plugin || {}), file: f.key ? { key: String(f.key).slice(0, 40), name: String(f.name || '').slice(0, 120) } : null, version: body.version ? String(body.version).slice(0, 40) : null, at: Date.now(), hello: Date.now() }; return ok({ ok: true }); }
   if (route === 'figma/plugin-state') { const p = pluginState(); return ok(p ? { running: true, version: p.version || null, file: p.file } : { running: false }); }
   if (route === 'figma/plugin') return { stream: stream(null, (push) => { plugin = { ...(plugin || {}), push, at: Date.now(), started: Date.now() }; }) };
   if (route === 'figma/ack') { acks.get(String(body.id || ''))?.({ uiFocused: !!body.uiFocused }); acks.delete(String(body.id || '')); return ok({ ok: true }); }
-  if (route === 'figma/linked') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); linkedAt.set(c.cap, Date.now());
+  if (route === 'figma/linked') { const c = await capFor(ctx, body.cap); if (!c) return err('no such capture', 404); linkedAt.set(c.cap, Date.now());
     if (body.file?.key) await ctx.store.put(`figma-file:${c.space || '-'}`, { key: String(body.file.key).slice(0, 40), name: String(body.file.name || '').slice(0, 120) }); // where this designer's parts open next time
     await emit(ctx, lineKey(c.space, c.url), { type: 'linked', cap: c.cap, linked: Number(body.linked) || 0, total: Number(body.total) || 0, missingFonts: list(body.missingFonts), missingFamilies: list(body.missingFamilies), swappedFonts: list(body.swappedFonts, 120), unlinked: Math.max(0, Math.min(5000, Number(body.unlinked) || 0)), grown: Math.max(0, Math.min(5000, Number(body.grown) || 0)) }); return ok({ ok: true }); }
   // the part deleted in Figma: its link is closed, the page keeps everything
-  if (route === 'figma/closed') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); await emit(ctx, lineKey(c.space, c.url), { type: 'closed', cap: c.cap, label: c.label }); return ok({ ok: true }); }
-  if (route === 'figma/probe') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404); const key = lineKey(c.space, c.url); if (!ctx.relay && !subs.get(key)?.size) return ok({ error: 'the page is not open' });
+  if (route === 'figma/closed') { const c = await capFor(ctx, body.cap); if (!c) return err('no such capture', 404); await emit(ctx, lineKey(c.space, c.url), { type: 'closed', cap: c.cap, label: c.label }); return ok({ ok: true }); }
+  if (route === 'figma/probe') { const c = await capFor(ctx, body.cap); if (!c) return err('no such capture', 404); const key = lineKey(c.space, c.url); if (!ctx.relay && !subs.get(key)?.size) return ok({ error: 'the page is not open' });
     return ok(await askPage(ctx, key, { cap: c.cap, n: String(body.n || '').slice(0, 60), ask: body.ask && sizeOf(body.ask) <= 4000 ? body.ask : {} })); }
   if (route === 'figma/probe-result') { const w = probes.get(String(body.id || '')); if (w) { probes.delete(String(body.id)); w(body.result || {}); } return ok({ ok: !!w }); }
   // the self-test, started from here (no click in Figma: it runs while the designer works elsewhere)
   if (route === 'figma/selftest/run') { const p = pluginState(); if (!p?.push) return err('the plugin is not running', 409); p.push({ type: 'selftest', only: String(body.only || '').slice(0, 80) }); return ok({ started: true }); }
   // (its result: one key, written for a capture that exists and within a size; anyone reads it, so it does not name the capture)
-  if (route === 'figma/selftest') { if (method === 'POST') { const c = capOk(body.cap) && await ctx.store.get(`figma:${body.cap}`); if (!c) return err('no such capture', 404);
+  if (route === 'figma/selftest') { if (method === 'POST') { const c = await capFor(ctx, body.cap); if (!c) return err('no such capture', 404);
       const kept = { at: new Date().toISOString(), summary: body.summary, rows: (Array.isArray(body.rows) ? body.rows : []).slice(0, 200) }; if (sizeOf(kept) > SELFTEST_MAX) return err('the self-test result is too large', 413);
       await ctx.store.put('figma-selftest', kept); return ok({ ok: true }); } return ok((await ctx.store.get('figma-selftest')) || {}); }
   if (route === 'figma/stream') { const page = pageKey(query.url); if (!page) return err('stream needs url'); return { stream: stream(lineKey(spaceIn(ctx, body, query), page)) }; }
