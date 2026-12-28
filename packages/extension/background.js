@@ -211,19 +211,24 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.
 // site does not, and the tab's mark goes. A site the person turned on gets it on every page. A restore never toggles an overlay already there.
 const injecting = new Map();
 // A frame of the wall (opts.frameId) gets it too: its zoom is the tab's times the frame's scale, and opts.wall says which frame it is
-function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; if (injecting.has(k)) return injecting.get(k); const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
+// (one start at a time for a tab or a frame. A restore asked while a start is on its way waits for it and then looks again: the page may have
+// been loaded again meanwhile, and the start on its way was for the document before)
+function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; const cur = injecting.get(k); if (cur) return opts.restore ? cur.catch(() => {}).then(() => inject(tabId, opts)) : cur;
+  const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
 async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, frameIds: [opts.frameId] } : { tabId };
   if (opts.restore) { const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: () => !!window.__stardustLive }); if (there) return;
     // a split pane reloaded can come back at normal zoom: it takes its partner's again (a reference pane, its own 50%)
     const pt = !opts.frameId && zoomed.has(tabId) && (await partnerOf(tabId)); if (pt != null && pt !== false) { const [a, b] = await Promise.all([chrome.tabs.getZoom(tabId), ownZoom.has(tabId) ? ownZoom.get(tabId) : chrome.tabs.getZoom(pt)]).catch(() => [1, 1]); if (a !== b) await chrome.tabs.setZoom(tabId, b).catch(() => {}); } }
   const { code = '', model = '', effort = '', ui } = await chrome.storage.sync.get(['code', 'model', 'effort', 'ui']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
-  await chrome.scripting.executeScript({ target, files: ['bridge.js'] });
+  // (the bridge, the overlay's values and the overlay go into one document, the one the bridge went into: a page loaded again meanwhile is
+  // another document, where this start ends and the page's own start gives all three)
+  const [{ documentId } = {}] = await chrome.scripting.executeScript({ target, files: ['bridge.js'] }); const doc = documentId ? { tabId, documentIds: [documentId] } : target;
   const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
   // one inspiration board and one name across every site (a page's own storage is per origin)
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
-  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl, nx) => { window.__SL_UI = nx; window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null, uiFor(await built, ui)] });
-  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
-  if (RENDERERS.length) await chrome.scripting.executeScript({ target, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
+  await chrome.scripting.executeScript({ target: doc, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl, nx) => { window.__SL_UI = nx; window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null, uiFor(await built, ui)] });
+  await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
+  if (RENDERERS.length) await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
