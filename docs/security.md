@@ -165,6 +165,12 @@ upgrading.
   that request only when its payload names the session's own person and it has not ended (`requestToken`; `403 not_your_token` else), and
   handed to the route as `user.token`. The extension's background sends it only on the routes a plugin names, for the tab's own site; a
   page cannot send it (the bridge drops a page's headers, and a preflight is never allowed it). Nothing stores or logs it.
+- **Which IMS clients' tokens are taken** is the deployment's to say: `imsAuth({ clients })`, else `SL_IMS_CLIENTS` in the environment, a
+  list of client ids separated by commas or spaces. With a list, a token is taken only when its payload names a listed client
+  (`client_id`): at sign-in, once IMS has answered for the token (`403`); with one request (`403 not_your_token`); and the developer's own
+  token. A forwarded person's token has a list of its own, `forwardedAuth({ clients })`, else `SL_FORWARD_CLIENTS` (`401`): a forwarding
+  service signs people in with its own client, so it never falls back to the sign-in's list. No list: a token of any client is taken. A
+  list that is set and names no client id takes no token at all, and the server's log says so.
 - The extension's background also keeps the token, for the writes the person confirms there (`docs/WRITES.md`): in `chrome.storage.session`
   (memory only, gone when the browser closes, readable by the extension's own pages and background, not by content scripts or the page),
   sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
