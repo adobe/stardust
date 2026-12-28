@@ -10,8 +10,8 @@
  * governing permissions and limitations under the License.
  */
 // What the model wrote as a change is checked part by part on every path it comes by (modelOps): the engine's change refuses the whole and
-// says why, so the model writes it again; a single call's answer keeps what passed and its note says what was left out; nothing that was
-// left out reaches the site's list.
+// says why, so the model writes it again; a single call's answer has no second turn: with a part that may not be kept it keeps none of the
+// change and its note says why; nothing of such a change reaches the site's list.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { modelOps } from '../src/change-checks.mjs';
@@ -34,15 +34,16 @@ describe('what the model wrote as a change, part by part', () => {
   test('every kind of part a change is made of may be kept as written', () => { assert.deepEqual(modelOps(GOOD), { ops: GOOD, left: [] }); });
   test('a part that runs or loads by itself is left out, with why', () => { const r = modelOps([GOOD[0], ...LEFT]); assert.deepEqual(r.ops, [GOOD[0]]); assert.equal(r.left.length, LEFT.length, r.left.join(' | '));
     for (const re of [/^a style that runs or loads something/, /^an insert with the attribute onerror on <img>$/, /^an attr with the attribute onclick$/, /^a script \(it reaches the page's storage or cookies\)$/, /^a block with a <iframe> tag$/, /^a wrap with a <form> tag$/, /^a content with markup that is not well formed/, /^a frame \(not a kind of change\)$/]) assert.ok(r.left.some((w) => re.test(w)), `${re} in ${r.left.join(' | ')}`); });
-  test("a single call's answer keeps the parts that passed, and its note says what was left out", async () => {
+  test("a single call's answer with a part that may not be kept keeps none of the change, and its note says why", async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llmOf(answer([GOOD[0], ...LEFT.slice(0, 4)])) }); const e = await replied(ctx);
-    assert.deepEqual(e.proposal.ops.map((o) => o.op), ['style']); assert.doesNotMatch(JSON.stringify(e.proposal.ops), /MARKER/); assert.match(e.text, /^Made the heading bolder\. Left out of the change: /); assert.match(e.text, /the attribute onerror on <img>/);
-    assert.doesNotMatch(JSON.stringify(await stored(ctx)), /MARKER/, 'nothing left out is kept in the thread'); });
-  test("a single call's answer with no part that passed keeps no change, and says why", async () => {
-    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llmOf(answer(LEFT.slice(1, 3))) }); const e = await replied(ctx); assert.ok(!e.proposal); assert.match(e.text, /Left out of the change: /); assert.doesNotMatch(JSON.stringify(await stored(ctx)), /MARKER/); });
-  test("a single call's answer for every block of the name puts only the parts that passed in the site's list", async () => {
+    assert.ok(!e.proposal, JSON.stringify(e.proposal)); assert.match(e.text, /^Nothing changed: the change could not be kept as written \(/); assert.match(e.text, /the attribute onerror on <img>/); assert.ok(!('did' in e));
+    assert.doesNotMatch(JSON.stringify(await stored(ctx)), /MARKER|font-size: 64px/, 'no part of it is kept in the thread, the ones that passed neither'); });
+  test("a single call's answer whose every part may be kept is kept whole, with the model's own note", async () => {
+    const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] }, llm: llmOf(answer(GOOD)) }); const e = await replied(ctx); assert.equal(e.proposal.ops.length, GOOD.length); assert.equal(e.text, 'Made the heading bolder.'); });
+  test("a single call's answer for every block of the name with such a part puts nothing in the site's list", async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), selector: '.hero' }] }, llm: llmOf(answer([{ op: 'style', css: '.hero h1 { font-weight: 700; }' }, LEFT[1], LEFT[3]])) }); const e = await replied(ctx, { reach: { level: 'block', block: 'hero' } });
-    assert.deepEqual(e.proposal.ops.map((o) => o.op), ['style']); const site = await ctx.store.get(SITE_KEY); assert.equal(site.length, 1); assert.deepEqual(site[0].ops.map((o) => o.op), ['style']); assert.doesNotMatch(JSON.stringify(site), /MARKER/); });
+    assert.ok(!e.proposal); assert.match(e.text, /^Nothing changed: /); assert.ok(!(await ctx.store.get(SITE_KEY))?.length, "nothing in the site's list");
+    const whole = makeCtx({ seed: { [THREADS_KEY]: [{ ...thread(), selector: '.hero' }] }, llm: llmOf(answer([{ op: 'style', css: '.hero h1 { font-weight: 700; }' }])) }); await replied(whole, { reach: { level: 'block', block: 'hero' } }); assert.equal((await whole.store.get(SITE_KEY)).length, 1); });
   test("the engine's change with such a part is refused whole and told why, and one without is kept", async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store); const DOC = { threadId: 't_1', pageId: PID, url: URL_ATTEND, space: '', block: null, reach: null, packKey: null, mine: [] };
     for (const part of [LEFT[1], LEFT[2], LEFT[4], LEFT[5], LEFT[6]]) { const r = await host.made(DOC, 'page', { note: 'x', patch: JSON.stringify({ ops: [GOOD[0], part] }) }, `k${LEFT.indexOf(part)}`); assert.match(r.text, /cannot be kept: .*Nothing changed\./, JSON.stringify(part)); }
