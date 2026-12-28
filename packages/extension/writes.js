@@ -93,6 +93,11 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
   const pullOf = (site, kind, { path, pages, block }, c) => W.pullWords(kind === 'block' ? { site, path: '', blocks: c.made, looks: c.looks, revisions: c.revisions, block, pages } : { site, path: pages[0] || `${path}/variants`, blocks: c.made, looks: c.looks, pages });
 
   // ---------- the operations ----------
+  // of a set's documents beside their page, the ones a set of the tab's page wrote there, by the server's own record of the page's sets
+  // (its variants route, asked with the person's session: a variant of that path, written at that path of the tab's site). The plan says
+  // which space of the page the sets are in (space), nothing else; with no answer, none
+  const ownOf = async (tab, site, space, paths) => { const r = await ask('variants', { url: String(tab.url).split('#')[0], ...(typeof space === 'string' && /^[a-z0-9_-]{4,40}$/i.test(space) ? { space } : {}) }); const sets = Array.isArray(r?.sets) ? r.sets.filter((x) => x && !x.fromOthers) : [];
+    return paths.filter((d) => sets.some((x) => (Array.isArray(x.variants) ? x.variants : []).some((v) => { const at = v?.path === d && typeof v.url === 'string' ? E.edsOf(v.url) : null; return !!at && at.org === site.org && at.site === site.site && at.doc === d; }))); };
   // what the overlay means to write, confirmed by the person in the extension's own card: the kind (drafts: a set's documents; page: a new
   // page, its images and new code; code: a set's code and pull request), the documents' paths, the images' number, the previews, the code
   async function confirmWrites({ plan }, _progress, tab, frameId) {
@@ -112,8 +117,9 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     if (!docs.every(W.pathOk) || !preview.every((x) => docs.includes(x)) || (!noDocs && !docs.length) || (noDocs && docs.length)) return refuse('bad_plan', 'Those are not pages Stardust can write.');
     // (a set's drafts: variants only, among the site's drafts or, from before, beside their page: site-write.mjs draftOf)
     if (kind === 'drafts' && !docs.every((d) => W.draftOf(d)?.kind === 'variant')) return refuse('bad_plan', 'Those are not variants of this page.');
-    // (the ones beside their page, outside the site's drafts: the card is told which, and each is written only where no document is)
-    const beside = kind === 'drafts' ? docs.filter((d) => W.draftOf(d).before) : [];
+    // (the ones beside their page, outside the site's drafts: the card is told which, and each is written only where no document is; but the
+    // ones the server's record of a set of this page names as written there, own, are written again: the card is told those apart)
+    const before = kind === 'drafts' ? docs.filter((d) => W.draftOf(d).before) : []; const own = before.length ? await ownOf(tab, site, p.space, before) : []; const beside = before.filter((d) => !own.includes(d));
     if (kind === 'page' && docs.length !== 1) return refuse('bad_plan', 'A new page is one document.');
     // what each document holds, handed over with the plan, and the images it names: a yes is for this content, and each is written once
     // (writeDocument, writeImages). The same in every build
@@ -136,7 +142,7 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     const gh = code ? await ghToken() : null;
     // (the pull request's title and text, for the card to show: made from the pieces the grant's digest pins, as openPullRequest makes them)
     const pull = kind === 'code' || kind === 'block' ? pullOf(site, kind, { path, pages, block: blockName }, code) : null;
-    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: pics.length, sums, pictures, preview, ...(beside.length ? { beside } : {}),
+    const shown = { kind, site: { org: site.org, site: site.site, ref: site.ref }, repo: `${site.org}/${site.site}`, folder: `/${site.org}/${site.site}`, docs, fresh: kind === 'page' || (kind === 'version' && p.again !== true), images: pics.length, sums, pictures, preview, ...(beside.length ? { beside } : {}), ...(own.length ? { own } : {}),
       code: code ? { branch: code.branch, files: code.files, pr: kind === 'code' || kind === 'block', ...(ver ? { always: true } : {}), ...(pull ? { pull } : {}),
         // (what each file gets and which are scripts, for the card to flag and show: made from the very pieces the grant's digest pins)
         parts: W.codeParts({ blocks: code.made, looks: code.looks, revisions: code.revisions }) } : null, ...(ver ? { version: { slug: ver.slug, url: ver.url, page: p.page || '/' } } : {}), ...(blockName ? { block: blockName, pages } : {}), by: a.email || '', github: gh?.login || null, ...(await hasUi() ? W.saysIn(p) : {}) };
@@ -193,7 +199,8 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
     { const k = grantKey(g.id); const { [k]: now1 } = await chrome.storage.session.get(k); if (now1) await chrome.storage.session.set({ [k]: { ...now1, pictured: true, placed: { ...(now1.placed || {}), ...placed } } }); }
     return { placed, left }; }
   // one document, at a path the grant names, with the digest the card was shown, once; its attached images at the places writeImages kept in
-  // the grant. A new page's only where no page is; a set's draft beside its page (outside the site's drafts) only where no document is
+  // the grant. A new page's only where no page is; a set's draft beside its page (outside the site's drafts) only where no document is,
+  // unless the server's record of the page's sets names it as written there (confirmWrites: then it is not among the grant's beside)
   const writing = new Set(); // (being written, or written, while this worker lives: a second call may hold the grant as it was before)
   async function writeDocument({ grant, path, html }, _p, tab) { const g = await grantFor(grant, tab); if (!g) return notGranted();
     if (!g.docs.includes(path)) return refuse('not_confirmed', `${String(path).slice(0, 200)} was not confirmed.`);

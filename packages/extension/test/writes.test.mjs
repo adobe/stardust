@@ -29,11 +29,12 @@ const area = (data = {}) => ({ data, async get(k) { if (k == null) return { ...d
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 
 // the network: every request kept (its address, method and authorization), DA, the admin service, GitHub and an image answered
-function network({ daThere = false, branchTaken = false } = {}) { const calls = [];
+function network({ daThere = false, branchTaken = false, sets = null } = {}) { const calls = [];
   const f = async (url, init = {}) => { const u = new URL(url); const m = init.method || 'GET'; calls.push({ url: u.href, host: u.hostname, m, auth: init.headers?.authorization || null, credentials: init.credentials, body: init.body });
     if (u.hostname === 'admin.da.live' && m === 'GET') return new Response('', { status: daThere ? 200 : 404 });
     if (u.hostname === 'admin.da.live' && m === 'PUT') return json({});
     if (u.hostname === 'admin.hlx.page') return json({});
+    if (u.href === `${API}/api/variants` && sets) return json({ sets }); // (the server's record of the page's sets, as its variants route answers it)
     if (u.href === `${API}/api/files/1.png`) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     if (u.hostname === 'api.github.com') { const p = u.pathname;
       if (p.endsWith('/git/ref/heads/main')) return json({ object: { sha: 'base1' } }); if (p.endsWith('/git/commits/base1')) return json({ tree: { sha: 'tree0' } });
@@ -264,6 +265,20 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: own, html: draft })).written, true, 'among the drafts: written again'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
     net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan }); assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: before, html: draft })).written, true, 'where no document is');
     said.length = 0; await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal(said[0].plan.beside, undefined, 'a set among the drafts names none'); });
+  test('a variant that a set of the page wrote beside the page is written again there: the server\'s record of the page\'s sets says which, and the card is told them apart', async () => {
+    const wrote = '/products/variants/set-a1/bold'; const fresh = '/products/variants/set-a1/calm'; const at = (d) => `https://main--web--acme.aem.page${d}`; const plan = { kind: 'drafts', docs: [wrote, fresh], preview: [], html: [draft, draft], space: 'sp_person1' };
+    const record = (variants) => [{ id: 'vs1', variants }];
+    net = network({ daThere: true, sets: record([{ slug: 'bold', path: wrote, url: at(wrote) }, { slug: 'calm', path: fresh, draft: true }]) }); let w = writes(); let c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c));
+    assert.deepEqual(said[0].plan.own, [wrote]); assert.deepEqual(said[0].plan.beside, [fresh], 'the one the record does not name as written: only where no document is');
+    const asked = net.calls.find((x) => x.url === `${API}/api/variants`); assert.deepEqual(JSON.parse(asked.body), { url: 'https://main--web--acme.aem.page/products/', space: 'sp_person1' }, 'the tab\'s own page, the space the plan names');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: wrote, html: draft })).written, true, 'written again where a document is'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: fresh, html: draft })).code, 'taken'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    // the same path where no set of the page wrote it: the plan's own word for it counts for nothing
+    const others = { 'no set': [], 'named as a draft': record([{ slug: 'bold', path: wrote, draft: true }]), 'written at another address': record([{ slug: 'bold', path: wrote, url: at(fresh) }]), 'written on another site': record([{ slug: 'bold', path: wrote, url: `https://main--other--acme.aem.page${wrote}` }]),
+      'another person\'s set, shared': [{ id: 'vs2', fromOthers: true, variants: [{ slug: 'bold', path: wrote, url: at(wrote) }] }], 'no answer': null };
+    for (const [name, sets] of Object.entries(others)) { said.length = 0; net = network({ daThere: true, sets }); w = writes(); c = await run(w, 'confirmWrites', { plan: { ...plan, docs: [wrote], html: [draft], own: [wrote] } }); assert.ok(c.grant, name);
+      assert.equal(said[0].plan.own, undefined, name); assert.deepEqual(said[0].plan.beside, [wrote], name); assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: wrote, html: draft })).code, 'taken', name); assert.ok(!net.calls.some((x) => x.m === 'PUT'), `${name}: nothing written`); }
+    said.length = 0; net = network(); await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.ok(!net.calls.some((x) => x.url === `${API}/api/variants`), 'a set among the drafts: the server is not asked'); });
   test('the page\'s versions among the site\'s drafts, as DA lists them for the person: read only, that folder of the tab\'s site only', async () => {
     const listed = [{ path: '/acme/web/drafts/stardust/products/versions/calm-savings.html', name: 'calm-savings', ext: 'html', lastModified: 1765972800000 }, { path: '/acme/web/drafts/stardust/products/versions/clearer-call.html', name: 'clearer-call', ext: 'html', lastModified: 1765976400000 },
       { path: '/acme/web/drafts/stardust/products/versions/media', name: 'media' }, { path: '/acme/web/drafts/stardust/products/versions/Odd Name.html', name: 'Odd Name', ext: 'html' }, { path: '/acme/web/drafts/stardust/products/versions/notes.json', name: 'notes', ext: 'json' }];
