@@ -12438,8 +12438,15 @@ ${FD_CSS}
     F.found = { ...F.found, [what]: { el, at: nowMs() } };
     return el;
   }
-  // under the guide itself, the ask or the toolbar
-  const nxGuideUnder = (r) => [NX.first.el, NX.ask.el, bar].some((x) => { const b = x?.getClientRects().length ? x.getBoundingClientRect() : null; return !!b?.width && b.left < r.right && b.right > r.left && b.top < r.bottom + 6 && b.bottom > r.top - 6; });
+  // under the guide itself, the ask or the toolbar: more than a quarter of it (a corner that is covered hides nothing one needs).
+  // The guide counts as high as a step is: the list, which is higher, goes when the step comes
+  const nxGuideUnder = (r) => [NX.first.el, NX.ask.el, bar].some((x) => {
+    const b = x?.getClientRects().length ? x.getBoundingClientRect() : null;
+    if (!b?.width) return false;
+    const top = x === NX.first.el ? Math.max(b.top, b.bottom - 190 * UZ) : b.top;
+    const over = Math.max(0, Math.min(b.right, r.right) - Math.max(b.left, r.left)) * Math.max(0, Math.min(b.bottom, r.bottom) - Math.max(top, r.top));
+    return over > r.width * r.height * 0.25;
+  });
   // a heading one can type over, else any words: not in a carousel, nothing over them; on the screen now, else the first further down
   const nxGuideHead = () => nxGuideFind('head', () => {
     const free = (el) => { const r = el.getBoundingClientRect(); const t = document.elementFromPoint(Math.min(innerWidth - 1, r.left + Math.min(r.width / 2, 60)), r.top + r.height / 2); return !!t && (el === t || el.contains(t) || t.contains(el) || ours(t)); };

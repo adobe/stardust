@@ -250,6 +250,11 @@ export default async (h) => {
     await x.page.waitForTimeout(1800);
     const w = await x.page.evaluate(() => window.__slNext.first.words().head);
     must(w === 'Free to change', 'the words it chose', w);
+    // a heading whose corner alone is covered is still the one to take
+    await x.page.evaluate(() => { const c = document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-first').getBoundingClientRect(); const e = document.createElement('h1'); e.textContent = 'Wide'; e.style.cssText = `position:fixed;margin:0;left:60px;width:900px;height:200px;top:${c.top - 185}px`; document.querySelector('main').append(e); });
+    await x.page.waitForTimeout(1800);
+    const near = await x.page.evaluate(() => window.__slNext.first.words().head);
+    must(near === 'Wide', 'a corner covered', near);
   });
 
   await step('in a small window and in the light theme: all of it on the screen, over neither the ask nor the toolbar', async () => {
