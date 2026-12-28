@@ -77,15 +77,19 @@ export function markupFinding(html, max = 120000) { if (typeof html !== 'string'
   return left[1] && !MK_TAG.test(left[1].toLowerCase()) ? `a <${left[1].toLowerCase().slice(0, 24)}> tag` : 'markup that is not well formed (a tag not closed, a comment, a value with an angle bracket)'; }
 // One part of a change, whoever wrote it, by its kind: a style by cleanCss, a script by the rules for generated scripts, markup by markupFinding,
 // an attribute by its name and value, a selector as text. '' when the part may be kept, else why not, as a phrase
-export function opFinding(o) { if (!o || typeof o !== 'object') return 'a part that is not an op'; const kind = String(o.op || 'part').slice(0, 20);
-  if (!['target', 'parent', 'into'].every((k) => o[k] == null || (typeof o[k] === 'string' && o[k].length <= 2000 && !o[k].includes('<')))) return `a ${kind} whose selector is not one`;
+export function opFinding(o) { if (!o || typeof o !== 'object') return 'a part that is not an op'; const kind = `${/^[aeiou]/i.test(String(o.op)) ? 'an' : 'a'} ${String(o.op || 'part').slice(0, 20)}`;
+  if (!['target', 'parent', 'into'].every((k) => o[k] == null || (typeof o[k] === 'string' && o[k].length <= 2000 && !o[k].includes('<')))) return `${kind} whose selector is not one`;
   if (o.op === 'style') return cleanCss(o.css) ? '' : 'a style that runs or loads something (a script, an expression, a binding, an import)';
   if (o.op === 'script') { const w = scriptFindings(o.js); return w.length ? `a script (${w.join('; ')})` : ''; }
-  if (o.op === 'insert' || o.op === 'wrap' || o.op === 'block' || o.op === 'content') { if (o.text != null && typeof o.text !== 'string') return `a ${kind} whose words are not text`; if (o.viewBox != null && !/^[\d\s.,-]{0,80}$/.test(String(o.viewBox))) return `a ${kind} whose view box is not numbers`; const w = o.html == null ? '' : markupFinding(o.html); return w ? `a ${kind} with ${w}` : ''; }
+  if (o.op === 'insert' || o.op === 'wrap' || o.op === 'block' || o.op === 'content') { if (o.text != null && typeof o.text !== 'string') return `${kind} whose words are not text`; if (o.viewBox != null && !/^[\d\s.,-]{0,80}$/.test(String(o.viewBox))) return `${kind} whose view box is not numbers`; const w = o.html == null ? '' : markupFinding(o.html); return w ? `${kind} with ${w}` : ''; }
   if (o.op === 'attr') { const set = o.set == null ? {} : o.set; if (typeof set !== 'object' || Array.isArray(set) || (o.remove != null && !Array.isArray(o.remove))) return 'an attr that sets nothing readable';
     for (const [k, v] of Object.entries(set)) { const no = attrFinding('a', k, v); if (no) return `an attr with ${no}`; } for (const k of o.remove || []) if (typeof k !== 'string' || !MK_ATTR.test(k.toLowerCase())) return `an attr that removes ${String(k).slice(0, 30)}`; return ''; }
   if (o.op === 'move' || o.op === 'click') return '';
-  return `a ${kind} (not a kind of change)`; }
+  return `${kind} (not a kind of change)`; }
+// What the model wrote as a change, on every path it comes by (the engine's tools, a single call's answer, a prepared answer), before any of
+// it is kept or enters a site's list: each part by opFinding. Answers the parts that may be kept and, for the others, why not (left: phrases
+// for a sentence to the model or to the person)
+export function modelOps(raw) { const ops = [], left = []; for (const o of Array.isArray(raw) ? raw.slice(0, 400) : []) { const no = opFinding(o); if (no) left.push(no); else ops.push(o); } return { ops, left: [...new Set(left)] }; }
 // The parts an add-on keeps for a person (a stretch of work in Figma): wider than what the overlay writes by hand (a mark on an element, a
 // link's address, an icon's markup, words by their place, a move), each read as opFinding reads it; a part the page already holds passes as it
 // is; never a new script, a click, or markup put in beside the page's own

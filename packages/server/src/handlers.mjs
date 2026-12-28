@@ -61,7 +61,7 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, addonOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
 // The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
 // extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
@@ -755,6 +755,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
         const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
         if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
+    // every part of what the model wrote, by its kind (modelOps: markup put in, an attribute set, a script, a style): with one that may not be
+    // kept nothing is, and the model is told which, to write the change again without it
+    { const no = modelOps(ops).left; if (no.length) return { text: `That change cannot be kept: ${no.slice(0, 4).join('; ')}. Nothing changed.` }; }
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
@@ -2536,7 +2539,10 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
      const page20 = patch?.ops && !patch.look && !extra.prepared && !refs.length; const nt = page20 ? noteOf(note || 'Done.') : { text: words(note || 'Done.', refs.length ? 45 : 30) }; const said = patch?.ops ? didOf(did) : '';
     const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...(said ? { did: said } : {}), ...(nt.over ? { over: nt.over } : {}), ...more };
     if (repair?.noLook && patch?.ops) patch = { ...patch, ops: withoutLookClicks(repair.entry.proposal?.ops, patch.ops) };
-    if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
+    // what the model wrote is checked part by part (modelOps). A single call has no second turn: the answer keeps the parts that passed, and
+    // its words say what was left out; with none that passed it keeps no change
+    const kept = patch?.ops ? modelOps(scopeOps(patch.ops, reach)) : null; if (kept?.left.length) { e.text = `${e.text}${/[.!?…]$/.test(e.text) ? '' : '.'} Left out of the change: ${kept.left.slice(0, 4).join('; ')}${kept.left.length > 4 ? '; and more' : ''}.`; if (!kept.ops.length) delete e.did; }
+    if (kept?.ops.length) { const ck = checkOps(kept.ops, ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
       if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
       const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)

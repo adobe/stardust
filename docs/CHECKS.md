@@ -24,6 +24,7 @@ The server always makes its own check of what it keeps and what it writes, whoev
 | A version's changes (`views/save`, `views/redesign`) | each part the page's comments, the site's list or the page's versions already hold is kept as it is; any other part in full (`cleanOps`) |
 | A stretch of work an add-on keeps (`figma/keep`, a deployment's own such routes) | each part in full (`addonOps`, `cleanOps`) |
 | Code the server writes (`writeCode`, and a deployment's own write routes) | in full, always (`codeFindings`) |
+| A change the model wrote (the engine's `change` and its make tools, a single call's answer, a prepared answer) | each part by its kind (`modelOps`): a style by `cleanCss`, a script by the rules for generated scripts, markup put in by `markupFinding` (tags and attributes one by one against a list, an address a web address, a path or an anchor), an attribute by its name and value. On the engine a part refused refuses the whole and the model is told; on a single call the answer keeps what passed and its words say what was left out. Nothing left out reaches the site's list |
 
 **What a request says of a check made elsewhere skips nothing.** The extension's background still adds `x-sl-checked: 1` after its own
 check, and its requests come from an extension's origin (`browserChecked` reads both), but a client outside a browser can send both, so the
