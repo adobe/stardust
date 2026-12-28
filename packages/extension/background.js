@@ -17,8 +17,9 @@
 //  - Sign-in, when the server asks for one (GET /api/auth/config: { required, signIn }): the toolbar's Sign in opens the server's sign-in
 //    website with this extension's id, a nonce and the server's address; that website (and only its origin) hands back a token and the
 //    server it is for, traded at once with that server, when it is the one that was asked for, for a session (signin.js). The session is
-//    added here to the requests that go to the server it was made with, and to no other. The token itself is kept in chrome.storage.session (memory only, gone when
-//    the browser closes; never in the page) for the writes the person confirms (writes.js), which send it to DA and the admin service only,
+//    added here to the requests that go to the server it was made with, and to no other. The token itself is kept in
+//    chrome.storage.session (memory only, gone when the browser closes; never in the page) for the writes the person confirms (writes.js),
+//    which send it to DA and the admin service only,
 //    and for the server's own writes as the person (adobeFirst below: the server keeps none, so it gets it with those requests alone).
 //  - The network: the server's own origin only, with the session; anything else only as a plain GET for a stylesheet or an image (the board's
 //    captures), without cookies. A page cannot use the extension to reach other sites or to send its tokens elsewhere.
