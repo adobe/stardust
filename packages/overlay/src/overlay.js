@@ -9561,7 +9561,7 @@ ${FD_CSS}
     if (els[0]) return nxNameOf(els[0]);
     const gone = !!t.selector && !/^(main|body)$/.test(t.selector);
     if (!gone && nxBlockHere()) return { name: nxBlockHere(), icon: PN_ICON.block };
-    return { name: gone ? String(t.label || 'A part').split(/ [“(·]/)[0].slice(0, 60) : nxPageName(), icon: gone ? PN_ICON.content : nxI.page, gone, page: !gone };
+    return { name: gone ? String(t.label || 'A part').split(/ [“(·]/)[0].slice(0, 60) : nxPageName(), icon: !gone ? nxI.page : /^#sl-cv-/.test(t.selector || '') && t.block ? PN_ICON.block : PN_ICON.content, gone, page: !gone };
   }
   // the comment whose part is exactly this element. Only reads (step 4 keeps it as it is)
   function nxThreadOf(el) {
