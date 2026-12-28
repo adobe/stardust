@@ -1313,7 +1313,7 @@
   // Content Security Policy forbids it), a module script carrying the page's nonce (allowed by nonce-… and strict-dynamic) that imports the
   // site's modules there and hands them back, and Trusted Types where the page requires them. If the page refuses even that, the site's
   // modules run from this window on the frame's elements, and the blocks' stylesheets are copied into the frame.
-  const pvTT = new WeakMap(); const pvPolicy = (win) => { if (pvTT.has(win)) return pvTT.get(win); let p = null;
+  const pvTT = new WeakMap(); const pvPolicy = (win) => { if (!win) return null; /* (a frame taken away meanwhile) */ if (pvTT.has(win)) return pvTT.get(win); let p = null;
     try { if (win.trustedTypes?.createPolicy) p = win.trustedTypes.createPolicy(`sl-draft-${Math.random().toString(36).slice(2, 8)}`, { createHTML: (x) => x, createScript: (x) => x, createScriptURL: (x) => x }); } catch { p = null; } pvTT.set(win, p); return p; };
   const pvHtml = (win, el, html) => { const p = pvPolicy(win); el.innerHTML = p ? p.createHTML(html) : html; };
   function pvImportIn(win, urls) { return new Promise((resolve, reject) => { const d = win.document; const id = `__slImport${Math.random().toString(36).slice(2, 10)}`; const p = pvPolicy(win);
