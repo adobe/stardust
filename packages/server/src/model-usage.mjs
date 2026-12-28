@@ -47,9 +47,10 @@ export function costOf(model, t, prices = PRICES) { const p = prices[model]; if 
 // ---------- the limits ----------
 const num = (v, d) => { if (v == null || v === '') return d; if (v === 'off' || v === '0' || v === 0) return 0; const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 // what bounds this server: requests an hour per person (main: the ones a person starts; light: the helpers the overlay asks for by itself,
-// five times as many), megabytes an upload and a person's uploads together, dollars a day for everyone (none unless set)
+// five times as many), megabytes an upload and a person's uploads together, kilobytes an SVG picture (it is read and cleaned before it is
+// kept), dollars a day for everyone (none unless set)
 export function limitsOf(env = {}) { const hour = num(env.SL_RATE_HOUR, 60);
-  return { hour, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
+  return { hour, light: num(env.SL_RATE_HOUR_LIGHT, hour * 5), uploadMax: num(env.SL_UPLOAD_MAX_MB, 10) * MB, svgMax: num(env.SL_SVG_MAX_KB, 200) * 1024, uploadTotal: num(env.SL_UPLOAD_TOTAL_MB, 200) * MB, dayCap: num(env.SL_DAILY_CAP_USD, 0),
     uploadKeep: num(env.SL_UPLOAD_TTL_S, 30 * 86400) * 1000 }; } // (an upload is kept 30 days from when it was last given: retention.mjs; it counts toward the person's total as long)
 // a refusal a route answers as it is: { status, error }; thrown (LimitError) where the model is reached with no route to answer it
 export class LimitError extends Error { constructor({ status, error }) { super(error); this.status = status; this.limit = true; } }
