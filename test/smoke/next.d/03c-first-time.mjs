@@ -238,6 +238,20 @@ export default async (h) => {
     must(!(await x.bar()).lit.includes('point'), 'after a reload, as left', await x.bar());
   });
 
+  await step('what it points at is never under itself, the ask or the toolbar, nor in a carousel', async () => {
+    const x = await up('/demo');
+    // (the page's own words go; three lines are left: one that turns with others, one under the guide, one free)
+    await x.page.evaluate(() => {
+      const m = document.querySelector('main');
+      m.innerHTML = '<div><div class="slide"><h2>One that turns</h2></div><div class="slide" style="display:none"><h2>Not shown now</h2></div></div><p id="t-under" style="position:fixed;margin:0;left:40px;bottom:120px;width:120px">Under the guide</p><p id="t-free" style="position:absolute;margin:0;left:500px;top:300px;width:300px">Free to change</p>';
+    });
+    await x.start(1);
+    await x.is('step');
+    await x.page.waitForTimeout(1800);
+    const w = await x.page.evaluate(() => window.__slNext.first.words().head);
+    must(w === 'Free to change', 'the words it chose', w);
+  });
+
   await step('in a small window and in the light theme: all of it on the screen, over neither the ask nor the toolbar', async () => {
     const x = await up('/demo', { width: 760, height: 600 });
     await x.show();

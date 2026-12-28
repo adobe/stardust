@@ -12438,13 +12438,15 @@ ${FD_CSS}
     F.found = { ...F.found, [what]: { el, at: nowMs() } };
     return el;
   }
+  // under the guide itself, the ask or the toolbar
+  const nxGuideUnder = (r) => [NX.first.el, NX.ask.el, bar].some((x) => { const b = x?.getClientRects().length ? x.getBoundingClientRect() : null; return !!b?.width && b.left < r.right && b.right > r.left && b.top < r.bottom + 6 && b.bottom > r.top - 6; });
   // a heading one can type over, else any words: not in a carousel, nothing over them; on the screen now, else the first further down
   const nxGuideHead = () => nxGuideFind('head', () => {
     const free = (el) => { const r = el.getBoundingClientRect(); const t = document.elementFromPoint(Math.min(innerWidth - 1, r.left + Math.min(r.width / 2, 60)), r.top + r.height / 2); return !!t && (el === t || el.contains(t) || t.contains(el) || ours(t)); };
     const ok = (el) => el.getBoundingClientRect().width > 40 && tnLeafOk(el) && nxDrawn1(el) && !nxGuideTurns(el);
     const l = ['main h1', 'main h2, main h3', 'main p'].map((q) => [...document.querySelectorAll(q)].filter((x) => !ours(x)).slice(0, 60).map((x) => (tnLeafOk(x) ? x : [...x.querySelectorAll('*')].find(tnLeafOk) || x)).filter(ok));
-    const now = (el) => { const r = el.getBoundingClientRect(); return r.top >= 30 && r.bottom < innerHeight - 90 && free(el); };
-    return l.map((x) => x.find(now)).find(Boolean) || [...l[0], ...l[1], ...l[2]].find((el) => el.getBoundingClientRect().top > 0) || null;
+    const now = (el) => { const r = el.getBoundingClientRect(); return r.top >= 30 && r.bottom < innerHeight - 90 && free(el) && !nxGuideUnder(r); };
+    return l.map((x) => x.find(now)).find(Boolean) || [innerHeight - 90, 0].map((y) => l.flat().find((el) => el.getBoundingClientRect().top > y)).find(Boolean) || null;
   });
   // a part to ask about: a block with several things alike, else any block, else a section; most of it on the screen, else the first further down
   const nxGuidePart = () => nxGuideFind('part', () => {
