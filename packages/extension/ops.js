@@ -26,7 +26,7 @@
 // and the writes (writes.js: DA documents and images, previews, a branch and its pull request), each confirmed in the extension's own card.
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
-import { createWrites, WRITE_OPS } from './writes.js'; import { uiFor } from './ui.js';
+import { createWrites, WRITE_OPS } from './writes.js';
 import { createKeys } from './keys.js';
 import { createSee } from './see.js';
 
@@ -178,7 +178,7 @@ export function createOps({ apiBase, session, own = async () => false, config, c
       let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
       return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
 
-  const writes = createWrites({ apiBase, session, confirm, hasUi: async () => !!(await config?.())?.ui, pins: async () => uiFor(await config?.(), (await chrome.storage.sync?.get('ui').catch(() => null))?.ui) === 'next' });
+  const writes = createWrites({ apiBase, session, confirm, hasUi: async () => !!(await config?.())?.ui });
   // A block's evidence across the site (block-evidence.mjs): the domain's bundles of the pages that use it (the site's map gives them; their
   // production paths as the page's own is mapped), read here with the key, their views counted per page, the 30 most viewed kept, and the
   // block's friction summed over them. Only the block's pages' views go back into the read; only findings and counts go to the overlay

@@ -1490,7 +1490,7 @@
     const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(NEXT ? `Saving ${drafts.length === 1 ? esc(nxVarName(drafts[0])) : `${drafts.length} variants`} to the site…` : `Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say(NEXT ? nxNoSave('site', 'Its document could not be read', true) : 'Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
-    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, ...(NEXT ? { ...nxInDrafts(st, drafts), html: docs.map((d) => d.html) } : {}) }); let w;
+    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, html: docs.map((d) => d.html), space: SPACE, ...(NEXT ? nxInDrafts(st, drafts) : {}) }); let w;
     if (NEXT && !ex.error && await nxNewer(st, drafts, docs)) return say(nxNoSave('site', NX_NEWER, true));
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
       w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(NEXT ? nxNoSave('site', e) : `Not saved: ${esc(e)}`); if (!done.length) return; }
@@ -1508,7 +1508,7 @@
     const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say(NEXT ? nxNoSave('page', 'Its document could not be read', true) : 'Its document could not be read: nothing was saved.'); say(NEXT ? `Keeping “${esc(name)}” as the page…` : `Saving “${esc(name)}” as a version of the page…`);
     const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
     const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
-    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? { ...nxInDrafts(st, [v], made, name), html: [d.html] } : {}) }); let w;
+    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), html: [d.html], ...(NEXT ? nxInDrafts(st, [v], made, name) : {}) }); let w;
     if (NEXT && !ex.error && await nxNewer(st, [v], [d])) return say(nxNoSave('page', NX_NEWER, true));
     // (the next interface: its code first, so that a no there leaves no document in the way of the next try)
     if (ex.grant) { const ver = ex.version || {}; if (NEXT) { ex.code = await ex.op('writeCode', { path: page, blocks, looks }); if (ex.code.error) return say(nxNoSave('page', ex.code.error, !nxUntold(ex.code.error))); }
@@ -2562,7 +2562,7 @@
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
   async function dsPush(id, base) { const plan = await api('design/draft/push/plan', { id, ...(base ? { base } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error, moved: !!plan.version };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
-    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
+    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, title: plan.title, body: plan.body, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }).catch((e) => ({ error: String(e?.message || e), ...(NEXT ? { lost: true } : {}) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error, ...(NEXT && !w.error && nxUnsaid(r) ? { unsaid: plan.branch } : {}) };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via, ...(NEXT ? { examples: plan.examples.map((x) => x.path) } : {}) }).catch((e) => ({ error: String(e?.message || e) }));
@@ -2633,7 +2633,7 @@
     return { url: NEXT ? p.urls?.[x.path] || nxPageAt(x.path) : p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser', ...(NEXT && (p.error || p.unpreviewed?.length) ? { unpreviewed: [x.path] } : {}) }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     if (x.missing?.length) return { error: `This page uses ${x.missing.join(', ')}, made in another draft that is not there any more, and the site's code does not have ${x.missing.length === 1 ? 'it' : 'them'}: it cannot be saved as it is. Ask for the page again, or for ${x.missing.length === 1 ? 'that block' : 'those blocks'} again first. Nothing was written.` };
-    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [], ...(NEXT ? { ...nxInPage(x), html: [x.html] } : {}) }); let w; if (NEXT && !ex.error && await nxNewerPage(x)) return { error: NX_NEWER, sure: true };
+    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, pictures: x.images || [], blocks: x.blocks || [], html: [x.html], ...(NEXT ? nxInPage(x) : {}) }); let w; if (NEXT && !ex.error && await nxNewerPage(x)) return { error: NX_NEWER, sure: true };
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : NEXT ? { ...ex, sure: true } : ex;
     else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [], ...(NEXT ? nxInPage(x) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const tell = () => api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server', ...(NEXT && w.unpreviewed?.length ? { preview: false } : {}) }).catch(() => null); const r = await tell();
@@ -4017,13 +4017,14 @@
   function wireStart(prompt) { const w = $('.startwrap'); w.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard.writeText(prompt); toast('Copied'); }); w.querySelector('[data-close]')?.addEventListener('click', () => startCard('')); w.querySelector('[data-analyse]')?.addEventListener('click', analyse); }
 
   /* ---------- toolbar ---------- */
-  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
+  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above; at the
+  // top of the window, over the toolbar, when it fits neither above nor below: what it holds stays in reach in a low window),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
   function dock(el, from, want = 0) { el._from = from; el._want = want; const b = (NEXT ? nxSeam('dock:box', el, from, want) : undefined) || bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, NEXT ? nxDockWide(el, want) : Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
-    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : NEXT && bb + 10 + r.height > o.h ? 8 : bb + 10;
+    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10 + r.height > o.h ? 8 : bb + 10;
     Object.assign(el.style, { left: `${x / UZ}px`, top: `${y / UZ}px`, bottom: 'auto', transform: 'none' }); el.classList.toggle('below', !up);
     const at = from && (from.closest('.cms, .svs, .ops, .sps') || from); el.classList.toggle('notched', !!at && !PH() && !(NEXT && nxDockOver())); if (!at) return; const a = at.getBoundingClientRect(); el.style.setProperty('--nx', `${(a.left - o.x + a.width / 2 - x) / UZ}px`); }
   // the toolbar moved (dragged, the window resized, the page zoomed): its cards go with it

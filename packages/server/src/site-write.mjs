@@ -103,7 +103,8 @@ export const codeScripts = (parts) => (Array.isArray(parts) ? parts : []).filter
 //   /drafts/stardust/<page path>/variants/<set>/<name>   a variant of the page
 //   /drafts/stardust/<page path>/versions/<name>         a version of the page (the home page's: /drafts/stardust/versions/<name>)
 // A new page still goes to its final path. What was saved before these (variants at <page>/variants/<set>/<name>, a version at
-// /<name>/<page path>) stays where it is: read, listed and removed there, never written again.
+// /<name>/<page path>) stays where it is: read, listed and removed there; a variant of such a set not yet saved is written beside its page
+// only where no document is.
 export const DRAFTS = '/drafts/stardust';
 // a page's path as a folder: '' for the home page ('/', '/index'), else its path without .html, /index or a trailing slash
 export const pageFolder = (page) => String(page || '').replace(/[?#].*$/, '').replace(/\.html$/, '').replace(/\/index$/, '').replace(/\/+$/, '');
@@ -293,13 +294,19 @@ export async function writeCode({ site, path, branchName, blocks = [], looks = [
   if (!synced && !set) left.push(`the code of ${branch} reaches its preview in a few minutes`);
   return { branch, left, files, what };
 }
-// A set's code, for the site's code owner to review and merge: one pull request per set (the one there is, when written again)
-export async function openPullRequest({ site, path, branch, blocks = [], looks = [], revisions = [], pages = [], block = null, gh, label = LABEL, left = [] }) {
-  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const made = madeOf(blocks); const ls = looksOf(looks); const revs = revisionsOf(revisions); let pr = null;
+// The words of that pull request, its title and its text, made from the pieces alone (nothing read from the site): what a card shows of it
+// before the yes, and what openPullRequest opens it with
+export function pullWords({ site, path, blocks = [], looks = [], revisions = [], pages = [], block = null, label = LABEL }) {
+  const { org, site: repoName } = site; const made = madeOf(blocks); const ls = looksOf(looks); const revs = revisionsOf(revisions);
   const what = [whatOf(made, ls), revs.length ? `${revs.length === 1 ? 'a revision' : `${revs.length} revisions`}` : ''].filter(Boolean).join('; ');
   // a block's own code: what it changes, where it was checked, and that a new look waits for authors (no page's document changed)
   const body = block ? `${label} made these for the \`${block}\` block, checked on its instances across the site${pages.length ? ` and drawn as drafts on the pages it changes most:\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}` : '.'}\n\n${[...revs.map((r) => `- a revision of \`${block}\`${r.note ? `: ${r.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\n${ls.length ? 'A new look is for authors to apply: no page\'s document is changed. ' : ''}A revision applies to every page that uses the block once this is merged; until then ${label} draws it live.` : `${label} made these for a set of variants of ${pageOfSet(path)} (previewed, never published):\n\n${pages.map((p) => `- https://${site.ref}--${repoName}--${org}.aem.page${p}`).join('\n')}\n\n${[...made.map((b) => `- the new block \`${b.name}\`${b.note ? `: ${b.note}` : ''}`), ...ls.map((l) => `- the \`${l.class}\` look of \`${l.block}\`${l.note ? `: ${l.note}` : ''}`)].join('\n')}\n\nUntil this is merged, ${label} draws them live on these pages.`;
-  try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title: `${block ? `The ${block} block` : 'Page variants'}: ${what}`.slice(0, 200), head: branch, base: site.ref, body })).html_url; }
+  return { title: `${block ? `The ${block} block` : 'Page variants'}: ${what}`.slice(0, 200), body };
+}
+// A set's code, for the site's code owner to review and merge: one pull request per set (the one there is, when written again)
+export async function openPullRequest({ site, path, branch, blocks = [], looks = [], revisions = [], pages = [], block = null, gh, label = LABEL, left = [] }) {
+  const { org, site: repoName } = site; const repo = `${org}/${repoName}`; let pr = null; const { title, body } = pullWords({ site, path, blocks, looks, revisions, pages, block, label });
+  try { pr = (await gh('POST', `/repos/${repo}/pulls`, { title, head: branch, base: site.ref, body })).html_url; }
   catch (e) { if (e.status === 422) { const open = await gh('GET', `/repos/${repo}/pulls?head=${org}:${branch}&state=open`).catch(() => []); pr = open?.[0]?.html_url || null; }
     if (!pr) left.push(`the code is on ${branch}; no pull request could be opened for it (${String(e?.message || e).slice(0, 120)})`); }
   return { pr, left };
@@ -362,6 +369,8 @@ export const designPathOk = (p) => PUSH_PATH.test(String(p || '')) && !String(p)
 // (an HTML file is a document of sections, read tag by tag as docOk reads one; a style sheet is read as a browser reads it: cssRuns)
 const runs = (f) => (/\.html$/.test(f.path) && !!docFinding(f.content, 1_500_000)) || (/\.css$/.test(f.path) && cssRuns(f.content));
 export const designFilesOk = (files) => Array.isArray(files) && files.length > 0 && files.length <= 400 && files.every((f) => f && designPathOk(f.path) && typeof f.content === 'string' && f.content.length <= 1_500_000 && !runs(f)) && files.reduce((n, f) => n + f.content.length, 0) <= 6e6;
+// the title and the text a design's push is made with (its commit and its pull request), as a card shows them before the yes
+export const designWords = ({ name, title, body }) => ({ title: String(title || `Design system: ${name}`).slice(0, 200), body: String(body || '').slice(0, 8000) });
 export async function writeDesign({ site, name, files, title, body, gh, label = LABEL, day = new Date().toISOString().slice(0, 10) }) {
   if (!gh) return { error: 'Pushing a design system needs your GitHub token.', status: 428 }; if (!designFilesOk(files)) return { error: 'Those are not files a design system pushes (or something in them runs).', status: 400 };
   const { org, site: repoName } = site; const repo = `${org}/${repoName}`; const b = branchOf(site, `design ${name}`); if (!b) return { error: 'The design branch has no name.', status: 400 }; const { branch } = b; const left = [];

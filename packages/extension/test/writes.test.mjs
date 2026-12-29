@@ -29,11 +29,12 @@ const area = (data = {}) => ({ data, async get(k) { if (k == null) return { ...d
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 
 // the network: every request kept (its address, method and authorization), DA, the admin service, GitHub and an image answered
-function network({ daThere = false, branchTaken = false } = {}) { const calls = [];
+function network({ daThere = false, branchTaken = false, sets = null } = {}) { const calls = [];
   const f = async (url, init = {}) => { const u = new URL(url); const m = init.method || 'GET'; calls.push({ url: u.href, host: u.hostname, m, auth: init.headers?.authorization || null, credentials: init.credentials, body: init.body });
     if (u.hostname === 'admin.da.live' && m === 'GET') return new Response('', { status: daThere ? 200 : 404 });
     if (u.hostname === 'admin.da.live' && m === 'PUT') return json({});
     if (u.hostname === 'admin.hlx.page') return json({});
+    if (u.href === `${API}/api/variants` && sets) return json({ sets }); // (the server's record of the page's sets, as its variants route answers it)
     if (u.href === `${API}/api/files/1.png`) return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     if (u.hostname === 'api.github.com') { const p = u.pathname;
       if (p.endsWith('/git/ref/heads/main')) return json({ object: { sha: 'base1' } }); if (p.endsWith('/git/commits/base1')) return json({ tree: { sha: 'tree0' } });
@@ -55,8 +56,8 @@ describe('the background\'s write operations', () => {
     globalThis.chrome = { storage: { session, local } }; net = network(); });
   const writes = (o = {}) => createWrites({ apiBase: async () => API, session: async () => auth, confirm: async (x) => { said.push(x); return { ok: true }; }, fetch: net.f, ...o });
   const run = (w, name, args, tab = TAB) => w.ops[name]({ ...args, url: tab.url }, null, tab, 0);
-  const draftsPlan = { kind: 'drafts', docs: ['/drafts/stardust/products/variants/set-a1/bold'], preview: ['/drafts/stardust/products/variants/set-a1/bold'] };
   const draft = DOC.replace('<img src="attachment:1" alt="">', '');
+  const draftsPlan = { kind: 'drafts', docs: ['/drafts/stardust/products/variants/set-a1/bold'], preview: ['/drafts/stardust/products/variants/set-a1/bold'], html: [draft] };
 
   test('a set\'s drafts: confirmed in the card, written to DA, previewed on the page\'s own address, never published', async () => {
     const w = writes(); const c = await run(w, 'confirmWrites', { plan: draftsPlan });
@@ -94,7 +95,7 @@ describe('the background\'s write operations', () => {
 
   test('a redesign pushed: the card shows its branch, files and examples, GitHub only, the files pinned; a branch Stardust did not make refused', async () => {
     const files = [{ path: 'design/DESIGN.md', content: '# Warm\n' }, { path: 'styles/styles.css', content: ':root { --x: 1px; }\n', append: true }, { path: 'design/examples/home.html', content: '<body><header></header><main><div>Hi</div></main><footer></footer></body>\n' }];
-    const plan = { kind: 'design', name: 'Warmer', version: 3, files, examples: [{ type: 'Home', path: '/' }] }; const base = net.f; let taken = false;
+    const plan = { kind: 'design', name: 'Warmer', version: 3, files, examples: [{ type: 'Home', path: '/' }], title: 'Design system: Warmer', body: 'b' }; const base = net.f; let taken = false;
     net.f = async (url, init = {}) => { const u = new URL(url); if (!taken && u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-warmer')) { net.calls.push({ url: u.href, host: u.hostname, m: 'GET', auth: init.headers?.authorization || null }); return json({ message: 'Not Found' }, 404); } return base(url, init); };
     await session.remove('adobe'); const w = writes();
     const c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); assert.equal(c.branch, 'sl-design-warmer');
@@ -104,9 +105,33 @@ describe('the background\'s write operations', () => {
     const r = await run(w, 'writeDesign', { grant: c.grant, files, title: 'Design system: Warmer', body: 'b' }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r)); assert.equal(r.branch, 'sl-design-warmer');
     const tree = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/trees')).body).tree; assert.deepEqual(tree.map((t) => t.path), files.map((f) => f.path)); assert.equal(tree[1].content, ':root { --x: 1px; }\n');
     assert.ok(net.calls.every((x) => x.host === 'api.github.com'), 'GitHub only'); assert.ok(net.calls.filter((x) => x.auth).every((x) => x.auth === `Bearer ${GH}`));
-    taken = true; const again = await run(w, 'confirmWrites', { plan }); assert.match((await run(w, 'writeDesign', { grant: again.grant, files })).error, /was not made by Stardust Live/);
+    taken = true; const again = await run(w, 'confirmWrites', { plan }); assert.match((await run(w, 'writeDesign', { grant: again.grant, files, title: 'Design system: Warmer', body: 'b' })).error, /was not made by Stardust Live/);
     assert.equal((await run(w, 'confirmWrites', { plan: { ...plan, files: [{ path: 'scripts/scripts.js', content: '' }] } })).code, 'bad_plan'); });
 
+  test('a pull request is opened with the words the card was shown: made from the pieces the yes is kept for', async () => {
+    const page = '/drafts/stardust/products/variants/set-a1/bold'; const plan = { kind: 'code', path: '/products', set: 'set-a1', blocks: [{ ...BLOCK, note: 'a strip of offers' }], looks: [], pages: [page] }; const args = { path: '/products', set: 'set-a1', blocks: plan.blocks, looks: [] };
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); const { pull } = said[0].plan.code;
+    assert.equal(pull.title, 'Page variants: new block promo-strip'); assert.ok(pull.body.includes('- the new block `promo-strip`: a strip of offers') && pull.body.includes(`https://main--web--acme.aem.page${page}`), pull.body);
+    assert.equal((await run(w, 'writeCode', { grant: c.grant, ...args })).branch, c.branch); net.calls.length = 0;
+    for (const blocks of [[{ ...BLOCK, name: 'other-strip', note: 'a strip of offers' }], [{ ...BLOCK, note: 'other words' }], []]) assert.equal((await run(w, 'openPullRequest', { grant: c.grant, ...args, branch: c.branch, blocks })).code, 'not_confirmed');
+    assert.equal(net.calls.length, 0, 'GitHub is not asked');
+    const r = await run(w, 'openPullRequest', { grant: c.grant, ...args, branch: c.branch }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r));
+    const sent = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(sent.title, pull.title); assert.equal(sent.body, pull.body);
+    // a block's own code: its words too
+    said.length = 0; const look = { block: 'cards', class: 'warm', css: '.cards.warm { color: red; }', note: 'warmer' }; const b = await run(w, 'confirmWrites', { plan: { kind: 'block', block: 'cards', looks: [look], revisions: [], pages: ['/products'] } }); assert.ok(b.grant, JSON.stringify(b));
+    assert.equal(said[0].plan.code.pull.title, 'The cards block: new look warm (cards)'); assert.ok(said[0].plan.code.pull.body.includes('- the `warm` look of `cards`: warmer'));
+    net.calls.length = 0; assert.equal((await run(w, 'openPullRequest', { grant: b.grant, block: 'cards', branch: b.branch, looks: [{ ...look, note: 'other words' }], revisions: [] })).code, 'not_confirmed'); assert.equal(net.calls.length, 0);
+    await run(w, 'openPullRequest', { grant: b.grant, block: 'cards', branch: b.branch, looks: [look], revisions: [] }); assert.equal(JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body).body, said[0].plan.code.pull.body); });
+  test('a redesign is pushed with the title and the text the card was shown', async () => {
+    const files = [{ path: 'design/DESIGN.md', content: '# Warm\n' }]; const words = { title: 'Design system: Warmer', body: 'What changed, as the card shows it.' }; const base = net.f;
+    net.f = async (url, init = {}) => { const u = new URL(url); if (u.hostname === 'api.github.com' && u.pathname.includes('/git/ref/heads/sl-design-warmer')) return json({ message: 'Not Found' }, 404); return base(url, init); };
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'design', name: 'Warmer', files, ...words } }); assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(said[0].plan.pull, words);
+    for (const other of [{ title: 'Another title' }, { body: 'Other words' }, { title: undefined, body: undefined }]) assert.equal((await run(w, 'writeDesign', { grant: c.grant, files, ...words, ...other })).code, 'not_confirmed');
+    assert.equal(net.calls.length, 0, 'GitHub is not asked');
+    const r = await run(w, 'writeDesign', { grant: c.grant, files, ...words }); assert.equal(r.pr, 'https://github.com/acme/web/pull/3', JSON.stringify(r));
+    const sent = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(sent.title, words.title); assert.equal(sent.body, words.body);
+    // a plan that names no title has the one the push makes from its name, and the card is shown it
+    said.length = 0; await run(w, 'confirmWrites', { plan: { kind: 'design', name: 'Warmer', files } }); assert.deepEqual(said[0].plan.pull, { title: 'Design system: Warmer', body: '' }); });
   test('a target that is not the tab\'s site is refused', async () => {
     const w = writes();
     assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan }, { id: 5, url: 'https://www.example.com/products/' })).code, 'no_site', 'a page off an Edge Delivery site');
@@ -121,16 +146,37 @@ describe('the background\'s write operations', () => {
     assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: ['/products/page'] } })).code, 'bad_plan', 'a set writes under variants/ only'); });
 
   test('a yes is for the content the plan handed over, written once, its images where the background put them', async () => {
-    const [path] = draftsPlan.docs; const w = writes({ pins: async () => true }); assert.equal((await run(w, 'confirmWrites', { plan: draftsPlan })).code, 'bad_plan', 'no content: no card'); assert.equal(said.length, 0);
-    const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, html: [draft] } }); assert.ok(c.grant, JSON.stringify(c)); assert.ok(!JSON.stringify(said).includes('Spring'), 'the card is not handed the document');
+    const [path] = draftsPlan.docs; const w = writes();
+    const c = await run(w, 'confirmWrites', { plan: draftsPlan }); assert.ok(c.grant, JSON.stringify(c)); assert.ok(!JSON.stringify(said).includes('Spring'), 'the card is not handed the document');
     const other = await run(w, 'writeDocument', { grant: c.grant, path, html: draft.replace('Spring', 'Free money') }); assert.equal(other.code, 'not_confirmed'); assert.ok(!net.calls.some((x) => x.m === 'PUT'));
     const [a, b] = await Promise.all([run(w, 'writeDocument', { grant: c.grant, path, html: draft }), run(w, 'writeDocument', { grant: c.grant, path, html: draft })]); assert.deepEqual([a, b].filter((x) => x.written).length, 1, 'two at once: one');
     assert.match((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).error, /written already/); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
-    const p = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, html: [DOC] } }); await run(w, 'writeImages', { grant: p.grant, images: [{ n: 1, url: `${API}/api/files/1.png` }] }); net.calls.length = 0;
+    const p = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, pictures: [{ n: 1, url: `${API}/api/files/1.png` }], html: [DOC] } }); await run(w, 'writeImages', { grant: p.grant, images: [{ n: 1, url: `${API}/api/files/1.png` }] }); net.calls.length = 0;
     assert.equal((await run(w, 'writeDocument', { grant: p.grant, path: '/products/spring', html: DOC, placed: { 1: 'https://content.da.live/acme/web/elsewhere.png' } })).written, true);
     const put = await net.calls.find((x) => x.m === 'PUT').body.get('data').text(); assert.ok(/content\.da\.live\/acme\/web\//.test(put) && !put.includes('elsewhere'), put); });
+  test('a plan hands over what each document holds, in every build: without it there is no card', async () => {
+    const [path] = draftsPlan.docs; const bare = { kind: 'drafts', docs: [path], preview: [path] };
+    for (const w of [writes(), writes({ hasUi: async () => true })]) { assert.equal((await run(w, 'confirmWrites', { plan: bare })).code, 'bad_plan'); assert.equal((await run(w, 'confirmWrites', { plan: { ...bare, html: [''] } })).code, 'bad_plan'); }
+    assert.equal(said.length, 0, 'no card'); assert.equal((await run(writes(), 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, html: [DOC] } })).code, 'bad_plan', 'pictures counted and not named'); assert.equal(said.length, 0); });
+  test('the card is shown a digest of every document and of the pictures\' addresses, and the yes is kept for those digests', async () => {
+    const w = writes(); const pictures = [{ n: 1, url: `${API}/api/files/1.png`, label: 'a hill' }]; const c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, pictures, html: [DOC] } }); assert.ok(c.grant, JSON.stringify(c));
+    const { plan } = said[0]; assert.match(plan.sums['/products/spring'], /^[0-9a-f]{40}$/); assert.match(plan.pictures, /^[0-9a-f]{40}$/); assert.equal(plan.images, 1);
+    const g = session.data[`wgrant:${c.grant}`]; assert.deepEqual(g.sums, plan.sums); assert.equal(g.pictures, plan.pictures);
+    const d = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, pictures, html: [DOC.replace('Spring', 'Summer')] } }); assert.notEqual(said[1].plan.sums['/products/spring'], plan.sums['/products/spring'], 'other content, another digest'); assert.ok(d.grant); });
+  test('a yes takes the pictures the plan named, once, and each document once', async () => {
+    const w = writes(); const pictures = [{ n: 1, url: `${API}/api/files/1.png` }]; const plan = { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, pictures, html: [DOC] }; const c = await run(w, 'confirmWrites', { plan });
+    assert.equal((await run(w, 'writeImages', { grant: c.grant, images: [{ n: 1, url: `${API}/api/files/2.png` }] })).code, 'not_confirmed', 'another address'); assert.equal((await run(w, 'writeImages', { grant: c.grant, images: [] })).code, 'not_confirmed', 'fewer than named');
+    assert.ok(!net.calls.some((x) => x.m === 'PUT'), 'nothing written yet');
+    const [a, b] = await Promise.all([run(w, 'writeImages', { grant: c.grant, images: pictures }), run(w, 'writeImages', { grant: c.grant, images: pictures })]); assert.equal([a, b].filter((x) => x.placed).length, 1, 'two at once: one'); assert.equal([a, b].filter((x) => x.code === 'not_confirmed').length, 1);
+    assert.equal((await run(w, 'writeImages', { grant: c.grant, images: pictures })).code, 'not_confirmed', 'a second time'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1, 'one picture written');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC.replace('Spring', 'Summer') })).code, 'not_confirmed', 'other content at the confirmed path');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC })).written, true); assert.match((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC })).error, /written already/);
+    assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 2, 'the picture and the document, each once');
+    // a page of more than twenty pictures: the first twenty are the plan's and the write's, as before
+    const many = Array.from({ length: 23 }, (_, i) => ({ n: i + 1, url: `${API}/api/files/1.png` })); said.length = 0; const m = await run(w, 'confirmWrites', { plan: { ...plan, docs: ['/products/summer'], preview: [], images: 23, pictures: many } }); assert.ok(m.grant, JSON.stringify(m)); assert.equal(said[0].plan.images, 20);
+    assert.equal(Object.keys((await run(w, 'writeImages', { grant: m.grant, images: many })).placed).length, 20); });
   test('a write DA refused can be tried again with the same yes', async () => {
-    const [path] = draftsPlan.docs; let no = true; const f = async (url, init) => (no && init?.method === 'PUT' ? new Response('', { status: 503 }) : net.f(url, init)); const w = writes({ pins: async () => true, fetch: f }); const c = await run(w, 'confirmWrites', { plan: { ...draftsPlan, html: [draft] } });
+    const [path] = draftsPlan.docs; let no = true; const f = async (url, init) => (no && init?.method === 'PUT' ? new Response('', { status: 503 }) : net.f(url, init)); const w = writes({ fetch: f }); const c = await run(w, 'confirmWrites', { plan: draftsPlan });
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).code, 'da'); no = false; assert.equal((await run(w, 'writeDocument', { grant: c.grant, path, html: draft })).written, true); });
   test('refused without the person\'s yes: no card in this build, a no, no grant, an ended grant', async () => {
     assert.equal((await run(writes({ confirm: null }), 'confirmWrites', { plan: draftsPlan })).code, 'no_confirm');
@@ -142,7 +188,7 @@ describe('the background\'s write operations', () => {
     assert.ok(!net.calls.some((x) => x.host === 'admin.da.live' && x.m === 'PUT')); });
 
   test('the Adobe token goes to DA and the admin service only; the GitHub token to GitHub only; neither with the page\'s cookies', async () => {
-    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, blocks: [BLOCK] } });
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], images: 1, pictures: [{ n: 1, url: `${API}/api/files/1.png`, label: 'spring' }], blocks: [BLOCK], html: [DOC] } });
     assert.ok(c.grant); assert.equal(c.branch, 'sl-products-spring');
     const im = await run(w, 'writeImages', { grant: c.grant, images: [{ n: 1, url: `${API}/api/files/1.png`, label: 'spring' }] }); assert.match(im.placed[1], /^https:\/\/content\.da\.live\/acme\/web\/media\/stardust-live\/[0-9a-f]{20}\.png$/);
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: DOC, placed: im.placed })).written, true);
@@ -155,7 +201,7 @@ describe('the background\'s write operations', () => {
     await assert.rejects(w.github(GH)('GET', '@evil.example/x'), /GitHub only/);
     const doc = await net.calls.find((x) => x.m === 'PUT' && x.url.endsWith('/products/spring.html')).body.get('data').text(); assert.match(doc, /<img src="https:\/\/content\.da\.live\/acme\/web\/media\/stardust-live\/[0-9a-f]{20}\.png" alt="">/);
     // an image from anywhere but Stardust or the page's own site is not read
-    const c2 = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/autumn'], preview: [], images: 1 } }); net.calls.length = 0;
+    const c2 = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/autumn'], preview: [], images: 1, pictures: [{ n: 1, url: 'https://elsewhere.example/a.png' }], html: [DOC] } }); net.calls.length = 0;
     const bad = await run(w, 'writeImages', { grant: c2.grant, images: [{ n: 1, url: 'https://elsewhere.example/a.png' }] }); assert.equal(bad.placed[1], null); assert.equal(net.calls.length, 0); });
 
   test('without the Adobe token here (none kept, another server\'s, ending), the overlay is sent to the server\'s path', async () => {
@@ -165,12 +211,12 @@ describe('the background\'s write operations', () => {
     assert.equal(net.calls.length, 0); });
 
   test('a new page goes only where no page is; its code on its own sl- branch, never the site\'s own, and only the code the card showed', async () => {
-    net = network({ daThere: true }); let w = writes(); let c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'] } });
+    net = network({ daThere: true }); let w = writes(); let c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], preview: ['/products/spring'], html: [draft] } });
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/spring', html: draft })).code, 'taken'); assert.ok(!net.calls.some((x) => x.m === 'PUT'));
-    net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/main'], preview: ['/main'], blocks: [BLOCK] } }); assert.equal(c.branch, 'sl-main', 'a page called main still gets an sl- branch');
+    net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/main'], preview: ['/main'], blocks: [BLOCK], html: [draft] } }); assert.equal(c.branch, 'sl-main', 'a page called main still gets an sl- branch');
     assert.equal((await run(w, 'writeCode', { grant: c.grant, path: '/main', blocks: [{ ...BLOCK, js: 'alert(1)' }] })).code, 'not_confirmed', 'other code than the card showed');
     assert.equal((await run(w, 'preview', { grant: c.grant, paths: ['/main'], branch: 'main' })).code, 'not_confirmed');
-    net = network({ branchTaken: true }); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], blocks: [BLOCK] } });
+    net = network({ branchTaken: true }); w = writes(); c = await run(w, 'confirmWrites', { plan: { kind: 'page', docs: ['/products/spring'], blocks: [BLOCK], html: [draft] } });
     assert.match((await run(w, 'writeCode', { grant: c.grant, path: '/products/spring', blocks: [BLOCK] })).error, /not made by Stardust Live/); });
 
   test('a set\'s code: its branch and pull request, as the server writes them; with no GitHub token nothing is written', async () => {
@@ -183,7 +229,7 @@ describe('the background\'s write operations', () => {
     const r = await run(w, 'writeCode', { grant: c.grant, path: '/products', set: 'set-a1', blocks: [BLOCK] }); assert.equal(r.branch, 'sl-products-set-a1');
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.match(commit.message, /^Page variants \/drafts\/stardust\/products\/variants\/set-a1: new block promo-strip\n\nSaved from Stardust Live \(/);
     assert.equal((await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: 'main', blocks: [BLOCK] })).code, 'not_confirmed');
-    const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
+    const pr = await run(w, 'openPullRequest', { grant: c.grant, path: '/products', set: 'set-a1', branch: r.branch, blocks: [BLOCK] }); assert.equal(pr.pr, 'https://github.com/acme/web/pull/3');
     const asked = JSON.parse(net.calls.find((x) => x.url.endsWith('/pulls') && x.m === 'POST').body); assert.equal(asked.head, 'sl-products-set-a1'); assert.equal(asked.base, 'main'); assert.match(asked.body, /a set of variants of \/products \(/); assert.match(asked.body, /https:\/\/main--web--acme\.aem\.page\/drafts\/stardust\/products\/variants\/set-a1\/bold/);
     assert.ok(net.calls.some((x) => x.url === 'https://admin.hlx.page/code/acme/web/sl-products-set-a1/*'), 'its code brought to its preview');
     // code that would run what it should not is refused before the card shows it (the server refuses it the same way)
@@ -194,7 +240,7 @@ describe('the background\'s write operations', () => {
     assert.ok(net.calls.filter((x) => x.host === 'api.github.com').every((x) => x.auth === 'Bearer session-only'), 'a GitHub token kept for this browser session only is used too'); });
 
   test('a changed page saved as a version: its place named here (among the page\'s versions in the site\'s drafts, branch sl-<slug>), its branch made with no new code, the page untouched', async () => {
-    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/products/', blocks: [], looks: [], docs: ['/products/page'] } });
+    const w = writes(); const c = await run(w, 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/products/', blocks: [], looks: [], docs: ['/products/page'], html: [draft] } });
     assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(c.version, { slug: 'clearer-call', path: '/drafts/stardust/products/versions/clearer-call', url: 'https://sl-clearer-call--web--acme.aem.page/drafts/stardust/products/versions/clearer-call' });
     assert.deepEqual(said[0].plan.docs, ['/drafts/stardust/products/versions/clearer-call'], 'its own document, never the page\'s'); assert.equal(said[0].plan.code.branch, 'sl-clearer-call'); assert.deepEqual(said[0].plan.code.files, []); assert.equal(said[0].plan.fresh, true);
     assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: '/products/index', html: draft })).code, 'not_confirmed', 'the page itself is never written');
@@ -203,15 +249,36 @@ describe('the background\'s write operations', () => {
     const commit = JSON.parse(net.calls.find((x) => x.url.endsWith('/git/commits') && x.m === 'POST').body); assert.equal(commit.tree, 'tree0'); assert.match(commit.message, /^A version of \/products\/: no new code/);
     const p = await run(w, 'preview', { grant: c.grant, paths: [c.version.path], branch: code.branch }); assert.equal(p.urls[c.version.path], c.version.url);
     assert.ok(!net.calls.some((x) => x.m === 'PUT' && !x.url.includes('/drafts/stardust/')), 'the page untouched: nothing is written outside the site\'s drafts');
-    const home = await run(writes(), 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/', blocks: [], looks: [] } }, { id: 5, url: 'https://main--web--acme.aem.page/' }); assert.equal(home.version.path, '/drafts/stardust/versions/clearer-call', 'the home page\'s versions: at the top of the drafts'); });
+    const home = await run(writes(), 'confirmWrites', { plan: { kind: 'version', name: 'Clearer call', page: '/', blocks: [], looks: [], html: [draft] } }, { id: 5, url: 'https://main--web--acme.aem.page/' }); assert.equal(home.version.path, '/drafts/stardust/versions/clearer-call', 'the home page\'s versions: at the top of the drafts'); });
   // FEEDBACK.md F30: drafts are kept under /drafts/stardust/; what was made before, beside its page, is still saved where it is
   test('a set\'s drafts: variants only, among the site\'s drafts or (a set from before) beside their page; a set\'s code lists the pages of its own page only', async () => {
     const w = writes(); const before = '/products/variants/set-a1/bold';
-    assert.ok((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [before], preview: [before] } })).grant, 'a variant from before');
-    for (const d of ['/products/offers', '/drafts/stardust/products/versions/bold', '/drafts/stardust/products/bold']) assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [d], preview: [d] } })).code, 'bad_plan', d);
+    assert.ok((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [before], preview: [before], html: [draft] } })).grant, 'a variant from before');
+    for (const d of ['/products/offers', '/drafts/stardust/products/versions/bold', '/drafts/stardust/products/bold']) assert.equal((await run(w, 'confirmWrites', { plan: { kind: 'drafts', docs: [d], preview: [d], html: [draft] } })).code, 'bad_plan', d);
     said.length = 0; const pages = ['/drafts/stardust/products/variants/set-a1/bold', before, '/drafts/stardust/pricing/variants/set-a1/bold', '/pricing/variants/set-a1/bold', '/products/offers'];
     const c = await run(w, 'confirmWrites', { plan: { kind: 'code', path: '/products', set: 'set-a1', blocks: [BLOCK], looks: [], pages } }); assert.ok(c.grant, JSON.stringify(c));
     const g = Object.entries(session.data).find(([k, v]) => k.startsWith('wgrant:') && v.id === c.grant)[1]; assert.deepEqual(g.pages, pages.slice(0, 2)); });
+  test('a set\'s draft beside its page (a set from before) is written only where no document is, and the card is told which those are; among the site\'s drafts a variant is written again', async () => {
+    const before = '/products/variants/set-a1/bold'; const [own] = draftsPlan.docs; const plan = { kind: 'drafts', docs: [before, own], preview: [], html: [draft, draft] };
+    net = network({ daThere: true }); let w = writes(); let c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c)); assert.deepEqual(said[0].plan.beside, [before]);
+    const no = await run(w, 'writeDocument', { grant: c.grant, path: before, html: draft }); assert.equal(no.code, 'taken'); assert.match(no.error, /outside the site's drafts/); assert.ok(!net.calls.some((x) => x.m === 'PUT'), 'nothing written');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: own, html: draft })).written, true, 'among the drafts: written again'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    net = network(); w = writes(); c = await run(w, 'confirmWrites', { plan }); assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: before, html: draft })).written, true, 'where no document is');
+    said.length = 0; await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.equal(said[0].plan.beside, undefined, 'a set among the drafts names none'); });
+  test('a variant that a set of the page wrote beside the page is written again there: the server\'s record of the page\'s sets says which, and the card is told them apart', async () => {
+    const wrote = '/products/variants/set-a1/bold'; const fresh = '/products/variants/set-a1/calm'; const at = (d) => `https://main--web--acme.aem.page${d}`; const plan = { kind: 'drafts', docs: [wrote, fresh], preview: [], html: [draft, draft], space: 'sp_person1' };
+    const record = (variants) => [{ id: 'vs1', variants }];
+    net = network({ daThere: true, sets: record([{ slug: 'bold', path: wrote, url: at(wrote) }, { slug: 'calm', path: fresh, draft: true }]) }); let w = writes(); let c = await run(w, 'confirmWrites', { plan }); assert.ok(c.grant, JSON.stringify(c));
+    assert.deepEqual(said[0].plan.own, [wrote]); assert.deepEqual(said[0].plan.beside, [fresh], 'the one the record does not name as written: only where no document is');
+    const asked = net.calls.find((x) => x.url === `${API}/api/variants`); assert.deepEqual(JSON.parse(asked.body), { url: 'https://main--web--acme.aem.page/products/', space: 'sp_person1' }, 'the tab\'s own page, the space the plan names');
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: wrote, html: draft })).written, true, 'written again where a document is'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: fresh, html: draft })).code, 'taken'); assert.equal(net.calls.filter((x) => x.m === 'PUT').length, 1);
+    // the same path where no set of the page wrote it: the plan's own word for it counts for nothing
+    const others = { 'no set': [], 'named as a draft': record([{ slug: 'bold', path: wrote, draft: true }]), 'written at another address': record([{ slug: 'bold', path: wrote, url: at(fresh) }]), 'written on another site': record([{ slug: 'bold', path: wrote, url: `https://main--other--acme.aem.page${wrote}` }]),
+      'another person\'s set, shared': [{ id: 'vs2', fromOthers: true, variants: [{ slug: 'bold', path: wrote, url: at(wrote) }] }], 'no answer': null };
+    for (const [name, sets] of Object.entries(others)) { said.length = 0; net = network({ daThere: true, sets }); w = writes(); c = await run(w, 'confirmWrites', { plan: { ...plan, docs: [wrote], html: [draft], own: [wrote] } }); assert.ok(c.grant, name);
+      assert.equal(said[0].plan.own, undefined, name); assert.deepEqual(said[0].plan.beside, [wrote], name); assert.equal((await run(w, 'writeDocument', { grant: c.grant, path: wrote, html: draft })).code, 'taken', name); assert.ok(!net.calls.some((x) => x.m === 'PUT'), `${name}: nothing written`); }
+    said.length = 0; net = network(); await run(writes(), 'confirmWrites', { plan: draftsPlan }); assert.ok(!net.calls.some((x) => x.url === `${API}/api/variants`), 'a set among the drafts: the server is not asked'); });
   test('the page\'s versions among the site\'s drafts, as DA lists them for the person: read only, that folder of the tab\'s site only', async () => {
     const listed = [{ path: '/acme/web/drafts/stardust/products/versions/calm-savings.html', name: 'calm-savings', ext: 'html', lastModified: 1765972800000 }, { path: '/acme/web/drafts/stardust/products/versions/clearer-call.html', name: 'clearer-call', ext: 'html', lastModified: 1765976400000 },
       { path: '/acme/web/drafts/stardust/products/versions/media', name: 'media' }, { path: '/acme/web/drafts/stardust/products/versions/Odd Name.html', name: 'Odd Name', ext: 'html' }, { path: '/acme/web/drafts/stardust/products/versions/notes.json', name: 'notes', ext: 'json' }];
