@@ -2942,7 +2942,7 @@
       return `<div class="act${AC.sel === a.id ? ' sel' : ''}${a.chosen && !a.tick ? ' done' : ''}" data-id="${esc(a.id)}"><input type="checkbox" aria-label="Do this"${a.tick ? ' checked' : ''}>
         ${a.edit ? `<textarea class="say" rows="3" aria-label="What to do, in your words">${esc(a.text)}</textarea>` : `<p class="say">${esc(a.text)}</p>`}
         <div class="meta"><span class="chipw"><select class="chip" aria-label="What it makes">${a.sides.map((k) => `<option value="${k}"${k === side ? ' selected' : ''}>${esc(acChip(a, k))}</option>`).join('')}</select></span>${AC.sel === a.id && !a.edit ? '<button type="button" class="q" data-ac="reword">Reword</button>' : ''}${a.chosen && !a.tick ? '<span class="muted">asked for before</span>' : ''}</div>
-        ${sp?.why === 'competes' ? `<p class="muted note">Competes with “${esc(name(sp.with?.[0]).slice(0, 60))}” on the same part of the page: each is a variant, tested against the page.</p>` : ''}
+        ${sp?.why === 'competes' ? `<p class="muted note">Competes with “${esc(name(sp.with?.[0]).slice(0, 60))}” on the same part of the page: each is a variant, to compare with the page.</p>` : ''}
         ${why.length ? `<details${a.open ? ' open' : ''}><summary>Why</summary>${why.map((x) => `<p class="muted">${esc(x)}</p>`).join('')}</details>` : ''}</div>`; };
     list.innerHTML = AC.list.length ? AC.list.map(row).join('') : `<p class="muted">${AC.error ? `The suggestions could not be read: ${esc(AC.error)}` : !AC.read ? 'Reading what could be better…' : 'Nothing stands out in what the visitors do yet. Say what you would like better in the Ask bar.'}</p>`;
     host.querySelector('.split').textContent = ticked.length ? (AC.split?.says || '') : AC.list.length ? 'Tick the ones to do. Nothing is made until you say so.' : '';
@@ -2977,7 +2977,7 @@
   async function pvRunThese(ticked, runs) { const r = { runs };
     track('define', { chosen: ticked.length, runs: r.runs.map((x) => x.output).join(',') }); const group = NEXT ? nxGroupOf(ticked.length, r.runs) : null;
     const href = (run) => { const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root', 'sl-ask', 'sl-out', 'sl-n']) u.searchParams.delete(k); u.searchParams.set('sl-component', run.block); u.searchParams.set('sl-ask', run.text); return `${u.pathname}${u.search}`; };
-    const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, tested against the page' }))
+    const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, to compare with the page' }))
       : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
         : [{ key: `todo:block:${run.block}`, run: i, block: run.block, name: run.name, what: `The ${run.block} block, on every page that uses it: open its board to make it`, href: href(run) }]));
     for (const run of r.runs) if (run.output !== 'block') (NEXT ? nxPressKept : pressKept)(run.text); /* (one press asked for them all: the second begins when the first is done, minutes later) */
@@ -4142,7 +4142,7 @@
   // again (the extension tells every tab; the viewer comes back from the sign-in website), the overlay starts over
   let gated = false; const NX_GATE = {}; const nxShut = () => NEXT && !FORWARDED && gated;
   async function signedOut() { if (gated) return; gated = true; if (FORWARDED) { forwardedOut = true; forwardedAuthGen += 1; S.visible = true; host.style.display = ''; showBar(); const b = $('.ims'); b?.classList.add('hidden'); } else { await authReady; imsUi(); }
-    if (NEXT && !FORWARDED) nxGateOn(); startCard(FORWARDED ? FORWARDED_GATE : nxShut() && imsOn ? `<div class="nx-gate"><p><b>Sign in to start</b></p><p class="sub">What you ask, change and save goes out as you.</p><button type="button" data-signin>${esc(AUTH.label)}</button></div>` : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
+    if (NEXT && !FORWARDED) nxGateOn(); startCard(FORWARDED ? FORWARDED_GATE : nxShut() && imsOn ? `<div class="nx-gate"><p><b>Sign in to start</b></p><p class="sub">Stardust changes this page as you ask. What you make stays a draft until you save it.</p><button type="button" data-signin>${esc(AUTH.label)}</button></div>` : imsOn ? `<p><b>${esc(AUTH.label)}</b> to use Stardust here.</p><p class="sub">What you ask, change and save goes out as you.</p><div class="acts"><button data-signin>${esc(AUTH.label)}</button></div>`
       : `<p>Stardust needs a sign-in, and this host cannot sign in.</p><p class="sub">Use the Stardust extension, or open the page where the sign-in can return.</p>`);
     $('.startwrap [data-signin]')?.addEventListener('click', () => imsSignIn()); if (nxShut()) $('.startwrap > .start:not(.aside) > .x')?.remove(); isUp('signed-out'); if (FORWARDED) forwardedShut(); }
   function forwardedShut() { $('.startwrap > .start > .x')?.remove(); xrDismiss(); xrAskBarClose(); closeMenu(); if (S.gal?.t) clearTimeout(S.gal.t); if (S.gal) galleryClose(); if (S.save) setSave(false); setCm('select', false); setCm('comments', false);
@@ -9233,7 +9233,7 @@ ${FD_CSS}
     nxAskAt(el, x, y);
   }
   // a press in the ask, its lists or the panel keeps the part
-  const nxAskKeep = (p) => p.includes(NX.ask.el) || p.includes(NX.panel.el) || p.some((n) => n.matches?.('[data-n=ask], [data-n=changes]')); // (beside the changes, the part stays chosen)
+  const nxAskKeep = (p) => p.includes(NX.ask.el) || p.includes(NX.panel.el) || p.includes(NX.first.el || NX) || p.some((n) => n.matches?.('[data-n=ask], [data-n=changes]')); // (beside the changes, the part stays chosen)
 
   // the words typed and not sent, across a reload (keepUi, resume)
   function nxAskSave() {
@@ -12245,9 +12245,9 @@ ${FD_CSS}
       PV.explain ? row('why', 'Why this variant', 'its intent and the data behind it') : '',
       split,
     ].join('');
-    openMenu(`${who ? `${who}<hr>` : ''}${row('key', 'What the toolbar says')}${row('theme', `Dark mode<span class="tgl${dark ? ' on' : ''}"><i></i></span>`, '', ` role="switch" aria-checked="${dark}"`)}${nxShut() ? '' : row('memory', 'What Stardust remembers', 'agreed for this site, and yours')}${more.length ? `<hr>${more}` : ''}<hr>${nxShut() ? '' : row('reset', 'Reset this page', 'my threads and views', nxRm('reset'))}${row('close', 'Close')}`, (m) => {
+    openMenu(`${who ? `${who}<hr>` : ''}${nxFirstCan() ? row('guide', `Get started${nxStar(22)}`) : ''}${row('key', 'What the toolbar says')}${row('theme', `Dark mode<span class="tgl${dark ? ' on' : ''}"><i></i></span>`, '', ` role="switch" aria-checked="${dark}"`)}${nxShut() ? '' : row('memory', 'What Stardust remembers', 'agreed for this site, and yours')}${more.length ? `<hr>${more}` : ''}<hr>${nxShut() ? '' : row('reset', 'Reset this page', 'my threads and views', nxRm('reset'))}${row('close', 'Close')}`, (m) => {
       const does = {
-        key: nxKeyCard, theme: () => setTheme(dark ? 'light' : 'dark'), memory: () => memOpen(), design: () => dsOpen(), why: () => pvWhy(PV.explain),
+        guide: nxGuideMenu, key: nxKeyCard, theme: () => setTheme(dark ? 'light' : 'dark'), memory: () => memOpen(), design: () => dsOpen(), why: () => pvWhy(PV.explain),
         split: () => $('.spl').onclick(), wall: () => wallOpen(), exit: () => parent.postMessage({ __sl: 'wall-exit' }, '*'), close: () => toggle(),
         reset: () => { if (nxDraftNo()) return; xrQuestionClose(); Object.assign(NX, { wait: {}, fail: {}, told: {}, said: {}, page: null, runUnsent: [] }); resetPage(); },
       };
@@ -12342,29 +12342,86 @@ ${FD_CSS}
     });
   }
 
-  /* ---------- next: the first time ---------- (piece 3c) */
-  // One card, above the ask, the first time Stardust opens for a person, and never again: what it does, and the three ways to begin. It is the
-  // only thing that opens by itself, and it goes at the first thing the person does, which is never held back by it. Then it is marked seen:
-  // once per browser with the extension (its own storage), once per site without.
-  NX.first = { el: null, t: 0 };
+  /* ---------- next: the first time ---------- (piece 3c, "Get started") */
+  // A short list, at the bottom left, the first time Stardust opens for a person: four things to try, each on the page that is open. It is the
+  // only thing that opens by itself, once; it folds to a small button at the first other thing the person does, and is behind Stardust's mark
+  // after that. It reads what the person does (nxGuideLook) and says the next step. It never sends, saves, asks a model or opens anything by
+  // itself, and what it says of this page is found by rules (nxGuideHead, nxGuidePart, nxGuideBlock, nxGuideSaw).
+  // done: for every site with the extension, else for this site. made: for this site. The step one is at: for this tab
+  const NX_GUIDE = [
+    { name: 'Change something', says: 'Type on the page, or ask. Undo it. Keep it.', takes: '1 min', of: 4 },
+    { name: 'Open it on a board', says: 'The page, then one of its blocks.', takes: '1 min', of: 3 },
+    { name: 'Make a block or a page', says: 'Say what it is for. Then ask for variants.', takes: '3 to 5 min', of: 4 },
+    { name: 'Use the usage data', says: 'See what visitors do. Make variants that answer it.', takes: '3 min', of: 3 },
+  ];
+  NX.first = { el: null, found: null, t: 0, mode: '', at: 0, got: {}, done: [], made: [], win: 0, behind: null, marks: [], tick: 0, key: '', spot: '' };
   const NX_FIRST_CSS = ((H) => `
-    ${H} .nx-first{position:fixed;box-sizing:border-box;width:min(460px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:16px;border-radius:14px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink-2);font:400 12.5px/18px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left;pointer-events:auto;zoom:var(--uz,1);animation:nx-ask-in .24s cubic-bezier(.2,.7,.2,1)}
-    ${H} .nx-first.gone{pointer-events:none;animation:nx-ask-out .22s ease-in forwards}
-    ${H} .nx-first h2{margin:0 0 3px;font-size:14px;font-weight:600;line-height:20px;color:var(--nx-ink)}
-    ${H} .nx-first p{margin:0}
-    ${H} .nx-first ul{display:grid;gap:9px;margin:10px 0 14px;padding:0;list-style:none}
-    ${H} .nx-first li{display:flex;gap:8px;align-items:flex-start}
-    ${H} .nx-first li svg{flex:none;width:14px;height:14px;margin-top:2px;color:var(--nx-ink)}
-    ${H} .nx-first li svg :is(g,rect.core){fill:currentColor}
-    ${H} .nx-first b{font-weight:600;color:var(--nx-ink)}
-    ${H} .nx-first label{display:grid;gap:4px;margin:0 0 14px}
-    ${H} .nx-first input{all:unset;box-sizing:border-box;width:100%;height:34px;padding:0 10px;border:1px solid var(--nx-line-2);border-radius:8px;background:var(--nx-box);color:var(--nx-ink);font-size:13px}
-    ${H} .nx-first input::placeholder{color:var(--nx-ink-3)}
+    ${H} .nx-first{position:fixed;z-index:5;left:12px;bottom:12px;box-sizing:border-box;width:min(328px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:14px;border-radius:14px;background:var(--nx-ground);border:1px solid var(--nx-line-2);box-shadow:var(--nx-shadow);color:var(--nx-ink);font:400 13px/19px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:left;pointer-events:auto;zoom:var(--uz,1);animation:nx-ask-in .24s cubic-bezier(.2,.7,.2,1)}
+    ${H} .nx-first.gone{pointer-events:none;animation:nx-ask-out .2s ease-in forwards}
+    ${H} .nx-first :is(p,h2,ol){margin:0;padding:0}
+    ${H} .nx-first button{all:unset;box-sizing:border-box;cursor:pointer}
     ${H} .nx-first :is(input,button):focus-visible{outline:2px solid var(--nx-focus);outline-offset:2px}
-    ${H} .nx-first footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    ${H} .nx-first button{all:unset;box-sizing:border-box;flex:none;height:28px;padding:0 13px;border-radius:8px;background:var(--nx-fill);color:var(--nx-fill-ink);font-weight:600;line-height:28px;cursor:pointer}
-    ${H} .nx-first button:hover{opacity:.92}
-    @media (prefers-reduced-motion:reduce){${H} .nx-first,${H} .nx-first.gone{animation:none}}`)(NX_H);
+    ${H} .nx-first header{display:flex;align-items:center;gap:6px;height:24px;margin:-2px 0 8px}
+    ${H} .nx-first h2{flex:1;min-width:0;font-size:14px;font-weight:600;line-height:20px}
+    ${H} .nx-first header span{flex:none;color:var(--nx-ink-2);font-size:12px}
+    ${H} .nx-first header button{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--nx-ink-2)}
+    ${H} .nx-first header button svg{width:14px;height:14px}
+    ${H} .nx-first :is(header button,ol button,.nx-g-pick button,.nx-g-made button):hover{background:var(--nx-hover)}
+    ${H} .nx-first .nx-g-lead{margin:-2px 0 8px;color:var(--nx-ink-2)}
+    ${H} .nx-first .nx-g-do{font-size:15px;font-weight:500;line-height:21px;overflow-wrap:anywhere}
+    ${H} .nx-first .nx-g-sub{margin-top:6px;color:var(--nx-ink-2)}
+    ${H} .nx-first .nx-g-warn{margin-bottom:4px;font-weight:600;color:var(--nx-check)}
+    ${H} .nx-first ol{list-style:none}
+    ${H} .nx-first ol button{display:grid;grid-template-columns:24px 1fr auto;column-gap:8px;align-items:start;width:calc(100% + 12px);margin:0 -6px;padding:7px 6px;border-radius:9px}
+    ${H} .nx-first ol button[aria-disabled=true]{opacity:.55;cursor:default}
+    ${H} .nx-first ol i{box-sizing:border-box;width:22px;height:22px;border:1px solid var(--nx-line-2);border-radius:50%;font-style:normal;font-size:12px;line-height:20px;text-align:center}
+    ${H} .nx-first ol .ok i{border-color:var(--nx-good);background:var(--nx-good);color:var(--nx-ground);font-weight:700}
+    ${H} .nx-first :is(ol,.nx-g-pick,.nx-g-made) b{display:block;font-weight:600;line-height:20px}
+    ${H} .nx-first :is(ol,.nx-g-pick,.nx-g-made) small{display:block;color:var(--nx-ink-2);font-size:12.5px;line-height:17px}
+    ${H} .nx-first ol em{font-style:normal;font-size:12px;line-height:20px;white-space:nowrap;color:var(--nx-ink-2)}
+    ${H} .nx-first label{display:grid;gap:4px;margin-top:10px;color:var(--nx-ink-2)}
+    ${H} .nx-first input{all:unset;box-sizing:border-box;width:100%;height:32px;padding:0 10px;border:1px solid var(--nx-line-2);border-radius:8px;background:var(--nx-box);color:var(--nx-ink)}
+    ${H} .nx-first .nx-g-words{margin-top:10px;padding:9px 11px;border-radius:10px;background:var(--nx-box)}
+    ${H} .nx-first .nx-g-pick{display:grid;gap:8px;margin-top:10px}
+    ${H} .nx-first .nx-g-pick button{padding:9px 11px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--nx-line-2)}
+    ${H} .nx-first .nx-g-run{display:flex;align-items:center;gap:9px;margin-top:10px;color:var(--nx-ink-2)}
+    ${H} .nx-first .nx-g-run::before{content:"";flex:none;box-sizing:border-box;width:14px;height:14px;border:2px solid var(--nx-line-2);border-top-color:var(--nx-ink);border-radius:50%;animation:nx-ask-spin .9s linear infinite}
+    ${H} .nx-first footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px}
+    ${H} .nx-first footer button{min-height:30px;line-height:30px;color:var(--nx-ink-2)}
+    ${H} .nx-first footer button:hover{color:var(--nx-ink);text-decoration:underline}
+    ${H} .nx-first footer button.go{padding:0 13px;border-radius:9px;background:var(--nx-fill);color:var(--nx-fill-ink);font-weight:600;text-decoration:none}
+    ${H} .nx-first footer button.go:hover{background:var(--nx-fill-hover)}
+    ${H} .nx-first footer button.two{padding:0 13px;border-radius:9px;box-shadow:inset 0 0 0 1px var(--nx-line-2);color:var(--nx-ink);text-decoration:none}
+    ${H} .nx-first .nx-g-won{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 10px;border-radius:10px;background:var(--nx-box);font-weight:600;line-height:18px}
+    ${H} .nx-first .nx-g-made{display:grid;gap:4px;margin:2px -6px 0}
+    ${H} .nx-first .nx-g-made button{display:flex;align-items:center;gap:11px;padding:6px;border-radius:10px}
+    ${H} .nx-first .nx-g-made i{flex:none;display:grid;place-items:center;box-sizing:border-box;width:104px;height:66px;border:1px solid var(--nx-line-2);border-radius:7px;background:var(--nx-box) 0 0/cover no-repeat;color:var(--nx-ink-2)}
+    ${H} .nx-first .nx-g-made i svg{width:20px;height:20px}
+    ${H} .nx-first.pill{display:flex;align-items:center;width:auto;max-width:min(328px,calc(100vw - 24px));padding:0;border-radius:12px;overflow:hidden}
+    ${H} .nx-first.pill button{display:flex;align-items:center;gap:8px;height:34px;padding:0 13px 0 9px;font-weight:600;white-space:nowrap}
+    ${H} .nx-first.pill button:hover{background:var(--nx-hover)}
+    ${H} .nx-first.pill span{font-weight:400;color:var(--nx-ink-2)}
+    ${H} .nx-star{flex:none;display:block}
+    ${H} .nx-star g{fill:var(--nx-icon);opacity:.55}
+    ${H} .nx-star .lit{fill:var(--nx-ink);opacity:1}
+    ${H} .nx-star .fresh{animation:nx-g-light .8s ease-out .15s both}
+    ${H} .nx-g-mark{position:fixed;z-index:4;box-sizing:border-box;border:2px solid var(--nx-point);pointer-events:none;zoom:var(--uz,1)}
+    ${H} .nx-g-mark b{position:absolute;left:-2px;bottom:100%;height:26px;padding:0 11px;border-radius:10px 10px 0 0;background:var(--nx-point);color:var(--nx-point-ink);font:600 12px/26px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;white-space:nowrap}
+    ${H} .nx-g-mark.nx-g-in b{bottom:auto;top:0;left:0;border-radius:0 0 10px 0}
+    ${H} .nx-g-mark.nx-g-tool{border-color:var(--nx-focus);border-radius:12px;animation:nx-g-call 1.6s ease-out 2}
+    ${H} .nx-g-mark.nx-g-tool b{left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);border:1px solid var(--nx-line-2);border-radius:10px;background:var(--nx-ground);color:var(--nx-ink);line-height:24px}
+    ${H} .nx-g-mark.nx-g-tool.nx-g-under b{bottom:auto;top:calc(100% + 10px)}
+    ${H} .nx-g-mark.nx-g-tool.nx-g-end b{left:auto;right:-2px;transform:none}
+    ${H} .nx-g-mark.nx-g-tool.nx-g-start b{left:-2px;transform:none}
+    @keyframes nx-g-light{0%{opacity:.4;fill:var(--nx-icon)}45%{opacity:1;fill:var(--nx-signal-edge)}100%{opacity:1;fill:var(--nx-ink)}}
+    @keyframes nx-g-call{0%{box-shadow:0 0 0 0 rgba(255,255,255,.7)}100%{box-shadow:0 0 0 14px rgba(255,255,255,0)}}
+    ${H} .menu [data-a=guide]{align-items:center}
+    ${H} .menu [data-a=guide] .nx-star{margin-left:auto}
+    @media (prefers-reduced-motion:reduce){${H} :is(.nx-first,.nx-first.gone,.nx-g-mark.nx-g-tool,.nx-star .fresh,.nx-first .nx-g-run::before){animation:none}}`)(NX_H);
+
+  // Stardust's mark as the progress: one arm for each thing done, whichever was done first
+  const NX_ARMS = ['M92 26h16v16H92zM92 46h16v16H92zM92 66h16v16H92zM128 60h12v12h-12z', 'M158 92h16v16h-16zM138 92h16v16h-16zM118 92h16v16h-16zM128 128h12v12h-12z', 'M92 158h16v16H92zM92 138h16v16H92zM92 118h16v16H92zM60 128h12v12H60z', 'M26 92h16v16H26zM46 92h16v16H46zM66 92h16v16H66zM60 60h12v12H60z'];
+  const nxStar = (size = 26, fresh = 0) => `<svg class="nx-star" role="img" aria-label="${NX.first.done.length} of 4 done" width="${size}" height="${size}" viewBox="20 20 160 160">${NX_ARMS.map((d, i) => `<g class="${NX.first.done.includes(i + 1) ? 'lit' : ''}${fresh === i + 1 ? ' fresh' : ''}"><path d="${d}"/></g>`).join('')}<g class="lit"><path d="M85 85h30v30H85z"/></g></svg>`;
 
   // pointing is on when Stardust opens in a tab; after that it is as the person left it
   function nxPointAtStart() {
@@ -12373,105 +12430,643 @@ ${FD_CSS}
     setCm('select', true);
   }
 
+  /* when it comes, and what is remembered */
   // is there a page to say it about, and nothing under way that it would lie over
-  const nxFirstMay = () => !NX.first.el && !!S.page && S.visible && !gated && !forwardedOut && !TILE && !PH() && !onCanvas() && !S.save && !S.barOff;
+  const nxFirstCan = () => !!S.page && S.visible && !gated && !forwardedOut && !TILE && !PH() && !S.save && !S.barOff;
+  const nxFirstMay = () => !NX.first.mode && nxFirstCan() && !onCanvas();
   const nxFirstBusy = () => !!NX.ask.sent || !!NX.q || !!NX.page || NX.panel.open || !!S.menu || !!S.gal || !!S.edit || !!XR.card || !!MEM.el || !!NX.where.gone || !!NX.where.at || !!NX.ask.words.trim() || !!Object.keys(S.working).length || nxMaking() || !!$('.runwrap .runcard') || !!$('.startwrap > :not(.aside)');
   // called at each start (maybeTour). Never by itself in an automated browser: a test shows it (window.__slNext.first)
   function nxFirst() {
-    if (INTERNAL) return;
     clearTimeout(NX.first.t);
+    const seen = nxFirstSeen();
+    if (INTERNAL) return;
     NX.first.t = setTimeout(async () => {
-      if (!nxFirstMay() || nxFirstBusy() || await nxFirstSeen()) return;
+      if (!nxFirstMay() || nxFirstBusy() || await seen) return;
       if (nxFirstMay() && !nxFirstBusy()) nxFirstShow();
     }, 1400);
   }
+  const nxGuideDone = (l) => (Array.isArray(l) ? [...new Set(l)].filter((n) => [1, 2, 3, 4].includes(n)) : []);
+  const nxGuideKept = (store, key) => { try { return JSON.parse(store.getItem(key) || 'null'); } catch { return null; } };
+  const nxGuideKeep = (store, key, v) => { try { store.setItem(key, JSON.stringify(v)); } catch {} };
+  // seen before; and what was done, which the star shows
   async function nxFirstSeen() {
-    try { if (localStorage.getItem('sl:first') === '1') return true; } catch {}
+    const F = NX.first;
+    F.done = nxGuideDone([...F.done, ...nxGuideDone(nxGuideKept(localStorage, 'sl:first-done'))]);
+    const made = nxGuideKept(localStorage, 'sl:first-made');
+    F.made = Array.isArray(made) ? made.filter((m) => m && typeof m.name === 'string' && nxOwnPath(m.path)).slice(-8) : [];
+    let seen = false;
+    try { seen = localStorage.getItem('sl:first') === '1'; } catch {}
+    if (!BR) return seen;
     // (an extension from before this answers with an error: then this site's own mark says it)
-    return BR ? !!(await extReq({ first: 'get' }))?.seen : false;
+    const r = await extReq({ first: 'get' });
+    F.done = nxGuideDone([...F.done, ...nxGuideDone(r?.guide)]);
+    return seen || !!r?.seen;
   }
   async function nxFirstMark() {
-    if (BR && (await extReq({ first: 'done' }))?.seen) return;
+    const { done } = NX.first;
+    if (done.length) nxGuideKeep(localStorage, 'sl:first-done', done);
+    if (BR && (await extReq({ first: 'done', guide: done }))?.seen) return;
     try { localStorage.setItem('sl:first', '1'); } catch {}
   }
+  // the step one is at, for this tab: a board, a draft or a new page may come with a load
+  function nxGuideTab() {
+    const { mode, at, got, win, behind } = NX.first;
+    if (!mode) { try { sessionStorage.removeItem('sl:first-at'); } catch {} return; }
+    nxGuideKeep(sessionStorage, 'sl:first-at', { mode, at, got, win, behind });
+  }
+  function nxGuideBack() {
+    const F = NX.first;
+    const k = nxGuideKept(sessionStorage, 'sl:first-at');
+    if (F.mode || !k || !['list', 'pill', 'step', 'made'].includes(k.mode)) return;
+    Object.assign(F, { mode: k.mode, at: [1, 2, 3, 4].includes(k.at) ? k.at : 0, got: k.got && typeof k.got === 'object' ? k.got : {}, win: k.win || 0, behind: k.behind && typeof k.behind === 'object' ? k.behind : null });
+    if (F.mode === 'step' && !F.at) F.mode = 'pill';
+    nxGuideRun();
+  }
 
-  function nxFirstShow() {
-    if (!nxFirstMay()) return false;
+  /* what is on this page, by rules */
+  // in a carousel: one of several alike with something in them, where another is not shown. (Slides share a class, or have none: a hidden poster beside the words is no slide)
+  const nxGuideFull = (el) => !!el.textContent.trim() || !!el.querySelector('img, picture, video');
+  const nxGuideKin = (a, b) => (a.classList.length || b.classList.length ? [...a.classList].some((c) => b.classList.contains(c)) : true);
+  const nxGuideTurns = (el) => nxSlides(el).some(({ slide, all }) => all.some((x) => x !== slide && nxGuideKin(x, slide) && nxGuideFull(x) && !nxDrawn1(x)));
+  // looked for again every second and a half, not at each look: a page may have thousands of elements
+  function nxGuideFind(what, find) {
+    const F = NX.first;
+    const had = F.found?.[what];
+    if (had && nowMs() - had.at < 1500 && (!had.el || had.el.isConnected)) return had.el;
+    const el = find();
+    F.found = { ...F.found, [what]: { el, at: nowMs() } };
+    return el;
+  }
+  // under the guide itself, the ask or the toolbar: more than a quarter of it (a corner that is covered hides nothing one needs).
+  // The guide counts as high as a step is: the list, which is higher, goes when the step comes
+  const nxGuideUnder = (r) => [NX.first.el, NX.ask.el, bar].some((x) => {
+    const b = x?.getClientRects().length ? x.getBoundingClientRect() : null;
+    if (!b?.width) return false;
+    const top = x === NX.first.el ? Math.max(b.top, b.bottom - 190 * UZ) : b.top;
+    const over = Math.max(0, Math.min(b.right, r.right) - Math.max(b.left, r.left)) * Math.max(0, Math.min(b.bottom, r.bottom) - Math.max(top, r.top));
+    return over > r.width * r.height * 0.25;
+  });
+  // a heading one can type over, else any words: not in a carousel, nothing over them; on the screen now, else the first further down
+  const nxGuideHead = () => nxGuideFind('head', () => {
+    const free = (el) => { const r = el.getBoundingClientRect(); const t = document.elementFromPoint(Math.min(innerWidth - 1, r.left + Math.min(r.width / 2, 60)), r.top + r.height / 2); return !!t && (el === t || el.contains(t) || t.contains(el) || ours(t)); };
+    const ok = (el) => el.getBoundingClientRect().width > 40 && tnLeafOk(el) && nxDrawn1(el) && !nxGuideTurns(el);
+    const l = ['main h1', 'main h2, main h3', 'main p'].map((q) => [...document.querySelectorAll(q)].filter((x) => !ours(x)).slice(0, 60).map((x) => (tnLeafOk(x) ? x : [...x.querySelectorAll('*')].find(tnLeafOk) || x)).filter(ok));
+    const now = (el) => { const r = el.getBoundingClientRect(); return r.top >= 30 && r.bottom < innerHeight - 90 && free(el) && !nxGuideUnder(r); };
+    return l.map((x) => x.find(now)).find(Boolean) || [innerHeight - 90, 0].map((y) => l.flat().find((el) => el.getBoundingClientRect().top > y)).find(Boolean) || null;
+  });
+  // a part to ask about: a block with several things alike, else any block, else a section; most of it on the screen, else the first further down
+  const nxGuidePart = () => nxGuideFind('part', () => {
+    const block = (el) => el.matches('[data-block-name], .block');
+    const still = (el) => !nxGuideTurns(el) && ![...el.querySelectorAll('h1, h2, h3, h4, p, img')].slice(0, 40).some(nxGuideTurns);
+    const all = [...document.querySelectorAll('main [data-block-name], main .block, main .section > div, main section, main > *')].filter((el) => { const r = el.getBoundingClientRect(); return !ours(el) && r.height >= 80 && r.width > 200 && r.height < innerHeight * 1.3 && nxDrawn1(el) && nxGuideFull(el) && still(el); });
+    const seen = all.filter((el) => { const r = el.getBoundingClientRect(); return Math.min(r.bottom, innerHeight - 90) - Math.max(r.top, 0) > Math.min(r.height * 0.6, 240); });
+    return seen.find((el) => block(el) && xrItems(el).length >= 3) || seen.filter(block).at(-1) || seen.at(-1) || all.find((el) => block(el) && el.getBoundingClientRect().top > 0) || all.find((el) => el.getBoundingClientRect().top > 0) || null;
+  });
+  const nxGuideLow = (el) => !!el && el.getBoundingClientRect().top > innerHeight - 140;
+  // words that hold for any site, by what was chosen
+  function nxGuideWords() {
+    const el = nxAskOn()[0];
+    if (el?.matches?.('img, picture, video')) return 'Give this picture softly rounded corners';
+    if (el && tnLeafOk(el)) return 'Make this text a little larger, with more room under it';
+    return 'Make this more compact: less empty space, the same words and pictures';
+  }
+  const nxGuideAbout = () => nxCut((document.querySelector('main h1')?.textContent || document.title).split(/\s[|–—-]\s/)[0], 50) || 'this site';
+  const NX_GUIDE_BLOCK = 'Build a contact form for visitors to get in touch with the right person for what they need';
+  const NX_GUIDE_VARY = 'Make two variants of this block: one shorter, one calmer';
+  const nxGuidePage = () => `A page for people who are new to “${nxGuideAbout()}”: what it is, how to begin, and whom to ask. Short and plain.`;
+  const NX_GUIDE_DATA = 'Make 3 variations of this page to do better with these visitors. Base each one on a different finding in this data, and say on each which finding it answers.';
+  // the block to open: the first of this page as the list has it, else the first of the site
+  function nxGuideBlock() {
+    const rows = (k) => (NX.nav.model || []).find((g) => g.key === k)?.rows || [];
+    return rows('here')[0] || rows('blocks')[0] || null;
+  }
+  // what most visitors do, in one sentence made of the page's numbers; hint: they are few
+  function nxGuideSaw(f) {
+    if (!f?.views) return null;
+    const top = (l) => [...(l || [])].filter((x) => x.share > 0).sort((a, b) => b.share - a.share)[0];
+    const dev = top(f.devices);
+    const ch = top(f.channels);
+    const left = f.does?.find((x) => x.key === 'left')?.share ?? f.bounce;
+    const from = ch && ch.share > 0.5 && !/unknown|not known/i.test(ch.name) ? nxCameFrom(ch.name) : '';
+    const l = [dev && dev.share > 0.5 ? `are on ${dev.device === 'mobile' ? 'phones' : 'a desktop'}` : '', from ? (/^direct\b/i.test(from) ? 'come directly' : `come from ${from}`) : '', left > 0.5 ? 'leave without a click' : ''].filter(Boolean);
+    const n = (x, one) => `${Number(x).toLocaleString('en-US')} ${one}${x === 1 ? '' : 's'}`;
+    const says = l.length ? `Most visitors ${l.length > 1 ? `${l.slice(0, -1).join(', ')}, and ${l.at(-1)}` : l[0]}.` : 'Visitors differ here: no one kind is more than half.';
+    const over = f.days ? `, over ${n(f.days, 'day')}` : '';
+    return { says, sub: `${f.sampled ? `${n(f.views, 'view')}: an estimate from ${n(f.sampled, 'sampled visit')}${over}.` : `${n(f.views, 'view')}${over}.`} No model was asked.`, few: !!f.sampled && f.sampled < 40 };
+  }
+
+  /* what the person did: read, never asked */
+  const nxGuideTyped = () => NX.ask.el?.querySelector('textarea').value.trim() || '';
+  const nxGuideWorks = (g = NX.first.got) => Object.keys(S.working).find((id) => !g.before?.includes(id)) || '';
+  const nxGuideOff = (n) => (n > 1 && n < 4 && S.off?.has('variants') ? 'Boards are turned off on this site.' : n === 4 && $('.op').classList.contains('hidden') ? 'Usage data is turned off on this site.' : '');
+  const nxGuideVars = () => nxSets().reduce((n, s) => n + s.variants.filter(pvShown).length, 0);
+  const nxGuideTook = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); const m = Math.floor(s / 60); return [m ? nxCount(m, 'minute') : '', s % 60 || !m ? nxCount(s % 60, 'second') : ''].filter(Boolean).join(' '); };
+  const nxGuideClock = (at) => { const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+  const nxGuideMake = (g) => { const t = S.threads.find((x) => x.id === g.tid); return t?.entries.findLast((e) => e.proposal?.block?.name)?.proposal.block.name || ''; };
+  // what is seen now is kept in got: a step that was done stays done, also when it is undone or left
+  function nxGuideLook() {
+    const { at, got: g, behind } = NX.first;
+    if (behind) nxGuideLookMade(behind);
+    if (at === 1) {
+      if (TNW) g.typing = Date.now();
+      if (!TNW && g.t0 && !g.typed && Date.now() - (g.typing || g.t0) > 5000) g.t0 = 0; // (Escape: nothing was kept. What is kept comes a moment after the last key)
+      const mine = NX.line.filter((s) => s.at >= g.from);
+      if (!g.typed && mine.some((s) => s.kind === 'hand')) Object.assign(g, { typed: true, took: g.t0 ? Math.max(1, Date.parse(mine.find((s) => s.kind === 'hand').at) - g.t0) : 0 });
+      if (nxGuideWorks()) Object.assign(g, { typed: true, sent: g.sent || Date.now(), no: false });
+      const asked = mine.find((s) => s.kind === 'change');
+      if (asked && !g.asked) Object.assign(g, { asked: asked.pid, typed: true, sent: g.sent || Date.now() });
+      if (g.sent && !g.asked && !nxGuideWorks() && !NX.q && Date.now() - g.sent > 4000) g.no = true;
+      if (g.asked && !g.undone && !NX.line.some((s) => s.pid === g.asked)) g.undone = true;
+      if (g.undone && !g.back && NX.line.some((s) => s.pid === g.asked)) g.back = true;
+      if (g.undone && g.back && S.off?.has('versions')) nxGuideWon(1);
+    } else if (at === 2) {
+      if (CV.on && CV.page) g.page = true;
+      if (!nxOnBlock()) g.had = '';
+      if (nxOnBlock() && CV.id && !CV.fresh && CV.b && CV.id !== g.had) nxGuideWon(2, nxHereBlocks().includes(CV.id) ? '' : 'One of the site’s blocks, on a board of its own.');
+    } else if (at === 3) {
+      nxGuideLookMade(g);
+    } else if (at === 4) {
+      const { data } = NX.sig;
+      if (data?.facts?.views) g.facts = data.facts;
+      if (g.asked && !nxMaking() && !NX.q) {
+        const more = nxGuideVars() - g.base;
+        if (more > 0) Object.assign(g, { count: more, node: CV.page ? BD.model.findLast((n) => n.kind === 'variant')?.id || '' : '' });
+        if (more > 0) nxGuideWon(4); else if (Date.now() - g.asked > 6000) Object.assign(g, { no: true, asked: 0 });
+      }
+      if (!nxMaking()) g.idle = true; // (what was being made before is not this)
+      if (!g.asked && g.idle && nxMaking()) Object.assign(g, { asked: Date.now(), no: false });
+    }
+  }
+  function nxGuideLookMade(g) {
+    if (g.kind === 'page') {
+      if (PV.np && !g.sent) Object.assign(g, { sent: Date.now(), no: false, was: PV.npDone || '' });
+      if (!g.sent || PV.np || nxMaking()) return;
+      if (PV.npDone && PV.npDone !== g.was) { Object.assign(g, { took: Date.now() - g.sent, node: `newpage:${PV.npDone}` }); nxGuideWon(3, '', g); } else if (Date.now() - g.sent > 6000) { Object.assign(g, { no: true, sent: 0 }); if (g === NX.first.behind) NX.first.behind = null; }
+      return;
+    }
+    if (g.kind !== 'block') return;
+    const id = nxGuideWorks(g);
+    if (!g.sent) { if (id && nxOnBlock()) Object.assign(g, { sent: Date.now(), tid: id, no: false }); return; }
+    if (!g.ready) {
+      if (id || Date.now() - g.sent < 4000) return;
+      const name = nxGuideMake(g);
+      if (name) { Object.assign(g, { ready: true, name, took: Date.now() - g.sent }); if (g === NX.first.behind) nxGuideWon(3, '', g); } else if (!NX.q) { Object.assign(g, { no: true, sent: 0 }); if (g === NX.first.behind) NX.first.behind = null; }
+      return;
+    }
+    if (g === NX.first.behind || !nxOnBlock() || !CV.b) return;
+    const pair = nxTwinPair();
+    if (pair && pair.every((n) => !nxTwinAsks(n) || n.twin.pick)) g.name = CV.id;
+    if (!g.vary) { if (id) Object.assign(g, { vary: Date.now(), looks: g.looks ?? nxGuideLooks(), no: false }); else g.looks = nxGuideLooks(); return; }
+    if (id || Date.now() - g.vary < 4000) return;
+    const more = nxGuideLooks() - g.looks;
+    if (more > 0) { g.count = more; nxGuideWon(3, '', g); } else if (!NX.q) Object.assign(g, { no: true, vary: 0 });
+  }
+  const nxGuideLooks = () => BD.model.filter((n) => n.parent && !n.pending && !n.twin && n.state !== 'making').length;
+
+  /* a thing is done */
+  function nxGuideWon(n, words = '', g = NX.first.got) {
+    const F = NX.first;
+    const behind = g === F.behind;
+    if (F.win === n && !behind) return;
+    if (behind) F.behind = null; else F.win = n;
+    if (!F.done.includes(n)) F.done = [...F.done, n];
+    if (behind) nxNote(nxBarItem('new'), g.kind === 'page' ? 'Your new page is ready: it is on the board, beside this one.' : 'Your new block is ready: it is under “What you made”.', { ms: 9000, ok: true });
+    g.end = words || { 1: g.took ? `Your first change: ${nxGuideTook(g.took)}, no model.` : g.saved ? 'A change, kept as a version.' : 'You changed the page, and undid it.',
+      2: 'Your page and one of its blocks, each on a board.',
+      3: g.kind === 'page' ? `A new page in ${nxGuideTook(g.took)}.` : g.count ? `A new block, and ${nxCount(g.count, 'variant')} of it.` : `A new block in ${nxGuideTook(g.took)}.`,
+      4: g.count ? `${nxCount(g.count, 'variant')} from your visitors’ numbers.` : 'You saw what your visitors do.' }[n];
+    nxFirstMark();
+    track('first', { step: 'done', n });
+    const path = location.pathname;
+    const put = (m) => { F.made = [...F.made.filter((x) => x.kind !== m.kind || x.id !== m.id), { path, at: new Date().toISOString(), ...m }].slice(-8); nxGuideKeep(localStorage, 'sl:first-made', F.made); nxGuideShot(m); };
+    if (n === 1 && g.saved) put({ kind: 'version', id: g.saved.id, name: 'The page you changed', says: `Version “${nxCut(g.saved.name, 40)}”` });
+    if (n === 3 && g.kind === 'page') put({ kind: 'node', id: g.node, name: 'A new page', says: 'A draft, beside this one' });
+    if (n === 3 && g.kind === 'block') put({ kind: 'block', id: g.name, name: 'A new block', says: `${cvWords(g.name)}${g.count ? `, ${nxCount(g.count, 'variant')}` : ''}` });
+    if (n === 4 && g.count) put({ kind: 'node', id: g.node, name: `${nxCount(g.count, 'variant')} of the page`, says: 'From your visitors’ numbers' });
+  }
+  // a small picture of it, as it is on the screen; without the extension there is none
+  async function nxGuideShot(m) {
+    if (!BR) return;
+    await pause(600);
+    const img = forwardedOut ? null : await grab().catch(() => null);
+    const kept = NX.first.made.find((x) => x.kind === m.kind && x.id === m.id);
+    if (!img || !kept) return;
+    const k = img.naturalWidth / innerWidth;
+    const top = CV.on ? 60 : 0;
+    const panel = NX.panel.open ? NX.panel.el?.getBoundingClientRect().left || innerWidth : innerWidth;
+    const w = Math.min(panel, (((NX.first.el?.getBoundingClientRect().top || innerHeight) - top - 8) * 104) / 66);
+    if (w < 200) return;
+    const c = document.createElement('canvas');
+    c.width = 208;
+    c.height = 132;
+    c.getContext('2d').drawImage(img, 0, top * k, w * k, ((w * 66) / 104) * k, 0, 0, 208, 132);
+    kept.shot = c.toDataURL('image/jpeg', 0.7);
+    nxGuideKeep(localStorage, 'sl:first-made', NX.first.made);
+  }
+  // what was made, opened where it is
+  function nxGuideOpen(m) {
+    const to = nxOwnPath(m.path);
+    if (!to) return;
+    if (m.kind === 'block') { nxBlockOpen(m.id); return; }
+    const here = to.pathname === location.pathname;
+    if (m.kind === 'version') {
+      if (!here || nxOnBlock() || CV.system) location.href = to.href;
+      else (CV.on ? nxStepIn() : Promise.resolve(true)).then(() => { if (S.viewId !== m.id && S.views.some((v) => v.id === m.id)) applyView(m.id); });
+      return;
+    }
+    if (here && CV.on && CV.page) bdSelect(m.id); else if (here && !CV.on) nxStepOut({ select: m.id }); else location.href = `${to.href}?sl-variants`;
+  }
+
+  /* the step one is at: { n, warn, do, sub, words, run, pick, acts: [[what, words, how]], marks: [{ el, says, tool }] } */
+  const nxGuideSkip = ['skip', 'Skip this'];
+  function nxGuideStep() {
+    const { at, got: g, win } = NX.first;
+    const off = nxGuideOff(at);
+    if (off) return { n: 0, do: off, acts: [['all', 'All four']] };
+    if (win === at) return nxGuideEnd();
+    if (NX.q && !(at === 4 && !CV.on)) return { n: 0, do: 'Stardust asks something first. Answer it in the panel.', sub: 'Then it goes on.' };
+    return [nxGuide1, nxGuide2, nxGuide3, nxGuide4][at - 1](g);
+  }
+  const nxGuideSend = (sub, n) => ({ n, do: 'Press the arrow to send it.', sub, marks: [{ el: NX.ask.el?.querySelector('[data-k=send]'), says: 'Send', tool: true }] });
+  const nxGuideNo = (n, to) => ({ n, warn: 'It was not made this time', do: 'The card says why. You can ask again.', acts: [['again', 'Ask again', 'go', to], nxGuideSkip] });
+  function nxGuide1(g) {
+    if (CV.on) return CV.page ? { n: 1, do: 'Open the page itself: press Board.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] } : { n: 1, do: 'Go back to your page: press Board.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] };
+    if (!g.typed) {
+      if (TNW) return { n: 1, do: 'Type, then press Enter to keep it.', sub: 'Esc puts the old words back.' };
+      const el = nxGuideHead();
+      const head = !!el?.closest('h1, h2, h3');
+      const low = nxGuideLow(el);
+      const it = head ? 'heading' : 'words';
+      const say = !el ? 'Double-click any words on the page and type over them.' : low ? `Scroll down to the marked ${it}. Double-click and type over ${head ? 'it' : 'them'}.` : `Double-click ${head ? 'the heading' : 'these words'} and type over ${head ? 'it' : 'them'}.`;
+      return { n: 1, do: say, sub: 'Any text on the page works the same way.', marks: el ? [{ el, says: 'Double-click here' }] : [], acts: [nxGuideSkip] };
+    }
+    if (!g.sent && !g.pass) {
+      const it = nxAskOn()[0];
+      const on = !!nxGuideTyped() || (!!it && it !== NX.first.typed && selectorFor(it) !== g.sel);
+      const lead = g.took && !on ? 'That is your first change. Now ask for one: ' : 'Now ask for a change: ';
+      if (!on) { const el = nxGuidePart(); return { n: 2, do: `${lead}${nxGuideLow(el) ? 'scroll down and ' : ''}click ${el ? (nxGuideLow(el) ? 'the marked part' : 'this part') : 'a part of the page'}.`, sub: 'The site has not changed. This is a draft.', marks: el ? [{ el, says: 'Click here' }] : [], acts: [nxGuideSkip] }; }
+      if (!nxGuideTyped()) return { n: 2, do: 'Say what to change, in your own words. Or use these:', words: nxGuideWords(), acts: [nxGuideSkip] };
+      return nxGuideSend('This asks the model. It takes about 20 seconds.', 2);
+    }
+    if (g.sent && !g.asked && !g.pass) return g.no ? nxGuideNo(2, 'sent') : { n: 2, do: 'Stardust is changing it.', sub: 'The card says what it is doing.', run: g.sent };
+    if (g.asked && !g.pass) {
+      const undo = NX.ask.el?.querySelector('[data-k=undo]') || NX.panel.el?.querySelector('.nx-ch [data-k=undo]');
+      if (!g.undone) return { n: 3, do: 'Done. Press Undo to see the page as it was.', sub: `${NX_KEY} does the same: it undoes your last change, any time.`, marks: undo ? [{ el: undo, says: 'Undo', tool: true }] : [], acts: [['undo', 'Undo it', 'go'], nxGuideSkip] };
+      if (!g.back) return { n: 3, do: `It is gone. ${NX_KEY2} brings it back.`, acts: [['redo', 'Bring it back', 'go'], ['skip', 'Go on without it']] };
+    }
+    if (S.off?.has('versions')) { nxGuideWon(1); return nxGuideEnd(); }
+    if (!edited()) return { n: 4, do: 'There is nothing to keep now. Change something, or go on.', acts: [['all', 'All four']] };
+    const save = nxVersCard()?.querySelector('[data-vs=new]');
+    if (NX.vers.busy) return { n: 4, do: 'Saving it…' };
+    if (nxVersCard()) return { n: 4, do: 'Press “Save as new”.', sub: 'It is kept in Stardust. It does not touch the site.', marks: [{ el: save, says: '', tool: true }] };
+    return { n: 4, do: 'Keep your changes: open Versions.', sub: 'A version is kept in Stardust. It does not touch the site.', marks: [{ el: nxBarItem('versions'), says: 'Versions', tool: true }] };
+  }
+  function nxGuide2(g) {
+    if (nxOnBlock()) return { n: 1, do: 'Go to the board of your page: press Board.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] };
+    if (!CV.on || CV.system) return { n: 1, do: 'Press Board.', sub: 'You see the page beside everything made from it.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] };
+    if (!nxNavShown()) return { n: 2, do: `${CV.page ? 'This is your page. Now open' : 'Open'} the list of the site’s blocks.`, sub: 'Drag the board to move. Pinch to zoom.', marks: [{ el: CV.bar?.querySelector('.sl-cv-navtg'), says: 'The site’s list', tool: true }] };
+    const b = nxGuideBlock();
+    if (!b) return NX.nav.reading || !NX.nav.model ? { n: 2, do: 'The list is being read…' } : { n: 2, do: 'No block was found on this site.', sub: 'The board itself works all the same.', acts: [['enough', 'Go on', 'go']] };
+    const el = CV.nav.querySelector(`.nx-nr[data-n=block][data-i="${CSS.escape(b.id)}"]`);
+    return { n: 2, do: `Pick a block, for example ${b.label}.`, marks: el ? [{ el, says: '', tool: true }] : [] };
+  }
+  function nxGuide3(g) {
+    if (!g.kind) return { n: 0, do: 'What would you like to make?', pick: [['block', 'A block', 'About 4 minutes. You get two versions and pick one.'], ['page', 'A page', 'About 3 minutes. Give it a brief if you have one.']] };
+    if (g.no && !(g.kind === 'block' && g.ready)) return nxGuideNo(g.kind === 'page' ? 1 : 2, 'no');
+    const menu = $('.menu.nx-new [data-new]') && $(`.menu.nx-new [data-new=${g.kind}]`);
+    const open = { n: 1, do: `Press New, then ${g.kind === 'page' ? 'Page' : 'Block'}.`, marks: [menu ? { el: menu, says: '', tool: true } : { el: nxBarItem('new'), says: 'New', tool: true }] };
+    if (!g.sent) {
+      if (g.kind === 'page' ? !NX.ask.form : !(nxOnBlock() && CV.fresh)) return open;
+      if (!nxGuideTyped()) return { n: 2, do: g.kind === 'page' ? 'Say who the page is for and what it says. Or use these words:' : 'Say what the block is for. Or use these words:', words: g.kind === 'page' ? nxGuidePage() : NX_GUIDE_BLOCK };
+      return g.kind === 'page' ? { ...nxGuideSend('Have a brief? Add the file with +. It takes about 3 minutes.', 2), do: 'Check the address, then press the arrow.' } : nxGuideSend(`It takes about 4 minutes.${nxTwinOn() ? ' “Two ways” makes two versions at once.' : ''}`, 2);
+    }
+    const wait = [...(nxGuideOff(4) || NX.first.done.includes(4) ? [] : [['data', 'Look at the usage data meanwhile', 'two']]), ['leave', 'Leave']];
+    if (g.kind === 'page') return { n: 3, do: 'Your page is being made beside this one.', sub: 'The card says what Stardust is doing. You can go on working. Keep this tab open.', run: g.sent, about: 'about 3 min', acts: wait };
+    if (!g.ready) return { n: 3, do: 'Your block is being made.', sub: 'You can go on working, on this board or another. Keep this tab open.', run: g.sent, about: 'about 4 min', acts: wait };
+    if (!nxOnBlock() || (!CV.fresh && CV.id !== g.name && !nxTwinPair())) return { n: 3, do: 'Your new block is ready.', acts: [['block', 'Show it', 'go']] };
+    const warn = [...S.threads].reverse().find((t) => t.id === g.tid);
+    if (!g.git && warn && nxTokenOf(warn) && NX.github !== 'none' && !NX.github) return { n: 3, warn: 'Made without the site’s design system', do: 'Stardust went by what the page shows. Connect GitHub and it can read the design system too.', sub: 'You can skip this. Everything else works.', acts: [['git', 'Skip', 'go']] };
+    const pair = nxTwinPair();
+    if (pair && !pair.some((n) => n.twin.pick)) return { n: 3, do: 'Both are ready. On the card of the one you like, press “Use this one”.', sub: 'The other one stays beside it.', acts: [['enough', 'That is enough']] };
+    if (g.vary) return { n: 4, do: 'The variants are being made.', run: g.vary, about: 'about 2 min', acts: wait };
+    if (!nxGuideTyped()) return { n: 4, warn: g.no ? 'No variant came this time' : '', do: 'Now ask for variants of it. Or use these words:', words: NX_GUIDE_VARY, acts: [['enough', 'That is enough']] };
+    return nxGuideSend('It takes about 2 minutes.', 4);
+  }
+  function nxGuide4(g) {
+    const G = NX.sig;
+    if (nxOnBlock() || CV.system) return { n: 1, do: 'First go back to your page: press Board.', sub: 'The usage data of the page says more than that of one block.', marks: [{ el: nxBarItem('board'), says: 'Board', tool: true }] };
+    if (NX.q) return { n: 2, do: 'Variants live on the board. Answer in the panel to go on.', sub: 'Your words come along.' };
+    if (g.asked) return { n: 2, do: 'Your variants are being made.', sub: 'You can go on working. Keep this tab open.', run: g.asked, about: 'about 2 min', acts: [['leave', 'Leave']] };
+    if (!G.on || (!g.see && !nxSigShows())) return { n: 1, do: 'Press Usage Data.', sub: 'It shows what real visitors do on this page.', marks: [{ el: nxBarItem('used'), says: 'Usage Data', tool: true }] };
+    const saw = nxGuideSaw(G.data?.facts || G.crowd?.facts);
+    if (!saw) {
+      if (G.work) return { n: 1, do: 'The visits are being read…', sub: 'It can take half a minute the first time.' };
+      if (G.failed?.code === 'nokey') return { n: 1, warn: 'No usage data for this page', do: 'Stardust needs the site’s Optel key to read it.', sub: 'No key? The other three work without it.', acts: [['key', 'Add Optel key', 'go'], ['all', 'Do it later']] };
+      if (G.failed) return { n: 1, warn: 'The usage data could not be read', do: 'The panel says why, and can read it again.', acts: [['all', 'Do it later']] };
+      return { n: 1, warn: 'No visits were recorded for this page', do: 'Try it on a page that has visitors.', sub: 'A new address, or a copy of a site, often has none.', acts: [['all', 'Do it later']] };
+    }
+    if (!g.see) return { n: 1, do: saw.says, sub: `${saw.sub}${saw.few ? ' That is few: take it as a hint.' : ''}`, acts: [S.off?.has('variants') ? ['enough', 'Done', 'go'] : ['see', 'What can I do with it?', 'go']] };
+    const ticked = AC.list.some((a) => a.tick);
+    if (ticked) return { n: 2, do: 'Press “Do these”.', sub: 'What you ticked is made as drafts, on the board. It takes about 2 minutes.' };
+    if (!nxGuideTyped()) return { n: 2, warn: g.no ? 'No variant came this time' : '', do: 'Ask for variants that answer these numbers:', words: NX_GUIDE_DATA, sub: AC.list.length ? 'For one of the suggestions only, tick it and press “Do these”.' : '' };
+    return nxGuideSend(nxMaking() ? 'Something is still being made: this waits for it, then takes about 2 minutes.' : 'It takes about 2 minutes. The drafts come on the board.', 2);
+  }
+  function nxGuideEnd() {
+    const { at, got: g, done } = NX.first;
+    const left = [1, 2, 3, 4].find((n) => !done.includes(n) && !nxGuideOff(n));
+    const next = left ? ['next', `Next: ${{ 1: 'change something', 2: 'a board', 3: 'make something', 4: 'the usage data' }[left]}`, 'go'] : ['made', 'See what you made', 'go'];
+    const [say, sub] = { 1: g.saved ? ['Saved. You can come back to this version.', '“Save to the site” is a separate button. It asks you first, and it never publishes.'] : ['Everything you change can be undone.', 'The site has not changed. This is a draft.'],
+      2: nxOnBlock() ? ['Here is the block alone. What you ask here is about the block.', 'Press Board to go back.'] : ['What is made from the page comes beside it.', ''],
+      3: g.kind === 'page' ? ['Your page is ready. Its card lists what your words left open.', 'Variants of a new page come after you save it to the site. Of the page you came from, you can make them now.'] : g.count ? ['The variants are beside the block.', 'Select one and ask again to change only that one.'] : ['Your block is on its board.', 'Ask there for variants of it, any time.'],
+      4: g.count ? ['Each variant says which number it answers. Read them on the card.', 'Stardust does not show variants to visitors, and does not test them. That stays with your own tools.'] : ['The numbers stay behind Usage Data.', ''] }[at];
+    return { n: 0, won: g.end, do: say, sub, acts: [next, ...(at === 3 && left ? [['other', g.kind === 'page' ? 'Make a block too' : 'Make a page too']] : []), ['all', 'All four']] };
+  }
+
+  /* drawn */
+  function nxGuideListHtml() {
+    const { done } = NX.first;
+    const n = done.length;
+    const lead = ['Four things to try. Stop when you like.', 'One done. The rest is where you left it.', 'Two done.', 'Three done.', 'All four done.'][n];
+    const row = (k, i) => { const off = nxGuideOff(i + 1); const ok = done.includes(i + 1); return `<li class="${ok ? 'ok' : ''}"><button type="button" data-g="go" data-i="${i + 1}"${off ? ' aria-disabled="true"' : ''}><i aria-hidden="true">${ok ? '✓' : i + 1}</i><span><b>${k.name}</b><small>${off || k.says}</small></span><em>${ok ? 'done' : off ? '' : k.takes}</em></button></li>`; };
+    const next = [1, 2, 3, 4].find((i) => !done.includes(i) && !nxGuideOff(i));
+    const go = NX.first.made.length && !next ? nxGuideBtn(['made', 'See what you made', 'go']) : next ? nxGuideBtn(['next', n ? `Go on with ${{ 1: 'a change', 2: 'a board', 3: 'something new', 4: 'the usage data' }[next]}` : 'Start with the first', 'go']) : '';
+    const name = !BR && MODE !== 'viewer' && !AUTHOR.name ? '<label>Your first name<input type="text" maxlength="40" autocomplete="given-name" placeholder="So your comments carry it"></label>' : '';
+    return `${nxGuideHd('Get started', { star: true })}<p class="nx-g-lead">${lead}</p><ol>${NX_GUIDE.map(row).join('')}</ol><p class="nx-g-sub">All of it stays a draft. Nothing reaches the site unless you save it there.</p>${name}<footer>${go}${n ? (next && NX.first.made.length ? nxGuideBtn(['made', 'What you made']) : '') : nxGuideBtn(['leave', 'Not now'])}</footer>`;
+  }
+  const nxGuideBtn = ([what, words, how = '', i = '']) => `<button type="button" data-g="${what}"${how ? ` class="${how}"` : ''}${i ? ` data-i="${i}"` : ''}>${esc(words)}</button>`;
+  const nxGuideHd = (name, { star = false, says = '' } = {}) => `<header>${star ? nxStar(26, 0) : `<button type="button" data-g="all" aria-label="All four" title="All four"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3 4.5 7l4 4"/></svg></button>`}<h2>${name}</h2>${says ? `<span>${says}</span>` : ''}<button type="button" data-g="leave" aria-label="Leave" title="Leave"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></header>`;
+  function nxGuideStepHtml(s) {
+    const { at, got: g, win } = NX.first;
+    const { name, of } = NX_GUIDE[at - 1];
+    const title = at === 3 && g.kind ? `Make a ${g.kind}` : name;
+    const run = s.run ? `<p class="nx-g-run"><span data-clock="${s.run}">${nxGuideClock(s.run)}</span>${s.about ? `, of ${s.about}` : ''}</p>` : '';
+    const pick = s.pick ? `<div class="nx-g-pick">${s.pick.map(([k, t, w]) => `<button type="button" data-g="kind" data-i="${k}"><b>${t}</b><small>${w}</small></button>`).join('')}</div>` : '';
+    const acts = [...(s.words ? [['use', 'Use these words', 'go']] : []), ...(s.acts || [])];
+    return `${nxGuideHd(title, { says: s.n ? `${s.n} of ${at === 3 && g.kind === 'page' ? 3 : of}` : '' })}${s.won ? `<div class="nx-g-won">${nxStar(34, win)}<p>${esc(s.won)}</p></div>` : ''}<div role="status">${s.warn ? `<p class="nx-g-warn">${esc(s.warn)}</p>` : ''}<p class="nx-g-do">${esc(s.do)}</p>${s.words ? `<p class="nx-g-words">${esc(s.words)}</p>` : ''}${s.sub ? `<p class="nx-g-sub">${esc(s.sub)}</p>` : ''}</div>${pick}${run}${acts.length ? `<footer>${acts.map(nxGuideBtn).join('')}</footer>` : ''}`;
+  }
+  function nxGuideMadeHtml() {
+    const icon = { version: 'versions', block: 'new', node: 'board' };
+    const row = (m, i) => `<button type="button" data-g="open" data-i="${i}"><i${/^data:image\/jpeg;base64,[\w+/=]+$/.test(m.shot || '') ? ` style="background-image:url(${m.shot})"` : ''}>${m.shot ? '' : nxPlaceIcon(icon[m.kind] || 'board')}</i><span><b>${esc(m.name)}</b><small>${esc(m.says)}</small></span></button>`;
+    const l = NX.first.made;
+    return `${nxGuideHd('What you made', { star: true })}${l.length ? `<div class="nx-g-made">${l.map(row).join('')}</div><p class="nx-g-sub">These are drafts. Nothing has reached the site.</p>` : '<p class="nx-g-do">Nothing was kept on this site yet.</p>'}<footer>${nxGuideBtn(['leave', 'Close', 'go'])}${nxGuideBtn(['all', 'All four'])}</footer>`;
+  }
+  // folded: how far it is. What is being made tells its time, and that it is ready
+  function nxGuidePillHtml() {
+    const { at, got: g, done, win } = NX.first;
+    const since = at === 3 ? (g.vary && !win ? g.vary : !g.ready && !win ? g.sent : 0) : at === 4 && !win ? g.asked : 0;
+    const what = at === 4 || g.vary ? 'Your variants' : `Your new ${g.kind || 'page'}`;
+    const are = at === 4 || g.vary ? 'are' : 'is';
+    if (since) return `<button type="button" data-g="back">${esc(what)}<span>being made, <span data-clock="${since}">${nxGuideClock(since)}</span></span></button>`;
+    if (g.told === false && (win === at || g.ready)) return `<button type="button" data-g="back">${esc(what)} ${are} ready<span>Show ${are === 'is' ? 'it' : 'them'}</span></button>`;
+    const left = 4 - done.length;
+    return `<button type="button" data-g="all">${nxStar(20)}${left ? 'Get started' : 'What you made'}<span>${left === 4 ? '4 things' : left ? `${left} to go` : ''}</span></button>`;
+  }
+  // looked at a little more than twice a second while it is open, and at every drawing: written only where its words change
+  function nxGuideDraw() {
+    const F = NX.first;
+    if (!F.mode) return;
+    if (forwardedOut || !S.visible || S.barOff || S.save || PH() || TILE || nxShut()) { nxGuideHide(); return; }
+    if (F.at) { try { nxGuideLook(); } catch (e) { console.warn('[stardust] get started', e); } }
+    let s = null;
+    if (F.mode === 'step') { try { s = nxGuideStep(); } catch (e) { console.warn('[stardust] get started', e); s = { n: 0, do: 'This step cannot be shown here.', acts: [['all', 'All four']] }; } }
+    const html = { list: nxGuideListHtml, made: nxGuideMadeHtml, pill: nxGuidePillHtml, step: () => nxGuideStepHtml(s) }[F.mode]();
+    const key = `${F.mode}|${html.replace(/(<span data-clock="\d+">)[^<]*/g, '$1')}`;
+    if (!F.el) nxGuideMount();
+    if (F.key !== key) {
+      const at = F.el.contains(root.activeElement) ? root.activeElement.dataset.g || '-' : '';
+      const typed = F.el.querySelector('input')?.value || '';
+      F.key = key;
+      F.el.classList.toggle('pill', F.mode === 'pill');
+      F.el.setAttribute('aria-label', F.mode === 'made' ? 'What you made' : 'Get started');
+      F.el.innerHTML = html;
+      if (typed && F.el.querySelector('input')) F.el.querySelector('input').value = typed;
+      if (at) (F.el.querySelector(`[data-g="${at}"]`) || F.el.querySelector('footer button, button'))?.focus({ preventScroll: true });
+      nxGuideTab();
+    }
+    for (const c of F.el.querySelectorAll('[data-clock]')) { const w = nxGuideClock(Number(c.dataset.clock)); if (c.textContent !== w) c.textContent = w; }
+    nxFirstPlace();
+    nxGuideMarks((s?.marks || []).filter((m) => m.el?.isConnected));
+  }
+  function nxGuideMount() {
     const el = document.createElement('section');
     el.className = 'nx-first';
     el.dataset.nxUi = 'card';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-labelledby', 'nx-first-t');
-    el.setAttribute('aria-describedby', 'nx-first-p');
-    const used = $('.op').classList.contains('hidden') ? 'at how a page is used, where it has usage data' : 'at how the page is used';
-    const row = (icon, lead, rest) => `<li>${icon}<span><b>${lead}</b> ${rest}</span></li>`;
-    const name = !BR && MODE !== 'viewer' && !AUTHOR.name ? '<label>Your first name<input type="text" maxlength="40" autocomplete="given-name" placeholder="So your comments carry it"></label>' : '';
-    el.innerHTML = `<h2 id="nx-first-t">Stardust is on this page</h2><p id="nx-first-p">It changes the page as you ask and keeps every change as a draft until you save it.</p><ul>${row(nxPlaceIcon('mark'), 'Say what you want', 'in your own words: Stardust finds the place, shows it, and does it')}${row(nxPlaceIcon('point'), 'Or select a part', 'and say it there, or move it by hand')}${row(nxPlaceIcon('used'), 'Or look first', used)}</ul>${name}<footer><span>It reads this page and the site’s styles when you ask.</span><button type="button">Start</button></footer>`;
-    nxPress(el.querySelector('button'), () => nxFirstAway(true, 'start'));
+    el.setAttribute('role', 'region');
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest?.('button[data-g]');
+      if (b && nxByHand(e, b) && b.getAttribute('aria-disabled') !== 'true') nxGuideDo(b.dataset.g, b.dataset.i);
+    });
     el.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' && !(e.key === 'Enter' && e.target.localName === 'input')) return;
+      const field = e.target.localName === 'input';
+      if (field) e.stopPropagation();
+      if (e.key !== 'Escape' && !(field && e.key === 'Enter')) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.isTrusted && !e.isComposing) nxFirstAway(true, e.key === 'Enter' ? 'start' : 'esc');
+      if (e.isTrusted && !e.isComposing) nxGuideDo(e.key === 'Enter' ? 'next' : NX.first.mode === 'step' ? 'all' : 'leave');
     });
+    for (const ty of ['keyup', 'keypress']) el.addEventListener(ty, (e) => { if (e.target.localName === 'input') e.stopPropagation(); });
     ui.append(el);
-    NX.first.el = el;
-    nxFirstPlace();
-    track('first', { step: 'shown' });
-    return true;
+    Object.assign(NX.first, { el, key: '' });
   }
-  // over the ask where that stands over the toolbar; under them where they were moved to the top
+  // at the bottom left: right of an open list, over what stands at the bottom there
   function nxFirstPlace() {
     const { el } = NX.first;
     if (!el) return;
-    const b = nxDockBox() || bar.getBoundingClientRect();
+    const box = (x) => { const r = x?.getClientRects().length && !x.hidden ? x.getBoundingClientRect() : null; return r?.width ? r : null; };
+    const nav = nxNavShown() ? box(CV.nav) : null;
+    const left = nav && nav.right + 340 < innerWidth ? nav.right + 12 : 12;
     const w = el.offsetWidth * UZ;
-    const tall = el.offsetHeight * UZ;
-    const over = b.top - 12 - tall;
-    el.style.left = `${Math.max(8, Math.min(b.left + b.width / 2 - w / 2, innerWidth - w - 8)) / UZ}px`;
-    el.style.top = `${Math.max(8, over >= 8 || b.top > innerHeight / 2 ? over : Math.min(b.bottom + 12, innerHeight - tall - 8)) / UZ}px`;
+    let foot = innerHeight - 12;
+    for (const x of [bar, NX.where.chip, NX.ask.at === 'bar' ? NX.ask.el : null]) { const r = box(x); if (r && r.left < left + w + 8 && r.right > left - 8 && r.top > innerHeight / 2) foot = Math.min(foot, r.top - 10); }
+    const top = CV.on ? 60 : 12;
+    const spot = [left / UZ, (innerHeight - foot) / UZ, Math.max(120, foot - top) / UZ].map((n) => `${Math.round(n)}px`);
+    if (NX.first.spot === spot.join() && el.style.left) return;
+    NX.first.spot = spot.join();
+    [el.style.left, el.style.bottom, el.style.maxHeight] = spot;
   }
-  // done: a person did something; it does not come again. Else something came that it would lie over: it comes at another start. A name that was
-  // typed is kept whichever way it goes
-  function nxFirstAway(done, how = '') {
-    const { el } = NX.first;
-    clearTimeout(NX.first.t);
-    if (!el) return;
-    NX.first.el = null;
-    const given = firstName(el.querySelector('input')?.value).slice(0, 40);
-    if (given && !forwardedOut) {
-      AUTHOR.name = given;
-      try { localStorage.setItem('sl:name', given); } catch {}
-      window.postMessage({ __sl: 'name', name: given }, '*');
-      toast(`Hi ${given}. Comments and changes on this page will carry your name.`, 3500);
+  // around what the step is about: a part of the page, or a place of Stardust's own. Never in the way of a press
+  function nxGuideMarks(want) {
+    const F = NX.first;
+    const key = (m) => `${m.tool ? 't' : 'p'}|${m.says}`;
+    F.marks = F.marks.filter((m) => { const keep = want.some((x) => x.el === m.on && key(x) === m.key); if (!keep) m.node.remove(); return keep; });
+    for (const w of want) {
+      let m = F.marks.find((x) => x.on === w.el && x.key === key(w));
+      if (!m) {
+        const node = document.createElement('div');
+        node.className = `nx-g-mark${w.tool ? ' nx-g-tool' : ''}`;
+        node.setAttribute('aria-hidden', 'true');
+        if (w.says) node.append(Object.assign(document.createElement('b'), { textContent: w.says }));
+        ui.append(node);
+        m = { on: w.el, key: key(w), node, tool: !!w.tool };
+        F.marks.push(m);
+      }
     }
-    if (done) { nxFirstMark(); track('first', { step: how || 'done' }); }
+    nxGuideMarksPut();
+  }
+  function nxGuideMarksPut() {
+    for (const { on, node, tool } of NX.first.marks) {
+      const r = on.getBoundingClientRect();
+      const out = tool ? 2 : 4;
+      const seen = r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+      node.style.display = seen ? '' : 'none';
+      if (!seen) continue;
+      const at = { left: Math.max(2, r.left - out), top: Math.max(2, r.top - out), right: Math.min(innerWidth - 2, r.right + out), bottom: Math.min(innerHeight - 2, r.bottom + out) };
+      Object.assign(node.style, { left: `${at.left / UZ}px`, top: `${at.top / UZ}px`, width: `${(at.right - at.left) / UZ}px`, height: `${(at.bottom - at.top) / UZ}px` });
+      node.classList.toggle('nx-g-in', !tool && at.top < 30);
+      node.classList.toggle('nx-g-under', tool && at.top < 48);
+      node.classList.toggle('nx-g-end', tool && at.right > innerWidth - 70);
+      node.classList.toggle('nx-g-start', tool && at.left < 70);
+    }
+  }
+
+  /* what its own buttons do */
+  function nxGuideGo(mode, more = {}) {
+    Object.assign(NX.first, { mode, ...more });
+    nxGuideRun();
+  }
+  function nxGuideStart(n, got = {}) {
+    nxNameKeep();
+    track('first', { step: 'start', n });
+    nxFirstMark();
+    nxGuideGo('step', { at: n, win: 0, found: null, got: { from: new Date().toISOString(), before: Object.keys(S.working), base: nxGuideVars(), had: nxOnBlock() ? CV.id : '', ...got } });
+  }
+  function nxGuideDo(what, i = '') {
+    const F = NX.first;
+    const { got: g, at } = F;
+    const next = () => [1, 2, 3, 4].find((n) => !F.done.includes(n) && !nxGuideOff(n));
+    const does = {
+      go: () => nxGuideStart(Number(i)),
+      next: () => { const n = next(); if (n) nxGuideStart(n); else nxGuideGo('made'); },
+      all: () => nxGuideGo(F.done.length === 4 && F.mode === 'pill' ? 'made' : 'list'),
+      made: () => nxGuideGo('made'),
+      open: () => { const m = F.made[Number(i)]; nxGuideGo('pill', { at: 0, got: {} }); if (m) nxGuideOpen(m); },
+      back: () => { delete g.told; nxGuideGo('step'); if (at === 3 && g.kind === 'block' && g.ready && !nxOnBlock()) nxBlockOpen(g.name); else if (g.node) nxGuideOpen({ kind: 'node', id: g.node, path: location.pathname }); },
+      kind: () => { g.kind = i; nxGuideRun(); },
+      other: () => nxGuideStart(3, { kind: g.kind === 'page' ? 'block' : 'page' }),
+      block: () => nxBlockOpen(g.name),
+      use: () => nxGuideUse(),
+      undo: () => { nxUndo(); },
+      redo: () => { nxRedo(); },
+      key: () => { nxSigKey(); },
+      see: () => { g.see = true; nxGuideRun(); },
+      git: () => { g.git = true; nxGuideRun(); },
+      data: () => { F.behind = g; nxGuideStart(4); },
+      again: () => { Object.assign(g, { no: false, sent: 0 }); nxGuideRun(); },
+      enough: () => { if (at === 2) nxGuideWon(2, 'Your page, on a board.'); else nxGuideWon(at); nxGuideRun(); },
+      skip: () => { if (at === 1 && !g.typed) g.typed = true; else if (at === 1 && g.undone && !g.back) g.back = true; else g.pass = true; nxGuideRun(); },
+      leave: () => nxFirstAway(true, 'leave'),
+    };
+    track('first', { step: what, n: at });
+    does[what]?.();
+  }
+  // the words in the ask, as if typed. They are not sent
+  function nxGuideUse() {
+    const words = nxGuideStep().words;
+    const f = NX.ask.at ? NX.ask.el.querySelector('textarea') : null;
+    if (!words || !f) return;
+    f.value = words;
+    f.dispatchEvent(new Event('input', { bubbles: true }));
+    f.focus({ preventScroll: true });
+    nxGuideRun();
+  }
+  function nxNameKeep() {
+    const given = firstName(NX.first.el?.querySelector('input')?.value).slice(0, 40);
+    if (!given || forwardedOut || AUTHOR.name) return;
+    AUTHOR.name = given;
+    try { localStorage.setItem('sl:name', given); } catch {}
+    window.postMessage({ __sl: 'name', name: given }, '*');
+    toast(`Hi ${given}. Comments and changes on this page will carry your name.`, 3500);
+  }
+
+  /* it comes, folds, goes */
+  function nxGuideRun() {
+    clearInterval(NX.first.tick);
+    NX.first.tick = setInterval(nxGuideDraw, 400);
+    nxGuideDraw();
+  }
+  function nxFirstShow() {
+    if (!nxFirstMay()) return false;
+    nxGuideGo('list', { at: 0, got: {}, win: 0 });
+    track('first', { step: 'shown' });
+    return true;
+  }
+  // from Stardust's menu: where it was left
+  function nxGuideMenu() {
+    nxGuideGo('list', { at: 0, got: {}, win: 0 });
+    NX.first.el?.querySelector('footer button')?.focus({ preventScroll: true });
+  }
+  function nxGuideHide() {
+    const { el } = NX.first;
+    nxGuideMarks([]);
+    Object.assign(NX.first, { el: null, key: '', spot: '' });
+    if (!el) return;
     if (NX_STILL.matches || !el.getClientRects().length) { el.remove(); return; }
     el.inert = true;
-    el.removeAttribute('role');
     el.classList.add('gone');
-    setTimeout(() => el.remove(), 220);
+    setTimeout(() => el.remove(), 200);
+  }
+  // at the first other thing a person does: a small button in its place, for as long as this tab is open
+  function nxGuideFold() {
+    nxNameKeep();
+    nxFirstMark();
+    nxGuideGo('pill', NX.first.mode === 'made' ? { at: 0, got: {}, win: 0 } : {});
+  }
+  // done: a person closed it; it does not come by itself again. What is being made goes on, and a small button tells how far it is. Else
+  // something came that it would lie over, before it was seen: it comes at another start
+  function nxFirstAway(done, how = '') {
+    const F = NX.first;
+    clearTimeout(F.t);
+    if (!F.mode) return;
+    nxNameKeep();
+    if (done) nxFirstMark();
+    track('first', { step: how || (done ? 'done' : 'other') });
+    const runs = F.mode === 'step' && F.win !== F.at && ((F.at === 3 && F.got.sent) || (F.at === 4 && F.got.asked));
+    if (done && !runs && F.behind) Object.assign(F, { at: 3, got: F.behind, win: 0, behind: null });
+    if (done && (runs || (F.at === 3 && F.got.sent && !F.win))) { F.got.told = false; nxGuideGo('pill'); return; }
+    clearInterval(F.tick);
+    Object.assign(F, { mode: '', at: 0, got: {}, win: 0 });
+    nxGuideHide();
+    nxGuideTab();
+    if (done && how === 'leave' && !nxGuideKept(localStorage, 'sl:first-told')) {
+      nxGuideKeep(localStorage, 'sl:first-told', 1);
+      nxNote(nxBarItem('mark'), 'Get started is behind this button when you want it.', { ms: 6000, ok: true });
+    }
   }
 
   if (NEXT) {
     nxCss(NX_FIRST_CSS);
     nxOn('firstUse', () => { nxPointAtStart(); return null; });
-    nxOn('askName', () => Promise.resolve('')); // (the start does not wait for a name: the card asks for it)
-    nxOn('drawn', () => { if (!NX.first.el) return; if (CV.on || S.save || !S.visible || S.barOff || nxFirstBusy()) nxFirstAway(false); else nxFirstPlace(); });
-    // the first thing a person does: a press outside it, a key that does something, one in the ask, Enter or Space on a control. It only listens
+    nxOn('askName', () => Promise.resolve('')); // (the start does not wait for a name: the list asks for it)
+    nxOn('drawn', nxGuideDraw);
+    nxOn('resumed', () => { nxGuideBack(); });
+    nxOn('words:on', (w) => { const F = NX.first; if (F.at !== 1 || F.got.typed) return; F.typed = w.el; Object.assign(F.got, { t0: Date.now(), sel: selectorFor(w.el) }); });
+    nxOn('saveVersion:saved', (v) => { const F = NX.first; if (F.at !== 1 || !F.mode || F.win === 1) return; F.got.saved = { id: v?.id || '', name: v?.name || '' }; nxGuideWon(1); nxGuideDraw(); });
+    // the first thing a person does beside the list: a press outside it, a key that does something, one in the ask, Enter or Space on a control.
+    // It only listens. (A mark on the page goes at any press: a picture for the model is taken of it then)
     const did = (e) => {
-      const { el } = NX.first;
+      const { el, mode } = NX.first;
       if (!el || !e.isTrusted || e.composedPath().includes(el)) return;
+      if (e.type === 'pointerdown') nxGuideMarks([]);
+      if (mode !== 'list' && mode !== 'made') return;
       const press = /^(Enter| )$/.test(e.key) && e.composedPath().some((n) => n.localName === 'button' && ui.contains(n));
-      if (e.type === 'pointerdown' || press || (e.composedPath().includes(NX.ask.el) && !['Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key))) nxFirstAway(true);
+      if (e.type === 'pointerdown' || press || (e.composedPath().includes(NX.ask.el) && !['Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key))) nxGuideFold();
     };
     window.addEventListener('pointerdown', did, true);
     window.addEventListener('keydown', did, true);
-    window.addEventListener('resize', nxFirstPlace);
-    nxOn('key', () => { nxFirstAway(true); }, true);
-    nxOn('esc:first', () => { if (!NX.first.el || S.menu) return undefined; nxFirstAway(true, 'esc'); return true; }, true);
-    nxOn('shut', () => nxFirstAway(false));
-    window.__slNext.first = { get on() { return !!NX.first.el; }, show: () => nxFirstShow(), away: () => nxFirstAway(true) };
+    window.addEventListener('resize', () => { nxFirstPlace(); nxGuideMarksPut(); });
+    window.addEventListener('scroll', nxGuideMarksPut, { capture: true, passive: true });
+    nxOn('key', () => { if (NX.first.mode === 'list' || NX.first.mode === 'made') nxGuideFold(); }, true);
+    nxOn('esc:first', () => { if (!/^(list|made)$/.test(NX.first.mode) || S.menu) return undefined; nxGuideFold(); return true; }, true);
+    nxOn('shut', nxGuideHide);
+    window.__slNext.first = {
+      get on() { return NX.first.mode === 'list'; },
+      get mode() { return NX.first.mode; },
+      get step() { const { mode, at, got, win, behind } = NX.first; return { mode, at, win, got: { ...got }, behind: !!behind }; },
+      get done() { return [...NX.first.done]; },
+      get made() { return NX.first.made.map(({ shot, ...m }) => ({ ...m, shot: !!shot })); },
+      show: () => nxFirstShow(), away: () => nxFirstAway(true), start: (n, got) => nxGuideStart(n, got),
+      saw: (f) => nxGuideSaw(f), words: () => ({ head: nxGuideHead()?.textContent.trim() || '', part: nxGuidePart()?.className || '', page: nxGuidePage() }),
+    };
   }
 
   /* ---------- next: the order of changes ---------- (piece 4a2) */
@@ -13173,6 +13768,7 @@ ${FD_CSS}
 
   /* words typed in place: typed into copies, so that the text's own nodes (another change may hold them) come back as they were */
   function nxWordsOn(w) {
+    nxEach('words:on', w);
     w.bare = !w.el.hasAttribute('class');
     w.kids = [...w.el.childNodes];
     w.el.replaceChildren(...w.kids.map((n) => n.cloneNode(true)));
@@ -18692,7 +19288,7 @@ ${FD_CSS}
     return `<div class="nx-sg-act${AC.sel === a.id ? ' sel' : ''}" data-id="${id}"><input type="checkbox" data-k="sg-tick" data-i="${id}" aria-label="${esc(`Do this: ${a.does}`)}"${a.tick ? ' checked' : ''}><div>
       ${a.edit ? `<textarea data-k="sg-words" data-i="${id}" rows="3" aria-label="What to do, in your words"></textarea>` : `<p>${esc(a.text)}</p>`}
       <div class="nx-sg-meta">${a.sides.length < 2 ? `<span class="nx-sg-one-side">${esc(acChip(a, side))}</span>` : `<select data-k="sg-side" data-i="${id}" aria-label="What it makes">${a.sides.map((k) => `<option value="${k}"${k === side ? ' selected' : ''}>${esc(acChip(a, k))}</option>`).join('')}</select>`}${why.length ? `<button type="button" class="nx-fold" data-k="sg-why" data-i="${id}" aria-expanded="${!!a.open}">${bdSvg('chev')}<span>${a.open ? 'Why' : esc(why[0])}</span></button>` : ''}${AC.sel === a.id && !a.edit ? `<button type="button" class="nx-quiet" data-k="sg-reword" data-i="${id}">Reword</button>` : ''}</div>
-      ${a.open ? why.map((x) => `<p class="nx-sg-no">${esc(x)}</p>`).join('') : ''}${rival ? `<p class="nx-sg-no">Competes with “${esc(nxCut(rival.text, 60))}” on the same part of the page: each is a variant, tested against the page.</p>` : ''}${a.chosen && !a.tick ? '<p class="nx-sg-no">Asked for before</p>' : ''}</div></div>`;
+      ${a.open ? why.map((x) => `<p class="nx-sg-no">${esc(x)}</p>`).join('') : ''}${rival ? `<p class="nx-sg-no">Competes with “${esc(nxCut(rival.text, 60))}” on the same part of the page: each is a variant, to compare with the page.</p>` : ''}${a.chosen && !a.tick ? '<p class="nx-sg-no">Asked for before</p>' : ''}</div></div>`;
   }
   function nxActsDraw() {
     const G = NX.sig;

@@ -46,7 +46,7 @@ describe('a key shared with everyone on a site', () => {
     assert.equal((await handle({ method: 'POST', route: 'optel/key', body: { domain: HOST, key: KEY }, query: {} }, ctx)).status, 400, 'a key is shared for a page\'s site'); });
   test('checked with Optel, kept with the site it is shared for; a wrong key or a wrong shape is not kept', async () => {
     const ctx = ctxWith(); assert.equal((await post(ctx, 'optel/key', { domain: HOST, key: 'short' }, EXT)).status, 400); assert.equal((await post(ctx, 'optel/key', { domain: 'not a domain', key: KEY }, EXT)).status, 400);
-    const wrong = await post(ctx, 'optel/key', { domain: HOST, key: `W${'r'.repeat(35)}` }, EXT); assert.equal(wrong.status, 400); assert.match(wrong.body.error, /not valid for main--demo--example\.aem\.page/); assert.equal(await ctx.store.get(`optelkey:${HOST}`), null);
+    const wrong = await post(ctx, 'optel/key', { domain: HOST, key: `W${'r'.repeat(35)}` }, EXT); assert.equal(wrong.status, 400); assert.match(wrong.body.error, /does not open main--demo--example\.aem\.page/); assert.equal(await ctx.store.get(`optelkey:${HOST}`), null);
     const ok = await post(ctx, 'optel/key', { domain: HOST, key: KEY }, EXT); assert.equal(ok.status, 200); assert.deepEqual(ok.body.sites, ['eds:example/demo']);
     const rec = await ctx.store.get(`optelkey:${HOST}`); assert.equal(rec.key, KEY); assert.deepEqual(rec.sites, ['eds:example/demo']);
     // a process on the server's own computer (no browser: no origin) may share too, as it may ask anything with its session

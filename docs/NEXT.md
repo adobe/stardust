@@ -256,20 +256,41 @@ note, says, marks: { bars, chips, circles, rings, place }, screen }`.
 
 ## The first time
 
-One card (`.nx-first`), above the ask, the first time Stardust opens for a person and never again. It is the only thing that opens by itself. It
-takes the place of today's tour, its first-use line and the toolbar's field for a name: with the switch on `tourStart` does nothing and the start
-waits for no name.
+"Get started" (`.nx-first`): a list at the bottom left, the first time Stardust opens for a person, with four things to try on the page that is open.
+It is the only thing that opens by itself, once. It takes the place of today's tour, its first-use line and the toolbar's field for a name: with the
+switch on `tourStart` does nothing and the start waits for no name.
+
+| Thing | What the person does | It is done when |
+|---|---|---|
+| 1 Change something | types over a heading, asks at a part, undoes it, brings it back, saves a version | a version is saved (with versions off: it was brought back) |
+| 2 Open it on a board | Board, the navigator, a block | a block's board is up |
+| 3 Make a block or a page | New, the words, send; for a block one of its two ways, then variants | the page is on the board; the block has variants, or the person says it is enough |
+| 4 Use the usage data | Usage Data, one sentence from the numbers, variants asked for or suggestions ticked | new variants are there |
 
 - **When**: 1.4 s after the page is drawn at full size (`nxFirst`, in `maybeTour`'s place), when nothing is under way that it would lie over
-  (`nxFirstBusy`): then it comes at another start. Never in an automated browser; a test shows it with `window.__slNext.first.show()`.
-- **It goes** at "Start", Escape, or the first thing the person does: a press outside it, a key that does something, one in the ask, Enter or Space on a
-  control. It only listens: what was pressed happens. Then it is marked seen (`nxFirstMark`): by the extension once for every site (the message `first`, `firstSeen` in its storage),
-  else, and with an extension from before it, by `localStorage['sl:first']` on the site. When something else takes its place it is not marked.
-- **A name** is asked for only where there is no extension and none is known, and is kept whichever way the card goes.
-- **Its words are true today.** Each piece that makes more of them true changes them: moving a part by hand, finding the place by itself.
+  (`nxFirstBusy`): then it comes at another start. Never by itself in an automated browser; a test shows it with `window.__slNext.first.show()`.
+- **It folds** to a small button at Escape or the first other thing the person does: a press outside it, a key that does something, one in the ask,
+  Enter or Space on a control. It only listens: what was pressed happens. The button stays for as long as the tab is open. "Not now" and × take it
+  away, and say once that it is behind Stardust's mark, where the menu's first row opens it on any page or board (`nxGuideMenu`).
+- **It never** sends, saves, asks a model or opens anything by itself. "Use these words" puts words in the ask, as if typed (`nxGuideUse`).
+- **It reads what the person does** (`nxGuideLook`, 2.5 times a second while it is open and at every drawing) from what is there: the undo line, the
+  comments at work, the board, the runs. A step that was done stays done. `nxGuideStep` says the next one, with a mark on the part or the place
+  (`nxGuideMarks`); a mark on the page goes at any press, before a picture for the model is taken.
+- **What it says of a page is found by rules**, so that it holds on any site: the heading to type over (`nxGuideHead`: on the screen, not in a
+  carousel, nothing over it), the part to ask about (`nxGuidePart`), the block to open (`nxGuideBlock`, the list's first), the sentence on the visitors
+  (`nxGuideSaw`: only what more than half of them do; under 40 sampled visits it says they are few). No site and no person is named in it.
+- **What cannot be done is said**: no usage data key (with the way to add it), no visits, boards or usage data turned off, a request that failed.
+- **While something is made** the person can leave: the small button tells how long it has taken, then that it is ready. It never opens it.
+- **The star** is Stardust's mark, an arm for each thing done. At the end of each, one line says what was really done, with its real time. "What you
+  made" lists what was kept, with a small picture where the extension can take one; a press opens it.
+- **What is remembered**: that it was seen, and the numbers of the things done, by the extension once for every site (the message `first`; `firstSeen`,
+  `firstGuide` in its storage: numbers only, since a page may ask for them), else, and with an extension from before it, by the site's storage
+  (`sl:first`, `sl:first-done`). What was made is kept for its site only (`sl:first-made`), the step one is at for the tab (`sl:first-at`).
+- **A name** is asked for only where there is no extension and none is known, and is kept whichever way the list goes.
+- **Its words are true today.** Each piece that changes what they say changes them: times, names of buttons, what is saved where.
 - **Select is on** when Stardust opens in a tab (`nxPointAtStart`), and after that as it was left.
 
-`window.__slNext.first`: `{ on, show(), away() }`.
+`window.__slNext.first`: `{ on, mode, step, done, made, show(), away(), start(n), saw(facts), words() }`.
 
 ## Just ask
 
@@ -732,7 +753,7 @@ answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One 
 | next: the one ask | `NX.ask`, `NX_ASK_CSS`, `nxAsk…`, `nxPathPlace`, `window.__slNext.ask` | step 1 |
 | next: the card and the panel | `NX.panel`, `NX.q`, `NX.wait`, `NX.fail`, `NX.cmp`, `NX_CARD_CSS`, `nxCard`, `nxPanel…`, `nxMarks`, `nxTell`, `nxFail`, `window.__slNext.panel`, `.marks` | step 2 |
 | next: the toolbar | `NX.bar`, `NX_PLACES`, `NX_BAR_CSS`, `nxBar…`, `nxStanding`, `nxChanged`, `nxDock…`, `nxMenuOn`, `nxMenuOff`, `nxPerson…`, `nxMarkMenu`, `nxKeyCard`, `window.__slNext.bar` | step 3 |
-| next: the first time | `NX.first`, `NX_FIRST_CSS`, `nxPointAtStart`, `nxFirst…`, `window.__slNext.first` | step 3 |
+| next: the first time | `NX.first`, `NX_FIRST_CSS`, `NX_GUIDE`, `NX_ARMS`, `nxStar`, `nxPointAtStart`, `nxFirst…`, `nxGuide…`, `nxNameKeep`, `window.__slNext.first` | step 3, "Get started" |
 | next: where you are | `NX.where`, `NX_WHERE_CSS`, `NX_WHERE_PAGE_CSS`, `nxWhere`, `nxAddress`, `nxSiteName`, `nxChip…`, `nxAt`, `nxGone`, `nxToBoard`, `window.__slNext.where` | step 5 |
 | next: stepping out and in | `NX.step`, `NX.moving`, `NX_STEP_CSS`, `NX_STEP_PAGE_CSS`, `nxStepOut`, `nxStepIn`, `nxStepsIn`, `nxBoardLeave`, `nxWhenUp`, `nxFollow`, `nxZoom`, `nxAskOut`, `window.__slNext.moving` | step 5 |
 | next: a draft at full size | `NX.draft`, `NX_DRAFT_SAYS`, `NX_AT_DRAFT`, `nxDraftIn`, `nxDraftShow`, `nxDraftOpen`, `nxDraftAway`, `nxDraftOut`, `nxDraftFollow`, `nxDraftSend`, `nxDraftNo`, `nxDraftOf`, `nxDraftWord`, `nxDraftAsked`, `nxDraftRead`, `nxDraftLeft`, `nxComments`, `nxReading`, `nxReads`, `NX.reads`, `window.__slNext.draft` | step 5 |
@@ -884,6 +905,7 @@ line again. The functions stand beside `NEXT`, so they are there before anything
 | `bdSelect` | `bdSelect`, its end | `id` | the frame selected, or null |
 | `bdDrawn` | `bdRender`, its end: every drawing of a board |  | never call `render` or `bdRender` in it |
 | `ran` | a run or "Do these" ended, however it did: the `finally` of `pvRun`, `npRun` and `pvDoThese` | `setId, failed` | the set the server made, or null, and its error |
+| `words:on` | `nxWordsOn`: words on the page start to be typed over | `w` | `{ el, before }` |
 | `grew` | `npBuild`: a new page's frame drew more of it |  |  |
 | `bdBar:drawn` | `bdBar`, its end, only when its markup changed | `bar` | wire what is yours |
 | `applyView:start` | `applyView`, after its `track`, before anything is kept | `id` |  |

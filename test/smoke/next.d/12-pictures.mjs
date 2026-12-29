@@ -96,7 +96,7 @@ export default async (h) => {
     await x.shot('taken-back');
   });
 
-  await step('no code names in what is said, how far with its pages; nothing to tune where nothing was changed; the first card says who finds the place', async () => {
+  await step('no code names in what is said, how far with its pages; nothing to tune where nothing was changed; the list of the first time says what is asked of the person', async () => {
     const x = await up(PAGE, EXPOSE);
     must(await x.do((n) => { n.NX.map = { whole: true }; n.NX.usedOn = { 'quick-links': 7 }; return n.reachLabel({ level: 'block', block: 'quick-links' }); }) === 'All Quick links · 7 pages', 'how far', await x.do((n) => n.reachLabel({ level: 'block', block: 'quick-links' })));
     await x.page.route('**/api/reply', (r) => r.abort());
@@ -105,7 +105,7 @@ export default async (h) => {
     await x.until(() => /did not go/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-card.open')?.innerText || ''), 'did not go');
     must(!/More to tune/.test((await inside(x, OPEN))[0]), 'nothing to tune', await inside(x, OPEN));
     await x.page.evaluate(() => { localStorage.removeItem('sl:first'); window.__slNext.first.show(); });
-    must(/Say what you want in your own words: Stardust finds the place, shows it, and does it/.test((await inside(x, '.nx-first'))[0]), 'the first card', await inside(x, '.nx-first'));
+    must(/Say what it is for\. Then ask for variants\./.test((await inside(x, '.nx-first'))[0]), 'the list', await inside(x, '.nx-first'));
   });
 
   await step('in light the number of a changed part can be read', async () => {
