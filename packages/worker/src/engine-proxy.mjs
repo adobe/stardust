@@ -46,10 +46,15 @@ export const sharedStore = (kv, storage, { clock = Date.now } = {}) => ({ ...kv,
 // the threads past their end, deleted from the object's storage: the number
 export async function sweepShared(storage, { clock = Date.now } = {}) { const ends = await storage.list({ prefix: 'exp:' }); const now = clock(); const over = [...ends].filter(([, end]) => end <= now).map(([k]) => k);
   for (let i = 0; i < over.length; i += 64) await storage.delete(over.slice(i, i + 64).flatMap((k) => [k, at(k.slice(4))])); return over.length; }
-// a store over a KV namespace: values as JSON; a time to live in seconds (KV's least is a minute); delete; list(prefix) → the keys' names
-export const kvStore = (kv) => ({ get: (k) => kv.get(k, 'json'), put: (k, v, o) => kv.put(k, JSON.stringify(v), o?.ttl > 0 ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined),
+// a store over a KV namespace: values as JSON; a time to live in seconds (KV's least is a minute); delete; list(prefix) → the keys' names.
+// A listing takes so many names and no more (listMax: each thousand is a call to the namespace), in the order of the alphabet: one that
+// stopped there says so on the list it hands back (cut: { listed, after: the last name it reached }), so that whoever looks for a
+// person's keys can say what was not looked at (retention.mjs)
+export const LIST_MAX = 100000;
+export const kvStore = (kv, { listMax = LIST_MAX } = {}) => ({ get: (k) => kv.get(k, 'json'), put: (k, v, o) => kv.put(k, JSON.stringify(v), o?.ttl > 0 ? { expirationTtl: Math.max(60, Math.round(o.ttl)) } : undefined),
   delete: (k) => kv.delete(k),
-  async list(prefix = '', { limit = 100000 } = {}) { const out = []; let cursor; do { const r = await kv.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) }); for (const k of r.keys || []) out.push(k.name); cursor = r.list_complete ? null : r.cursor; } while (cursor && out.length < limit); return out; } });
+  async list(prefix = '', { limit = listMax } = {}) { const out = []; let cursor; do { const r = await kv.list({ prefix, limit: Math.min(1000, Math.max(1, limit - out.length)), ...(cursor ? { cursor } : {}) }); for (const k of r.keys || []) out.push(k.name); cursor = r.list_complete ? null : r.cursor; } while (cursor && out.length < limit);
+    if (cursor) out.cut = { listed: out.length, after: out[out.length - 1] || '' }; return out; } });
 // the store a Worker's request uses: a thread through the object (stateGet, statePut: the same copy its runs read), the rest in KV. Right
 // after a deploy the object can still run the code from before, without those methods: then KV, as before, until it runs the new code.
 const older = (e) => /does not implement the method/i.test(String(e?.message || e));

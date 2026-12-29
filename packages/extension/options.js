@@ -11,7 +11,7 @@
  */
 import { plugins } from './plugins.js';
 import * as shared from './shared/shared.mjs';
-import { siteLabel } from './gate.js';
+import { siteLabel, deleteLeft, staysSaid } from './gate.js';
 import { createAccess, grantOf, EDGE } from './access.js';
 const $ = (id) => document.getElementById(id);
 const clean = (v) => String(v || '').trim().replace(/\/$/, '');
@@ -64,10 +64,18 @@ async function ask(route, body = {}) { const { auth: a } = await chrome.storage.
     return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); } catch { return { error: 'Stardust could not be reached.' }; } }
 async function yours() { const cfg = await chrome.runtime.sendMessage({ type: 'sl-options-authcfg', api: clean($('api').value) }).catch(() => null); const { auth: a } = await chrome.storage.local.get('auth');
   $('yours').style.display = cfg?.required || a?.session ? '' : 'none'; if (location.hash === '#yours' && $('yours').style.display !== 'none') $('yours').scrollIntoView(); }
-$('export').onclick = async () => { say('Reading…'); const [mine, taste] = await Promise.all([ask('memory/mine'), ask('memory/taste')]); if (mine?.error) { say(`Not exported: ${mine.error}`, true); return; }
-  const file = { exported: new Date().toISOString(), mine, taste: taste?.error ? null : taste };
+// "Export everything of yours", as one file: the memory's rows (memory/mine, where the server has a memory database), what they prefer
+// (memory/taste), and every key the server keeps as theirs with its value, which is what a delete would remove (memory/export, asked again
+// while it says there is more). A server from before that route, or without a database, gives the part it has. What the server could
+// not look at is said here and kept in the file (note)
+async function keptAll() { const { board } = await chrome.storage.local.get('board'); const kept = { keys: {} }; let after = '';
+  for (let i = 0; i < 200; i += 1) { const r = await ask('memory/export', { ...(board ? { board } : {}), ...(after ? { after } : {}) }); if (r?.error) return i ? { ...kept, error: r.error } : { error: r.error };
+    Object.assign(kept.keys, r.keys || {}); for (const k of ['browsers', 'uploads', 'unseen', 'note']) if (r[k] != null && kept[k] == null) kept[k] = r[k]; if (!r.more || !r.after) break; after = r.after; }
+  return kept; }
+$('export').onclick = async () => { say('Reading…'); const [mine, taste, kept] = await Promise.all([ask('memory/mine'), ask('memory/taste'), keptAll()]); if (mine?.error && !kept.keys) { say(`Not exported: ${mine.error}`, true); return; }
+  const file = { exported: new Date().toISOString(), mine: mine?.error ? null : mine, taste: taste?.error ? null : taste, kept: kept.keys ? kept : null }; const short = kept.keys ? kept.note || kept.error || '' : '';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); say('Exported: everything of yours, as one file.'); };
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (short) say(`Exported what Stardust could look at, as one file. ${short}`, true); else say('Exported: everything of yours, as one file.'); };
 // Delete asks with a second click (within 4 s), as it does everywhere else. Then, when the person wrote things to sites through Stardust
 // (memory/written: drafts and pages in a site's content, branches and pull requests in its code), it shows them and asks once more: remove
 // those too (the background does, with the person's own tokens: writes.js removeWritten), delete only what Stardust holds, or cancel.
@@ -84,10 +92,12 @@ function sitesSaid(r) { const out = []; for (const s of r.sites || []) { const d
     const did = [docs ? n(docs, 'document') : '', brs.length ? n(brs.length, 'branch', 'branches') : '', pulls ? `${n(pulls, 'pull request')} closed` : ''].filter(Boolean);
     out.push({ site: s.site, text: did.length ? `removed ${did.join(', ')}` : 'nothing removed', left: [...s.documents.filter((d) => d.left).map((d) => `${d.path}: ${d.left}`), ...s.branches.filter((b) => b.left).map((b) => `${b.branch}: ${b.left}`)] }); } return out; }
 function done(lines, bad) { const box = $('wipeDone'); box.replaceChildren(); for (const [t, css] of lines) box.appendChild(el('div', t, css || '')); box.style.display = lines.length ? '' : 'none'; if (bad != null) say(bad, true); }
-// everything Stardust holds, deleted: asked again while the server says there is more; then signed out here too (the server ended the sessions)
-async function forgetAll() { const { board } = await chrome.storage.local.get('board'); let r = null; const sum = {};
-  for (let i = 0; i < 60; i += 1) { r = await ask('memory/forget', { all: true, ...(board ? { board } : {}) }); if (r?.error) return r; for (const [k, v] of Object.entries(r.removed || {})) sum[k] = (sum[k] || 0) + Number(v || 0); if (!r.more) break; }
-  if (r?.more) return { error: 'There was more to delete than one go takes: delete again.' }; chrome.runtime.sendMessage({ type: 'sl-options-auth', signin: false }).catch(() => {}); return { removed: sum }; }
+// everything Stardust holds, deleted: asked again while the server says there is more; then signed out here too (the server ended the sessions).
+// left: what the server said stays and what it could not look at (gate.js deleteLeft), shown under the counts. The first line says that
+// everything is deleted only when nothing stays and everything was looked at; else what was deleted and what was not (gate.js staysSaid)
+async function forgetAll() { const { board } = await chrome.storage.local.get('board'); let r = null; const sum = {}; const answers = [];
+  for (let i = 0; i < 60; i += 1) { r = await ask('memory/forget', { all: true, ...(board ? { board } : {}) }); if (r?.error) return r; answers.push(r); for (const [k, v] of Object.entries(r.removed || {})) sum[k] = (sum[k] || 0) + Number(v || 0); if (!r.more) break; }
+  if (r?.more) return { error: 'There was more to delete than one go takes: delete again.' }; chrome.runtime.sendMessage({ type: 'sl-options-auth', signin: false }).catch(() => {}); return { removed: sum, left: deleteLeft(answers) }; }
 const heldSaid = (rm = {}) => { const parts = [[rm.threads, 'thread'], [rm.versions, 'list of versions', 'lists of versions'], [rm.sets, 'list of variant sets', 'lists of variant sets'], [rm.memory, 'row of memory', 'rows of memory'], [rm.uploads, 'upload'], [rm.captures, 'capture'], [rm.conversations, 'conversation of a run', 'conversations of runs'], [rm.sessions, 'sign-in'], [rm.browsers, 'browser']]
   .filter(([k]) => k > 0).map(([k, one, many]) => n(k, one, many)); return parts.length ? parts.join(', ') : 'nothing was kept'; };
 let listShown = null;
@@ -102,7 +112,9 @@ async function wipe({ sites }) { for (const b of ['wipeSites', 'wipeOnly', 'wipe
         done(lines, `Not everything could be removed on the sites: ${why}, then remove again; or delete only what Stardust holds. Nothing Stardust holds was deleted yet.`); return; } }
     say('Deleting what Stardust holds…'); const f = await forgetAll(); if (f.error) { done(lines, `Not deleted: ${f.error}`); return; }
     closeWritten(); lines.push([`In Stardust: ${heldSaid(f.removed)}, deleted. What is agreed for a site stays the site's.`, 'font-weight:600;margin-top:6px']);
-    done(lines); say(sites ? 'Everything of yours is deleted, and what you wrote to sites is removed as said below. You are signed out.' : 'Everything Stardust holds of you is deleted. You are signed out.'); }
+    for (const t of f.left.stays) lines.push([t, 'color:#6e6e73']); for (const t of f.left.unseen) lines.push([t, 'color:#d93025']);
+    done(lines); if (f.left.unseen.length) say('Not everything of yours could be looked at: what Stardust found is deleted, and what it did not look at is said below. You are signed out.', true);
+    else say(f.left.stays.length ? staysSaid(f.left.stays, { sites }) : sites ? 'Everything of yours is deleted, and what you wrote to sites is removed as said below. You are signed out.' : 'Everything Stardust holds of you is deleted. You are signed out.'); }
   finally { for (const b of ['wipeSites', 'wipeOnly', 'wipeCancel', 'wipe']) $(b).disabled = false; } }
 let sure = 0; let sureT = 0;
 $('wipe').onclick = async () => { if (Date.now() - sure > 4000) { sure = Date.now(); $('wipe').textContent = 'Delete everything of yours: sure?'; clearTimeout(sureT); sureT = setTimeout(() => { sure = 0; $('wipe').textContent = 'Delete everything of yours'; }, 4000); return; }
