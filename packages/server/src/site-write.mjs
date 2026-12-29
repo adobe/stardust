@@ -14,7 +14,7 @@
 // of the site's repository keeps the new code (its new blocks and looks), with a pull request for the site's code owner when it is a set's.
 // Plain JavaScript: every request goes through a function the caller hands in (gh, sync), so this module never holds a token. The code a write
 // takes from a client is checked here too (change-checks.mjs codeFindings): whoever writes, nothing is written that would run unchecked.
-import { codeFindings, cssRuns } from './change-checks.mjs';
+import { codeFindings, cssRuns, docFinding } from './change-checks.mjs';
 import { moduleFindings, directionAsBlock } from './block.mjs';
 import { plainLine } from './text.mjs';
 
@@ -25,8 +25,9 @@ export const LABEL = 'Stardust Live';
 // a page's path in DA: lowercase words joined by hyphens, under the site's folder
 export const PAGE_PATH = /^\/[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)*$/;
 export const pathOk = (p) => typeof p === 'string' && PAGE_PATH.test(p) && p.length <= 200;
-// a document Stardust made: the page's main between an empty header and footer, no script or handler in it
-export const docOk = (html) => typeof html === 'string' && html.length <= 400000 && /^<body><header><\/header><main>[\s\S]*<\/main><footer><\/footer><\/body>$/.test(html) && !/<script\b|\son[a-z]+\s*=/i.test(html);
+// a document Stardust made: the page's main between an empty header and footer, read tag by tag and attribute by attribute against the list
+// for a document (change-checks.mjs docFinding): no script, no handler, nothing else that runs or loads by itself, however it is spelled
+export const docOk = (html) => typeof html === 'string' && html.length <= 400000 && /^<body><header><\/header><main>[\s\S]*<\/main><footer><\/footer><\/body>$/.test(html) && !docFinding(html);
 
 const BLOCK = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/; const LOOK = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // the slug names the branch; the branch host's first label (<branch>--<site>--<org>) is a DNS label, 63 characters at most
@@ -358,7 +359,8 @@ export async function writeRules({ site, rules, gh, label = LABEL, day = new Dat
 // example page holds nothing that runs
 const PUSH_PATH = /^(design\/[A-Za-z0-9_/-]{1,200}\.(md|json|css|html|txt|ya?ml)|styles\/[a-z0-9-]{1,40}\.css|blocks\/([a-z0-9-]{1,60})\/\3\.css)$/;
 export const designPathOk = (p) => PUSH_PATH.test(String(p || '')) && !String(p).includes('..') && !String(p).includes('//');
-const runs = (f) => (/\.html$/.test(f.path) && /<script\b|\son[a-z]+\s*=|javascript:/i.test(f.content)) || (/\.css$/.test(f.path) && cssRuns(f.content));
+// (an HTML file is a document of sections, read tag by tag as docOk reads one; a style sheet is read as a browser reads it: cssRuns)
+const runs = (f) => (/\.html$/.test(f.path) && !!docFinding(f.content, 1_500_000)) || (/\.css$/.test(f.path) && cssRuns(f.content));
 export const designFilesOk = (files) => Array.isArray(files) && files.length > 0 && files.length <= 400 && files.every((f) => f && designPathOk(f.path) && typeof f.content === 'string' && f.content.length <= 1_500_000 && !runs(f)) && files.reduce((n, f) => n + f.content.length, 0) <= 6e6;
 export async function writeDesign({ site, name, files, title, body, gh, label = LABEL, day = new Date().toISOString().slice(0, 10) }) {
   if (!gh) return { error: 'Pushing a design system needs your GitHub token.', status: 428 }; if (!designFilesOk(files)) return { error: 'Those are not files a design system pushes (or something in them runs).', status: 400 };

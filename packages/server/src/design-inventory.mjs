@@ -79,7 +79,7 @@ export function inventoryFor(inv, needs, { max = 320 } = {}) { const list = (Arr
   const text = entries.map((e) => `#${e.at} ${e.file}${e.media ? ` | ${e.media}` : ''} | ${e.selector} | ${e.prop}: ${e.value}${e.important ? ' !important' : ''}`).join('\n');
   return { entries, text, cut: all.length - entries.length, total: all.length }; }
 
-const SAFE_VALUE = (v) => typeof v === 'string' && v.length <= 300 && !/[;{}<>]|url\s*\(|expression\s*\(|javascript:|@import/i.test(v);
+const SAFE_VALUE = (v) => typeof v === 'string' && v.length <= 300 && !/[;{}<>\\]|url\s*\(|expression\s*\(|javascript:|@import/i.test(v);
 // The model's overrides, by the numbers the inventory gave: [{ at: 12, set: { 'box-shadow': 'none', border: '1px solid var(--line)' } }]. Each
 // becomes a rule with that declaration's own file, media query and selector: nothing else can be written. A value keeps !important only
 // where the site's own declaration has it; a property is one the design system speaks of. { overrides, problems }
