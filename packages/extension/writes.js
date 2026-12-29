@@ -221,7 +221,7 @@ export function createWrites({ apiBase, session, confirm = null, hasUi = async (
   //                Stardust made: its open pull requests closed, then the branch deleted
   // Nothing is tried twice. → { sites: [{ site, documents: [{ path, removed | left }], branches: [{ branch, removed, pulls | left }] }],
   // removed: { documents, previews, branches, pulls }, left, needs: ['adobe' | 'github'] (a token that is missing: sign in again, or give one) }
-  const ask = async (route, body = {}) => { const a = await session(); const api = await apiBase(); if (!a || !api) return { error: 'Sign in first.' };
+  const ask = async (route, body = {}) => { const api = await apiBase(); const a = await session(api); if (!a || !api) return { error: 'Sign in first.' }; // (the session of that server: signin.js)
     try { const r = await get(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session }, body: JSON.stringify(body) }); return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); }
     catch { return { error: 'Stardust could not be reached.' }; } };
   const OWN_BRANCH = /^sl-[A-Za-z0-9._-]{1,120}$/; const SITE_NAME = /^([a-z0-9-]+)\/([a-z0-9-]+)$/;

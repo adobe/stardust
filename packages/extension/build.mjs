@@ -33,6 +33,7 @@ import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node
 import { SERVER_SRC, SHARED_DIR, sharedFiles } from './shared-files.mjs';
 import { withoutTestHooks, storeLeftovers, carried } from './ship.mjs';
 import { buildSeeFrame } from './see-build.mjs';
+import { serverOf } from './signin.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -42,10 +43,10 @@ for (let i = 0; i < args.length; i += 1) { if (args[i] === '--store') STORE = tr
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
 if (UI !== null && !['switch', 'next'].includes(UI)) throw new Error(`--ui is switch or next, got ${UI || 'nothing'}`);
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
-if (API && !/^https?:\/\/[^\s/]+$/.test(API)) throw new Error(`--api needs a server address (http… or https…), got ${API}`);
+if (API && (!/^https?:\/\/[^\s/]+$/.test(API) || !serverOf(API))) throw new Error(`--api needs a server address (https…, or http… on this computer: 127.0.0.1 or localhost), got ${API}`);
 if (STORE && (TEST || TEST_HOSTS)) throw new Error('--store is the build people get: it takes no --test-sources and no --test-hosts');
 
-const OWN = ['background.js', 'before-api.js', 'bridge.js', 'gate.js', 'press.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'signin.js', 'gate.js', 'press.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
   'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js', 'ui.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
