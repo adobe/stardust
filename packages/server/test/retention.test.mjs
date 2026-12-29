@@ -19,7 +19,7 @@ import { createHandler } from '../src/handlers.mjs';
 import { fileStore } from '../../node/server.mjs';
 import { nodeDb } from '../src/db-node.mjs';
 import { memoryWith, memoryFor, personOf } from '../src/memorydb.mjs';
-import { personalId } from '../src/site-access.mjs';
+import { personalId, unscoped } from '../src/site-access.mjs';
 import { recordOf } from '../src/records.mjs';
 import { endSessionsOf } from '../src/auth-ims.mjs';
 import { forwardedAuth } from '../src/auth-forwarded.mjs';
@@ -145,13 +145,16 @@ async function everything(ctx) { const keys = {}; for (const k of await ctx.stor
 const mentions = (all, words) => [...Object.entries(all.keys).filter(([k, v]) => words.some((w) => k.includes(w) || v.includes(w))).map(([k]) => `key ${k}`), ...Object.entries(all.rows).flatMap(([t, list]) => list.filter((r) => words.some((w) => r.includes(w))).map((r) => `${t}: ${r.slice(0, 120)}`))];
 const ANA = ['U_ANA', 'sp_ana', 'ana@example.com', "ana's", 'bd_a0', 'cap_ana', '-ana', 'ana:']; const BEN = ['U_BEN', 'sp_ben', 'ben@example.com', 'bd_b0', 'cap_ben'];
 
+// (a browser's space whose person deleted everything: the row that says its name is taken, with nobody and no time on it)
+const NAME_TAKEN = /^spaces: \{"space":"sp_ana\d","owner":"-","at":null\}$/;
 describe('everything of a person deleted', () => {
   test('nothing of theirs is left anywhere the test can look; the other person\'s is untouched; the answer says what was removed', async () => {
     const ctx = await world(); const before = await everything(ctx); assert.ok(mentions(before, ANA).length > 20 && mentions(before, BEN).length > 15, `${mentions(before, ANA).length} ${mentions(before, BEN).length}`); const benBefore = mentions(before, BEN);
     const cap0 = await usageStore({ db: ctx.db, store: ctx.store }).daySum(dayOf(T0));
     const r = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_a00000000001' }); assert.equal(r.status, 200, JSON.stringify(r.body));
     const after = await everything(ctx); const who = await hashOwner('p:U_ANA', {});
-    const left = mentions(after, ANA).filter((m) => !/^key img:c{32}$/.test(m)); assert.deepEqual(left, [], 'nothing of Ana is left');
+    const left = mentions(after, ANA).filter((m) => !/^key img:c{32}$/.test(m) && !NAME_TAKEN.test(m)); assert.deepEqual(left, [], 'nothing of Ana is left');
+    assert.equal(mentions(after, ANA).filter((m) => NAME_TAKEN.test(m)).length, 2, 'but that the names of her two browsers are taken, by nobody');
     assert.deepEqual(mentions(after, BEN), benBefore.filter((m) => true), 'everything of Ben is as it was'); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
     assert.ok(after.keys[`img:${'b'.repeat(32)}`] && after.keys[`img:${'c'.repeat(32)}`], 'an image Ben gave too stays'); assert.equal(after.keys[`img:${'a'.repeat(32)}`], undefined);
     const rm = r.body.removed; assert.deepEqual({ threads: rm.threads, versions: rm.versions, sets: rm.sets, board: rm.board, uploads: rm.uploads, captures: rm.captures, sessions: rm.sessions, conversations: rm.conversations, browsers: rm.browsers }, { threads: 2, versions: 1, sets: 1, board: 2, uploads: 2, captures: 1, sessions: 2, conversations: 2, browsers: 2 });
@@ -169,10 +172,10 @@ describe('everything of a person deleted', () => {
   test('many keys: a call deletes as many as its budget, says more, and the next goes on', async () => {
     const ctx = await world(); ctx.user = PEOPLE.ana; ctx.space = 'sp_ana1'; const a = await forgetEverything(ctx, { board: 'bd_a00000000001', auth, budget: 3 }); assert.equal(a.more, true); assert.equal(a.removed.keys, 3); assert.equal(a.removed.sessions, 0, 'not signed out until all is gone');
     let last = a; for (let i = 0; i < 10 && last.more; i += 1) last = await forgetEverything(ctx, { board: 'bd_a00000000001', auth, budget: 3 }); assert.equal(last.more, undefined); assert.equal(last.removed.sessions, 2);
-    assert.deepEqual(mentions(await everything(ctx), ANA).filter((m) => !/^key img:c{32}$/.test(m)), []); });
+    assert.deepEqual(mentions(await everything(ctx), ANA).filter((m) => !/^key img:c{32}$/.test(m) && !NAME_TAKEN.test(m)), []); });
   test('without a database: the keys of their browser\'s space, their sessions and their use go; the other person\'s stay', async () => {
     const ctx = await world({ db: false }); const before = await everything(ctx); const r = await as(ctx, 'ana', 'memory/forget', { all: true, board: 'bd_a00000000001' }); assert.equal(r.status, 200); const after = await everything(ctx);
-    assert.deepEqual(Object.keys(after.keys).filter((k) => /sp_ana1|bd_a0|U_ANA|as_ana/.test(k)), []); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
+    assert.deepEqual(Object.keys(after.keys).filter((k) => /sp_ana1|bd_a0|U_ANA|as_ana/.test(k) && k !== 'space:sp_ana1'), []); assert.ok(after.keys['space:sp_ana1'] && !/me~|U_ANA|ana@/.test(JSON.stringify(after.keys['space:sp_ana1'])), 'the name of her browser stays taken, with nothing of who had it'); for (const [k, v] of Object.entries(before.keys)) if (BEN.some((w) => k.includes(w))) assert.equal(after.keys[k], v, k);
     assert.ok(after.keys[`threads:${PID}:sp_ana2`], 'a browser nobody can tie to her without a database stays'); assert.equal((await as(ctx, 'ana', 'usage/mine')).body.week.calls, 1, 'this week\'s total is kept under a hash'); });
   test('naming someone else\'s browser deletes nothing of theirs: a space is the person\'s who signed in on it first', async () => {
     const ctx = await world(); const before = await everything(ctx); const r = await as(ctx, 'ben', 'memory/forget', { all: true, space: 'sp_ana1' }); assert.equal(r.status, 200); const after = await everything(ctx);
@@ -296,6 +299,45 @@ describe('everything of a person deleted is only what was written in their brows
     if (db) await as(ctx, 'ben', 'memory/mine'); ctx.user = PEOPLE.ben; ctx.space = 'sp_ben1'; assert.equal((await quiet(() => dropSiteContent(ctx, { url: WALLED }))).keys, 1);
     assert.deepEqual((await ctx.store.list('')).filter((k) => k.startsWith('optelread:')).sort(), [`optelread:${PID}:sp_ben1:mobile`, `optelread:${WALLED_PID}:desktop`, `optelread:${WALLED_PID}:sp_ana1:mobile`].sort());
     if (db) return; const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-read-')); const files = { ...ctxOf({ db: false }), store: { ...fileStore(dir) } }; files.user = PEOPLE.ben; files.space = 'sp_ben1'; // (and by the names of a host's files)
+    try { for (const k of [...mine, ...stay]) await files.store.put(k, [1]); await quiet(() => forgetEverything(files, {})); assert.deepEqual((await files.store.list('')).sort(), stay.map(lossyName).sort()); }
+    finally { await rm(dir, { recursive: true, force: true }); } });
+});
+
+// Where there are people a browser's space is the person's who first used it; anyone else who names it is given a space of their own
+// behind the name, which ends in their own id (site-access.mjs spaceFor). What a person deletes follows that: Ana is the first in her
+// browser, Ben comes second in it.
+describe('everything of a person deleted, where a browser\'s space is someone else\'s or has a name from an address', () => {
+  const idOf = (who) => personalId(personOf(PEOPLE[who])); const whole = (ctx) => unscoped(ctx.store); // (the store itself, not the last request's view of it)
+  const both = async (ctx, space) => { for (const who of ['ana', 'ben']) { const r = await as(ctx, who, 'threads', { selector: 'main h1', text: `${who} wrote this`, space }); assert.equal(r.status, 200, JSON.stringify(r.body)); } };
+  // what each keeps beside their threads: a usage read, captures (one made from another browser of hers), a browser's Figma file
+  const kept = async (reach) => { const ana = await idOf('ana'); const ben = await idOf('ben'); const tail = (me) => (reach === 'no' ? `:${me}` : '');
+    return { ben, hers: { [`optelread:${PID}:sp_ana1:mobile${tail(ana)}`]: { at: 1 }, 'figma:cana00001': { cap: 'cana00001', space: 'sp_ana1' }, 'figma-file:sp_ana1': { file: 'F1' } },
+      his: { [`optelread:${PID}:sp_ana1:${ben}:mobile${tail(ben)}`]: { at: 1 }, 'figma:cben00001': { cap: 'cben00001', space: `sp_ana1:${ben}` }, 'figma:cben00002': { cap: 'cben00002', space: `sp_ana2:${ben}` }, [`figma-file:sp_ana1:${ben}`]: { file: 'F2' } } }; };
+  for (const db of [true, false]) for (const reach of ['yes', 'no']) { const name = `${reach === 'yes' ? 'in a shared reach' : 'in a personal reach'}, ${db ? 'with' : 'without'} a database`;
+    test(`what a second person kept behind its name goes with them, a usage read and their captures too; what the space's own person kept stays, and the answer names nothing left (${name})`, async () => {
+      const ctx = ctxOf({ db, env: { SL_TEST_ACCESS: reach } }); await both(ctx, 'sp_ana1'); const { ben, hers, his } = await kept(reach); for (const [k, v] of Object.entries({ ...hers, ...his })) await whole(ctx).put(k, v);
+      const r = await as(ctx, 'ben', 'memory/forget', { all: true, space: 'sp_ana1' }); assert.equal(r.status, 200, JSON.stringify(r.body)); const left = await whole(ctx).list('');
+      for (const k of Object.keys(his)) assert.ok(!left.includes(k), `his goes: ${k}`); for (const k of Object.keys(hers)) assert.ok(left.includes(k), `hers stays: ${k}`);
+      assert.equal(r.body.removed.captures, 2); assert.ok(!left.some((k) => k.startsWith(`threads:${PID}:sp_ana1:${ben}`)), 'his thread behind her name goes');
+      assert.ok(JSON.stringify(await whole(ctx).get(`threads:${PID}:sp_ana1`)).includes('ana wrote this'), 'her thread stays'); assert.equal(r.body.kept.named, undefined);
+    });
+    test(`the space's own person's delete takes what they kept there and nothing a second person kept behind its name (${name})`, async () => {
+      const ctx = ctxOf({ db, env: { SL_TEST_ACCESS: reach } }); await both(ctx, 'sp_ana1'); const { ben, hers, his } = await kept(reach); for (const [k, v] of Object.entries({ ...hers, ...his })) await whole(ctx).put(k, v);
+      const r = await as(ctx, 'ana', 'memory/forget', { all: true, space: 'sp_ana1' }); assert.equal(r.status, 200, JSON.stringify(r.body)); const left = await whole(ctx).list('');
+      for (const k of Object.keys(hers)) assert.ok(!left.includes(k), `hers goes: ${k}`); for (const k of Object.keys(his)) assert.ok(left.includes(k), `his stays: ${k}`);
+      assert.ok(!left.includes(`threads:${PID}:sp_ana1`), 'her thread goes'); assert.ok(left.some((k) => k.startsWith(`threads:${PID}:sp_ana1:${ben}`)), 'his thread behind her name stays'); assert.equal(r.body.kept.named, undefined);
+    }); }
+  for (const db of [true, false]) test(`a space with a name from an address, in a shared reach: a second person's own behind the name goes with them; what its first person kept under the name stays, the answer says so, and the name stays taken: nobody who names it afterwards reads it (${db ? 'with' : 'without'} a database)`, async () => {
+    const ctx = ctxOf({ db, env: { SL_TEST_ACCESS: 'yes' } }); await both(ctx, 'team-desk'); const ben = await idOf('ben');
+    const b = await as(ctx, 'ben', 'memory/forget', { all: true, space: 'team-desk' }); assert.equal(b.status, 200, JSON.stringify(b.body)); assert.equal(b.body.kept.named, undefined, 'nothing of his is left under the name');
+    let left = await whole(ctx).list(''); assert.ok(!left.some((k) => k.startsWith(`threads:${PID}:team-desk:${ben}`)), 'his own behind the name goes'); assert.ok(left.includes(`threads:${PID}:team-desk`));
+    const a = await as(ctx, 'ana', 'memory/forget', { all: true, space: 'team-desk' }); assert.equal(a.status, 200, JSON.stringify(a.body)); assert.match(a.body.kept.named, /named in an address stays/); assert.doesNotMatch(a.body.kept.named, /shares/);
+    left = await whole(ctx).list(''); assert.ok(left.includes(`threads:${PID}:team-desk`), 'what the name keeps stays');
+    for (const who of ['ben', 'ana']) { const p = await as(ctx, who, 'threads', { space: 'team-desk' }, 'GET'); assert.equal(p.status, 200, JSON.stringify(p.body)); assert.deepEqual(p.body.threads, [], `${who} reads nothing of it`); }
+  });
+  test('by the names of a host\'s files: what a person kept behind someone else\'s space goes with them, a usage read too; the space\'s own person\'s stays', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-behind-')); const files = { ...ctxOf({ db: false }), store: { ...fileStore(dir) } }; const ben = await idOf('ben'); files.user = PEOPLE.ben; files.space = `sp_ana1:${ben}`;
+    const mine = [`optelread:${PID}:sp_ana1:${ben}:mobile`, `threads:${PID}:sp_ana1:${ben}`, `figma-file:sp_ana1:${ben}`]; const stay = [`optelread:${PID}:sp_ana1:mobile`, `threads:${PID}:sp_ana1`, 'figma-file:sp_ana1'];
     try { for (const k of [...mine, ...stay]) await files.store.put(k, [1]); await quiet(() => forgetEverything(files, {})); assert.deepEqual((await files.store.list('')).sort(), stay.map(lossyName).sort()); }
     finally { await rm(dir, { recursive: true, force: true }); } });
 });
