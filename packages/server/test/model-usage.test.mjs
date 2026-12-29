@@ -158,8 +158,9 @@ describe('an engine run leaves its calls', () => {
 });
 
 describe('without a database', () => {
+  // (a request is taken to cost a cent here, so one still fits while the day is under its cap)
   test('a call adds to the day\'s sums and the person\'s; the person reads their week; the hour\'s limit and the day\'s cap hold', async () => {
-    const llm = stub(); const ctx = ctxOf({ db: false, env: { SL_RATE_HOUR: '2', SL_DAILY_CAP_USD: '0.15' }, llm, seed: { [THREADS_KEY]: [] } }); const cost = costOf('claude-opus-5-5', tokensOf(USAGE)).cost;
+    const llm = stub(); const ctx = ctxOf({ db: false, env: { SL_RATE_HOUR: '2', SL_DAILY_CAP_USD: '0.15', SL_ESTIMATES_USD: '{"main":0.01,"light":0.01}' }, llm, seed: { [THREADS_KEY]: [] } }); const cost = costOf('claude-opus-5-5', tokensOf(USAGE)).cost;
     await suggest(ctx, 'ana'); await ctx.usage.settled(); await suggest(ctx, 'ana'); await ctx.usage.settled(); await suggest(ctx, 'ben'); await ctx.usage.settled();
     const day = await ctx.store.get('usage:day:2026-12-17'); assert.equal(day.calls, 3); assert.equal(day.input, 3600); assert.equal(day.cost, Math.round(cost * 3 * 1e8) / 1e8); assert.equal(day.byKind.suggest.calls, 3);
     assert.equal((await ctx.store.get('usage:own:p:U_ANA:2026-12-17')).calls, 2);
