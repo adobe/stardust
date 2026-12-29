@@ -90,4 +90,20 @@ describe('what a page may ask of the server', () => {
     assert.equal(ask('/api/reply', { body: { url: SITE }, from }), OTHER_SITE); assert.equal(gate.senderSite(from, API), 'https://www.example.com'); assert.equal(gate.senderSite(`${API}/elsewhere`, API), API); });
   test('a page on this computer may name the page it stands for', () => { assert.equal(ask('/api/reply', { body: { url: SITE }, from: 'http://localhost:3000/products/' }), null); assert.equal(ask('/api/memory/mine', { body: {}, from: 'http://localhost:3000/' }), NOT_FOR_PAGES); });
   test('a body that is not JSON is refused: nothing named in it goes unseen', () => { assert.equal(gate.apiScope({ route: '/api/t', url: new URL(`${API}/api/t`), body: 'not json', senderUrl: SITE, api: API }), OTHER_SITE); });
+  test('an address names the page once: one that names it twice is refused, whatever the order', () => {
+    const two = (a, b) => `?url=${encodeURIComponent(a)}&url=${encodeURIComponent(b)}`;
+    assert.equal(ask('/api/threads', { query: two(SITE, OTHER) }), OTHER_SITE); assert.equal(ask('/api/threads', { query: two(OTHER, SITE) }), OTHER_SITE); assert.equal(ask('/api/threads', { query: two(SITE, SITE) }), OTHER_SITE, 'the same page twice');
+    assert.equal(ask('/api/threads', { query: `${two(SITE, OTHER)}&space=sp_1`, body: { text: 'hi' } }), OTHER_SITE, 'with a body that names no page');
+    assert.equal(ask('/api/threads', { query: `?url=${encodeURIComponent(SITE)}&space=sp_1&url=${encodeURIComponent(OTHER)}` }), OTHER_SITE, 'with another name between');
+    assert.equal(ask('/api/threads', { query: two(SITE, OTHER), from: 'http://localhost:3000/' }), OTHER_SITE, 'from a page on this computer too: the server takes no such address');
+    assert.equal(ask('/api/threads', { query: `?url=${encodeURIComponent(SITE)}&space=sp_1&sess=s_1&board=bd_1` }), null, 'named once, as the overlay sends it'); });
+  test('a page named in a body is text: a list or an object is refused, and of a name written twice the last counts, as the server reads it', () => {
+    for (const url of [[SITE], [OTHER], { href: SITE }, 42, true, '']) assert.equal(ask('/api/reply', { body: { url } }), OTHER_SITE, JSON.stringify(url));
+    const raw = (body) => gate.apiScope({ route: '/api/reply', url: new URL(`${API}/api/reply`), body, senderUrl: SITE, api: API });
+    assert.equal(raw(`{"url":${JSON.stringify(SITE)},"url":${JSON.stringify(OTHER)}}`), OTHER_SITE); assert.equal(raw(`{"url":${JSON.stringify(OTHER)},"url":${JSON.stringify(SITE)}}`), null);
+    assert.equal(ask('/api/reply', { body: { url: SITE, title: 'Products', space: 'sp_1', sess: 's_1', board: 'bd_1', text: 'hi' } }), null, 'as the overlay sends it'); });
+  test('a route kept for the extension is refused to a page by any spelling of it a host reads as that route', () => {
+    const own = new Set(['/api/optel/access']); const to = (route) => gate.apiScope({ route, url: new URL(`${API}${route}`), body: '', senderUrl: SITE, api: API, own });
+    for (const r of ['/api/optel/access', '/api/optel%2Faccess', '/api/%6Fptel/access', '/api/optel/access/', '/api/optel%252Faccess']) assert.equal(to(r), NOT_FOR_PAGES, r);
+    assert.equal(to('/api/threads'), null); });
 });
