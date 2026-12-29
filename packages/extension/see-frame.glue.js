@@ -98,7 +98,7 @@ const API = {
   async pieces({ v, made, dev }) { return pvPieces(document, pvMadeFor(v, made)).map((pc) => { const r = pc.el.getBoundingClientRect();
     return { what: pc.what, findings: pvPieceFindings(pc, v.slug, dev), rect: r.width > 8 && r.height > 8 ? { x: Math.max(0, Math.round(r.left + scrollX)), y: Math.max(0, Math.round(r.top + scrollY - 16)), w: Math.round(Math.min(r.width, innerWidth)), h: Math.round(Math.min(r.height + 32, 1600)) } : null }; }); },
   // (tight: only what a phone's width can bring, a part's end against the next)
-  async measured({ labels, joins, news, tight }) { const area = main() || document.body; if (tight) return Object.fromEntries((labels || []).map((l) => [l, [...pvTight(area, l), ...((news || []).length ? pvEdges(area, l, news) : [])]])); return Object.fromEntries((labels || []).map((l) => [l, [...(joins ? [...pvJoins(area, l), ...pvTight(area, l), ...pvEdges(area, l, news || [])] : []), ...measureArea(area, l)]])); },
+  async measured({ labels, joins, news, tight }) { const area = main() || document.body; return Object.fromEntries((labels || []).map((l) => [l, pvPageFindings(area, l, { joins: !!joins, phone: !!tight, news: news || [] })])); },
   // (at another width than the frame's own: what is watched is told, the page laid out again)
   async edges({ label, news }) { held(); resized(); await pause(250); return pvEdges(main() || document.body, label, news || []); },
   // the controls of the draft's new blocks, each used once: last, since it changes what is on the page

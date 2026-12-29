@@ -11,11 +11,10 @@
  */
 // One height everywhere: what goes by the screen's height is as tall on the page's board, in a phone's view, in a still copy and in the
 // extension's hidden frames as on a screen; whether the site wrote it, a change brings it, or a script reads it.
-import { readFile } from 'node:fs/promises';
 import { boardKit, must } from '../next-board.mjs';
+import { look, seeSite } from '../next-see.mjs';
 import { PAGES_SPACE } from '../harness.mjs';
 
-const EXT_DIR = new URL('../../../packages/extension/', import.meta.url);
 const at = new Date().toISOString();
 const BOX = {
   vh: 'min-height:60vh', dvh: 'min-height:60dvh', svh: 'min-height:60svh', lvh: 'height:30lvh', vmax: 'min-height:30vmax', vmin: 'min-height:30vmin', vb: 'min-height:40vb',
@@ -71,34 +70,10 @@ export default async (h) => {
   }
 
   await step('in the extension\'s hidden frames, grown as tall as the page: its pictures and its measures are of the page as on a screen', async () => {
-    const { buildSeeFrame } = await import(new URL('see-build.mjs', EXT_DIR));
-    // (the extension's page and the site on one address here: only who it is, SELF, is said another way)
-    const src = await buildSeeFrame();
-    const frame = src.replace(/const SELF = \(\(\) => \{.*\}\)\(\);/, 'const SELF = location.origin;');
-    must(frame !== src, 'the frame\'s side is as this test knows it');
-    const x = await up('/demo', { data: async (y) => {
-      await site(y);
-      await y.ctx.route((u) => u.pathname.startsWith('/__see/'), async (r) => { const f = new URL(r.request().url()).pathname.split('/').pop(); await r.fulfill(f === 'host.html' ? { contentType: 'text/html', body: '<!doctype html><body></body>' } : { contentType: 'text/javascript', body: await readFile(new URL(f, EXT_DIR), 'utf8') }); });
-      await y.ctx.addInitScript(`if (window !== window.top && parent.location.pathname.startsWith('/__see/')) { ${frame} }`);
-    } });
-    const p = await x.ctx.newPage();
-    await p.goto(new URL('/__see/host.html', x.page.url()).href);
-    await p.evaluate(() => { window.chrome = { runtime: { connect: () => ({ onMessage: { addListener: (f) => { window.t_job = f; } }, postMessage: (m) => { if (m.done) window.t_done = m.done; } }) } }; });
-    await p.addScriptTag({ type: 'module', url: '/__see/see-host.js' });
-    await p.waitForFunction(() => window.t_job);
-    // (each frame's boxes are read as it goes)
-    await p.evaluate((fn) => {
-      window.t_seen = {};
-      const f = new Function(`return (${fn})`)();
-      const gone = Element.prototype.remove;
-      Element.prototype.remove = function remove() { if (this.localName === 'iframe' && this.contentDocument?.querySelector('.u')) window.t_seen[this.clientWidth] = { frame: this.clientHeight, ...f(this.contentDocument) }; return gone.call(this); };
-      window.t_job({ job: { url: new URL('/blocks', location.origin).href, next: true, made: { looks: [], blocks: [] }, drafts: [], original: { pictures: 2, phone: true, sizes: true } } });
-    }, read);
-    await p.waitForFunction(() => window.t_done, null, { timeout: 60000 });
-    const { done, seen } = await p.evaluate(() => ({ done: { why: window.t_done.error || window.t_done.blocked, n: window.t_done.original?.length }, seen: window.t_seen }));
-    must(!done.why && done.n > 0 && seen[1440] && seen[390], 'both widths were looked at', { done, seen });
+    const x = await up('/demo', { data: async (y) => { await site(y); await seeSite(y); } });
+    const { done, seen } = await look(x, { url: '/blocks', next: true, made: { looks: [], blocks: [] }, drafts: [], original: { pictures: 2, phone: true, sizes: true } }, read);
+    must(!done.error && !done.blocked && done.original?.length > 0 && seen[1440] && seen[390], 'both widths were looked at', { done: Object.keys(done), seen });
     must(seen[1440].frame > 2000 && seen[1440].frame < 15000, 'the frame grew as tall as the page, and no more', seen[1440].frame);
     for (const [w, vh] of [[1440, 900], [390, 844]]) { const bad = off(await screen(x, w, vh), seen[w]); must(!bad.length, `${w} wide`, bad); }
-    await p.close();
   });
 };

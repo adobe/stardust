@@ -1853,7 +1853,7 @@
   // the frames of a set, looked at as written: a picture of each (desktop), the same conversation fixes what is off, the fixed pages written again
   // a frame's window: its newest iframe (while a frame is redrawn the old one stays until the new one has loaded; the draft is drawn in the new one)
   const pvWin = (key) => { const fr = [...(PV.root?.querySelectorAll('.sl-pv-frame') || [])].find((x) => x.dataset.key === key)?.querySelector('iframe:last-of-type'); try { return fr?.contentWindow?.document ? fr.contentWindow : null; } catch { return null; } };
-  const pvMeasured = (key, label) => { const w = pvWin(key); return w ? measureArea(w.document.querySelector('main') || w.document.body, label) : []; };
+  const pvMeasured = (key, label) => { const w = pvWin(key); return w ? pvPageFindings(w.document.querySelector('main') || w.document.body, label, { joins: NEXT }) : []; };
   // what is measured on a variant and not on the original (what the original shows too is the site's own, not the variant's)
   const pvNew = (findings, slug) => { const own = new Set(pvMeasured('original', slug)); return findings.filter((f) => !own.has(f)); };
   // The new pieces of a variant (its looks and blocks made in the run) are where it is most likely to be off: looked at first, close up, on a
@@ -1981,6 +1981,12 @@
     if (off.length) out.push(`${at}: ${off.length === 1 ? `the tag "${off[0].t.x.textContent.trim()}" stands` : `${off.length} tags stand`} ${Math.abs(off[0].by)}px ${off[0].by < 0 ? 'above' : 'below'} the middle of the words beside ${off.length === 1 ? 'it' : 'them'} ("${off[0].words.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}"): they have to be level`);
     return out;
   }
+  // Everything a page is held against, in one list: the same in the extension's hidden frames and in the board's own. joins: how its parts meet
+  // too (the new interface); phone: only what a phone's width can bring; news: the names of the new blocks on it
+  const pvPageFindings = (area, at, { joins = false, phone = false, news = [] } = {}) => {
+    if (phone) return [...pvTight(area, at), ...(news.length ? pvEdges(area, at, news) : [])];
+    return [...(joins ? [...pvJoins(area, at), ...pvTight(area, at), ...pvEdges(area, at, news)] : []), ...measureArea(area, at)];
+  };
   // a new block's heading that begins a little beside the line the page's other headings begin on (news: the names of the new blocks). A heading
   // set in a panel of its own ground, in the middle, or far from that line, is meant
   function pvEdges(area, at, news = []) {
@@ -1998,6 +2004,18 @@
       const l = Math.min(...[...r.getClientRects()].filter((x) => x.width > 1).map((x) => x.left));
       if (!panel && Number.isFinite(l)) heads.push({ h, l, own: news.includes(blk) });
     }
+    // (a new block with no main heading of its own, or under one of the page's: its first words, unless they stand in a box, as a card's do)
+    for (const b of area.querySelectorAll('[data-block-name]')) {
+      if (!news.includes(b.dataset.blockName) || heads.some((x) => b.contains(x.h))) continue;
+      const h = [...b.querySelectorAll('h1, h2, h3, h4, h5, h6, p')].find((x) => x.offsetParent !== null && x.textContent.trim() && !pvOffSlide(x));
+      if (!h || !/^(left|start|-webkit-auto)$/.test(win.getComputedStyle(h).textAlign)) continue;
+      let boxed = false;
+      for (let n = h; n && n !== b; n = n.parentElement) { const cs = win.getComputedStyle(n); if (!clear(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none' || (parseFloat(cs.borderLeftWidth) > 0 && cs.borderLeftStyle !== 'none' && !clear(cs.borderLeftColor))) boxed = true; }
+      const r = area.ownerDocument.createRange();
+      r.selectNodeContents(h);
+      const l = Math.min(...[...r.getClientRects()].filter((x) => x.width > 1).map((x) => x.left));
+      if (!boxed && Number.isFinite(l)) heads.push({ h, l, own: true, words: !/^H/.test(h.tagName) });
+    }
     const rest = heads.filter((x) => !x.own);
     const same = (l) => rest.filter((x) => Math.abs(x.l - l) <= 2).length;
     const [line] = [...rest].sort((a, b) => same(b.l) - same(a.l));
@@ -2005,7 +2023,7 @@
     const off = heads.filter((x) => x.own && Math.abs(x.l - line.l) >= 4 && Math.abs(x.l - line.l) <= 60);
     // (how each gets its edge, in numbers a stylesheet takes: the nearest box around the heading that is held to a width or has room at its sides)
     const held = (h) => { const got = []; for (let n = h.parentElement; n && n !== area; n = n.parentElement) { const cs = win.getComputedStyle(n); const pad = Math.round(parseFloat(cs.paddingLeft) || 0); if (cs.maxWidth === 'none' && !pad) continue; const wide = n.getBoundingClientRect().width >= win.innerWidth * 0.6; if (wide) got.push(`${cs.maxWidth === 'none' ? '' : `max-width ${cs.maxWidth}, `}padding-left ${pad}px, ${cs.boxSizing}`); } return got.slice(0, 2).join(', inside ') || 'no width of its own'; };
-    return off.slice(0, 3).map((x) => `${at}: the heading "${x.h.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}" of a new block begins at ${Math.round(x.l)}px, where the page's other headings begin at ${Math.round(line.l)}px: its block needs the same left edge, ${Math.abs(Math.round(line.l - x.l))}px further ${line.l > x.l ? 'right' : 'left'} (the column of the page's other headings: ${held(line.h)}; this block's: ${held(x.h)})`);
+    return off.slice(0, 3).map((x) => `${at}: the ${x.words ? 'words' : 'heading'} "${x.h.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}" of a new block begins at ${Math.round(x.l)}px, where the page's other headings begin at ${Math.round(line.l)}px: its block needs the same left edge, ${Math.abs(Math.round(line.l - x.l))}px further ${line.l > x.l ? 'right' : 'left'} (the column of the page's other headings: ${held(line.h)}; this block's: ${held(x.h)})`);
   }
   // The controls of the run's new blocks, each used once as a visitor would: the arrows to the last item and back, then the others, then the
   // arrow keys of a row of tabs. Said: what does nothing, what fails, what can never be reached. Only where nobody looks (a hidden frame):
@@ -2119,12 +2137,13 @@
   }
   window.__slPress = pvPress; /* (for tests) */
   window.__slTight = pvTight; /* (for tests) */
-  // A new block on its own board, whose words touch the side of the screen: many a site gives a block no room at its sides (each block brings its
-  // own), and with no other heading on the board there is no line to hold it against (pvEdges)
-  function pvAtSide(el, at) {
+  // Words that touch the side of the screen: many a site gives a block no room at its sides (each block brings its own). On its own board the
+  // block is as wide as the screen, so its box is what counts there; on a page (paged) the screen is
+  function pvAtSide(el, at, paged = false) {
     const win = el.ownerDocument.defaultView;
-    const whole = el.getBoundingClientRect();
-    const k = el.offsetWidth ? whole.width / el.offsetWidth : 1;
+    const box = el.getBoundingClientRect();
+    const whole = paged ? { left: 0, right: el.ownerDocument.documentElement.clientWidth } : box;
+    const k = !paged && el.offsetWidth ? box.width / el.offsetWidth : 1;
     const off = [];
     for (const x of [...el.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, label')].slice(0, 200)) {
       if (!x.textContent.trim() || x.offsetParent === null || win.getComputedStyle(x).visibility === 'hidden' || pvOffSlide(x)) continue;
@@ -2182,7 +2201,13 @@
     const lifted = [el, ...el.querySelectorAll('*')].filter((k) => k.offsetParent !== null && k.offsetWidth * k.offsetHeight >= 400 && lifts(k));
     const nested = lifted.filter((k) => lifted.some((o) => o !== k && o.contains(k)));
     if (nested.length) out.push(`${at}: ${nested.length} lifted box${nested.length === 1 ? '' : 'es'} (a shadow) inside a lifted box, where the design system lifts one level: ${nested.slice(0, 3).map((k) => `${pvName(k)} in ${pvName(lifted.find((o) => o !== k && o.contains(k)))}`).join('; ')}`);
-    if (NEXT && !alone) out.push(...pvLined(el, at));
+    if (NEXT && !alone) {
+      out.push(...pvLined(el, at));
+      // (a look: only when the block without it has that room)
+      const look = /^the new look (\S+) of /.exec(what)?.[1];
+      const side = pvAtSide(el, at, true);
+      if (look && side.length) { el.classList.remove(look); const had = pvAtSide(el, at, true).length; el.classList.add(look); if (!had) out.push(...side); } else out.push(...side);
+    }
     return alone ? out : [...out, ...pvCovered(el, at), ...measureArea(el, at)]; }
   // </see-frame>
   // a picture of an element of a frame's page, close up (the frame scrolled to it, cut to it)
@@ -2293,7 +2318,7 @@
       let win = null; try { win = fr.contentWindow?.document ? fr.contentWindow : null; } catch { win = null; } const label = `${v.slug} ("${v.title}"), for ${v.audience || v.intent || 'its intent'}`;
       // the page whole where the frame is on this site's own address; on another address (a branch of its own), only its first screen
       await pvPageShots(el, frs, label, per, images);
-      if (win) findings.push(...pvNew(measureArea(win.document.querySelector('main') || win.document.body, v.slug), v.slug)); } }
+      if (win) findings.push(...pvNew(pvPageFindings(win.document.querySelector('main') || win.document.body, v.slug, { joins: NEXT, news: v.blocks || [] }), v.slug)); } }
     finally { bdApply(); } if (NEXT && nxLookLeft()) return nxUnseen(say);
     if (!images.length) return say(`No picture could be taken of them${document.hidden ? ' (the tab went to the background)' : ''}: they were not looked at.`, nxMissed());
     return pvAgain(setId, base, folder, branch, say, await pvReviewRun(setId, base, folder, branch, say, { images, findings, ...(told ? { sizes: told.lines } : {}) })); }
@@ -3656,7 +3681,27 @@
       if (!leaf && cs.backgroundImage === 'none' && /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(cs.backgroundColor)) continue; iv.push([Math.max(r.top - mr.top, 0), Math.min(r.bottom - mr.top, mr.height), el]); }
     iv.sort((a, b) => a[0] - b[0]); let end = 0, px = 0, max = { px: 0, from: 0, to: 0, next: null }; for (const [a, b, x] of iv) { if (a > end) { px += a - end; if (a - end > max.px) max = { px: a - end, from: end, to: a, next: x }; } end = Math.max(end, b); } if (mr.height > end) px += mr.height - end;
     return { px, max, top: mr.top + scrollY }; }
-  function snapBefore(ops) { const els = touchedBy(ops); const styled = styledBy(ops).filter((x) => !els.includes(x)); return { els, seen: new Map(els.map((x) => [x, seenParts(x)])), size: new Map(els.map((x) => [x, x.getBoundingClientRect().height])), overlaps: overlapsNow(), styled: new Map(styled.map((x) => { const r = x.getBoundingClientRect(); return [x, r.width >= 4 && r.height >= 4]; })), blank: blankOf() }; }
+  // How the parts a change touches stand on the page: what spills or is cut off at the screen's edge, words at its very side, a label broken
+  // inside a word, words one a line. By a key, so what was so before the change is told from what it brought (never how a colour reads: the
+  // creator may have asked for that one)
+  // had: the same as it was before the change; a part that was not looked at then is only judged when the change put it there (added)
+  function nxShape(els, had = null, added = []) {
+    const out = new Map();
+    out.areas = new Set();
+    const here = els.filter((x) => x.isConnected && !ours(x) && x.closest('main') && x.localName !== 'main');
+    const areas = new Set(here.slice(0, 40).map((x) => x.closest('[data-block-name]') || x.closest('main > *') || x));
+    for (const area of [...areas].slice(0, 4)) {
+      if (had && !had.areas.has(area) && !added.some((x) => x.contains(area))) continue;
+      out.areas.add(area);
+      const side = pvAtSide(area, whatIs(area), true)[0];
+      if (side) out.set(`side ${pvPart(area)}`, side.replace(/: nothing around a block .*$/, ': they need room there'));
+      for (const f of labelsBroken(area, whatIs(area))) out.set(`label ${pvNorm(f)}`, f);
+      // (one that is too wide spills out of what holds it)
+      for (const [k, f] of pvGateFound(area.closest('main > *') || area)) if (/^(?:spill|cut) /.test(k)) out.set(k, f.text);
+    }
+    return out;
+  }
+  function snapBefore(ops) { const els = touchedBy(ops); const styled = styledBy(ops).filter((x) => !els.includes(x)); return { els, seen: new Map(els.map((x) => [x, seenParts(x)])), size: new Map(els.map((x) => [x, x.getBoundingClientRect().height])), overlaps: overlapsNow(), styled: new Map(styled.map((x) => { const r = x.getBoundingClientRect(); return [x, r.width >= 4 && r.height >= 4]; })), blank: blankOf(), ...(NEXT ? { shape: nxShape([...els, ...styled]) } : {}) }; }
   // Motion a change declares at rest that is not in effect: an element takes its whole transition list from one rule, so when another rule
   // (an earlier change, the site) wins, the property this change animates is not in the list and its size or place jumps. Read from the
   // change's own sheets: each rule that names transition properties, on the first elements it matches; fine when the list the page computes
@@ -3704,6 +3749,7 @@
         const top = document.elementsFromPoint(x, y).find((e) => !ours(e)); if (top && !el.contains(top) && !top.contains(el) && !pinnedUi(top)) { hit += 1; by = by || top; } }
       if (tot && hit / tot >= 0.5) found.push(`${name} is covered by ${whatIs(by.closest('main > *') || by)}`); }
     for (const o of overlapsNow()) if (!before.overlaps.some((p) => p.a === o.a && p.b === o.b)) found.push(`${secLabel(o.b)} now slides ${o.px}px over ${secLabel(o.a)}, covering it`);
+    if (before.shape) for (const [k, text] of nxShape([...before.els, ...(before.styled?.keys() || []), ...added], before.shape, added)) if (!before.shape.has(k)) found.push(text);
     // a button or link the change styled whose words now match their background (or sit transparent on a field of their colour) is unreadable:
     // a var() that does not exist leaves a background empty, and white words on a white field
     const sels = (rec.sheets || []).flatMap((sh) => { const out = []; const walk = (rules) => { for (const r of rules) { if (r.type === 4) walk(r.cssRules); else if (r.type === 1) out.push(...splitSel(r.selectorText)); } }; try { walk(sh.cssRules); } catch {} return out; });
@@ -7597,6 +7643,21 @@ ${FD_CSS}
   async function hereShot(el, max = 1200) { if (!BR || SERVER_ONLY || SEE_OFF || !el || el.querySelector?.('iframe')) return null;
     if (!window.__slSeePicture) { const r = await Promise.race([extReq({ seeHere: true }), pause(8000).then(() => null)]).catch(() => null); if (!r || r.error || !window.__slSeePicture) return null; }
     try { return await Promise.race([window.__slSeePicture(el, max), pause(20000).then(() => null)]); } catch { return null; } }
+  // A block made here as it will stand: drawn in this page, after its first part, on a desktop and on a phone, in the extension's hidden frames,
+  // and held against what a new page's blocks are. On its own board it has the whole screen and nothing beside it, which hides how it sits
+  async function nxBlockInPage(name) {
+    const b = cvMadeOf(name)?.block;
+    if (!b?.sample || !BR || SERVER_ONLY || SEE_OFF) return null;
+    const src = await fetch(pvPlain(location.pathname), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+    const parts = [...new DOMParser().parseFromString(src, 'text/html').body.children].filter((x) => x.localName === 'div').slice(0, 5).map((x) => x.outerHTML);
+    const html = `<body><main>${parts.slice(0, 1).join('')}<div>${b.sample}</div>${parts.slice(1).join('')}</main></body>`;
+    const draft = { slug: name, draft: true, html, from: null, looks: [], blocks: [name] };
+    const seen = await pvSee({ made: { looks: [], blocks: [{ name, css: b.css || '', js: b.js || '' }] }, base: null, drafts: [draft], gate: true, review: { pieces: 2, total: 3, each: 1, joins: true } }).catch(() => null);
+    if (!seen?.review) return null;
+    const got = pvSeeReviewOf(seen, [{ slug: name, title: b.title || name, intent: 'the block in the page' }]);
+    const why = ['desktop', 'phone'].flatMap((d) => seen.gate?.[d]?.[name]?.why || []);
+    return { images: got.images.slice(0, 3), findings: [...new Set([...why, ...got.findings])].map((f) => `in the page, ${f}`).slice(0, 8) };
+  }
   async function cvReview(t, made, at, round = 1) { if (NEXT) { await nxSquared(); if (!nxWorkHere(t.id)) { nxLookLater(t, made); return; } at = CV.sw || 0; } if (!BR || !CV.on || !CV.b || forwardedOut) return; const I = CV.b.instances; const rev = made.includes('~');
     // (a revision: the block itself, as its node draws it, then on the other pages that use it)
     // (a direction or a block spun off: its own node, drawn by its own code: FEEDBACK F40, looked at as a new block is)
@@ -7610,6 +7671,12 @@ ${FD_CSS}
       // (a revision: of what its node shows, only what a change of layout brings: a row that spills, a label broken inside a word; how the
       // block read before is not the revision's)
       if (data) images.push({ data, label: `${label}, as drawn` }); if (NEXT && (!rev || I[f.i]?.look)) findings.push(...pvLined(f.area, label)); if (NEXT && !rev && (f.made || CV.b?.made)) findings.push(...pvAtSide(f.area, label)); findings.push(...measureArea(f.area, label).filter((x) => !rev || !I[f.i] || I[f.i].look || /spills|broken inside a word|one word a line|not decorated/.test(x))); }
+    if (NEXT) for (const name of [...new Set(want.map((f) => f.made || (CV.b?.made && !I[f.i]?.look ? CV.id : null)).filter(Boolean))].slice(0, 1)) {
+      const seen = await nxBlockInPage(name);
+      if (forwardedOut) return;
+      via.push(seen ? 'in the page' : 'in the page: none');
+      if (seen) { findings.push(...seen.findings); images.push(...seen.images); }
+    }
     // a revision changes every page that uses the block (FEEDBACK F46): it is also drawn on the pages that use it most, on a desktop and a
     // phone, in the extension's hidden frames, and what is off there is sent back with the rest
     if (rev) { try { const block = CV.id; const code = cvCodeOf(block); const here = location.pathname.replace(/\.html$/, ''); const pages = [...new Set(CV.where?.[block] || [])].filter((p) => p !== here).slice(0, 2);
