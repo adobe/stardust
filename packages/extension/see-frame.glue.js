@@ -62,6 +62,8 @@ async function drawnOut() { try { for (const a of document.getAnimations()) { tr
   const lazy = [...document.querySelectorAll('img[loading="lazy"]')]; for (let i = 0; i < lazy.length; i += 6) { const some = lazy.slice(i, i + 6); for (const im of some) im.loading = 'eager';
     await Promise.race([Promise.allSettled(some.map(arrived)), pause(4000)]); }
   await pvPicturesSettled(main() || document.body); await Promise.race([document.fonts?.ready, pause(3000)]); }
+// (what goes by the screen's height goes by a screen's, however tall the frame grows: the same rule as the board's, pvHold)
+const held = () => pvHold(document, document.documentElement.clientWidth < 700 ? 844 : 900);
 const height = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight || 0);
 const dressed = (made) => (made?.looks?.length || made?.blocks?.length ? new Promise((ok) => { pvDressDoc(document, { looks: made.looks || [], blocks: made.blocks || [] }, ok); setTimeout(ok, 8000); }) : null);
 let made0 = null;
@@ -85,10 +87,10 @@ const API = {
     document.__slDrawn = true; return { drawn: true, again: w.again }; },
   // a written variant: the set's new looks and blocks on it, as on the board
   async dress({ made }) { made0 = made; await settled(); await dressed(made); return {}; },
-  async ready() { await settled(); await dressed(made0); const w = document.__slDrawn ? { again: 0 } : await whole(); if (w.why) return { height: height(), unstyled: w.why, again: w.again }; await drawnOut(); return { height: height(), again: w.again }; },
+  async ready() { await settled(); await dressed(made0); const w = document.__slDrawn ? { again: 0 } : await whole(); if (w.why) return { height: height(), unstyled: w.why, again: w.again }; await drawnOut(); held(); return { height: height(), again: w.again }; },
   // the frame has taken the page's height: what watches sizes is told, the pictures that came into view are waited for, the new pieces put
   // last in the head again (after the stylesheets the site has loaded since)
-  async grown() { resized(); await pause(250); await dressed(made0); await pvPicturesSettled(main() || document.body); return { height: height() }; },
+  async grown() { held(); resized(); await pause(250); await dressed(made0); held(); await pvPicturesSettled(main() || document.body); return { height: height() }; },
   async gateOrig() { return pvGateOrig(document); },
   async gateLoads() { return pvGateLoads(document); },
   async gateOne({ v, made, dev, orig, loads }) { if (v.draft && !document.querySelector('main > [data-sl-sec]')) return { undrawn: true, undrawnWhy: 'its frame shows the page without the draft' };
@@ -98,7 +100,7 @@ const API = {
   // (tight: only what a phone's width can bring, a part's end against the next)
   async measured({ labels, joins, news, tight }) { const area = main() || document.body; if (tight) return Object.fromEntries((labels || []).map((l) => [l, [...pvTight(area, l), ...((news || []).length ? pvEdges(area, l, news) : [])]])); return Object.fromEntries((labels || []).map((l) => [l, [...(joins ? [...pvJoins(area, l), ...pvTight(area, l), ...pvEdges(area, l, news || [])] : []), ...measureArea(area, l)]])); },
   // (at another width than the frame's own: what is watched is told, the page laid out again)
-  async edges({ label, news }) { resized(); await pause(250); return pvEdges(main() || document.body, label, news || []); },
+  async edges({ label, news }) { held(); resized(); await pause(250); return pvEdges(main() || document.body, label, news || []); },
   // the controls of the draft's new blocks, each used once: last, since it changes what is on the page
   async pressed({ v, made, dev }) { PRESSING = true; const tell = () => { for (const o of observers) if (!o.constructor.resizes) o.tell([...o.els]); }; tell(); await pause(100);
     return pvPress(document, pvMadeFor(v, made).blocks.map((b) => b.name), `${v.slug}, the new block {} (${dev})`, tell); },

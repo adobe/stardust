@@ -1182,14 +1182,79 @@
   const pvDevOf = (el) => PV.force || bdDev(el?.dataset?.node || '');
   const pvSrc = (f) => (PV.bust && !f.original ? `${f.url}${f.url.includes('?') ? '&' : '?'}r=${PV.bust}` : f.url);
   function pvZoom(el = PV.els?.get('original')) { const box = el?.querySelector('.box'); return box ? (box.getBoundingClientRect().width || 1) / pvW(pvDevOf(el)) : 1; }
-  // a page's screen-height units as numbers of pixels of this screen (its stylesheets, as they load), so its height can be measured whole
+  // <see-frame>
+  // A page seen or measured whole is drawn in a frame as tall as the page, where everything that goes by the screen's height would go by the
+  // page's: a hero of 70vh grows with the frame, which grows with it. So, in every such frame (the board's, a still one, the extension's
+  // hidden one), it goes by a screen of this height instead: the units of its stylesheets (those a change adds too) and of its elements'
+  // own styles, the conditions of its media rules, and the height its scripts read
   const PV_VH = new WeakMap(); // each rule's values as the page wrote them, so they are held again at another device's screen height
-  function pvHold(doc, vh) { const fix = (v) => v.replace(/(-?\d*\.?\d+)[sdl]?vh\b/g, (_m, n) => `${((parseFloat(n) * vh) / 100).toFixed(2)}px`);
-    const hold = (st) => { let had = PV_VH.get(st); for (let i = 0; i < st.length; i += 1) { const pr = st[i]; const v = st.getPropertyValue(pr); if (/vh\b/.test(v)) { if (!had) PV_VH.set(st, had = {}); had[pr] = { v, p: st.getPropertyPriority(pr) }; } }
-      if (had) for (const [pr, o] of Object.entries(had)) { const want = fix(o.v); if (st.getPropertyValue(pr) !== want) st.setProperty(pr, want, o.p); } };
-    const walk = (rules) => { for (const r of rules) { if (r.style) hold(r.style); if (r.cssRules) walk(r.cssRules); } };
-    for (const sh of doc.styleSheets) { try { walk(sh.cssRules); } catch {} }
-    for (const el of doc.querySelectorAll('[style*="vh"]')) hold(el.style); }
+  const PV_UNIT = /(?<![\w#.-])(-?\d*\.?\d+)[sdl]?(vh|vb|vmin|vmax)\b/gi;
+  const pvHasUnit = (v) => /\d[sdl]?v(?:h|b|min|max)\b/i.test(v);
+  // the frame's own height, whatever its page's scripts are told
+  const pvTall = (win) => (win.__slTall ? win.__slTall() : win.innerHeight);
+  // a media condition, each part that asks for the height answered for this screen (one it cannot read is left as it is)
+  function pvHoldMedia(text, w, vh) {
+    const yes = (ok) => (ok ? '(min-width: 0px)' : '(max-width: 0px)');
+    const px = (v) => { const m = /^(-?\d*\.?\d+)(px|r?em)?$/i.exec(v.trim()); return !m || (!m[2] && Number(m[1])) ? NaN : Number(m[1]) * (/em/i.test(m[2] || '') ? 16 : 1); };
+    const ratio = (v) => { const [a, b = 1] = v.split('/').map(Number); return a / b; };
+    const is = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '=': (a, b) => Math.abs(a - b) < 0.001 };
+    const ask = (f, op, v) => { const n = /ratio/i.test(f) ? ratio(v) : px(v); return Number.isNaN(n) ? null : is[op](/ratio/i.test(f) ? w / vh : vh, n); };
+    return text.replace(/\(\s*orientation\s*:\s*(portrait|landscape)\s*\)/gi, (_m, o) => yes((/portrait/i.test(o)) === (vh >= w)))
+      .replace(/\(\s*(min-|max-)?(height|aspect-ratio)\s*:\s*([^()]+?)\s*\)/gi, (m, end, f, v) => { const ok = ask(f, end ? (/min/i.test(end) ? '>=' : '<=') : '=', v); return ok === null ? m : yes(ok); })
+      .replace(/\(\s*(?:([^()<>=:]+?)\s*(<=?|>=?|=)\s*)?(height|aspect-ratio)\s*(?:(<=?|>=?|=)\s*([^()<>=:]+?)\s*)?\)/gi, (m, a, o1, f, o2, b) => {
+        if (!o1 && !o2) return m;
+        const turned = { '<': '>', '<=': '>=', '>': '<', '>=': '<=', '=': '=' };
+        const got = [o1 && ask(f, turned[o1], a), o2 && ask(f, o2, b)].filter((x) => x !== undefined);
+        return got.includes(null) ? m : yes(got.every(Boolean)); });
+  }
+  // sheets: only these (what was just added), and no more than them
+  function pvHold(doc, vh, sheets = null) {
+    const win = doc.defaultView;
+    const w = doc.documentElement.clientWidth || win?.innerWidth || 1440;
+    const of = { vh, vb: vh, vmin: Math.min(w, vh), vmax: Math.max(w, vh) };
+    const fix = (v) => v.replace(PV_UNIT, (_m, n, u) => `${((parseFloat(n) * of[u.toLowerCase()]) / 100).toFixed(2)}px`);
+    const hold = (st) => {
+      let had = PV_VH.get(st);
+      const all = st.cssText;
+      if (!had && !pvHasUnit(all)) return;
+      const names = new Set(st);
+      // (a shorthand with a variable in it stands only in the text: its parts read as nothing)
+      const short = [...all.matchAll(/(?:^|;)\s*([a-z][a-z-]*)\s*:/gi)].map((m) => m[1]).filter((n) => !names.has(n) && /var\(/.test(st.getPropertyValue(n)));
+      for (const pr of [...names, ...short]) { const v = st.getPropertyValue(pr); if (pvHasUnit(v)) { if (!had) PV_VH.set(st, had = {}); had[pr] = { v, p: st.getPropertyPriority(pr) }; } }
+      for (const [pr, o] of Object.entries(had || {})) {
+        const want = fix(o.v);
+        if (st.getPropertyValue(pr) !== want) st.setProperty(pr, want, o.p);
+      }
+    };
+    const media = (l) => {
+      if (!l?.mediaText) return;
+      const rec = PV_VH.get(l);
+      const was = rec && rec.put === l.mediaText ? rec.was : l.mediaText;
+      if (!/height|orientation|aspect-ratio/i.test(was)) return;
+      const want = pvHoldMedia(was, w, vh);
+      if (want !== l.mediaText) l.mediaText = want;
+      PV_VH.set(l, { was, put: l.mediaText });
+    };
+    const walk = (rules) => { for (const r of rules) { if (r.style) hold(r.style); if (r.type === 4) media(r.media); if (r.styleSheet) sheet(r.styleSheet); else if (r.cssRules) walk(r.cssRules); } };
+    const sheet = (sh) => { try { media(sh.media); walk(sh.cssRules); } catch {} };
+    for (const sh of sheets || [...doc.styleSheets, ...(doc.adoptedStyleSheets || [])]) sheet(sh);
+    if (sheets) return;
+    // (an element's own style no longer says its unit once held: those held before are kept)
+    const own = PV_VH.get(doc) || new Set();
+    PV_VH.set(doc, own);
+    for (const el of new Set([...own, ...doc.querySelectorAll('[style*="v"]')])) { hold(el.style); if (PV_VH.has(el.style) && el.isConnected) own.add(el); else own.delete(el); }
+    if (!win) return;
+    win.__slVh = vh;
+    if (win.__slTall) return;
+    const is = Object.getOwnPropertyDescriptor(win, 'innerHeight');
+    if (!is?.get || !is.configurable) return;
+    win.__slTall = () => is.get.call(win);
+    Object.defineProperty(win, 'innerHeight', { configurable: true, enumerable: true, get: () => win.__slVh, set: is.set });
+  }
+  // </see-frame>
+  window.__slHold = pvHold; /* (for tests) */
+  // what was just put on a page of the board, held at once: not first when its frame is measured again
+  function pvHoldNew(doc, sh) { const el = doc.defaultView?.frameElement?.closest?.('.sl-pv-frame'); if (el) pvHold(doc, pvVh(pvDevOf(el)), [sh]); }
   function pvMeasure(el, fr = el.querySelector('iframe:last-of-type')) { let doc = null; try { doc = fr.contentDocument; } catch {} if (!doc?.documentElement) { el.dataset.top = '1'; return; } delete el.dataset.top;
     const once = () => { if (!el.isConnected || !fr.isConnected) return false; const vh = pvVh(pvDevOf(el)); try { pvHold(doc, vh);
       // a frame taller than one screen (a page swapped in at the height of the one before) is measured by what it draws, not by its own height
@@ -1813,7 +1878,7 @@
     const clear = (el) => { const cs = win.getComputedStyle(el); return /^(transparent|rgba\(.*,\s*0\))$/.test(cs.backgroundColor.trim()) && cs.backgroundImage === 'none'; }; if (!clear(a) || (h !== a && !clear(h))) return false;
     const mine = k.closest('a[href], button'); if (mine && (mine.localName === 'button' || mine.href !== a.href)) return false;
     const others = [...card.querySelectorAll('a[href]')].filter((x) => x !== a); return !others.length || others.some((x) => x.href === a.href); }
-  function pvCovered(area, at) { const d = area.ownerDocument, win = d.defaultView, vh = win.innerHeight, vw = win.innerWidth; const out = [];
+  function pvCovered(area, at) { const d = area.ownerDocument, win = d.defaultView, vh = pvTall(win), vw = win.innerWidth; const out = [];
     for (const k of area.querySelectorAll('a, button, h1, h2, h3, h4, h5, p, li, span, label')) { if (out.length >= 2) break;
       if (![...k.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || k.closest('[aria-hidden="true"], [inert]')) continue; const cs = win.getComputedStyle(k); if (cs.visibility === 'hidden' || Number(cs.opacity) === 0 || k.offsetParent === null) continue;
       const r = k.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) continue;
@@ -2267,7 +2332,7 @@
     const sig = (x) => `${x.localName}.${x.classList[0] || ''}`; return sig(ka) === sig(kb) && (pvOffSlide(ka) || pvOffSlide(kb)); };
   // an area's findings for the gate: key → { text, el }. A spill counts only where it reaches past the page's edge and nothing clips it;
   // covered words only where what is over them is not a sibling slide of the same carousel
-  function pvGateFound(area) { const d = area.ownerDocument, win = d.defaultView, W = d.documentElement.clientWidth, vh = win.innerHeight; const out = new Map(); const add = (k, text, el) => { if (!out.has(k)) out.set(k, { text, el }); };
+  function pvGateFound(area) { const d = area.ownerDocument, win = d.defaultView, W = d.documentElement.clientWidth, vh = pvTall(win); const out = new Map(); const add = (k, text, el) => { if (!out.has(k)) out.set(k, { text, el }); };
     for (const b of area.querySelectorAll('[data-block-name]')) if (b.dataset.blockStatus !== 'loaded' || b.dataset.failed) add(`undecorated ${b.dataset.blockName}`, `the ${b.dataset.blockName} block was not decorated by the site's code`, b);
     for (const el of [area, ...area.querySelectorAll('*')]) { if (el.scrollWidth <= el.clientWidth + 4 || el.clientWidth <= 40 || win.getComputedStyle(el).overflowX !== 'visible') continue;
       const r = el.getBoundingClientRect(); const past = Math.max(r.left + el.scrollWidth - W, -r.left); if (past <= 2 || pvClipped(el)) continue;
@@ -6536,7 +6601,7 @@ ${FD_CSS}
   // a node's picture, from its live frame; the live frame then goes
   function sysPicture(el, n) { const live = el._live; let d = null; try { d = live?.contentDocument; } catch {} if (!d?.body) return; const box = el.querySelector(':scope > .box');
     const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-same-origin'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true'); fr.className = 'still'; fr.title = n.name;
-    fr.addEventListener('load', () => { if (NEXT) sysCssIn(fr.contentDocument, true); el._still?.remove(); el._still = fr; if (el._live === live) { live.remove(); el._live = null; } sysSize(el, n); }, { once: true }); fr.srcdoc = sysSnapHtml(d); if (NEXT) { nxPicKeep(n, fr.srcdoc); nxDsqKeep(n, d); } box.append(fr); sysSize(el, n); }
+    fr.addEventListener('load', () => { if (NEXT) sysCssIn(fr.contentDocument, true); sysHold(fr); el._still?.remove(); el._still = fr; if (el._live === live) { live.remove(); el._live = null; } sysSize(el, n); }, { once: true }); fr.srcdoc = sysSnapHtml(d); if (NEXT) { nxPicKeep(n, fr.srcdoc); nxDsqKeep(n, d); } box.append(fr); sysSize(el, n); }
   // a node drawn live (its page loaded in a frame, the draft's CSS in it); taken when it comes into view, or once to make its first picture
   function sysLive(el, n) { if (el._live) return; const box = el.querySelector(':scope > .box'); const fr = document.createElement('iframe'); fr.src = n.url; fr.title = n.name; fr.tabIndex = -1; fr.className = 'live'; el._live = fr; RP.loading += 1; const my = RP.n;
     let done = false; const end = () => { if (done) return; done = true; if (RP.n !== my) return; RP.loading -= 1; sysPump(); };
@@ -6573,11 +6638,13 @@ ${FD_CSS}
     const x0 = bdW(root.id) + 110; let top = 0;
     for (const kind of ['ptype', 'mpage', 'sblock']) { const list = BD.model.filter((x) => x.kind === kind); if (!list.length) continue; let rowH = 0;
       list.forEach((n, i) => { const c = i % SYS_COLS; if (i && !c) { top += rowH + 44; rowH = 0; } P.set(n.id, { x: x0 + c * (BD_W + 64), y: top, col: c }); rowH = Math.max(rowH, bdH(n.id)); }); top += rowH + 90; } }
+  // a picture of a part is as tall as the part, not as a screen: what goes by the screen's height goes by a screen's there too
+  const sysHold = (fr) => { try { pvHold(fr.contentDocument, pvVh()); } catch {} };
   function sysSize(el, n) { const box = el.querySelector(':scope > .box'); if (!box) return; if (n.kind === 'system') { el.style.width = `${n.sibling ? 240 : 320}px`; box.style.width = `${n.sibling ? 240 : 320}px`; box.style.height = ''; return; }
     const w = BD_W, W = pvW(), k = w / W; const h = n.kind === 'ptype' || n.kind === 'mpage' ? pvVh() : (RP.h[n.id] || 300); el.style.width = `${w}px`; box.style.width = `${w}px`; box.style.height = `${Math.max(8, Math.round(h * k))}px`;
     box.querySelectorAll('iframe').forEach((f) => { f.style.width = `${W}px`; f.style.height = `${h}px`; f.style.transform = `scale(${k})`; }); el._k = k; }
   // the draft changed: every node drawn again with it, at once (its CSS swapped in every frame, its specimens drawn again)
-  function sysApply(r) { if (!r?.draft) return; const changed = r.draft.version !== RP.d?.version; sysTake(r); if (changed) covAgain(); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} } bdRender(); cvBar(); }
+  function sysApply(r) { if (!r?.draft) return; const changed = r.draft.version !== RP.d?.version; sysTake(r); if (changed) covAgain(); for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); if (fr.classList.contains('still')) sysHold(fr); } catch {} } bdRender(); cvBar(); }
   // What the board's own frames draw, element by element (the properties a design system speaks of), so a request is checked on what it
   // changed: taken before the draft changes, compared after (the same elements: only the draft's CSS is swapped in a frame)
   const sysVals = (el) => { const s = getComputedStyle(el); return [s.boxShadow, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomColor, s.borderTopLeftRadius, s.backgroundColor, s.color, s.fontFamily, s.fontWeight, s.fontSize, s.paddingTop, s.paddingBottom, s.marginTop, s.marginBottom, s.outlineWidth].join('|'); };
@@ -6727,7 +6794,7 @@ ${FD_CSS}
   // a frame for such a document, at a width; its height measured as it settles (pictures, fonts)
   // (a block: as tall as what it draws; a page: at least one screen, its screen-height units at that screen)
   function bdStill(html, w, onH, screen = 0) { const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-same-origin'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true'); fr.style.width = `${w}px`; fr.style.height = `${screen || 40}px`;
-    const measure = () => { let h = 0; try { const dd = fr.contentDocument; const y = dd.defaultView.scrollY || 0; h = Math.ceil(Math.max(0, ...[...dd.body.children].map((c) => c.getBoundingClientRect().bottom + y))); if (screen) h = Math.max(h, dd.documentElement.scrollHeight, screen); } catch {}
+    const measure = () => { let h = 0; try { const dd = fr.contentDocument; if (dd.URL === 'about:srcdoc') pvHold(dd, screen || (w < 700 ? 844 : 900)); const y = dd.defaultView.scrollY || 0; h = Math.ceil(Math.max(0, ...[...dd.body.children].map((c) => c.getBoundingClientRect().bottom + y))); if (screen) h = Math.max(h, dd.documentElement.scrollHeight, screen); } catch {}
       if (h > 0 && Math.abs(h - (parseFloat(fr.style.height) || 0)) > 1) { fr.style.height = `${h}px`; onH?.(h); } else if (h > 0) onH?.(h); };
     fr.addEventListener('load', () => { measure(); for (const ms of [300, 1000, 2500]) setTimeout(measure, ms); }); fr.srcdoc = html; return fr; }
   // the view of a node (the view button's choice): desktop, or the node's element at a phone's width
@@ -16118,6 +16185,7 @@ ${FD_CSS}
     if (doc.__slOwn) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== doc.__slOwn.sh);
     const sh = new doc.defaultView.CSSStyleSheet();
     sh.replaceSync(css.map((c) => nxOwnCss(c, doc, page)).filter(Boolean).join('\n'));
+    pvHoldNew(doc, sh);
     doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sh];
     doc.__slOwn = { key, sh };
   }
@@ -16194,6 +16262,7 @@ ${FD_CSS}
     if (o.op === 'style') {
       const sh = new win.CSSStyleSheet();
       sh.replaceSync(o.css || '');
+      pvHoldNew(doc, sh);
       doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sh];
       undo(() => { doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== sh); });
       return true;
@@ -21205,6 +21274,7 @@ ${FD_CSS}
       done = true;
       el._coming = null;
       sysCssIn(fr.contentDocument, true);
+      sysHold(fr);
       el._still?.remove();
       Object.assign(el, { _still: fr, _stale: false, _at: Date.now() });
       sysSize(el, n);
@@ -21440,7 +21510,7 @@ ${FD_CSS}
   }
   // every frame with the draft's CSS after the site's own, or with none
   function nxSiteDress() {
-    for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); } catch {} }
+    for (const el of RP.els.values()) for (const fr of el.querySelectorAll('iframe')) { try { sysCssIn(fr.contentDocument, fr.classList.contains('still')); if (fr.classList.contains('still')) sysHold(fr); } catch {} }
   }
   function nxSiteDraw() {
     if (!CV.system || !CV.stage) return;
