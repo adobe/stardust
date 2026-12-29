@@ -16,11 +16,11 @@
 //                                                              instead of the skills' CDN and Optel's bundler (the background fetches both; the sandbox loads nothing)
 //   node packages/extension/build.mjs --test-hosts [edge]      tests only: every site held from the start (<all_urls>), or with "edge" only
 //                                                              Edge Delivery's hosts, for a browser nobody can answer a prompt in (the smoke,
-//                                                              the end-to-end runs); never a build people get
+//                                                              the end-to-end runs); never a build people get. Only such a build keeps on
+//                                                              the window what the tests call (ship.mjs): every other one is made without
 //   node packages/extension/build.mjs --ui switch              "The new interface" (docs/NEXT.md) on the options page, off until ticked; --ui next:
 //                                                              also the build's default (test runs). Without it the build has no switch: what people get
-//   node packages/extension/build.mjs --store                  the build for the store: without what the overlay keeps on the window for the
-//                                                              tests, no test flag, and not finished (its folder removed) when a file of it
+//   node packages/extension/build.mjs --store                  the build for the store: no test flag, and not finished (its folder removed) when a file of it
 //                                                              holds what the store's package must not (ship.mjs says what)
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
@@ -53,8 +53,8 @@ await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
 for (const f of OWN) await cp(path.join(HERE, f), path.join(OUT, f), { recursive: true });
 for (const f of OVERLAY) await cp(f, path.join(OUT, path.basename(f)));
-// (a build people get, with the new interface or for the store: without what the overlay keeps on the window for the tests: ship.mjs)
-if ((UI || STORE) && !TEST_HOSTS) await writeFile(path.join(OUT, 'overlay.js'), withoutTestHooks(await readFile(OVERLAY[0], 'utf8')));
+// (every build but a tests' one, with the new interface's switch or without it: without what the overlay keeps on the window for the tests: ship.mjs)
+if (!TEST_HOSTS) await writeFile(path.join(OUT, 'overlay.js'), withoutTestHooks(await readFile(OVERLAY[0], 'utf8')));
 for (const f of await sharedFiles()) await cp(path.join(SERVER_SRC, f), path.join(OUT, SHARED_DIR, f));
 let manifest = JSON.parse(await readFile(path.join(HERE, 'manifest.json'), 'utf8'));
 for (const dir of ADD) {

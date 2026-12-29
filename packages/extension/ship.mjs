@@ -12,7 +12,7 @@
 // What the overlay keeps on the window for the tests and can save, change the draft or start a model's work, left out of a build people get.
 // The overlay runs in the page's own world, where a script of the site can put a setter on window.__slPvSave before Stardust comes, or say
 // that this is an automated browser (navigator.webdriver): taken off afterwards (nxTestsOnly) is too late for the first, and is not done for
-// the second. So a build with the new interface and no --test-hosts never puts them there. What the page can do otherwise with the overlay
+// the second. So a build without --test-hosts never puts them there, with the new interface's switch or without it. What the page can do otherwise with the overlay
 // it is drawn beside is held by the press (press.js). Each cut must fit exactly once: a build that finds one changed fails and says which.
 const NAMES = ['__slPvSave', '__slPvSaveCode', '__slPvSaveVersion', '__slVariantsWritten', '__slNpSave', '__slSaveDirection', '__slCvSaveCode', '__slGateRead', '__slAsk', '__slReply', '__slTextEdit', '__slActOrAsk', '__slDrafts'];
 const CUTS = [

@@ -28,8 +28,9 @@ test('each is left out once, the script still reads, and what the overlay takes 
   assert.doesNotThrow(() => new vm.Script(out)); for (const n of TEST_HOOKS) { assert.ok(source.includes(`window.${n} = `), n); assert.ok(!out.includes(`window.${n} = `), n); }
   const off = /off\(window, \[([^\]]+)\]\)/.exec(source)[1].match(/__sl\w+/g); assert.deepEqual(off.filter((n) => !TEST_HOOKS.includes(n)), [], 'taken off after the load, but put there in a build');
   assert.throws(() => withoutTestHooks(source.replace('window.__slPvSave = ', 'window.__slPvSave  = ')), /__slPvSave.*0 times/); });
-test('a build with the new interface has none; a test build keeps them; a build without the switch is as it was', async () => { const source = await readFile(OVERLAY, 'utf8');
-  assert.equal(await built('--ui', 'next'), withoutTestHooks(source)); assert.equal(await built('--ui', 'next', '--test-hosts'), source); assert.equal(await built(), source); });
+test('a build without the tests\' sites has none of the tests\' functions on the window, with the switch or without it; a tests\' build has them', async () => { const source = await readFile(OVERLAY, 'utf8'); const cut = withoutTestHooks(source);
+  assert.equal(await built(), cut, 'no flag: what people get'); assert.equal(await built('--ui', 'switch'), cut); assert.equal(await built('--ui', 'next'), cut);
+  for (const flags of [['--test-hosts'], ['--test-hosts', 'edge'], ['--ui', 'next', '--test-hosts'], ['--ui', 'switch', '--test-hosts', 'edge']]) assert.equal(await built(...flags), source, flags.join(' ')); });
 
 // A build for the store (build.mjs --store): the same cut, and it does not finish with what the store's package must not hold.
 // (a build's run: its exit, what it said, and whether its folder is there afterwards; `add` makes an add-on folder of the given files)
