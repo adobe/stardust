@@ -43,6 +43,22 @@ if (a > 0 && b > a) {
   check(JSON.stringify(out.hrefs) === JSON.stringify([null, null, null, null, null, '/ok']) && out.action === null && out.formaction === null && out.xlink === null, 'an address that begins javascript:, vbscript: or data:text/html is taken out, however it is spelled; a path stays', JSON.stringify([out.hrefs, out.action, out.formaction, out.xlink]));
   check(out.circle === 'http://www.w3.org/2000/svg' && out.iconKids.join() === 'circle', "an icon's parts are read as the icon's own (SVG), without what runs", `${out.circle} ${out.iconKids}`);
   check(out.base === out.here, "the page's base address is its own");
+  // a person's own words go into the content a run starts from the same way (nxOwnPlain, the new interface): what a content operation
+  // brings is read by opMarkup before its words are in that content
+  const po = lines.findIndex((l) => /^ {2}function nxOwnPlain\(plain\) \{$/.test(l)); const pe = po < 0 ? -1 : lines.findIndex((l, i) => i > po && l === '  }');
+  check(po > 0 && pe > po, "overlay.js has the one function that puts a person's own words into the content a run starts from (nxOwnPlain)");
+  if (po > 0 && pe > po) {
+    const own = await page.evaluate(([ops, fn]) => { // eslint-disable-next-line no-new-func
+      const frame = new DOMParser().parseFromString('<main><div><h1 id="o1">Title</h1><p id="o2">Some words here</p><p id="o3">Old text</p></div></main>', 'text/html');
+      const list = [{ id: 'c1', ops: [{ op: 'content', target: '#o1', html: 'New <b class="x" onclick="window.MARKER = 80">title</b><script>window.MARKER = 81</script>' },
+        { op: 'content', target: '#o2', html: 'Read <a href="javascript:window.MARKER = 82">this</a>, <a href=" JaVa\tScRiPt:window.MARKER = 83">that</a> and <a href="/about" class="x" target="_blank">the rest</a>' },
+        { op: 'content', target: '#o3', index: 0, html: '<em onmouseover="window.MARKER = 84">now</em><iframe src="javascript:window.MARKER = 85"></iframe>' }] }];
+      const nxOwnPlain = new Function('list', 'frame', `${ops}\nconst nxOwnList = () => list; const nxFrameDoc = () => frame; const nxNorm = (x) => String(x || '').replace(/\\s+/g, ' ').trim(); const nxFrameBare = (f) => f(); const nxOwnName = (id) => id; const nxAdd = (l, x) => { if (!l.includes(x)) l.push(x); };\n${fn}\nreturn nxOwnPlain;`)(list, frame);
+      const got = nxOwnPlain('<main><div><h1>Title</h1><p>Some words here</p><p>Old text</p></div></main>'); return { plain: got.plain, own: got.own };
+    }, [src.slice(a, b), lines.slice(po, pe + 1).join('\n')]);
+    check(own.plain === '<main><div><h1>New <b>title</b></h1><p>Read <a>this</a>, <a>that</a> and <a href="/about">the rest</a></p><p><em>now</em></p></div></main>' && own.own.with.join() === 'c1' && own.own.without.length === 0, "a person's own words are in that content as written: the text, and what is inline with its address", JSON.stringify(own));
+    check(!/MARKER|script:/i.test(own.plain), "that content holds no script's text, no handler and no address that runs", own.plain);
+  }
   await browser.close();
 }
 // an attr operation is judged by the element it lands on (opAttr), in both places that set an operation's attributes

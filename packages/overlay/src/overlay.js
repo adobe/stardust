@@ -15516,7 +15516,8 @@ ${FD_CSS}
       const was = nxNorm(node?.textContent);
       if (!was) return false;
       const box = src.createElement('div');
-      if (o.html != null) box.innerHTML = o.html; else box.textContent = o.text ?? '';
+      // (what the operation brings is read as on the page, by opMarkup: what could run or load is not among the words)
+      if (o.html != null) box.append(...opMarkup(o.html, box).content.childNodes); else box.textContent = o.text ?? '';
       for (const x of [...box.querySelectorAll('*')].reverse()) if (x.matches(INLINE)) { for (const a of [...x.attributes]) if (a.name !== 'href') x.removeAttribute(a.name); } else x.replaceWith(...x.childNodes);
       if (o.index != null) {
         const at = [];
