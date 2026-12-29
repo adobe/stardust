@@ -18,8 +18,11 @@
 // plugin open while refining.
 figma.showUI(__html__, { width: 260, height: 84, themeColors: true });
 const ui = (m) => figma.ui.postMessage(m);
-const CAP = /\(sl:(c[a-z0-9]{6,20})\)/;
-const waiting = {}; // cap → [root ids] waiting for their tree
+const CAP = /\(sl:(c[a-z0-9]{6,32})\)/;
+// What is kept by capture or by thread is kept in an object with nothing behind it: it answers only to the names it was given.
+// (constructor has the form of a capture's id: such a part holds what was kept for it, as any other.)
+const named = () => Object.create(null);
+const waiting = named(); // cap → [root ids] waiting for their tree
 
 /* What each property Figma reports means for the page: [status, group, note]. exact: the page gets the same value; approx:
    the closest CSS; svg: the layer is exported as SVG; structure: the page's elements move; later: not sent yet; ignore: not
@@ -166,11 +169,15 @@ const LINK = new Map(); // figma id → link data (also kept in plugin data, so 
 const PARENT = new Map(); // figma id → figma id of its parent when last seen (for moves)
 const SEEN = new Map(); // figma id → its name and kind when last seen (a layer Figma replaces is known again by them)
 const DETACHED = new Set(); // linked layers whose Figma parent the page doesn't have (grouped, framed or ungrouped in Figma)
+// A layer's link, as the plugin wrote it in the layer's own data. A file comes from anywhere: the link is taken only when the capture
+// it names has the form of an id (the one a part's name carries, whole); any other layer is one that is not linked.
+const CAP_ID = /^c[a-z0-9]{6,32}$/;
+const linkIn = (n) => { let d = null; try { d = JSON.parse(n.getPluginData('sl')); } catch (e) { return null; } return d && typeof d.cap === 'string' && CAP_ID.test(d.cap) ? d : null; };
 function remember(n, d) { LINK.set(n.id, d); SEEN.set(n.id, { name: n.name, type: n.type }); if (n.parent) PARENT.set(n.id, n.parent.id); }
 function scan() { figma.currentPage.findAll((n) => CAP.test(n.name) && !n.getPluginData('slcap')).forEach(ask); }
 function ask(root) { const cap = CAP.exec(root.name)[1]; (waiting[cap] = waiting[cap] || []).push(root.id); ui({ type: 'tree', cap }); }
 // linked layers already on the page (a restart); parts linked before baselines existed take the current look as theirs
-async function known() { for (const n of figma.currentPage.findAll((x) => !!x.getPluginData('sl'))) { let d; try { d = JSON.parse(n.getPluginData('sl')); } catch (e) { continue; }
+async function known() { for (const n of figma.currentPage.findAll((x) => !!x.getPluginData('sl'))) { const d = linkIn(n); if (!d) continue;
   if (!d.base) { d.f = n.id; d.base = await stateOf(n, d, false); d.at = centre(n); }
   // parts linked before the delete rules: which layer is the part, and how much of it each layer covers
   if (d.root == null) { let root = n; while (root && !root.getPluginData('slcap') && root.parent && root.parent.type !== 'PAGE') root = root.parent; d.root = n === root; d.area = n.width * n.height; d.rootArea = root ? root.width * root.height : 0; }
@@ -271,7 +278,7 @@ async function link(root, cap, tree, label, thread) { const flat = flatten(tree)
 // Parts opened from one comment are placed as they sit on the page (their page boxes, relative to each other), in a Figma
 // section named after the page; parts that touch on the page touch in Figma, a large gap between far parts shrinks to 80 px
 let reshow = null;
-const PARTS = {}; // thread → [{ id, rect }] linked for it
+const PARTS = named(); // thread → [{ id, rect }] linked for it
 async function besidePrevious(root, thread, label, rect) { const list = (PARTS[thread] = (PARTS[thread] || []).filter((x) => x.id !== root.id)); list.push({ id: root.id, rect });
   const nodes = []; for (const x of list) { const n = await figma.getNodeByIdAsync(x.id); if (n && !n.removed) nodes.push([n, x.rect]); } if (nodes.length < 2) return;
   nodes.sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x); const minX = Math.min.apply(null, nodes.map((x) => x[1].x));
@@ -403,10 +410,10 @@ function textState(n, d, out) { const css = out.css; fontCss(n, d, css);
 // an image fill on top: the page's image (an IMG's source, or the element's background), by Figma's image hash
 const FIT = { FILL: 'cover', FIT: 'contain', CROP: 'cover', TILE: 'none' };
 function imageOf(n) { if (!('fills' in n) || n.fills === figma.mixed) return null; const vis = n.fills.filter((p) => p.visible !== false); const top = vis[vis.length - 1]; return top && top.type === 'IMAGE' && top.imageHash ? { hash: top.imageHash, fit: FIT[top.scaleMode] || 'cover' } : null; }
-// a new image goes to Stardust once (by hash), which serves it to the page
+// a new image goes to Stardust once (by hash), for the part it is in (its capture), and Stardust serves it to the page
 const UPLOADED = {}; const UPLOADS = new Map(); let useq = 0;
-async function upload(hash) { if (UPLOADED[hash]) return UPLOADED[hash]; const img = figma.getImageByHash(hash); if (!img) return null; const bytes = await img.getBytesAsync();
-  const url = await new Promise((res) => { const id = `u${++useq}`; UPLOADS.set(id, res); ui({ type: 'image', id, hash, bytes }); setTimeout(() => { if (UPLOADS.has(id)) { UPLOADS.delete(id); res(null); } }, 45000); });
+async function upload(hash, cap) { if (UPLOADED[hash]) return UPLOADED[hash]; const img = figma.getImageByHash(hash); if (!img) return null; const bytes = await img.getBytesAsync();
+  const url = await new Promise((res) => { const id = `u${++useq}`; UPLOADS.set(id, res); ui({ type: 'image', id, hash, bytes, cap }); setTimeout(() => { if (UPLOADS.has(id)) { UPLOADS.delete(id); res(null); } }, 45000); });
   if (url) UPLOADED[hash] = url; return url; }
 
 // an image dropped from the desktop onto a linked image: Figma makes it a new layer at the file's own size, inside the image (or
@@ -470,7 +477,7 @@ async function sendState(n, d, picked) { const cur = await stateOf(n, d, picked)
   if (e.css && LAYOUT.some((k) => k in e.css) && 'children' in n) e.kids = kidsOf(n);
   for (const k of EXTRA) { if (!(k in cur) && !(k in base)) continue; const want = same(cur[k], base[k]) ? null : cur[k]; if (!last || !same(last[k], want)) { e[k] = want; any = true; } }
   if (!any) return;
-  if (e.img) { const src = await upload(e.img.hash); if (!src) { note(`img${e.img.hash}`, 'The new image could not reach Stardust'); delete e.img; } else e.img = { src, fit: e.img.fit, hash: e.img.hash }; }
+  if (e.img) { const src = await upload(e.img.hash, d.cap); if (!src) { note(`img${e.img.hash}`, 'The new image could not reach Stardust'); delete e.img; } else e.img = { src, fit: e.img.fit, hash: e.img.hash }; }
   const next = last || { css: {} }; if (e.css) Object.assign(next.css, e.css); for (const k of EXTRA) if (k in e) next[k] = k === 'img' && e.img ? { hash: e.img.hash, fit: e.img.fit } : e[k]; SENT.set(n.id, next);
   queueEdit(d.cap, e); scheduleCheck(d.cap, n.id); }
 // the order of a linked frame's linked children. In auto layout it is the flow (and an element moved in from another frame
@@ -485,7 +492,7 @@ function orderOf(p, arrived) { const pd = p && LINK.get(p.id); if (!pd || pd.n =
   const dom = all.map((c) => LINK.get(c.id).n).sort((a, b) => seq(a) - seq(b)); const moved = stacked.some((c) => dom.indexOf(LINK.get(c.id).n) !== all.indexOf(c));
   stacked.forEach((c) => { const x = LINK.get(c.id); queueEdit(x.cap, { n: x.n, css: { 'z-index': moved ? String(all.indexOf(c) + 1) : null } }); }); }
 
-const queue = {}; let timer = null; let testing = false;
+const queue = named(); let timer = null; let testing = false;
 /* OWN-START */
 // what is queued by node is looked up as the queue's own (a node named as every object is has nothing queued)
 const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
@@ -516,7 +523,7 @@ async function drain() { const picked = {}; figma.currentPage.selection.forEach(
 const MAKES = ['FRAME', 'COMPONENT', 'INSTANCE'];
 const COPIES = new Map(); // figma id of a linked layer → a copy of it (Duplicate, or the first half of a rebuild): if the original goes, the copy takes over
 function rebuilt(n, gone) { const raw = n.getPluginData('sl'); let d = null, old = null;
-  if (raw) { try { d = JSON.parse(raw); } catch (e) { return null; } old = gone.indexOf(d.f) >= 0 ? d.f : null; }
+  if (raw) { d = linkIn(n); if (!d) return null; old = gone.indexOf(d.f) >= 0 ? d.f : null; }
   else old = gone.find((g) => { const w = SEEN.get(g); return w && w.name === n.name && n.parent && PARENT.get(g) === n.parent.id; }) || null;
   if (!old) return null; return relink(n, d || LINK.get(old), old); }
 function relink(n, d, old) { const was = SEEN.get(old) || {}; COPIES.delete(old);
@@ -548,7 +555,7 @@ async function handle(e) { let created = false; const gone = [];
   // new layers first: a rebuilt frame is linked again before its children's moves into it are read
   for (const c of e.nodeChanges.filter((x) => x.type === 'CREATE').concat(e.nodeChanges.filter((x) => x.type === 'PROPERTY_CHANGE'))) {
     if (c.type === 'CREATE') { created = true; const n = c.node; if (n.removed) continue; const old = rebuilt(n, gone); if (old) { kept.add(old); continue; } const raw = n.getPluginData('sl');
-      if (raw) { const d = JSON.parse(raw); if (d.f === n.id) { remember(n, d); SENT.delete(n.id); if (!d.root) queueEdit(d.cap, { n: d.n, removed: null }); touch(n, d); } else { COPIES.set(d.f, n); note(`dup${d.n}`, 'Duplicated layers are not added to the page yet'); } } // undo of a delete: back on the page
+      if (raw) { const d = linkIn(n); if (!d) continue; if (d.f === n.id) { remember(n, d); SENT.delete(n.id); if (!d.root) queueEdit(d.cap, { n: d.n, removed: null }); touch(n, d); } else { COPIES.set(d.f, n); note(`dup${d.n}`, 'Duplicated layers are not added to the page yet'); } } // undo of a delete: back on the page
       // a new layer: an image dropped on a linked one replaces it (its fill can come a moment later)
       else { FRESH.add(n.id); dropped(n); }
       continue; }
@@ -580,7 +587,7 @@ const OUT = new Set(); // layers dragged out of their part
 const capOf = (n) => { for (let x = n; x && x.type !== 'PAGE'; x = x.parent) { const c = x.getPluginData('slcap'); if (c) return c; } return null; };
 // Deleting the part (or a layer that is nearly all of it) means "done with this copy": the link closes and the page keeps
 // everything. Deleting a layer inside the part removes that element on the page (⌘Z brings it back).
-function deleted(ids) { const by = {}; for (const id of ids) { const d = LINK.get(id); (by[d.cap] = by[d.cap] || []).push([id, d]); }
+function deleted(ids) { const by = named(); for (const id of ids) { const d = LINK.get(id); (by[d.cap] = by[d.cap] || []).push([id, d]); }
   for (const cap of Object.keys(by)) { const list = by[cap]; const set = new Set(list.map((x) => x[0])); const tops = list.filter((x) => !set.has(PARENT.get(x[0])));
     const rootArea = (tops[0] && tops[0][1].rootArea) || 0; const covered = tops.reduce((sum, x) => sum + (x[1].area || 0), 0); // layers deleted together: emptying the part is closing it
     const closing = list.some((x) => x[1].root) || (rootArea > 0 && covered >= 0.9 * rootArea);
@@ -592,7 +599,7 @@ function deleted(ids) { const by = {}; for (const id of ids) { const d = LINK.ge
    and shrinks the box in CSS). So after edits, the boxes of the layers touched, their parent and children are compared:
    Figma's (relative to their part) against the page's (the same). A clear mismatch in size (over 4 px and over 10%) gets
    the size Figma shows, pinned on the element, and is checked again; what still differs is named in the panel. */
-const FIX = new Map(); const CHECK = {};
+const FIX = new Map(); const CHECK = named();
 const rootOf = (n) => { let x = n; while (x.parent && x.parent.type !== 'PAGE' && !x.getPluginData('slcap')) x = x.parent; return x; };
 // the box a layer is measured from: its part (one of several in a combined frame), as on the page
 function anchorOf(n) { const root = rootOf(n); const rd = linkOf(root); if (rd && rd.n === 'sl-parts') { let x = n; while (x.parent && x.parent !== root) x = x.parent; return x; } return root; }
