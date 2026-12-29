@@ -27,6 +27,9 @@
 //     allow       who may sign in: (profile, { token, ctx }) => true | false | { error, status } (it could not be checked). Checked when a
 //                 session is made, after IMS has said who the token is, and for the developer's own token; none: any verified account
 //     denied      the answer to someone the rule refuses (403)
+//     clients     the IMS clients whose tokens are taken: client ids in an array, or a string split at commas and white space (default:
+//                 SL_IMS_CLIENTS in the environment). Held when a session is made, after IMS has answered for the token, for a token handed
+//                 with one request, and for the developer's own token; none: a token of any client (clientList)
 // allowList(entries) makes such a rule from a list: an email address, a domain (@example.com), or an IMS organisation (org:<id>@AdobeOrg).
 export const IMS_PROFILE = 'https://ims-na1.adobelogin.com/ims/profile/v1';
 // the person behind a token, read from IMS: { profile } | { error, status }
@@ -64,8 +67,27 @@ export const tokenEnd = (t) => { try { const c = JSON.parse(atob(String(t).split
 // the IMS environment an access token names as its issuer (its payload's `as`, e.g. ims-na1), or null. Read, not verified: it may choose which
 // IMS to ask about the token (forwardedAuth's profileUrl), and that IMS still has to accept it; it proves nothing about who issued the token
 export const tokenIssuer = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return typeof c.as === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(c.as) ? c.as : null; } catch { return null; } };
-export async function createSession(ctx, token, { profileUrl = IMS_PROFILE, allow = null, denied = SIGNIN_DENIED } = {}) {
+// the IMS client an access token was issued to (its payload's client_id), or null. Read, not verified: it counts for a token IMS has answered
+// for (its payload is then IMS's own), or for one that goes on to a service that checks it
+export const tokenClient = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return typeof c.client_id === 'string' && c.client_id ? c.client_id : null; } catch { return null; } };
+// The IMS clients whose tokens a deployment takes (imsAuth's `clients`, else SL_IMS_CLIENTS in the environment; forwardedAuth has a list of its
+// own): client ids in an array, or in a string split at commas and white space. Nothing given (undefined, null, ''): null, no list, and a token
+// of any client is taken. Anything else is a list (a Set), and a token is taken only when its payload names a client on it. So a value that
+// gives no client id (only separators, a name in quotes, neither a string nor an array) takes no token at all, and the server's log says so,
+// once per setting: a slip in the value closes the deployment and says why, it never switches the list off
+export const IMS_CLIENTS = 'SL_IMS_CLIENTS';
+export const CLIENT_DENIED = 'That Adobe sign-in was made for another application: this Stardust does not take it.';
+const CLIENT_ID = /^[A-Za-z0-9._-]{1,128}$/; const told = new Set();
+export function clientList(given, name = IMS_CLIENTS) { if (given == null || given === '') return null;
+  const all = (Array.isArray(given) ? given : typeof given === 'string' ? given.split(/[\s,]+/) : []).map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean); const ids = all.filter((x) => CLIENT_ID.test(x));
+  if ((!ids.length || ids.length < all.length) && !told.has(name)) { told.add(name);
+    console.warn(`[auth] ${name}: ${ids.length ? `${all.length - ids.length} of its entries are not IMS client ids and are left out` : 'it is set and names no IMS client, so every Adobe token is refused until it names one or is emptied'}`); }
+  return new Set(ids); }
+// whether such a list refuses a token: its payload names a client that is not on it, or none
+export const clientDenied = (given, token, name) => { const list = clientList(given, name); return !!list && !list.has(tokenClient(token)); };
+export async function createSession(ctx, token, { profileUrl = IMS_PROFILE, allow = null, denied = SIGNIN_DENIED, clients = null } = {}) {
   const p = await imsProfile(token, profileUrl); if (p.error) return p; const pr = p.profile || {};
+  if (clientDenied(clients ?? ctx?.env?.[IMS_CLIENTS], token)) return { error: CLIENT_DENIED, status: 403 };
   const email = String(pr.email || '').trim().toLowerCase(); if (!email || pr.emailVerified === false || pr.emailVerified === 'false') return { error: 'This account has no verified email.', status: 403 };
   { const no = await allowed(allow, denied, pr, token, ctx); if (no) return no; }
   const exp = Math.min(tokenEnd(token) || Date.now() + 20 * 3600e3, Date.now() + 24 * 3600e3); if (exp - Date.now() < 5 * 60e3) return { error: 'Your sign-in has expired: sign in again.', status: 401 };
@@ -79,7 +101,8 @@ export async function sessionOf(ctx, sid) { if (typeof sid !== 'string' || !SID.
   if (Object.hasOwn(s, 'token')) { await ctx.store.put(key(sid), null, { ttl: 60 }).catch(() => {}); return null; }
   return s.exp > Date.now() + 60e3 ? s : null; }
 // The person's own IMS token, handed with one request (the header x-sl-adobe-token, req.adobeToken) for what that request does as them: taken
-// only for a session's person, only when its payload names that person (user_id) and it has not ended. The payload is read, not verified: a
+// only for a session's person, only when its payload names that person (user_id) and it has not ended; where the deployment lists its IMS
+// clients (`clients`: the auth's list, clientList), only when it also names one of them (client_id). The payload is read, not verified: a
 // token made up to pass this is refused by the service it is sent to. { token } | { error, status, code } | null (none sent)
 export const ADOBE_TOKEN_HEADER = 'x-sl-adobe-token';
 // a page never holds that token, so no page may send the header: a preflight that asks for it is answered without it (the extension's
@@ -87,9 +110,9 @@ export const ADOBE_TOKEN_HEADER = 'x-sl-adobe-token';
 export const pageHeaders = (asked) => String(asked || '').split(',').map((h) => h.trim()).filter((h) => h && h.toLowerCase() !== ADOBE_TOKEN_HEADER).join(', ');
 const TOKEN = /^[A-Za-z0-9\-._~+/=]{20,10000}$/;
 export const tokenUser = (t) => { try { const c = JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return typeof c.user_id === 'string' ? c.user_id : null; } catch { return null; } };
-export function requestToken(user, given) { if (given == null || given === '' || user?.via !== 'session') return null;
+export function requestToken(user, given, clients) { if (given == null || given === '' || user?.via !== 'session') return null;
   const no = { error: 'That Adobe sign-in is not the one this session was made with: sign in again.', status: 403, code: 'not_your_token' };
-  if (typeof given !== 'string' || !TOKEN.test(given) || !user.userId || tokenUser(given) !== user.userId) return no;
+  if (typeof given !== 'string' || !TOKEN.test(given) || !user.userId || tokenUser(given) !== user.userId || clientDenied(clients, given)) return no;
   const end = tokenEnd(given); if (!end || end < Date.now()) return { error: 'Your Adobe sign-in has expired: sign in again.', status: 403, code: 'no_token' };
   return { token: given }; }
 export async function endSession(ctx, sid) { if (typeof sid === 'string' && SID.test(sid)) await ctx.store.put(key(sid), null, { ttl: 60 }); }
@@ -101,14 +124,17 @@ export async function endSessionsOf(ctx, user) { const store = ctx.store; if (ty
   for (const k of await store.list('authsess:')) { const s = await store.get(k).catch(() => null); if (!s || typeof s !== 'object') continue; if (!(id ? s.userId === id : email && s.email === email)) continue;
     if (typeof store.delete === 'function') await store.delete(k); else await store.put(k, null, { ttl: 60 }); n += 1; } return n; }
 
-export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use Stardust.', profileUrl = IMS_PROFILE, streams = [], allow = null, denied = SIGNIN_DENIED } = {}) {
+export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use Stardust.', profileUrl = IMS_PROFILE, streams = [], allow = null, denied = SIGNIN_DENIED, clients = null } = {}) {
   if (!signIn) throw new Error('imsAuth needs signIn: the address of your sign-in website');
   const devUsers = new Map(); // the developer's token, read from IMS once per server run and token
+  const clientsOf = (ctx) => clients ?? ctx?.env?.[IMS_CLIENTS];
   return {
     config: (ctx) => ({ required: true, signIn: ctx?.env?.SL_SIGNIN || signIn, label }),
     message,
+    // the list of IMS clients a session's person's token is held to when one request brings it (the handler asks: requestToken)
+    clients: clientsOf,
     async route(req, ctx) { const { route, method, body = {}, sessionId } = req;
-      if (route === 'auth/session' && method === 'POST') { const r = await createSession(ctx, body.token, { profileUrl, allow, denied }); return r.error ? { status: r.status, body: { error: r.error } } : { status: 200, body: r }; }
+      if (route === 'auth/session' && method === 'POST') { const r = await createSession(ctx, body.token, { profileUrl, allow, denied, clients }); return r.error ? { status: r.status, body: { error: r.error } } : { status: 200, body: r }; }
       if (route === 'auth/me') { const s = await sessionOf(ctx, sessionId); return s ? { status: 200, body: { name: s.name, first: s.first, email: s.email, exp: s.exp } } : { status: 401, body: { error: 'signed out' } }; }
       if (route === 'auth/logout') { await endSession(ctx, sessionId); return { status: 200, body: { ok: true } }; }
       return null; },
@@ -117,7 +143,10 @@ export function imsAuth({ signIn, label = 'Sign in', message = 'Sign in to use S
       // an EventSource cannot send headers: the streams named at setup may carry the session in the address instead (?sls=)
       const sid = req.sessionId || (streams.includes(req.route) ? req.query?.sls : null);
       const s = sid ? await sessionOf(ctx, sid) : null; if (s) return { email: s.email, name: s.name, first: s.first, userId: s.userId, via: 'session' };
-      if (!req.devToken) return null; if (devUsers.has(req.devToken)) return devUsers.get(req.devToken);
+      if (!req.devToken) return null;
+      // the developer's own token is held to the same list of IMS clients
+      if (clientDenied(clientsOf(ctx), req.devToken)) return { error: CLIENT_DENIED, status: 403 };
+      if (devUsers.has(req.devToken)) return devUsers.get(req.devToken);
       const p = await imsProfile(req.devToken, profileUrl); if (p.error) return null; const pr = p.profile || {};
       // the developer's own account passes the same rule as everyone's; a rule that could not be checked is asked again next time
       { const no = await allowed(allow, denied, pr, req.devToken, ctx); if (no) { if (no.status === 403) devUsers.set(req.devToken, no); return no; } }
