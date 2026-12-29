@@ -25,7 +25,7 @@ import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
-import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
+import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry, plainThumb } from './board.mjs';
 import { edsOf, sitePath, pathKey } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
 import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
@@ -127,7 +127,9 @@ const lessonsById = (all, ids) => (ids || []).map((i) => all.find((l) => l.id ==
 const sp = (ctx, p) => (ctx.space ? `${p}:${ctx.space}` : p);
 // (a variant's page whose id was once shared by its set: what was kept there, until it has its own; registry.mjs sharedIdOf)
 const keptOf = async (ctx, what, p) => { const v = await ctx.store.get(`${what}:${sp(ctx, p)}`); const was = v ? null : sharedIdOf(p); return v || (was && structuredClone(await ctx.store.get(`${what}:${sp(ctx, was)}`))) || []; };
-const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p);
+// (a message kept earlier may carry a file's or a reference's small picture that is not base64 throughout: threads are read without it, board.mjs)
+const plainRefs = (threads) => { if (Array.isArray(threads)) for (const t of threads) for (const e of (Array.isArray(t?.entries) ? t.entries : [])) if (Array.isArray(e?.refs)) e.refs = e.refs.map(plainThumb); return threads; };
+const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p).then(plainRefs);
 const loadViews = (ctx, p) => keptOf(ctx, 'views', p);
 const saveThreads = (ctx, p, t) => ctx.store.put(`threads:${sp(ctx, p)}`, t);
 const saveViews = (ctx, p, v) => ctx.store.put(`views:${sp(ctx, p)}`, v);
@@ -1307,7 +1309,7 @@ async function pageBlocksOf(ctx, body) { const pb = pageBlocks(body); const all 
   for (const c of await siteChanges(ctx, clip(body.url, 400)).catch(() => [])) { const b = c.block; if (typeof b?.name !== 'string' || !BLOCK_NAME.test(b.name) || b.twin || c.shown === false) continue; all.delete(b.name); all.set(b.name, { name: b.name, title: clip(b.title || b.name, 80), sample: clip(b.sample, 12000) }); }
   return { ...pb, made: [...all.values()].slice(-12) }; }
 // A look at what was made (the overlay's pictures of its frames, and what it measured on them): up to 18 JPEG pictures and 20 findings
-const reviewOf = (r) => { if (!r || typeof r !== 'object') return null; const images = (Array.isArray(r.images) ? r.images : []).filter((x) => typeof x?.data === 'string' && x.data.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.data.slice(0, 200))).slice(0, 18)
+const reviewOf = (r) => { if (!r || typeof r !== 'object') return null; const images = (Array.isArray(r.images) ? r.images : []).filter((x) => typeof x?.data === 'string' && x.data.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.data)).slice(0, 18)
   .map((x) => ({ data: x.data, label: clip(x.label, 160) })); const findings = (Array.isArray(r.findings) ? r.findings : []).map((f) => clip(f, 600)).filter(Boolean).slice(0, 20); const sizes = (Array.isArray(r.sizes) ? r.sizes : []).map((f) => clip(f, 700)).filter(Boolean).slice(0, 12); return images.length || findings.length ? { images, findings, ...(sizes.length ? { sizes } : {}), ...(r.brief === true ? { brief: true } : {}) } : null; };
 // (review.brief: the interface shows these words in the card, after the names of what was mended)
 const REVIEW_BRIEF = ' Say it in one or two short sentences, 25 words in all: what was wrong and what it is now, in plain words, by the names a person sees, never a class or an id; no list, and nothing about checking again: that is done after you. What the request asks for and the result does not have is said besides, in one more sentence that begins "Not done:" and gives the way to it ("Not done: the rates in plain words. A look keeps the block\'s words: ask for a new block for that."); said again when you said it before and it still holds; no such sentence when nothing is missing.';
