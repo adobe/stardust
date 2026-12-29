@@ -20,6 +20,7 @@
 // Plain JavaScript.
 import { parsePack } from './design-pack.mjs';
 import { docOk } from './site-write.mjs';
+import { docMended, docFinding } from './change-checks.mjs';
 import { stable } from './cache.mjs';
 
 const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -49,13 +50,22 @@ export const migrateBrief = (o) => { const p = migrateParts(o); return `${p.syst
 // and as the request's message: the draft system first, marked (the same for every page migrated to that version of the draft: read from
 // cache from the second page on, with the instructions before it), then the page (cache.mjs)
 export const migrateContent = (o) => { const p = migrateParts(o); return [stable(p.system), { type: 'text', text: p.page }]; };
-// the model's answer: { html, notes } (html: the body as docOk wants it, else whatever was answered), else { error }
-export function migrationOf(text) { const t = String(text || ''); const m = /<page>([\s\S]*?)<\/page>/i.exec(t); if (!m) return { error: 'Stardust answered without a page.' };
-  let html = m[1].trim().replace(/^```(html)?\s*|```$/g, '').trim(); const body = /<body[^>]*>[\s\S]*<\/body>/i.exec(html)?.[0]; if (body) html = body.replace(/^<body[^>]*>/i, '<body>');
-  if (!/^<body>/i.test(html)) { const main = /<main[^>]*>[\s\S]*<\/main>/i.exec(html)?.[0]; html = `<body><header></header>${main ? main.replace(/^<main[^>]*>/i, '<main>') : `<main>${html}</main>`}<footer></footer></body>`; }
+// the model's answer: { html, notes } (html: the body as docOk wants it, else whatever was answered), else { error }. The page is mended tag
+// by tag against the list for a document and then read (change-checks.mjs docMended, docFinding) before it is answered: what a page's
+// document does not hold is taken out and said in a note, and a page the reader still does not pass is not answered at all
+// (the answer's parts are found by reading it once: an opening mark, then the first closing mark after it, or the last; an opening mark
+// with no end after it ends the search, since none later has one either)
+const markAt = (t, re, from, last = false) => { const r = new RegExp(re.source, 'gi'); r.lastIndex = from; let hit = null; for (let m; (m = r.exec(t));) { hit = m; if (!last) break; } return hit; };
+const spanOf = (t, open, close, { last = false, from = 0 } = {}) => { const a = markAt(t, open, from); const b = a && markAt(t, close, a.index + a[0].length, last); return b ? { inner: t.slice(a.index + a[0].length, b.index), whole: t.slice(a.index, b.index + b[0].length), end: b.index + b[0].length } : null; };
+export function migrationOf(text) { const t = String(text || ''); const m = spanOf(t, /<page>/, /<\/page>/); if (!m) return { error: 'Stardust answered without a page.' };
+  let html = m.inner.trim().replace(/^```(html)?\s*|```$/g, '').trim(); const body = spanOf(html, /<body[^<>]*>/, /<\/body>/, { last: true })?.whole; if (body) html = body.replace(/^<body[^>]*>/i, '<body>');
+  if (!/^<body>/i.test(html)) { const main = spanOf(html, /<main[^<>]*>/, /<\/main>/, { last: true })?.whole; html = `<body><header></header>${main ? main.replace(/^<main[^>]*>/i, '<main>') : `<main>${html}</main>`}<footer></footer></body>`; }
   html = html.replace(/<header>[\s\S]*?<\/header>/i, '<header></header>').replace(/<footer>[\s\S]*?<\/footer>/i, '<footer></footer>');
-  const notes = [...t.matchAll(/<note>([\s\S]*?)<\/note>/gi)].flatMap((x) => x[1].split('\n')).map((x) => line(x.replace(/^[-*•]\s*/, ''), 200)).filter(Boolean).slice(0, 20);
-  return { html, notes }; }
+  const read = docMended(html); { const no = docFinding(read.html); if (no) return { error: `Stardust answered with a page that cannot be kept (${no}).` }; }
+  const said = []; for (let at = 0, n; (n = spanOf(t, /<note>/, /<\/note>/, { from: at })); at = n.end) said.push(n.inner);
+  const notes = said.flatMap((x) => x.split('\n')).map((x) => line(x.replace(/^[-*•]\s*/, ''), 200)).filter(Boolean).slice(0, 20);
+  if (read.out.length) notes.push(line(`left out, as a page's document does not hold it: ${read.out.slice(0, 4).join(', ')}`, 200));
+  return { html: read.html, notes }; }
 
 // the blocks a document names (the first class of each block's div, at section level)
 export const blocksOf = (html) => [...new Set([...String(html || '').matchAll(/<div class="([a-z0-9][a-z0-9-]*)(?:\s[^"]*)?"\s*>/gi)].map((m) => m[1].toLowerCase()).filter((b) => !/^(section-metadata|metadata)$/.test(b)))];

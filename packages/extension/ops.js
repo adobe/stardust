@@ -26,7 +26,7 @@
 // and the writes (writes.js: DA documents and images, previews, a branch and its pull request), each confirmed in the extension's own card.
 // Both paths run the same code: these are the server's own modules (./shared), as build.mjs copies them.
 import * as shared from './shared/shared.mjs';
-import { createWrites, WRITE_OPS } from './writes.js'; import { uiFor } from './ui.js';
+import { createWrites, WRITE_OPS } from './writes.js';
 import { createKeys } from './keys.js';
 import { createSee } from './see.js';
 
@@ -38,22 +38,24 @@ export const SERVER_READS = 'the server reads';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
-export function createOps({ apiBase, session, config, confirm = null, ready = null, askSee = null, canReach = null }) {
-  // the server, as the background asks it (the session added here, as for the overlay's calls); ready(page): what the background settles
+export function createOps({ apiBase, session, own = async () => false, config, confirm = null, ready = null, askSee = null, canReach = null }) {
+  // the server, as the background asks it (the session of that server added here, as for the overlay's calls: signin.js; own(api): whether
+  // the person's usage data keys may be used with it); ready(page): what the background settles
   // before a call about a page goes (whether the person can read its site, so the call is in the right reach)
-  const post = async (route, body) => { const api = await apiBase(); const a = await session(); if (ready && body?.url) await Promise.resolve(ready(body.url)).catch(() => {});
+  const post = async (route, body) => { const api = await apiBase(); const a = await session(api); if (ready && body?.url) await Promise.resolve(ready(body.url)).catch(() => {});
     const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
     return r.json().catch(() => ({ error: `HTTP ${r.status}` })); };
   const endpoint = async () => String((await config()).optelEndpoint || O.BUNDLER).replace(/\/$/, '');
   // What the page's real traffic is read with: where its data comes from (the server's word: its profiles, else what this browser keeps for
   // the site and sends, keys.js), the read's settings, and the key, which is this browser's own (chrome.storage.local, by domain). With no
-  // key here: server (the server holds a copy shared for the site: it reads) or nokey. Kept a few minutes, until a key or a source changes
+  // key here: server (the server holds a copy shared for the site: it reads) or nokey. Kept a few minutes, until a key or a source changes.
+  // A key is read with only where the server names for the person's own server (own: the one the sign-in was for); for another, as with no key
   const keys = createKeys({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey, normalizePath: O.normalizePath });
   const accessFor = new Map(); chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && (ch.optelKeys || ch.optelFrom)) accessFor.clear(); });
   async function access(url) { const k = String(url).split(/[?#]/)[0]; const from = await keys.fromOf(k).catch(() => null); const sig = JSON.stringify(from);
     // (the server's answer is what is kept a few minutes; the key is looked up here each time, so one just given or removed counts at once)
     let had = accessFor.get(k); if (!(had && had.sig === sig && Date.now() - had.at < 5 * 60e3)) { had = { at: Date.now(), sig, r: await post('optel/access', { url, ...(from ? { from } : {}) }) }; if (had.r?.domain) accessFor.set(k, had); }
-    const r = had.r; const key = r?.domain ? await keys.keyOf(r.domain) : null;
+    const r = had.r; const key = r?.domain && (await own(await apiBase())) ? await keys.keyOf(r.domain) : null;
     return key ? { domain: r.domain, path: r.path, key, locales: !!r.locales, hourly: !!r.hourly, minDays: Number(r.minDays) || 0 }
       : r?.domain && r.shared ? { server: true, domain: r.domain, path: r.path } : { nokey: true, domain: r?.domain || '', path: r?.path || '', error: r?.error && r.error !== 'nokey' ? r.error : '' }; }
   // an operation's answer when it has no key to read with: the server reads (its shared copy), or there is no key at all
@@ -176,7 +178,7 @@ export function createOps({ apiBase, session, config, confirm = null, ready = nu
       let r = await post('design/read', { url, tree }); if (r?.need) r = await post('design/read', { url, tree, files: Object.fromEntries(await src.files()) });
       return r?.have ? { state: 'read', sha: r.sha } : { state: 'error', error: r?.error || 'not kept' }; } catch (e) { return { state: 'error', error: String(e?.message || e).slice(0, 200), code: e?.code || 'error' }; } }
 
-  const writes = createWrites({ apiBase, session, confirm, hasUi: async () => !!(await config?.())?.ui, pins: async () => uiFor(await config?.(), (await chrome.storage.sync?.get('ui').catch(() => null))?.ui) === 'next' });
+  const writes = createWrites({ apiBase, session, confirm, hasUi: async () => !!(await config?.())?.ui });
   // A block's evidence across the site (block-evidence.mjs): the domain's bundles of the pages that use it (the site's map gives them; their
   // production paths as the page's own is mapped), read here with the key, their views counted per page, the 30 most viewed kept, and the
   // block's friction summed over them. Only the block's pages' views go back into the read; only findings and counts go to the overlay

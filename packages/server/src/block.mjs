@@ -13,6 +13,7 @@
 // files are the site's convention (blocks/<name>/<name>.css and .js), its contract the design system's (design/components/<name>.json and its
 // reference document, which says Stardust made it), and its sample content the rows an author would write, which the canvas draws.
 import { scriptFindings } from './checks.mjs';
+import { markupFinding, cssRuns } from './change-checks.mjs';
 import { scopeCss } from './scope.mjs';
 import { blockFindings } from './site-css.mjs';
 
@@ -67,6 +68,9 @@ export function sampleOf(html, name) {
   s = s.trim(); const root = /^<div\b([^>]*)>/i.exec(s); if (!root) return { error: 'The sample content must be the block as an author writes it: <div class="<name>"> with rows of cells.' };
   const cls = /\bclass\s*=\s*(["'])([^"']*)\1/i.exec(root[1]); const list = cls ? cls[2].split(/\s+/).filter(Boolean) : [];
   if (list[0] !== name) { const rest = list.filter((c) => c !== name); s = `<div class="${[name, ...rest].join(' ')}"${root[1].replace(/\s*\bclass\s*=\s*(["'])[^"']*\1/i, '')}>${s.slice(root[0].length)}`; }
+  // what the removals above leave is read tag by tag against a list (change-checks.mjs markupFinding): a removal by a pattern can put together
+  // what it meant to take out, so the reader has the last word, and a sample with anything it does not know is refused, not mended
+  const no = markupFinding(s); if (no) return { error: `The sample content cannot be kept as written (${no}): write it as an author would, with a page's ordinary tags only.` };
   return { html: s };
 }
 
@@ -126,7 +130,7 @@ export function madeBlock(args, { taken = [], same = null, prev = null, day = ne
   if (RESERVED.has(name)) return { error: `"${name}" is a name the page already uses for something else: name the block for what it is.` };
   if (name !== same && taken.includes(name)) return { error: `The site already has a block named "${name}": name the new one for what makes it different, or change that block on its own canvas.` };
   const note = clip(args.note, 800).trim(); const title = clip(args.title || '', 120).trim() || name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
-  const css = scopeCss(String(args.css || ''), name); if (/<\/?script|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(css)) return { error: 'That CSS cannot be kept (a script, an expression or a binding in it). Nothing was made.' };
+  const css = scopeCss(String(args.css || ''), name); if (cssRuns(css)) return { error: 'That CSS cannot be kept (a script, an expression, a binding or an import in it). Nothing was made.' };
   const js = String(args.js || '').trim(); const why = js ? [...moduleFindings(js), ...buttonFindings(js)] : []; if (why.length) return { error: `The block's module cannot run: ${why.join('; ')}. Nothing was made.` };
   // on the site's design (F38): the names the site defines, its own button, the weights its fonts have
   if (site || defined) { const names = new Set(defined || Object.keys(site?.vars || {})); for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) names.add(m[1]);

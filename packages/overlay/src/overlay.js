@@ -12,6 +12,9 @@
 /* Stardust — the overlay. One classic script, host-agnostic: injected by the extension (main world) or appended by the viewer.
    Nothing here edits the page's source. Changes are DOM patches applied in the browser and persisted by the API as views. */
 (function () {
+  // An extension carries its own build of this file: packages/extension/build.mjs makes the next line true there, and nowhere else. That
+  // build starts nothing by itself: it asks its bridge and starts with the values the bridge gives (the last lines of this file)
+  const CARRIED = false;
   const script = document.currentScript; const VERSION = '0.1.0'; const PRIOR_STARDUST = window.Stardust; const PRIOR_STARDUST_METHODS = PRIOR_STARDUST && ['mount', 'use'].map((k) => [k, Object.getOwnPropertyDescriptor(PRIOR_STARDUST, k)]); const KEEP_STARDUST = !!window.__stardustLive && (window.__stardustLive.forwarded || script?.dataset.auth === 'forwarded');
   const restorePriorStardust = () => { if (!PRIOR_STARDUST) return; for (const [k, d] of PRIOR_STARDUST_METHODS) { if (d) Object.defineProperty(PRIOR_STARDUST, k, d); else delete PRIOR_STARDUST[k]; } window.Stardust = PRIOR_STARDUST; };
   let mounted = null; let publishedMount = null;
@@ -33,6 +36,9 @@
     window.__stardustLive.toggle(); return window.__stardustLive; }
   const here = location.origin;
   const own = (() => { try { return script?.src ? new URL(script.src).origin : null; } catch { return null; } })();
+  // (the address at the end is for a site's own copy of this file in local development. The build an extension carries, and an overlay
+  // that talks through a bridge, have the server they are given: without one they do not start)
+  if (!O.api && !own && (CARRIED || O.transport === 'bridge')) return null;
   const API = (O.api || own || (location.port === '4330' ? here : 'http://127.0.0.1:4330')).replace(/\/$/, '');
   const ASSETS = API; const MODE = O.mode || 'extension'; const FORWARDED = O.auth === 'forwarded';
   // The new interface (docs/NEXT.md): one constant, the same for as long as the overlay is mounted. First that speaks: a build without the
@@ -132,13 +138,41 @@
   // reordered (EDS: one decorated .section per authored section; panels a block pulls in stay nested, in order)
   const stampSections = () => { if (stampSections.done) return; const all = [...document.querySelectorAll('main .section')]; if (!all.length) return; stampSections.done = true; all.forEach((x, i) => x.setAttribute('data-sl-n', String(i))); };
   const remeasure = () => { clearTimeout(remeasure.t); remeasure.t = setTimeout(() => window.dispatchEvent(new Event('resize')), 50); };
-  // the wall: a change applied or taken off in one of its frames (or the page under them) goes to the others (not the check's or the plan's own, nor one that came from there).
+  // the wall: a change applied or taken off in one of its frames (or the page under them) goes to the others (not the check's or the plan's own, nor one that came from there;
+  // one that comes from there is applied as wallPatch reads it).
   // It carries how far the change reaches (PROMPT-SCOPE-LEVELS.md) and the page it was made on: the extension sends an element-level change to the frames showing
   // the same page only (a selector by position would hit an unrelated section elsewhere), a block or style change to every frame
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
-  function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
+  // <see-frame>
+  // [op-markup]
+  // Markup an operation brings (an insert, a wrap, a placed block, an element's words or its icon) goes into the page only through here. It is
+  // parsed first where nothing loads or runs (a template's own document; for an element's contents, a copy of that element there, so an icon's
+  // parts are read as SVG), and before any of it is in the page what can run or load by itself is taken out, by the document's own reading of
+  // the markup and not by patterns over its text: a script, a frame, an object, an embed, a base, a meta and a link; every attribute whose
+  // name begins with "on"; an address (href, src, action, formaction, xlink:href) that begins javascript:, vbscript: or data:text/html once
+  // trimmed, lower-cased and without control characters; an animation of an address. Whatever a server handed over. A script operation is not
+  // markup and does not come through here: that one is the feature. A draft's document, parsed in a document of its own, is cleaned the same
+  // way before its sections are in the page (opClean, from pvDrawDoc), on the board and in the extension's hidden frames.
+  function opMarkup(html, inside) { const tpl = document.createElement('template'); let root = tpl.content;
+    if (inside) { root = tpl.content.ownerDocument.importNode(inside, false); root.innerHTML = String(html ?? ''); } else tpl.innerHTML = String(html ?? '');
+    return { content: opClean(root) }; }
+  function opClean(root) {
+    for (const el of [...root.querySelectorAll('*')]) { const tag = el.localName.toLowerCase();
+      if (/^(script|iframe|frame|object|embed|base|meta|link)$/.test(tag) || (/^(animate|set|animatetransform|animatemotion)$/.test(tag) && /href$/i.test(el.getAttribute('attributeName') || ''))) { el.remove(); continue; }
+      for (const a of [...el.attributes]) { const k = a.name.toLowerCase(); if (k.startsWith('on') || (/^(href|src|action|formaction|xlink:href)$/.test(k) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) el.removeAttribute(a.name); } }
+    return root; }
+  // An attr operation lands on elements by a selector, so it is judged by the element it lands on, not by the selector's words. An element
+  // that can run or load by itself (the list above, and a form) keeps its attributes: it takes an add-on's own mark (data-slp) and nothing
+  // else. On any other element: no name that begins with "on", no value that begins javascript:, vbscript: or data:text/html, read as above.
+  // Answers what may be set and removed on this element, or null when it is left as it is
+  function opAttr(el, o) { const kept = /^(script|iframe|frame|object|embed|base|meta|link|form)$/i.test(el.localName); const runs = (v) => /^(javascript:|vbscript:|data:text\/html)/.test(String(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase());
+    const set = Object.entries(o.set || {}).filter(([k, v]) => (kept ? k === 'data-slp' : !/^on/i.test(k)) && !runs(v)); return kept && !set.length ? null : { set, remove: kept ? [] : (o.remove || []).filter((k) => typeof k === 'string') }; }
+  // [/op-markup]
+  // </see-frame>
+  // (a change that came from another frame of the wall with operations left out (less: wallPatch) gives way to the same change whole)
+  function applyPatch(patch, force) { if (P[patch.id]) { if (!P[patch.id].patch?.less || patch.less) return; removePatch(patch.id, true); } if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (NEXT && nxPut(patch, force)) return;
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
       waiting[patch.id].observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-block-status'] }); waiting[patch.id].t = setTimeout(() => { if (!waiting[patch.id]) return; waiting[patch.id].disconnect(); delete waiting[patch.id]; applyPatch(patch, true); }, 15000); return; } stampSections(); patchedAt = Date.now(); const rec = { nodes: [], attrs: [], id: patch.id, mut: [], added: [], patch, level };
@@ -150,28 +184,28 @@
     if (indirect) mo.observe(document.documentElement, { attributes: true, attributeOldValue: true, subtree: true, childList: true }); rec.stopObserving = () => { try { mo.takeRecords().length && mo.callback; } catch {} mo.disconnect(); }; setTimeout(() => mo.disconnect(), 1500);
     for (const o of patch.ops || []) { if (NEXT) nxOpStart(rec, o); try {
       if (NEXT && o.op === 'again') { nxDoByHand(o); continue; }
-      if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '').trim(); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
+      if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = opMarkup(String(o.html || '').trim()); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
         if (o.position === 'afterbegin') parent.insertBefore(frag, parent.firstChild); else if (o.position === 'beforebegin') parent.parentNode.insertBefore(frag, parent); else if (o.position === 'afterend') parent.parentNode.insertBefore(frag, parent.nextSibling); else parent.appendChild(frag); rec.nodes.push(...nodes.filter((n) => n.nodeType === 1)); }
       else if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; rec.sheets = rec.sheets || []; rec.sheets.push(sh); } catch { const s = document.createElement('style'); s.setAttribute('data-sl-patch', patch.id); s.textContent = o.css || ''; document.head.appendChild(s); rec.nodes.push(s); } }
-      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const snap = {}; for (const k of [...Object.keys(o.set || {}), ...(o.remove || [])]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v); for (const k of o.remove || []) el.removeAttribute(k); }); }
+      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const may = opAttr(el, o); if (!may) return; const snap = {}; for (const k of [...may.set.map(([k]) => k), ...may.remove]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); }); }
       // structure: move page elements, or wrap siblings in a new element (a carousel track, a grid); content is never copied or lost
       else if (o.op === 'move' || o.op === 'wrap') { const els = [...document.querySelectorAll(o.target)].filter((el) => !ours(el)); if (!els.length) continue; rec.moves = rec.moves || []; rec.moved = rec.moved || new Set();
         const take = (el) => { rec.moves.push({ el, parent: el.parentNode, next: el.nextSibling }); rec.moved.add(el); };
         if (o.op === 'move') { const ref = document.querySelector(o.parent); if (!ref) continue; const pos = o.position || 'beforeend';
           for (const el of pos === 'afterbegin' || pos === 'afterend' ? [...els].reverse() : els) { take(el); if (pos === 'afterbegin') ref.insertBefore(el, ref.firstChild); else if (pos === 'beforebegin') ref.parentNode.insertBefore(el, ref); else if (pos === 'afterend') ref.parentNode.insertBefore(el, ref.nextSibling); else ref.appendChild(el); } }
-        else { const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '<div></div>').trim(); const w = tpl.content.firstElementChild; if (!w) continue; w.setAttribute('data-sl-patch', patch.id);
+        else { const tpl = opMarkup(String(o.html || '<div></div>').trim()); const w = tpl.content.firstElementChild; if (!w) continue; w.setAttribute('data-sl-patch', patch.id);
           els[0].parentNode.insertBefore(w, els[0]); rec.nodes.push(w); const inner = (o.into && w.querySelector(o.into)) || w; for (const el of els) { take(el); inner.appendChild(el); } } }
       // a text node's words or styled spans, or an element's markup (an icon redrawn elsewhere); put back on removal
       else if (o.op === 'content') { const el = document.querySelector(o.target); if (!el) continue; rec.content = rec.content || [];
-        if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) continue; const c = { tn, text: tn.nodeValue }; if (o.html != null) { const tpl = document.createElement('template'); tpl.innerHTML = o.html; c.added = [...tpl.content.childNodes]; tn.after(...c.added); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; rec.content.push(c); }
-        else { rec.content.push({ el, html: el.innerHTML, viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; } }
+        if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) continue; const c = { tn, text: tn.nodeValue }; if (o.html != null) { const tpl = opMarkup(o.html); c.added = [...tpl.content.childNodes]; tn.after(...c.added); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; rec.content.push(c); }
+        else { rec.content.push({ el, html: el.innerHTML, viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.replaceChildren(...opMarkup(o.html ?? '', el).content.childNodes); } }
       // a component the page's script drives (a tab, a carousel dot): its own control clicked; undone by clicking back what was active
       else if (o.op === 'click') { const el = document.querySelector(o.target); if (!el) continue; const was = [...(el.parentElement?.children || [])].find((x) => x !== el && (x.classList.contains('active') || x.getAttribute('aria-selected') === 'true' || x.getAttribute('aria-pressed') === 'true'));
         rec.clicks = rec.clicks || []; rec.clicks.push(was || null); el.click(); }
       // one of the site's blocks placed by an element, in a section of its own after (or before) that element's section, decorated and loaded
       // by the site's own code (a block made in Stardust by its module) once it is in place
       else if (o.op === 'block') { const at = document.querySelector(o.target); const sec = at && [...document.querySelectorAll('main > div')].find((x) => x.contains(at) && !x.closest('.sl-cv-stage')); if (!sec) continue;
-        const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '').trim(); const blk = tpl.content.firstElementChild; if (!blk) continue;
+        const tpl = opMarkup(String(o.html || '').trim()); const blk = tpl.content.firstElementChild; if (!blk) continue;
         const sc = document.createElement('div'); sc.setAttribute('data-sl-patch', patch.id); sc.append(blk); const wrap = document.createElement('div'); wrap.style.display = 'contents'; wrap.append(sc);
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); if (NEXT && nxPlaced(rec, o, sc, wrap)) continue; placeLoad(wrap, sc, blk.classList[0]); }
       else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
@@ -199,7 +233,10 @@
   const COPY = !!PAGE_URL() && location.origin === API; const pageUrl = () => PAGE_URL() || location.href.split('#')[0];
   const copyUrl = (u) => { if (!COPY) return u; try { const x = new URL(u, pageUrl()); return `${location.origin}/s/${x.host}${x.pathname}${x.search}`; } catch { return u; } };
   const code = () => O.code || localStorage.getItem('sl:code') || '';
-  const SPACE = (() => { const m = (location.hash + '&' + location.search).match(/[#&?]space=([a-z0-9_-]{4,40})/i); let v = m ? m[1] : localStorage.getItem('sl:space'); if (!v) v = `sp_${Math.random().toString(36).slice(2, 10)}`; localStorage.setItem('sl:space', v); return v; })();
+  // this browser's space: the one it keeps; else, on a page that mounts the overlay itself, the one its address names; else a new one, made
+  // from the browser's random source. An address never replaces a space that is kept, and names none where the extension put the overlay
+  const spaceOf = ({ kept, address = '', extension = false, random }) => { if (kept) return kept; const m = extension ? null : /[#&?]space=([a-z0-9_-]{4,40})/i.exec(address); if (m) return m[1]; const A = 'abcdefghijklmnopqrstuvwxyz0123456789'; let v = 'sp_'; while (v.length < 23) { for (const b of random(new Uint8Array(32))) { if (b < 252 && v.length < 23) v += A[b % 36]; } } return v; };
+  const SPACE = (() => { const v = spaceOf({ kept: localStorage.getItem('sl:space'), address: `${location.hash}&${location.search}`, extension: O.transport === 'bridge', random: (a) => crypto.getRandomValues(a) }); localStorage.setItem('sl:space', v); return v; })();
   // usage analytics (when the server keeps them): this visit's id (this tab; a new one after 30 idle minutes) goes with every API call, and what only the
   // page sees (a change applied or not, the on-page check, toasts, script errors, leaving) goes to /api/t in small batches. Headless runs are internal.
   const SESS = (() => { try { const o = JSON.parse(sessionStorage.getItem('sl:sess') || 'null'); if (o?.id && Date.now() - o.t < 30 * 60e3) return o.id; } catch {} return `ss_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; })();
@@ -251,9 +288,14 @@
   const setZoom = (z) => { TZ = z > 0 ? z : 1; fit(); render(); };
   const relayOut = (data) => { if (BR) window.postMessage({ __sl: 'relay-out', data }, '*'); };
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window) return; if (e.data?.__sl === 'zoom') setZoom(e.data.z * FS); if (e.data?.__sl === 'relay') onRelay(e.data.data); if (e.data?.__sl === 'split') { S.split = !!e.data.on; render(); } });
+  // the bridge says it is gone (the extension is no longer there for this document): the overlay takes itself away, and the next start is a whole one
+  if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'gone' || !mounted || window.__stardustLive !== mounted) return; if (S.visible) toggle(); host.remove(); delete window.__stardustLive; });
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'res') return; const h = pending[e.data.id]; if (!h) return; if (e.data.ev) { try { h.onEvent?.(JSON.parse(e.data.ev)); } catch {} } if (e.data.done) { delete pending[e.data.id]; h.resolve(e.data); } });
   // the extension's sign-in: asked of the background, which holds the session; the page only learns who it is
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  // a run that leaves later than its press lasts (its board opens first, the page is looked at as drawn, the site is read): the extension is
+  // told its words at the press, and lets the request that carries them through, once (packages/extension/press.js). Today's interface
+  const pressKept = (words) => { const w = String(words || '').trim(); if (BR && w) extReq({ hold: w }); };
   // a named operation of the background (its ops.js: skills in its sandbox, friction, the site's map, the design system), for this page's site:
   // its progress as events, its result at the end ({ error } when it cannot); none without the extension
   // (what an extension answers when it has no such operation, or there is none: the server's path then)
@@ -1409,6 +1451,8 @@
         if (NEXT && /^id$/i.test(k) && v) sec.id = v; else if (/^style$/i.test(k)) String(v || '').split(',').map(cls).filter(Boolean).forEach((c) => sec.classList.add(c)); else sec.dataset[cls(k).replace(/-([a-z])/g, (m, c) => c.toUpperCase())] = v || ''; }
       meta.remove(); } }
   async function pvDrawDoc(doc, html) { const main = doc.querySelector('main'); const src = new DOMParser().parseFromString(html, 'text/html').querySelector('main'); if (!main || !src) return false;
+    // (whatever a server handed over: what can run or load by itself is taken out of the parsed document before any of it is in the page)
+    opClean(src);
     src.querySelectorAll('.metadata').forEach((m) => m.remove());
     src.querySelectorAll('img[src]').forEach((i) => i.setAttribute('src', i.getAttribute('src').replace(/^https:\/\/[a-z0-9-]+--[a-z0-9-]+--[a-z0-9-]+\.aem\.(page|live)(\/media_)/, '$2').replace(/^(\.\/)?(media_)/, '/$2'))); pvDelivered(src);
     pvHtml(doc.defaultView, main, src.innerHTML); return pvDecorate(doc.defaultView, main); }
@@ -1446,7 +1490,7 @@
     const base = pvPageOf(drafts[0].path); const folder = /\/variants\/(set-[a-z0-9]+)\//.exec(drafts[0].path)?.[1] || null; say(NEXT ? `Saving ${drafts.length === 1 ? esc(nxVarName(drafts[0])) : `${drafts.length} variants`} to the site…` : `Saving ${drafts.length === 1 ? drafts[0].slug : `${drafts.length} variants`} to DA…`);
     const docs = (await Promise.all(drafts.map((v) => pvDraftDoc(st.id, v.slug)))).map((d, i) => (d?.html ? { path: drafts[i].path, html: d.html } : null)).filter(Boolean); if (!docs.length) return say(NEXT ? nxNoSave('site', 'Its document could not be read', true) : 'Their documents could not be read: nothing was saved.');
     // with the extension: each document written by its background, then their previews; the ones written are told to the server even when one failed
-    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, ...(NEXT ? { ...nxInDrafts(st, drafts), html: docs.map((d) => d.html) } : {}) }); let w;
+    const paths = docs.map((d) => d.path); const ex = await extWrites({ kind: 'drafts', docs: paths, preview: paths, html: docs.map((d) => d.html), space: SPACE, ...(NEXT ? nxInDrafts(st, drafts) : {}) }); let w;
     if (NEXT && !ex.error && await nxNewer(st, drafts, docs)) return say(nxNoSave('site', NX_NEWER, true));
     if (ex.grant) { const done = [], failed = []; for (const d of docs) { const r = await ex.op('writeDocument', { path: d.path, html: d.html }); if (r.error) failed.push(r.error); else done.push(d.path); }
       w = done.length ? await ex.op('preview', { paths: done }) : { urls: {}, left: [] }; if (w.error) w = { urls: {}, unpreviewed: done, left: [w.error] }; w.via = 'browser'; for (const e of failed) say(NEXT ? nxNoSave('site', e) : `Not saved: ${esc(e)}`); if (!done.length) return; }
@@ -1464,7 +1508,7 @@
     const d = await pvDraftDoc(st.id, v.slug); if (!d?.html) return say(NEXT ? nxNoSave('page', 'Its document could not be read', true) : 'Its document could not be read: nothing was saved.'); say(NEXT ? `Keeping “${esc(name)}” as the page…` : `Saving “${esc(name)}” as a version of the page…`);
     const page = new URL(pageUrl()).pathname.replace(/\.html$/, '') || '/'; const made = d.made || st.made || { looks: [], blocks: [] };
     const looks = (made.looks || []).map(({ block, class: cls, css, js, note }) => ({ block, class: cls, css, js, note })); const blocks = made.blocks || []; const again = !!st.version;
-    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), ...(NEXT ? { ...nxInDrafts(st, [v], made, name), html: [d.html] } : {}) }); let w;
+    const ex = await extWrites({ kind: 'version', name, page, blocks, looks, ...(again ? { again } : {}), html: [d.html], ...(NEXT ? nxInDrafts(st, [v], made, name) : {}) }); let w;
     if (NEXT && !ex.error && await nxNewer(st, [v], [d])) return say(nxNoSave('page', NX_NEWER, true));
     // (the next interface: its code first, so that a no there leaves no document in the way of the next try)
     if (ex.grant) { const ver = ex.version || {}; if (NEXT) { ex.code = await ex.op('writeCode', { path: page, blocks, looks }); if (ex.code.error) return say(nxNoSave('page', ex.code.error, !nxUntold(ex.code.error))); }
@@ -1701,6 +1745,7 @@
   async function pvRun(o) { if (NEXT) { const r = nxSeam('pvRun', o); if (r !== undefined) return r; } const { text, from = null, refs: more = [], n: told = null, parts = null, output: told_out = null, intents = null, only = null, audience = '' } = o; if (PV.running) { toast('Variants are being made: wait for them, or stop them.', 3500); return; } if (forwardedOut) return;
     if (NEXT) NX.from0 = nxPageNow(); const kn = (NEXT ? NX.from0.know : PV.know?.()) || { context: '', refs: NEXT ? nxKeptFiles() : [] }; if (kn.pending) { toast('The files are still being read.', 3000); return; }
     const n = told || pvCountOf(text); const base = from && from.startsWith('variant:') && (NEXT ? nxFrameThere(from) : bdNode(from)) ? from : null; const baseKey = base ? base.slice(8) : 'original'; const output = told_out === 'changed-page' && !base ? 'changed-page' : 'variants';
+    if (!NEXT) pressKept(text);
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = text; PV.runFrom = base; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = { n: output === 'changed-page' ? 1 : told || pvCountSaid(text) ? n : 1, output }; const say = pvRunPanel(text); if (!NEXT) cvPropsSet(true); bdRender(); xrAskBarScope();
     const made = [...new Map((NEXT ? nxTwinKept() : S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
     const entries = []; let set = null, failed = ''; const t0 = Date.now();
@@ -2488,9 +2533,10 @@
     const file = { exported: new Date().toISOString(), page: pageUrl(), mine, taste, site: MEM.data && !MEM.data.error ? { repo: MEM.data.repo, items: MEM.data.items } : null };
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })); a.download = `stardust-memory-${new Date().toISOString().slice(0, 10)}.json`; a.dataset.slChrome = '';
     xl.append(a); (NEXT ? nxOurPress(a) : a.click()); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); track('memory', { export: true, ok: !mine?.error }); memDraw(mine?.error ? `Not exported: ${mine.error}` : 'Exported: everything of yours, as one file.'); }
-  /* (everything of theirs deleted: a server with much to delete answers more: true and is asked again; the usage log's rows are gone with the rest, so that call is not told to it) */
+  /* (everything of theirs deleted: a server with much to delete answers more: true and is asked again; the usage log's rows are gone with the rest, so that call is not told to it; a server that could not look at everything says so in its note, which is shown instead of the line that all is deleted; what the server says stays, uploads that are not theirs alone and what is kept under a space named in an address, is shown too, and then the line does not say that everything is deleted) */
   async function memChange(route, body, said) { const ask = () => api(route, body).catch((e) => ({ error: String(e?.message || e) })); let r = await ask(); for (let i = 0; i < 40 && r?.more && !r.error; i += 1) r = await ask(); if (forwardedOut || !MEM.el) return; MEM.edit = null; MEM.sure = null;
-    if (!(route === 'memory/forget' && body?.all)) track('memory', { change: route.split('/').pop(), ok: !r?.error }); await memLoad(r?.error ? r.error : said); }
+    const stays = body?.all ? ['uploads', 'named'].map((k) => r?.kept?.[k]).filter((t) => typeof t === 'string' && t) : []; if (!(route === 'memory/forget' && body?.all)) track('memory', { change: route.split('/').pop(), ok: !r?.error });
+    await memLoad(r?.error ? r.error : (body?.all && typeof r?.note === 'string' && r.note ? `Not everything of yours could be looked at: what Stardust found is deleted. ${r.note}${stays.length ? ` ${stays.join(' ')}` : ''}` : stays.length ? `What Stardust holds of you is deleted, but: ${stays.join(' ')} What is agreed for the site stays the site's.` : said)); }
   // a site's item made a rule of its design system: the extension's background writes it once the person says yes in its card (else the server's
   // deployment, with the token the extension gives it), then the server marks the item as waiting in that pull request
   async function memRule(it, btn) { if (btn) btn.disabled = true; let r; let via = 'browser';
@@ -2516,7 +2562,7 @@
   // extension gives it); then the server keeps the push. Answers { branch, pr, left } or { error }, or { cancelled } when the card said no
   async function dsPush(id, base) { const plan = await api('design/draft/push/plan', { id, ...(base ? { base } : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (plan?.error) return { error: plan.error, moved: !!plan.version };
     const args = { files: plan.files, title: plan.title, body: plan.body }; let r; let via = 'browser'; // (an operation's own name is its name: the draft's is the grant's)
-    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
+    const w = await extWrites({ kind: 'design', name: plan.name, version: plan.version, files: plan.files, examples: plan.examples, title: plan.title, body: plan.body, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }); if (w.error && w.code === 'not_confirmed') return { cancelled: true };
     if (w.server) { via = 'server'; r = await api('pages/design', { ...args, name: plan.name, version: plan.version, examples: plan.examples, ...(NEXT ? { says: nxDesignSays(plan) } : {}) }).catch((e) => ({ error: String(e?.message || e), ...(NEXT ? { lost: true } : {}) })); if (heldNo(r)) return { cancelled: true }; } else if (w.error) r = { error: w.error }; else r = await w.op('writeDesign', args);
     track('redesign', { push: !r?.error, via }); if (r?.error) return { error: r.error, ...(NEXT && !w.error && nxUnsaid(r) ? { unsaid: plan.branch } : {}) };
     const k = await api('design/draft/pushed', { id, branch: r.branch, pr: r.pr || '', version: plan.version, via, ...(NEXT ? { examples: plan.examples.map((x) => x.path) } : {}) }).catch((e) => ({ error: String(e?.message || e) }));
@@ -2587,7 +2633,7 @@
     return { url: NEXT ? p.urls?.[x.path] || nxPageAt(x.path) : p.urls?.[x.path], branch: c.branch || null, left: [...(im.left || []), ...(c.left || []), ...(p.left || [])], via: 'browser', ...(NEXT && (p.error || p.unpreviewed?.length) ? { unpreviewed: [x.path] } : {}) }; }
   async function npSave(threadId) { const x = await api('page/draft', { threadId }).catch((e) => ({ error: String(e?.message || e) })); if (x?.error || !x?.html) return { error: x?.error || 'That new page is not there any more.' };
     if (x.missing?.length) return { error: `This page uses ${x.missing.join(', ')}, made in another draft that is not there any more, and the site's code does not have ${x.missing.length === 1 ? 'it' : 'them'}: it cannot be saved as it is. Ask for the page again, or for ${x.missing.length === 1 ? 'that block' : 'those blocks'} again first. Nothing was written.` };
-    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, blocks: x.blocks || [], ...(NEXT ? { ...nxInPage(x), html: [x.html] } : {}) }); let w; if (NEXT && !ex.error && await nxNewerPage(x)) return { error: NX_NEWER, sure: true };
+    const ex = await extWrites({ kind: 'page', docs: [x.path], preview: [x.path], images: (x.images || []).length, pictures: x.images || [], blocks: x.blocks || [], html: [x.html], ...(NEXT ? nxInPage(x) : {}) }); let w; if (NEXT && !ex.error && await nxNewerPage(x)) return { error: NX_NEWER, sure: true };
     if (ex.grant) { w = await npSaveExt(ex, x); if (w.error) return w; } else if (ex.error) return ex.code === 'not_confirmed' ? { cancelled: true } : NEXT ? { ...ex, sure: true } : ex;
     else { w = await api('pages/write', { path: x.path, html: x.html, images: x.images || [], blocks: x.blocks || [], ...(NEXT ? nxInPage(x) : {}) }).catch((e) => ({ error: String(e?.message || e) })); if (w?.error) return heldNo(w) ? { cancelled: true } : w; }
     const tell = () => api('page/written', { threadId, href: w.url, ...(w.branch ? { branch: w.branch } : {}), via: w.via || 'server', ...(NEXT && w.unpreviewed?.length ? { preview: false } : {}) }).catch(() => null); const r = await tell();
@@ -2607,6 +2653,7 @@
   const npTallSay = (files) => { const tall = (files || []).filter((f) => f?.parts > 1); return !tall.length ? '' : tall.length === 1 ? `${tall[0].label} is too tall to read whole: I'll read it in ${tall[0].parts} parts.` : `These ${tall.length} pictures are too tall to read whole: I'll read them in parts (${tall.map((f) => `${f.label} in ${f.parts}`).join(', ')}).`; };
   // from a page (or a block's board): the request is kept for the page's board, which opens and makes it
   function npStart(req) { if (forwardedOut) return; if (CV.on && CV.page) { npRun(req); return; } if (NEXT && nxNewPage(req)) return;
+    pressKept(req.intent);
     try { sessionStorage.setItem('sl:np-pending', JSON.stringify({ intent: req.intent, path: req.path || '', refs: req.refs || [], refsAs: req.refsAs || null, at: Date.now() })); } catch {}
     const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for', 'sl-np', 'sl-root']) u.searchParams.delete(k); u.searchParams.set('sl-variants', ''); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   function npPending() { let p = null; try { p = JSON.parse(sessionStorage.getItem('sl:np-pending') || 'null'); sessionStorage.removeItem('sl:np-pending'); } catch {} return p?.intent && Date.now() - (p.at || 0) < 120000 ? p : null; }
@@ -2679,7 +2726,7 @@
   // the blocks made in Stardust a page may use, each with the content it was made with
   const nxMadeForPage = () => [...new Map((NEXT ? nxTwinKept() : S.site || []).filter((c) => c.block?.name && c.shown !== false).map((c) => [c.block.name, { name: c.block.name, title: c.block.title || '', sample: c.block.sample || '' }])).values()].slice(-12);
   // the run, on the page's board
-  async function npRun(o) { if (NEXT) { const r = nxSeam('npRun', o); if (r !== undefined) return r; if (o.change) return nxPageChange(o); } let { intent } = o; const { path = '', refs = [], refsAs = null } = o; if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return;
+  async function npRun(o) { if (NEXT) { const r = nxSeam('npRun', o); if (r !== undefined) return r; if (o.change) return nxPageChange(o); } let { intent } = o; const { path = '', refs = [], refsAs = null } = o; if (PV.running) { toast('Something is being made on this board: wait for it, or stop it.', 3500); return; } if (forwardedOut) return; intent = String(intent || '').trim(); if (!intent) return; if (!NEXT) pressKept(intent);
     let p = String(path || '').trim().replace(/\/+$/, ''); if (!PAGE_PATH.test(p)) p = `${npBase()}/${npSlug(intent.split(/\n/)[0])}`;
     PV.np = { path: p, key: `newpage:${p}`, bands: 3, images: [], threadId: null }; pvTodoAdd({ key: PV.np.key, run: -1, name: p, what: 'A new page' });
     PV.running = true; PV.checking = false; PV.dsNote = ''; PV.runText = intent; PV.runFrom = null; PV.tid = null; PV.planned = []; PV.asked = []; PV.slots = null; PV.made = { looks: new Map(), blocks: new Map() }; const say = pvRunPanel(intent);
@@ -2857,6 +2904,7 @@
   // the page's board opened with a request (sl-ask: its words, sl-n: how many, sl-out: the output act or ask chose)
   const nxOfAct = (a) => (NEXT ? { ...(a.about ? { about: a.about } : {}), ...(a.assumed?.length ? { assumed: a.assumed } : {}) } : {}); // (what was pointed at, and what was guessed: with the run)
   function pvHandTo(text, { n = null, output = null, refs = [], parts = null, about = null, assumed = null } = {}) { if (NEXT) { const r = nxSeam('pvHandTo', text, { n, output, refs, parts, about, assumed }); if (r !== undefined) return r; } const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-new-block', 'sl-at', 'sl-for']) u.searchParams.delete(k);
+    if (output !== 'define') pressKept(String(text).trim().slice(0, 2000)); // (as the board reads them from its address)
     u.searchParams.set('sl-variants', ''); u.searchParams.set('sl-ask', text); if (n) u.searchParams.set('sl-n', String(n)); if (output) u.searchParams.set('sl-out', output); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; }
   /* ---------- suggested actions (define.mjs actionsOf): the page's usage data with what could be done about it ---------- */
   // One view, one way in. The page's data (all its visits) with its findings as suggested actions, in the Usage data panel beside the page on
@@ -2932,7 +2980,7 @@
     const fresh = r.runs.flatMap((run, i) => (run.output === 'variants' ? run.names.map((nm, k) => ({ key: `todo:${Date.now().toString(36)}:${i}:${k}`, run: i, name: nm, what: 'A variant, tested against the page' }))
       : run.output === 'changed-page' ? [{ key: `todo:${Date.now().toString(36)}:${i}`, run: i, name: run.name, what: 'A changed page' }]
         : [{ key: `todo:block:${run.block}`, run: i, block: run.block, name: run.name, what: `The ${run.block} block, on every page that uses it: open its board to make it`, href: href(run) }]));
-    if (NEXT) for (const run of r.runs) if (run.output !== 'block') nxPressKept(run.text); /* (one press asked for them all: the second begins when the first is done, minutes later) */
+    for (const run of r.runs) if (run.output !== 'block') (NEXT ? nxPressKept : pressKept)(run.text); /* (one press asked for them all: the second begins when the first is done, minutes later) */
     PV.todo = [...(PV.todo || []).filter((t) => t.block && !fresh.some((f) => f.key === t.key)), ...fresh]; pvTodoKeep();
     for (const a of ticked) { a.tick = false; a.chosen = true; } AC.split = null; AC.sel = null; if (NEXT) NX.these = { runs: r.runs, group }; pvActMark(); pvActsDraw(); if (!NEXT) cvPropsSet(true); bdRender(); if (BD.fit) { bdFitTo(); bdApply(); }
     // (a beat with the new nodes in sight, before the first run looks at the page as it is drawn)
@@ -2952,7 +3000,7 @@
     if (a.output === 'tool') return toolAct(a, o);
     // the redesign project: on its board every request is for its draft; on a page, one for the design system goes to the project open
     if (CV.system) { await sysAsk(a.text); return true; }
-    if (a.output === 'design-system' && a.draft && !CV.on) { location.href = sysHref(a.draft, a.text); return true; }
+    if (a.output === 'design-system' && a.draft && !CV.on) { if (!NEXT) pressKept(String(a.text).trim().slice(0, 2000)); location.href = sysHref(a.draft, a.text); return true; }
     if (a.output === 'answer' || a.output === 'element') { if (CV.on) return false; await askHere(a.text, o.refs); return true; }
     if (a.output === 'changed-page') return ACT_CHANGED_PAGE(a, o);
     if (a.output === 'define') { if (CV.page) { xrAskBarClose(); usageOpen('ask'); return true; } if (CV.on) return false; pvHandTo(a.text, { output: 'define' }); return true; }
@@ -2965,8 +3013,8 @@
     if (a.output === 'block' && a.named && a.block && !a.fresh) { if (CV.on && !CV.page && CV.id === a.block) return false; const u = new URL(location.href); u.hash = '';
       // (a block this page does not have: its board opened on the most viewed page that uses it, as the server says, where its instances are)
       if (a.at && /^\/[^\s?#]{0,300}$/.test(a.at)) u.pathname = a.at; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for', 'sl-new-block', 'sl-root']) u.searchParams.delete(k);
-      u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
-    if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
+      if (!NEXT) pressKept(String(a.text).trim().slice(0, 2000)); u.searchParams.set('sl-component', a.block); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/sl-variants=(&|$)/, 'sl-variants$1')}`; return true; }
+    if (a.output === 'block') { if (CV.on && !CV.page) return false; const u = new URL(location.href); u.hash = ''; for (const k of ['sl-component', 'sl-at', 'sl-variants', 'sl-for']) u.searchParams.delete(k); u.searchParams.set('sl-new-block', ''); if (!NEXT) pressKept(String(a.text).trim().slice(0, 800)); u.searchParams.set('sl-ask', a.text); location.href = `${u.pathname}${u.search.replace(/=(?=&|$)/g, '')}`; return true; }
     if (a.output === 'design-system') { if (CV.on) return false; await askHere(a.text, o.refs, { assumed: (a.assumed || []).join('; ') }); return true; }
     return false; }
   window.__slActOrAsk = { route: askRoute, act: xrAct, question: (q) => xrQuestion(q, () => {}) }; // for tests
@@ -3167,7 +3215,7 @@
     if (e.edit) { const f = e.edit; const ls = f.lines || []; const more = ls.length > 6 ? `<li class="more">+${ls.length - 6} more</li>` : '';
       return `<div class="en">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><span class="src">${f.live ? 'Editing on the page' : 'Edited on the page'}</span><time>${ago(e.updatedAt || e.at)}</time></div>${ls.length ? `<ul class="fgl">${ls.slice(0, 6).map((l) => `<li>${esc(l)}</li>`).join('')}${more}</ul>` : `<p>${esc(e.text)}</p>`}<div class="fgm">${f.edits} edit${f.edits === 1 ? '' : 's'}</div>${acts}</div></div>`; }
     if (e.review) return `<div class="en review">${avatar('stardust')}<div class="b"><div class="who"><b>Stardust</b><time>${ago(e.at)}</time></div><p class="rv">Looked at the result as drawn, to fix what is off.</p></div></div>`;
-    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${npHtml(t, e)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
+    return `<div class="en${S.fresh?.has(e.id) ? ' fresh' : ''}">${avatar(e.author)}<div class="b"><div class="who"><b>${nameOf(e.author)}</b><time>${ago(e.at)}</time></div>${head}${e.refs?.length ? `<div class="refs">${e.refs.map((r) => `<figure>${boardThumb(r) ? `<img src="${boardThumb(r)}" alt="">` : `<span class="fi">${I.file}</span>`}<figcaption title="${esc(r.file ? r.label : r.host)}">${esc(r.file ? r.label : r.host)}</figcaption></figure>`).join('')}</div>` : ''}<div class="${e.kind === 'impact' ? 'impact' : ''}"><p>${e.kind === 'impact' ? `<span class="kind">${e.basis === 'prepared' ? 'Read from the site:' : 'Estimated:'}</span>` : ''}${esc(e.text)}</p></div>${dsChecks(e)}${planHtml(e)}${handoffLink(e, t)}${npHtml(t, e)}${why}${ckActs(t, e)}${tnHtml(t, e)}${S.working[t.id]?.tuning === e.id ? `<div class="tnr tnw"><span class="dots"><i></i><i></i><i></i></span><span class="lbl">${esc(S.working[t.id].thinking || 'Finding what to tune…')}</span></div>` : ''}${acts}${sugHtml(t, e)}</div></div>`; }
   // the next step the agent offers, under the thread's last answer only: a click sends it as the designer's reply
   const sugHtml = (t, e) => (e.suggest?.length && t.entries[t.entries.length - 1] === e && !S.working[t.id] && !t.resolved ? `<div class="sug">${e.suggest.map((s) => `<button data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '');
 
@@ -3296,11 +3344,12 @@
         if (!S.board.some((x) => x.id === e.id)) { boardSeen = ''; await loadBoard(); if (forwardedOut) return; } render(); return; }
       if (Date.now() - t0 > 90000) { Object.assign(S.incoming[id], { label: `Could not read it from ${host}`, failed: true }); render(); return; } } }
   const refHost = (r) => (r.live?.host && !r.live.miss ? r.live.host : r.source.host);
-  const boardThumb = (r) => (r.thumb ? `data:image/jpeg;base64,${r.thumb}` : '');
+  // (the one place a small picture becomes an address: only base64, all of it, since the address is written into markup; else no picture)
+  const boardThumb = (r) => (typeof r.thumb === 'string' && /^[A-Za-z0-9+/=]+$/.test(r.thumb) ? `data:image/jpeg;base64,${r.thumb}` : '');
 
   // the board inside a comment: a strip of saved references (click or drag into the field to attach), the attached ones above the field
   const boardHtml = (t) => { const at = (S.attach[t.id] || []).map((id) => S.board.find((r) => r.id === id) || S.incoming[id] || S.files?.[id]).filter(Boolean);
-    return `${at.length ? `<div class="att">${at.map((r) => `<span${r.source?.url ? ` data-open="${r.id}" title="Open it beside this page"` : ''}>${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : S.files?.[r.id] && !r.pending ? `<span class="fi">${I.file}</span>` : r.failed ? '' : '<span class="dots"><i></i><i></i><i></i></span>'}<b>${esc(r.label)}</b><i data-unref="${r.id}" title="Remove">×</i></span>`).join('')}</div>` : ''}`; };
+    return `${at.length ? `<div class="att">${at.map((r) => `<span${r.source?.url ? ` data-open="${r.id}" title="Open it beside this page"` : ''}>${boardThumb(r) ? `<img src="${boardThumb(r)}" alt="">` : S.files?.[r.id] && !r.pending ? `<span class="fi">${I.file}</span>` : r.failed ? '' : '<span class="dots"><i></i><i></i><i></i></span>'}<b>${esc(r.label)}</b><i data-unref="${r.id}" title="Remove">×</i></span>`).join('')}</div>` : ''}`; };
   // a board reference attached to a comment (or detached): at most three, the field focused after
   const attachToggle = (tid, id, on) => { const a = new Set(S.attach[tid] || []); if (on ?? !a.has(id)) a.add(id); else a.delete(id); S.attach[tid] = [...a].slice(NEXT ? -NX_FILES_MOST : -3); render(); if (NEXT) nxAskPut(); else cardNodes.get(tid)?.el.querySelector('.reply textarea')?.focus({ preventScroll: true }); };
   function wireBoard(c, t) { const toggle = (id, on) => attachToggle(t.id, id, on);
@@ -3417,6 +3466,7 @@
       if (NEXT && r) { const x = nxSeam('reply:routed', t, text, refs, r); if (x !== undefined) return (await x) ?? true; }
       if (r?.ask) { xrQuestion(r.ask, async (o) => { const r2 = await askRoute(text, refs, 'comment', sel, { key: r.ask.key, id: o.id }); return on(r2?.act); }, cardNodes.get(t.id)?.el || null); return; }
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
+    if (!NEXT && text && !opts.review) pressKept(text); // (its part is pictured, and on a block's board its usage read, before it leaves)
     try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
     // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
     if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';
@@ -3967,13 +4017,14 @@
   function wireStart(prompt) { const w = $('.startwrap'); w.querySelector('[data-copy]')?.addEventListener('click', () => { navigator.clipboard.writeText(prompt); toast('Copied'); }); w.querySelector('[data-close]')?.addEventListener('click', () => startCard('')); w.querySelector('[data-analyse]')?.addEventListener('click', analyse); }
 
   /* ---------- toolbar ---------- */
-  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above),
+  // a card the toolbar opens (a menu, the gallery): as wide as the toolbar and right over it (under it, when there is no room above; at the
+  // top of the window, over the toolbar, when it fits neither above nor below: what it holds stays in reach in a low window),
   // with a notch pointing at the icon that opened it (a tool's chevron: the tool), and that icon lit while it is open
   // want: a width of its own (the gallery: as wide as its references), at least the toolbar's and at most the window's, centred on the toolbar
   function dock(el, from, want = 0) { el._from = from; el._want = want; const b = (NEXT ? nxSeam('dock:box', el, from, want) : undefined) || bar.getBoundingClientRect(); if (!b.width) { Object.assign(el.style, { width: '', minWidth: '', maxWidth: '', left: '', top: '', bottom: '', transform: '' }); el.classList.remove('notched', 'below'); return; }
     const o = vp(), bl = b.left - o.x, bt = b.top - o.y, bb = b.bottom - o.y;
     const w = Math.min(o.w - 16, NEXT ? nxDockWide(el, want) : Math.max(b.width, want * UZ)), x = Math.max(8, Math.min(o.w - 8 - w, bl + b.width / 2 - w / 2)); Object.assign(el.style, { width: `${w / UZ}px`, minWidth: '0', maxWidth: 'none', maxHeight: PH() ? `${(o.h * 0.5) / UZ}px` : '', overflowY: PH() ? 'auto' : '' });
-    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : NEXT && bb + 10 + r.height > o.h ? 8 : bb + 10;
+    const r = el.getBoundingClientRect(), up = bt - r.height - 10 >= 8, y = up ? bt - r.height - 10 : bb + 10 + r.height > o.h ? 8 : bb + 10;
     Object.assign(el.style, { left: `${x / UZ}px`, top: `${y / UZ}px`, bottom: 'auto', transform: 'none' }); el.classList.toggle('below', !up);
     const at = from && (from.closest('.cms, .svs, .ops, .sps') || from); el.classList.toggle('notched', !!at && !PH() && !(NEXT && nxDockOver())); if (!at) return; const a = at.getBoundingClientRect(); el.style.setProperty('--nx', `${(a.left - o.x + a.width / 2 - x) / UZ}px`); }
   // the toolbar moved (dragged, the window resized, the page zoomed): its cards go with it
@@ -4018,7 +4069,7 @@
       inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') return galleryClose(); if (e.key === 'Enter') search(); };
       const row = w.querySelector('.gr'); row.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); row.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; }, { passive: false }); }
     const items = g.ids ? g.ids.map((id) => S.board.find((r) => r.id === id)).filter(Boolean) : S.board;
-    const row = w.querySelector('.gr'); row.innerHTML = g.busy ? '<p class="ge"><span class="dots"><i></i><i></i><i></i></span> Stardust is looking…</p>' : items.length ? items.map((r) => `<div class="gt" role="button" tabindex="0" draggable="true" data-gm="${r.id}" title="${esc(r.design || r.label)}${r.design || !r.qualities?.length ? '' : `: ${esc(r.qualities.join('; '))}`} · ${esc(refHost(r))}">${r.thumb ? `<img src="${boardThumb(r)}" alt="">` : '<i class="gi"></i>'}<span>${esc(r.label)}</span><i class="gx" title="Remove from the board">×</i></div>`).join('')
+    const row = w.querySelector('.gr'); row.innerHTML = g.busy ? '<p class="ge"><span class="dots"><i></i><i></i><i></i></span> Stardust is looking…</p>' : items.length ? items.map((r) => `<div class="gt" role="button" tabindex="0" draggable="true" data-gm="${r.id}" title="${esc(r.design || r.label)}${r.design || !r.qualities?.length ? '' : `: ${esc(r.qualities.join('; '))}`} · ${esc(refHost(r))}">${boardThumb(r) ? `<img src="${boardThumb(r)}" alt="">` : '<i class="gi"></i>'}<span>${esc(r.label)}</span><i class="gx" title="Remove from the board">×</i></div>`).join('')
       : `<p class="ge">${!S.board.length ? 'No references yet. With Save (the bookmark), click anything worth keeping, on any site.' : 'Nothing fits that. Try other words.'}</p>`;
     row.querySelectorAll('[data-gm]').forEach((b) => { const r = S.board.find((x) => x.id === b.dataset.gm); b.onclick = () => { if (g.forId) { attachToggle(g.forId, r.id, true); galleryClose(); } else openModel(r); };
       b.ondragstart = (e) => { e.dataTransfer.setData('text/x-sl-ref', JSON.stringify({ id: r.id, host: refHost(r), label: r.label })); e.dataTransfer.effectAllowed = 'copy'; };
@@ -5451,6 +5502,14 @@
     const ended = await Promise.race([fin.then(() => true), sleep(4000).then(() => false)]); DR.finRes = null; if (forwardedOut) return;
     const r = await bridgeReq({ unsplit: true, single: true }); if (!r.error) { S.split = false; SY.partner = null; }
     if (!S.visible) toggle(); if (!ended) directFinish({}); render(); }
+  // A change that came by a message from another frame of the wall, as it is applied here. A script operation stays only where this overlay
+  // holds that change with that script from the server (a comment's proposal on this page, a change kept for the site); the others are left
+  // out and the change is marked (less), so that the same change as this overlay's own data holds it takes its place when it comes
+  // (applyPatch). What it brings as markup or attributes is read as any operation's (opMarkup, opAttr). Null: the message carries no change
+  function wallPatch(m) { const p = m.patch; if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id) return null;
+    const mine = [...proposals().filter((pr) => pr.id === p.id), ...S.site.filter((c) => c.proposalId === p.id)].flatMap((x) => (Array.isArray(x.ops) ? x.ops : [])).filter((o) => o?.op === 'script').map((o) => o.js);
+    const all = (Array.isArray(p.ops) ? p.ops : []).filter((o) => o && typeof o === 'object'); const ops = all.filter((o) => o.op !== 'script' || mine.includes(o.js));
+    const { less, ...rest } = p; return { ...rest, ops, level: m.level || p.level || 'element', ...(less === true || ops.length < all.length ? { less: true } : {}) }; }
   // the other pane of the split. With the extension its background passes a message on only as what it can be (packages/extension/panes.js:
   // its own fields, numbers in their range, short texts, names of the server's own files) and, from another site, only what the pair it
   // made itself needs; nothing of a message is ever written as markup here
@@ -5469,7 +5528,7 @@
     else if (m.type === 'picked') DR.pickRes?.();
     else if (m.type === 'gone') { SY.partner = null; S.barOff = false; render(); }
     else if (m.type === 'wall-sync') { for (const r of Object.values(P)) if (r.patch && !/^(chk|plan)_/.test(r.id)) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(r.patch)), level: r.level || levelOf(r.id) }); }
-    else if (m.type === 'wall-apply' || m.type === 'wall-remove') { WALL_IN = true; try { if (m.type === 'wall-apply') { applyPatch({ ...m.patch, level: m.level || m.patch.level || 'element' }); } else removePatch(m.id); } finally { WALL_IN = false; } }
+    else if (m.type === 'wall-apply' || m.type === 'wall-remove') { WALL_IN = true; try { if (m.type === 'wall-apply') { const p = wallPatch(m); if (p) applyPatch(p); } else removePatch(m.id); } finally { WALL_IN = false; } }
     // a reference dragged in was on the board already: the comment holds it under the id it is on the board under
     else if (m.type === 'ref-alias') { for (const k of Object.keys(S.attach)) S.attach[k] = (S.attach[k] || []).map((x) => (x === m.from ? m.to : x)); delete S.incoming[m.from]; render(); } }
   // Parallel scrolling: the two pages share their headings (the redesign keeps every word), so a position on one page is
@@ -8230,7 +8289,7 @@ ${FD_CSS}
     const as = (f) => `title="${read(f) ? 'Stardust reads it to decide, and does not put it on the page. Press: it is for the page' : 'It goes on the page. Press: Stardust only reads it, to decide'}"`;
     const doc = (f) => `<span class="nx-ask-lab nx-ask-file">${f.pending ? '<i class="nx-ask-spin"></i>' : nxClip}<b title="${esc(f.label)}">${esc(f.label)}</b>${form ? `<button type="button" class="as" data-as="${esc(f.id)}" ${as(f)}>${read(f) ? 'to read only' : 'for the page'}</button>` : ''}${off(f)}</span>`;
     const pic = (f) => {
-      const img = f.thumb ? `<img src="${boardThumb(f)}" alt="${esc(f.label)}">` : '';
+      const img = boardThumb(f) ? `<img src="${boardThumb(f)}" alt="${esc(f.label)}">` : '';
       const see = `${img}${f.pending ? '<i class="nx-ask-spin"></i>' : ''}${form && read(f) ? '<u>to read</u>' : ''}`;
       return `<span class="nx-ask-pic${form && read(f) ? ' read' : ''}" title="${esc(f.label)}">${form ? `<button type="button" class="as" data-as="${esc(f.id)}" ${as(f).replace('title="', `title="${esc(f.label)}. `)}>${see}</button>` : see}${off(f)}</span>`;
     };
@@ -15491,7 +15550,8 @@ ${FD_CSS}
       const was = nxNorm(node?.textContent);
       if (!was) return false;
       const box = src.createElement('div');
-      if (o.html != null) box.innerHTML = o.html; else box.textContent = o.text ?? '';
+      // (what the operation brings is read as on the page, by opMarkup: what could run or load is not among the words)
+      if (o.html != null) box.append(...opMarkup(o.html, box).content.childNodes); else box.textContent = o.text ?? '';
       for (const x of [...box.querySelectorAll('*')].reverse()) if (x.matches(INLINE)) { for (const a of [...x.attributes]) if (a.name !== 'href') x.removeAttribute(a.name); } else x.replaceWith(...x.childNodes);
       if (o.index != null) {
         const at = [];
@@ -15525,11 +15585,14 @@ ${FD_CSS}
     own.with = own.with.filter((x) => !own.without.includes(x));
     return { plain: src ? src.body.innerHTML : plain, lines: lines.slice(0, 8), own };
   }
-  // one op of a change, on the frame's page (applyPatch does it on this one). false: what it is for is not there
+  // one op of a change, on the frame's page (applyPatch does it on this one). false: what it is for is not there.
+  // As on this page, markup the op brings is read where nothing loads or runs (a template of the frame's own document; for an element's
+  // contents, a copy of that element there) and cleaned (opClean) before any of it is in the frame, and an attr op is judged by the
+  // element it lands on (opAttr)
   function nxFrameOp(doc, patch, o) {
     const win = doc.defaultView;
     const undo = (f) => FC.undo.push(f);
-    const made = (html) => { const tpl = doc.createElement('template'); pvHtml(win, tpl, String(html || '').trim()); return [...tpl.content.childNodes]; };
+    const made = (html) => { const tpl = doc.createElement('template'); pvHtml(win, tpl, String(html || '').trim()); return [...opClean(tpl.content).childNodes]; };
     const put = (nodes, ref, pos) => { if (pos === 'afterbegin') ref.prepend(...nodes); else if (pos === 'beforebegin') ref.before(...nodes); else if (pos === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
     const take = (el) => { const { parentNode, nextSibling } = el; undo(() => parentNode.insertBefore(el, nextSibling?.parentNode === parentNode ? nextSibling : null)); };
     if (o.op === 'style') {
@@ -15550,10 +15613,12 @@ ${FD_CSS}
     if (o.op === 'attr') {
       const els = [...doc.querySelectorAll(o.target)];
       for (const el of els) {
-        const was = [...Object.keys(o.set || {}), ...(o.remove || [])].map((k) => [k, el.getAttribute(k)]);
+        const may = opAttr(el, o);
+        if (!may) continue;
+        const was = [...may.set.map(([k]) => k), ...may.remove].map((k) => [k, el.getAttribute(k)]);
         undo(() => { for (const [k, v] of was) if (v == null) el.removeAttribute(k); else el.setAttribute(k, v); });
-        for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v);
-        for (const k of o.remove || []) el.removeAttribute(k);
+        for (const [k, v] of may.set) el.setAttribute(k, v);
+        for (const k of may.remove) el.removeAttribute(k);
       }
       return els.length > 0;
     }
@@ -15587,7 +15652,9 @@ ${FD_CSS}
       const box = el.getAttribute('viewBox');
       undo(() => { el.replaceChildren(...had); if (box == null) el.removeAttribute('viewBox'); else el.setAttribute('viewBox', box); });
       if (o.viewBox) el.setAttribute('viewBox', o.viewBox);
-      pvHtml(win, el, o.html ?? '');
+      const copy = doc.createElement('template').content.ownerDocument.importNode(el, false);
+      pvHtml(win, copy, o.html ?? '');
+      el.replaceChildren(...opClean(copy).childNodes);
       return true;
     }
     if (o.op === 'block') {
@@ -24960,16 +25027,16 @@ ${FD_CSS}
     }
   }
   function nxPlanDo(o, q) {
-    const frag = (html) => { const t = document.createElement('template'); t.innerHTML = String(html || '').trim(); return t.content; };
+    const frag = (html) => opMarkup(String(html || '').trim()).content;
     const place = (ref, nodes) => { if (o.position === 'afterbegin') ref.prepend(...nodes); else if (o.position === 'beforebegin') ref.before(...nodes); else if (o.position === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
     const [el] = q(o.target);
     if (!el) return;
-    if (o.op === 'attr') for (const e of q(o.target)) { for (const [k, v] of Object.entries(o.set || {})) e.setAttribute(k, v); for (const k of o.remove || []) e.removeAttribute(k); }
+    if (o.op === 'attr') for (const e of q(o.target)) { const may = opAttr(e, o); if (!may) continue; for (const [k, v] of may.set) e.setAttribute(k, v); for (const k of may.remove) e.removeAttribute(k); }
     else if (o.op === 'insert') place(el, [...frag(o.html).childNodes]);
     else if (o.op === 'move') place(q(o.parent)[0], q(o.target));
     else if (o.op === 'wrap') { const w = frag(o.html || '<div></div>').firstElementChild; const els = q(o.target); els[0].before(w); ((o.into && w.querySelector(o.into)) || w).append(...els); }
     else if (o.op === 'content' && o.index != null) { const tn = el.childNodes[o.index]; if (o.html != null) { tn.after(frag(o.html)); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; }
-    else if (o.op === 'content') { if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; }
+    else if (o.op === 'content') { if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.replaceChildren(...opMarkup(o.html ?? '', el).content.childNodes); }
   }
   function nxPlanPage(ids) {
     const id = (n) => NX_MADE.get(n) || (ids.has(n) || ids.set(n, ids.size), ids.get(n));
@@ -25153,9 +25220,7 @@ ${FD_CSS}
     const of = (el) => [...[...el.classList].map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : []), ...el.getAttributeNames().map((k) => `[${k}`)];
     if (o.op === 'attr') return Object.entries(o.set || {}).flatMap(([k, val]) => [`[${k}`, ...(k === 'class' ? String(val).split(/\s+/).filter(Boolean).map((c) => `.${c}`) : k === 'id' ? [`#${val}`] : [])]);
     if (!o.html) return [];
-    const t = document.createElement('template');
-    t.innerHTML = String(o.html);
-    return [...t.content.querySelectorAll('*')].flatMap(of);
+    return [...opMarkup(o.html).content.querySelectorAll('*')].flatMap(of);
   }
 
   /* what is in a save, in the words of the cards: [{ name, what }], for the card that asks (the plan's `says`). A version: a line for each part
@@ -26272,7 +26337,16 @@ ${FD_CSS}
   // route. Other site-installed copies still step aside as before.
   // The extension comes only on a site the person turned on (or a tab it opened): elsewhere it says no (stardust:extension-declined), and the
   // site's own copy mounts as it would without the extension; a click on the extension's icon then shows and hides that copy
-  if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
+  // The build an extension carries asks its bridge instead ('start?', a message of this window to itself that names the question). The
+  // bridge answers once the extension has said that this document may have the overlay, with the values the extension gives (the server's
+  // address among them): they are put where fromPage reads them, and the overlay starts. Only a message of this window to itself is read,
+  // so no other document can give that answer. Without an answer nothing starts, and what this file put on the window is taken back
+  if (CARRIED) { if (!manual) { const ask = `s${Math.random().toString(36).slice(2, 12)}`; let wait = 0;
+    const on = (e) => { if (e.source !== window || e.data?.__sl !== 'start' || e.data.ask !== ask) return; window.removeEventListener('message', on); clearTimeout(wait);
+      for (const [k, v] of Object.entries(e.data.values || {})) if (/^__SL_[A-Z]+$/.test(k)) window[k] = v; start(opt(fromPage())); };
+    window.addEventListener('message', on); window.postMessage({ __sl: 'start?', ask }, '*');
+    wait = setTimeout(() => { window.removeEventListener('message', on); if (KEEP_STARDUST || window.__stardustLive || window.Stardust?.mount !== publishedMount) return; if (PRIOR_STARDUST) restorePriorStardust(); else delete window.Stardust; }, 15000); } }
+  else if (!manual && initial.auth !== 'forwarded' && !window.__SL_BRIDGE && document.documentElement?.hasAttribute('data-stardust-extension')) {
     document.addEventListener('stardust:extension-declined', () => { if (!window.__SL_BRIDGE && !window.__stardustLive) start(initial); }, { once: true });
     document.dispatchEvent(new CustomEvent('stardust:extension-wanted')); }
   else if (!manual) start(initial);

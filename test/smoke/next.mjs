@@ -19,7 +19,7 @@
 // passes alone as it does with the others. A step that fails ends its file; the next file runs. next-files.mjs says what a file may bring.
 import { chromium } from 'playwright';
 import path from 'node:path'; import { mkdir, rm } from 'node:fs/promises';
-import { HERE, HEADED, T, inside, prepare, report, startApi, stepper, watch } from './harness.mjs';
+import { HERE, HEADED, T, fenced, inside, prepare, report, startApi, stepper, watch } from './harness.mjs';
 import { load, nextServers, stepFiles } from './next-files.mjs';
 
 const OUT = path.join(HERE, process.env.NEXT_OUT || 'out-next'); const PORT = Number(process.env.SMOKE_PORT) || 4404; const ONLY = process.env.NEXT_ONLY || '';
@@ -37,7 +37,7 @@ const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CH
 // visit(path): a page of the server with the overlay added as the extension adds it (its two scripts), up and drawn
 async function kit(file) { const problems = []; const contexts = [];
   const open = async ({ api = yes.api, globals = {}, width = 1440, height = 900, ...more } = {}) => {
-    const ctx = await browser.newContext({ viewport: { width, height }, ...more }); contexts.push(ctx); await prepare(ctx, { __SL_API: api, __SL_UI: 'next', ...globals });
+    const ctx = await fenced(await browser.newContext({ viewport: { width, height }, ...more })); contexts.push(ctx); await prepare(ctx, { __SL_API: api, __SL_UI: 'next', ...globals });
     const page = await ctx.newPage(); watch(page, api, problems); const $ = inside(page);
     const ready = async () => { await page.waitForFunction(() => window.__stardustLive?.ready, null, { timeout: T(15) }); return page.evaluate(() => ({ ui: window.__stardustLive.ui, stopped: window.__stardustLive.stopped })); };
     const visit = async (where) => { await page.goto(`${api}${where}`); for (const f of ['capture.js', 'overlay.js']) await page.addScriptTag({ url: `${api}/${f}` }); return ready(); };

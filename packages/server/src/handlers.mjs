@@ -25,10 +25,10 @@ import { stable, stableSystem } from './cache.mjs';
 import { siteOf, hasKey, keyFor, sourceOf, sharedKeyOk, shareKey, unshareKey, read as optelRead } from './optel.mjs';
 import { issuesRun } from './issues.mjs';
 import { route as whoAnswers, optelAgent, hereOfData } from './agents.mjs';
-import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry } from './board.mjs';
+import { list as boardList, save as boardSave, remove as boardRemove, pack as boardPack, FILE_TEXT, locate as boardLocate, source as boardSource, search as boardSearch, entry as boardEntry, plainThumb } from './board.mjs';
 import { edsOf, sitePath, pathKey } from './eds-url.mjs';
 import { remember, ledger, siteLedger, siteChangesText } from './memory.mjs';
-import { memoryFor, memoryWith, personOf, ownerOf } from './memorydb.mjs';
+import { memoryFor, memoryWith, personOf, ownerOf, spaceOwner, spaceHolder } from './memorydb.mjs';
 import { guidePack, sitePack, answerFor, nowOf } from './answer.mjs';
 import { guideSections } from './guide.mjs';
 import { locatePart } from './part.mjs';
@@ -61,16 +61,12 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, docMended, docFinding, docKept, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
-// The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
-// reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
-// checked it already (browserChecked), which then gets only its shape bounded. Each check's time on ctx.checks
-const OWN_KINDS = new Set(['style', 'content', 'attr']);
-function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(req)) return timed(ctx, 'cleanOps', () => cleanOps(raw, held));
-  return timed(ctx, 'cleanOps:browser', () => { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > 200 || JSON.stringify(raw).length > 400000) return { error: 'the change is too large to keep' };
-    const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
-    return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
+// The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
+// extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
+// nothing, since a script outside a browser can say the same. The check's time on ctx.checks
+function keptOps(ctx, req, raw, held) { return timed(ctx, 'cleanOps', () => cleanOps(raw, held)); }
 import { madeBlock, directionArgs, sampleOf, twinOf, apart, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
 import { inventoryOf, inDraft, readSiteSheets, renameOf } from './design-inventory.mjs';
@@ -85,11 +81,13 @@ import { siteUsage, examplesText, usageText, offPattern, declaredLooks, findCont
 import { sectionsOf, sectionsText, composeVariant, revertVariant, siteLinks, hrefsOf, LINK_RULE, drawnOf, sectionName } from './variant.mjs';
 import { skillOf, skillsKey, audiencesOf, evidenceOf, installSkill, skillDigests, skillBase, instructionsOf } from './skills.mjs';
 import { anonymous } from './auth.mjs';
-import { requestToken } from './auth-ims.mjs';
-import { reachOf as reachFor, personalStore, unscoped, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
+import { requestToken, IMS_CLIENTS } from './auth-ims.mjs';
+import { reachOf as reachFor, personalStore, unscoped, spaceFor, spaceOthers, siteKey as reachSiteKey, checkable, contentRead, readKey, reachWords, READ_RECHECK } from './site-access.mjs';
+import { namesOnce } from './query.mjs';
+import { WORDS_IN } from './acts.mjs';
 import { noteLlm } from './trace.mjs';
-import { usageFor, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes } from './model-usage.mjs';
-import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
+import { usageFor, usageStore, noteEngineCalls, MAIN_ROUTES, LimitError, b64Bytes, limitsOf, runCostOf, runOver } from './model-usage.mjs';
+import { keepFor, storeFor, sweepSoon, markProtected, refusalOf, forgetEverything, everythingOf, forgetQueued, writtenBy, protectionOf, dropSiteContent } from './retention.mjs';
 import { attemptsOf, anySecret } from './attempts.mjs';
 import { nodeId, lineage, load as elementsLoad, save as elementsSave } from './elements.mjs';
 import { goOnWords } from './go-on.mjs';
@@ -99,10 +97,14 @@ const OPEN = new Set(['models', 'auth/config']);
 // an image the page shows (img/<hash>.<ext>) is fetched by the page itself, with no session: its name is its content's hash
 const IMG = /^img\/([a-f0-9]{16,64})\.(png|jpg|gif|webp|svg)$/; const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 // An SVG picture, kept as a drawing only: what could run or load when it is opened is taken out (scripts, handlers, script and data addresses,
-// foreign content, frames, a document type with entities); null when it is no SVG. base64 in, base64 out
+// foreign content, frames, a document type with entities), again until nothing more is found: taking one thing out can leave another that was
+// written around it. null when it is no SVG, or when it still changes at the last pass (SVG_PASSES). base64 in, base64 out
+// (a handler is looked for from the first white space before it, not from each one: so a long run of white space is read once)
+const SVG_PASSES = 4;
 export function svgOnly(b64) { let t = ''; try { t = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; } if (!/<svg[\s>]/i.test(t.slice(0, 4000)) || t.length > 2_000_000) return null;
-  const clean = t.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+  const once = (s) => s.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?[^>]*>/gi, '').replace(/<!ENTITY[\s\S]*?>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|embed|object|audio|video)\b[^>]*\/?>/gi, '')
+    .replace(/(?<!\s)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*(?:javascript|vbscript|data:(?!image\/(?:png|jpeg|gif|webp)))[^"']*\1/gi, '');
+  let clean = t, n = 0; for (let next = once(clean); next !== clean; next = once(clean)) { if (++n >= SVG_PASSES) return null; clean = next; }
   const bytes = new TextEncoder().encode(clean); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); }
 // the features a module brings; without one, the overlay is told to hide their tools (identify's `off`)
 const OPTIONAL = ['eds', 'figma', 'express'];
@@ -127,7 +129,14 @@ const lessonsById = (all, ids) => (ids || []).map((i) => all.find((l) => l.id ==
 const sp = (ctx, p) => (ctx.space ? `${p}:${ctx.space}` : p);
 // (a variant's page whose id was once shared by its set: what was kept there, until it has its own; registry.mjs sharedIdOf)
 const keptOf = async (ctx, what, p) => { const v = await ctx.store.get(`${what}:${sp(ctx, p)}`); const was = v ? null : sharedIdOf(p); return v || (was && structuredClone(await ctx.store.get(`${what}:${sp(ctx, was)}`))) || []; };
-const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p);
+// (a message kept earlier may carry a file's or a reference's small picture that is not base64 throughout: threads are read without it, board.mjs)
+const plainRefs = (threads) => { if (Array.isArray(threads)) for (const t of threads) for (const e of (Array.isArray(t?.entries) ? t.entries : [])) if (Array.isArray(e?.refs)) e.refs = e.refs.map(plainThumb); return threads; };
+const loadThreads = (ctx, p) => keptOf(ctx, 'threads', p).then(plainRefs);
+// A document kept earlier, where it is handed out (a thread's new page and its variants, a variant's document, a migrated page, a design
+// push's examples): as it is when the reader passes it; else mended, when the reader passes the mended one; else as it is (change-checks.mjs
+// docKept). What is kept stays as it was kept: only what goes out is mended
+const keptOut = (html) => docKept(html).html;
+const threadsOut = (threads) => (threads || []).map((t) => (!t?.entries?.some((e) => e?.newPage?.html || e?.variant?.html) ? t : { ...t, entries: t.entries.map((e) => (e?.newPage?.html ? { ...e, newPage: { ...e.newPage, html: keptOut(e.newPage.html) } } : e?.variant?.html ? { ...e, variant: { ...e.variant, html: keptOut(e.variant.html) } } : e)) }));
 const loadViews = (ctx, p) => keptOf(ctx, 'views', p);
 const saveThreads = (ctx, p, t) => ctx.store.put(`threads:${sp(ctx, p)}`, t);
 const saveViews = (ctx, p, v) => ctx.store.put(`views:${sp(ctx, p)}`, v);
@@ -343,6 +352,13 @@ const sliderOf = (x) => { const key = String(x?.key || ''); const i = key.lastIn
   return tn && tn.value != null ? { entry: String(x.entry), key, value: tn.value, ...(tn.token ? { token: tn.token } : {}) } : null; };
 const viewPatches = (raw) => (Array.isArray(raw) ? raw : []).slice(0, 400).map((x) => { const sliders = (Array.isArray(x.sliders) ? x.sliders : []).slice(0, TUNERS_KEPT).map(sliderOf).filter(Boolean);
   return { id: clip(x.id, 60), ops: Array.isArray(x.ops) ? x.ops.slice(0, 200) : [], ...(reachOf(x.reach) ? { reach: reachOf(x.reach) } : {}), ...(sliders.length ? { sliders } : {}) }; });
+// What a page's comments hold as changes (each change's parts, and what a tuned one was made from): a route that keeps parts a client sends
+// keeps these again as they are (cleanOps's held), and checks every other part
+export const heldParts = (threads) => (Array.isArray(threads) ? threads : []).flatMap((t) => (t.entries || []).flatMap((e) => [...(e.proposal?.base || []), ...(e.proposal?.ops || [])]));
+// A version's changes as a client sends them: a part the page's comments, the site's list or the page's versions already hold is kept as it is;
+// any other part is checked as a change made by hand is (cleanOps: a style, words in place, a picture's attributes). One part refused: no
+// version, and the reason ({ error })
+const keptPatches = (raw, held) => { const patches = viewPatches(raw); for (const x of patches) { const cl = cleanOps(x.ops, held); if (cl.error) return { error: cl.error }; x.ops = cl.ops; } return { patches }; };
 // The value lines of a change, as the page sends them (proposal/values): 12 at most, each { sel, prop, label, from, to }. A line is known by
 // its selector and property (as a tuner is), so a selector is kept whole or its line left out; the rest is cut at 120 characters. Markup is
 // refused: these are values and words, never a piece of a page
@@ -774,6 +790,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
         const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
         if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
+    // every part of what the model wrote, by its kind (modelOps: markup put in, an attribute set, a script, a style): with one that may not be
+    // kept nothing is, and the model is told which, to write the change again without it
+    { const no = modelOps(ops).left; if (no.length) return { text: `That change cannot be kept: ${no.slice(0, 4).join('; ')}. Nothing changed.` }; }
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
@@ -811,7 +830,7 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     return { text: `${what}.${ck.fixed.length ? ` ${ck.fixed.length} value${ck.fixed.length === 1 ? '' : 's'} tied to the design system's tokens.` : ''}${[...ck.findings, ...(made ? [] : more)].length ? ` Check: ${[...ck.findings, ...(made ? [] : more)].join('; ')}.` : ''}` }; };
   // the engine it serves (createEngine attaches itself), and a run it started: kept in the host's list of open runs, settled when it ends
   let engine = null;
-  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), ...ids };
+  const started = async (doc, ids) => { const ctx = ctxOf(doc); const run = { pageId: doc.pageId, threadId: doc.threadId, space: doc.space || '', kind: doc.kind || 'canvas', ...(doc.usage ? { usage: doc.usage } : {}), at: Date.now(), ...ids };
     await locked('engine:runs', async () => { const open = (await runs.get('engine:runs')) || []; await runs.put('engine:runs', [...open.filter((r) => r.sub !== ids.sub), run]); });
     return engineSettle(ctx, engine, run, (entry, thread) => wrote(run, entry, thread, run.sub)); };
   // what the site serves (C2): an index as its columns and first rows, or a page's authored content; on the page's own origin only
@@ -836,15 +855,34 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
     } catch (e) { console.error('[recall]', e?.message || e); return 'The memory could not be read just now.'; } };
   return { pack, made, site, siteText, examples, content, sections, contractText, designFor, blockSystem, recall, attach: (e) => { engine = e; }, started, progress, relayAnswer };
 }
+// A run looked at while it goes on, where the engine lives: every so often (SL_RUN_CHECK_S), what its model calls have cost so far and how
+// long it has gone on. What its request holds against the caps is raised to that cost (model-usage.mjs runOver), so the caps count the run
+// before it settles. Over what a run may cost or last, once the day has reached its cap for everyone, or when it has cost more than it held
+// and the day has no room for the rest, the run is stopped as a stop by the person stops it (engine.stop: what it made so far is kept); why
+// says so in its closing entry. A run is never stopped for its person's week or day: they are refused before a run starts, never halfway.
+// Nothing is looked at where the engine cannot stop a run.
+const holdOf = (usage, conv, sub) => usage?.reserved || `run_${conv}_${sub}`; // (what a run holds: its request's, or one of its own)
+function runWatch(ctx, engine, { conv, sub, at = 0, usage = null }) { const l = limitsOf(ctx.env); const t0 = at || Date.now(); const w = { why: null, end: () => {} };
+  if (typeof engine?.stop !== 'function' || !l.runCheck || !(l.runMax || l.runFor || l.dayCap || usage?.caps?.week || usage?.caps?.own)) return w; let busy = false;
+  const look = async () => { if (busy || w.why) return; busy = true;
+    try { const now = Date.now(); let why = null; const cost = typeof engine.usage === 'function' ? runCostOf(ctx.env, await engine.usage(conv)) : 0;
+      if (l.runFor && now - t0 > l.runFor) why = `this run went on for ${Math.max(1, Math.round(l.runFor / 60e3))} minute${l.runFor < 90e3 ? '' : 's'}, the longest one run may`;
+      else if (l.runMax && cost > l.runMax) why = 'this run has used as much of the model as one run may';
+      else why = await runOver({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage, cost, { id: holdOf(usage, conv, sub), now });
+      if (why) { w.why = `Stopped here: ${why}. What it made so far is kept.`; await engine.stop(conv); } }
+    catch (e) { console.error('[usage] watch', e?.message || e); } finally { busy = false; } };
+  const timer = setInterval(look, l.runCheck); timer.unref?.(); w.end = () => clearInterval(timer); return w; }
 // A run settled: its answer becomes the thread's closing entry and the thread is no longer working. Called when the run settles, and for
 // every run left open when the host starts again (the run itself goes on in the engine). Idempotent.
-export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null }, onSettled = null) {
-  // the wait is outside the thread's lock: the run's tools write under it while it goes on
-  const s = await engine.wait(sub); if (!s) return null;
+export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, kind = 'canvas', usage = null, at = 0 }, onSettled = null) {
+  // the wait is outside the thread's lock: the run's tools write under it while it goes on. Meanwhile the run is looked at every so often
+  // (runWatch): over what a run may cost or last, or once the day has reached its cap, it is stopped, and its closing entry says why
+  const watch = runWatch(ctx, engine, { conv, sub, at, usage }); let s; try { s = await engine.wait(sub); } finally { watch.end(); } if (!s) return null;
   // the run's model calls, kept as the use of the person who asked (model-usage.mjs), here where the engine lives: whether or not the request
   // that started it is still there. Once per run: while it is still in the list of open runs (a database keeps each call once anyway)
   try { const runs = ctx.runs || ctx.store; if (typeof engine.usage === 'function' && (ctx.db || ((await runs.get('engine:runs')) || []).some((r) => r.sub === sub))) {
-    const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); } }
+    const n = await noteEngineCalls({ db: ctx.db || null, store: ctx.store, env: ctx.env }, usage || { kind: `engine-${kind}` }, await engine.usage(conv), { conv, sub }); if (n) console.log(`[usage] run ${conv}:${sub} · ${n} model calls kept`); }
+    await usageStore({ db: ctx.db || null, store: ctx.store }).release(holdOf(usage, conv, sub)); } // (the run's real cost stands now: what its request held is given back)
   catch (e) { console.error('[usage] run', e?.message || e); }
   const said = s.status === 'done' ? await engine.answer(conv, s.answer).catch(() => '') : '';
   const out = await locked(pageTurn(ctx.space, pageId), async () => {
@@ -852,7 +890,7 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
     // on a page, a request that made a change (or handed over to a new block's canvas) has said what it did in that entry: the closing words would only repeat it (a question,
     // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
     const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId || x.handoff?.callId);
-    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : `Stopped before an answer (${s.reason || s.status}).`), 90), at: now() };
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : watch.why || `Stopped before an answer (${s.reason || s.status}).`), 90), at: now() };
     if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
   const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;
@@ -873,6 +911,7 @@ async function* engineStream(ctx, pid, t, text, { kind, doc: given, input, targe
   const asked = [...t.entries].reverse().find((e) => e.author === 'designer');
   let r; try { r = await ctx.engine.start({ kind, convId: t.engine?.conv ?? null, model: modelFor(ctx, 'stardust.reply').model, doc, input, requestId: asked?.id }); }
   catch (e) { console.error('[engine] start', e?.message || e); if (fallback) return 'fallback'; yield { type: 'error', message: clip(e?.message || e, 300) }; return; } // a page falls back to the one call
+  ctx.usage?.withRun(); // (what the request holds against the model's caps stays with the run: given back where it settles)
   // the run is kept on the thread under the lock the tools write with (a change written meanwhile is never undone by this write; a run that
   // already settled stays done)
   await locked(pageTurn(ctx.space, pid), async () => { const threads = await loadThreads(ctx, pid); const ft = threads.find((x) => x.id === t.id); if (ft) { const done = ft.engine?.sub === r.subId && ft.engine.done; ft.engine = { conv: r.convId, sub: r.subId, at: now(), ...(done ? { done: true } : {}) }; await saveThreads(ctx, pid, threads); } });
@@ -1307,7 +1346,7 @@ async function pageBlocksOf(ctx, body) { const pb = pageBlocks(body); const all 
   for (const c of await siteChanges(ctx, clip(body.url, 400)).catch(() => [])) { const b = c.block; if (typeof b?.name !== 'string' || !BLOCK_NAME.test(b.name) || b.twin || c.shown === false) continue; all.delete(b.name); all.set(b.name, { name: b.name, title: clip(b.title || b.name, 80), sample: clip(b.sample, 12000) }); }
   return { ...pb, made: [...all.values()].slice(-12) }; }
 // A look at what was made (the overlay's pictures of its frames, and what it measured on them): up to 18 JPEG pictures and 20 findings
-const reviewOf = (r) => { if (!r || typeof r !== 'object') return null; const images = (Array.isArray(r.images) ? r.images : []).filter((x) => typeof x?.data === 'string' && x.data.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.data.slice(0, 200))).slice(0, 18)
+const reviewOf = (r) => { if (!r || typeof r !== 'object') return null; const images = (Array.isArray(r.images) ? r.images : []).filter((x) => typeof x?.data === 'string' && x.data.length < 900000 && /^[A-Za-z0-9+/=]+$/.test(x.data)).slice(0, 18)
   .map((x) => ({ data: x.data, label: clip(x.label, 160) })); const findings = (Array.isArray(r.findings) ? r.findings : []).map((f) => clip(f, 600)).filter(Boolean).slice(0, 20); const sizes = (Array.isArray(r.sizes) ? r.sizes : []).map((f) => clip(f, 700)).filter(Boolean).slice(0, 12); return images.length || findings.length ? { images, findings, ...(sizes.length ? { sizes } : {}), ...(r.brief === true ? { brief: true } : {}) } : null; };
 // (review.brief: the interface shows these words in the card, after the names of what was mended)
 const REVIEW_BRIEF = ' Say it in one or two short sentences, 25 words in all: what was wrong and what it is now, in plain words, by the names a person sees, never a class or an id; no list, and nothing about checking again: that is done after you. What the request asks for and the result does not have is said besides, in one more sentence that begins "Not done:" and gives the way to it ("Not done: the rates in plain words. A look keeps the block\'s words: ask for a new block for that."); said again when you said it before and it still holds; no such sentence when nothing is missing.';
@@ -1374,12 +1413,19 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   const offFor = (ctx) => { const on = new Set(named(ctx.env?.SL_ON)); return [...new Set([...named(ctx.env?.SL_OFF), ...OPTIONAL.filter((f) => !provided.has(f)), ...UNREADY.filter((f) => !on.has(f))])]; };
   const authConfig = (ctx) => (typeof auth.config === 'function' ? auth.config(ctx) : auth.config) || { required: false, signIn: null };
   // a limit met where the model is reached, on a route that did not ask first (model-usage.mjs), answers as that limit
-  return async function handle(req, ctx) { let r; const held = {}; try { r = await handleNow(req, ctx, held); } catch (e) { if (e instanceof LimitError) return err(e.message, e.status); throw e; } finally { held.end?.(); }
+  return async function handle(req, ctx) { let r; const held = {}; try { r = await handleNow(req, ctx, held); } catch (e) { ctx.usage?.release(); if (e instanceof LimitError) return err(e.message, e.status); throw e; } finally { held.end?.(); }
+    // what the request held against the model's caps is given back when its work has ended: now, or when its stream (and the job behind it) has
+    if (r?.stream && ctx.usage) { const inner = r.stream; const end = () => Promise.resolve(r.job).catch(() => {}).then(() => ctx.usage.release());
+      r = { ...r, stream: (async function* () { try { yield* inner; } finally { end(); } })() }; } else ctx.usage?.release();
     // a passcode that was tried and refused is one failed attempt of its caller's address; an address with too many is told so (attempts.mjs)
     const tried = ctx.codeAttempt; if (tried && r?.status === 401 && r.body?.error === 'passcode') { if (tried.locked) return { status: 429, body: { error: tried.locked.error, code: tried.locked.code, retryAt: tried.locked.retryAt } }; await tried.at.failed(); }
     return r; };
   async function handleNow(req, ctx, held) {
   const { method, route, body = {}, query = {} } = req; ctx.profiles = known;
+  // what a request names (its page, its space, its board) is text, and the same in its body and its address: read one way by every route (query.mjs)
+  { const no = namesOnce(body, query); if (no) return err(no); }
+  // what a run is asked with is text, in the one field its route reads (acts.mjs): a list or a number there is not read as words
+  if (Object.hasOwn(WORDS_IN, route) && body[WORDS_IN[route]] != null && typeof body[WORDS_IN[route]] !== 'string') return err('What is asked for is text.');
   if (route === 'auth/config') return ok(authConfig(ctx));
   // the auth's own routes (a sign-in trading a token for a session, who am I, sign out)
   // (a sign-in that fails is an attempt of its caller's address: after ten in ten minutes the next are refused unread, attempts.mjs)
@@ -1398,13 +1444,19 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   let user = refusal ? null : found;
   if (!user && !opened) return refused(auth.message || 'Sign in to use Stardust.', 401);
   // a session holds no token (auth-ims.mjs): the person's own, when this request brings it for what it does as them, is theirs for this request only
-  { const t = requestToken(user, req.adobeToken); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
+  // (and of an IMS client the deployment takes, where it lists them: the auth's list, else the environment's)
+  { const t = requestToken(user, req.adobeToken, auth.clients?.(ctx) ?? ctx.env?.[IMS_CLIENTS]); if (t?.error) return { status: t.status, body: { error: t.error, code: t.code } }; if (t) user = { ...user, token: t.token }; }
   ctx.user = user; ctx.ghToken = typeof req.ghToken === 'string' && /^[A-Za-z0-9_]{20,255}$/.test(req.ghToken) ? req.ghToken : null; // this request's only, never kept
   const url = body.url || query.url; const page = url ? pageFor(url, body.title, known) : null; const pid = page?.id; const spaceRaw = body.space || query.space || ''; ctx.space = /^[a-z0-9_-]{4,40}$/i.test(spaceRaw) ? spaceRaw : '';
   // Who sees what this request reads and keeps (site-access.mjs): shared with the people who can read the site only for a session's person
   // on an Edge Delivery page with a yes of the site's content store still holding; otherwise the person's own: the store is then a view
   // that keeps every key of a site's data as theirs, and what a database keeps per site is keyed as theirs (ctx.siteKey)
-  ctx.memory = null; ctx.store = unscoped(ctx.store); ctx.reach = await reachFor(ctx, { user, url, page, person: personOf(user), access: (k) => memoryFor(ctx).access(k) });
+  ctx.memory = null; ctx.store = unscoped(ctx.store);
+  // whose that space is (site-access.mjs spaceFor): where there are people, the person's who first used it, known before anything is read
+  // or kept. For anyone else the space is one of their own behind the same name (<name>:<their own id>): its keys, the page's turn and what
+  // a run keeps of it are theirs alone. With no people a space is the request's, as it names it
+  const person = personOf(user); let ownSpace = true; if (ctx.space && person) { const named = ctx.space; ctx.space = await spaceFor(ctx, { space: named, person, claimed: ctx.db ? async (s) => (await spaceOwner(ctx.db, person, s)) === ownerOf(person, '') : null }); ownSpace = ctx.space === named; }
+  ctx.reach = await reachFor(ctx, { user, url, page, person, access: (k) => memoryFor(ctx).access(k) });
   if (!ctx.reach.shared && ctx.reach.me) { let theirs = []; // (their other browsers' spaces, as the memory's database has them claimed: their keys are theirs too)
     if (ctx.db) { try { theirs = ((await ctx.db.prepare('SELECT space FROM spaces WHERE owner = ? LIMIT 50').bind(ownerOf(personOf(user), '')).all())?.results || []).map((r) => r.space); } catch {} }
     ctx.store = personalStore(ctx.store, { me: ctx.reach.me, space: ctx.space, spaces: theirs }); ctx.memory = null; } // (the memory, made again over the person's own store)
@@ -1421,7 +1473,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // this request's use of the model (model-usage.mjs): every call it makes is kept as this person's; a route that starts model work asks
   // first whether the person's hour and the server's day still have room, and is refused before the model is called when they do not
   { let site = null; if (url) { try { site = siteOf(url, known) || new URL(url).hostname; } catch {} } ctx.usage = usageFor(ctx, { route, body, site }); ctx.llm = ctx.usage.metered(ctx.llm);
-    if (method === 'POST' && MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
+    // (a route that starts model work is counted by its name, whatever the method it is asked by)
+    if (MAIN_ROUTES.has(route)) { const no = await ctx.usage.admit('main'); if (no) return { status: no.status, body: { error: no.error, code: no.code, retryAt: no.retryAt } }; } }
   // what this server switches off for its users (SL_OFF, e.g. 'eds,figma' on a reviewer environment without the local setup; 'versions' hides Save / Save as new in Versions; 'direct' the redesign run): the overlay hides those tools
   const off = offFor(ctx);
   // the overlay's add-on scripts the modules bring, for the features that are on
@@ -1430,8 +1483,14 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (ctx.env?.SL_BOARD_SEED && ctx.store && !ctx.store.seeded) { const seed = ctx.env.SL_BOARD_SEED, base = ctx.store;
     ctx.store = { ...base, seeded: true, get: async (k) => { const v = await base.get(k); if (v != null || !/^(board|ref):/.test(k)) return v; return base.get(k.replace(/^(board|ref):[^:]+/, `$1:${seed}`)); } }; }
   // the inspiration board follows the designer across sites (the extension's board id), else this browser's space
-  // (with neither, where there are people: the person's own, never one board for everybody)
-  const board = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : ctx.space || ctx.reach.me || '';
+  // (with neither, or in a space that is someone else's, where there are people: the person's own, never one board for everybody; a board
+  // named by the space's own name, as the overlay names it without the extension, is that space's and follows it)
+  const boardNamed = /^[a-z0-9_-]{4,40}$/i.test(body.board || query.board || '') ? (body.board || query.board) : '';
+  // (and a board named by a space that someone else has, whatever space comes with it, is not this person's: theirs is their own. An id
+  // of the extension's own making, bd_…, is no space's name and is taken as it is named)
+  let boardOk = !!boardNamed && (ownSpace || boardNamed !== spaceRaw);
+  if (boardOk && person && boardNamed !== spaceRaw && !/^bd_[0-9a-f]{12}$/.test(boardNamed)) boardOk = !(await spaceOthers(ctx, { space: boardNamed, person, taken: ctx.db ? async (s) => { const o = await spaceHolder(ctx.db, s); return !!o && o !== ownerOf(person, ''); } : null }));
+  const board = (boardOk ? boardNamed : '') || (ownSpace ? ctx.space : '') || ctx.reach.me || '';
   // The server's passcode (SL_CODE; SL_CODE_NEXT is accepted too while it is being changed): compared once per request, in constant time. A
   // value that was tried is an attempt of its caller's address (attempts.mjs): refused unread when that address failed too often
   const codes = [ctx.env?.SL_CODE, ctx.env?.SL_CODE_NEXT].filter((c) => typeof c === 'string' && c); let codeOk = !ctx.env?.SL_CODE;
@@ -1442,7 +1501,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (method !== 'GET' && pid && (TURNS.has(route) || modules.some((m) => m.comments?.includes(route)))) held.end = await turnOf(pageTurn(ctx.space, pid));
 
   // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
-  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, scopeOps, reachOf, siteEdit };
+  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, addonOps, heldParts, markupFinding, scopeOps, reachOf, siteEdit };
     for (const m of modules) { if (!m.route) continue; const r = await m.route(kit); if (r) return r; } }
   // edit on the page (EDIT.md): a stretch of the designer's own edits as one entry, the net change updated in place (lines), kept as a proposal
   // with the designer's ids (the live patch on the page is the proposal); no ops left means the stretch undid itself: the entry goes.
@@ -1490,15 +1549,17 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'image' && method === 'POST') { if (gatedNow()) return err('passcode', 401); const hash = String(body.hash || ''); if (!/^[a-f0-9]{16,64}$/.test(hash) || typeof body.data !== 'string' || body.data.length > 20e6) return err('the image needs a hash and data');
     let head = ''; try { head = atob(body.data.slice(0, 24)); } catch { return err('not an image'); } let ext = head.charCodeAt(0) === 0x89 ? 'png' : head.charCodeAt(0) === 0xff ? 'jpg' : head.startsWith('GIF8') ? 'gif' : head.slice(8, 12) === 'WEBP' ? 'webp' : null;
     // (an SVG: kept as a drawing only, what could run in it taken out; a new page keeps it as SVG when it is saved)
-    if (!ext) { const svg = svgOnly(body.data); if (!svg) return err('not an image'); body.data = svg; ext = 'svg'; }
+    if (!ext) { const max = ctx.usage.limits.svgMax; if (max && b64Bytes(body.data) > max) return err(`the SVG is too large (at most ${Math.round(max / 1024)} KB)`); // (before it is read: cleaning takes time that grows fast with its size)
+      const svg = svgOnly(body.data); if (!svg) return err('not an image'); body.data = svg; ext = 'svg'; }
     { const no = await ctx.usage.upload(`img:${hash}`, b64Bytes(body.data), 'image'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     await ctx.store.put(`img:${hash}`, { type: IMG_TYPES[ext], data: body.data }, { ttl: ctx.keep.upload }); return ok({ url: `${ctx.origin || ''}/api/img/${hash}.${ext}` }); } // (kept 30 days from when it was last given) // which model does which task, as it runs now: providers, models, tasks
   if (route === 'board') return ok({ board: await boardList(ctx, board) });
   if (route === 'board/entry') return ok({ entry: await boardEntry(ctx, board, String(body.id || '')) });
   if (route === 'board/save') { if (gatedNow()) return err('passcode', 401);
-    // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs)
+    // a file attached to a message is an upload of the person's: its size and their total are bounded (model-usage.mjs). Their account names
+    // it with the board it is kept on, as the store does (ref:<board>:<id>), so that it is found when they delete everything (retention.mjs)
     if (body.ref?.attach) { const r = body.ref; const bytes = ['image', 'pdf', 'thumb'].reduce((n, k) => n + b64Bytes(r[k]), 0) + (typeof r.text === 'string' ? r.text.length : 0);
-      if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
+      if (!/^r_[a-z0-9]{8,24}$/.test(r.id || '')) r.id = mkId('r'); const no = await ctx.usage.upload(`ref:${board || 'shared'}:${r.id}`, bytes, 'attachment'); if (no) return { status: no.status, body: { error: no.error, code: no.code } }; }
     try { const entry = await boardSave(ctx, board, body.ref || {}); return ok({ entry, board: await boardList(ctx, board) }); } catch (e) { return err(e.message); } }
   if (route === 'board/locate') { if (gatedNow()) return err('passcode', 401); try { return ok(await boardLocate(ctx, board, String(body.id || ''), body.outline)); } catch (e) { return err(e.message); } }
   if (route === 'board/source') { if (gatedNow()) return err('passcode', 401); try { return ok({ entry: await boardSource(ctx, board, body) }); } catch (e) { return err(e.message); } }
@@ -1506,9 +1567,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'board/remove') return ok({ board: await boardRemove(ctx, board, String(body.id || '')) });
   if (route === 'identify') {
     if (!page) return ok({ page: null });
-    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
+    if (page.generic) { const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]); return ok({ page: { id: page.id, name: page.name, generic: true }, threads: threadsOut(threads), views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) }); }
     const [threads, views] = await Promise.all([loadThreads(ctx, pid), loadViews(ctx, pid)]);
-    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads, views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
+    return ok({ page: { id: page.id, name: page.name, live: !!page.live, draft: !!page.draft, design: page.design || null, optel: page.optel || null, redesign: page.redesign || null, run: !!page.data?.run, flow: page.flow || null, device: page.device || null, eds: page.eds || null, component: page.component ?? null }, threads: threadsOut(threads), views, off, addons, ...(ctx.reach.me ? { reach: reachSaid(ctx.reach) } : {}) });
   }
   if (route === 'analyse') { const bad = needPage(); if (bad) return bad;
     if (!page.optel?.prepared) return ok({ needsAgent: true });
@@ -1519,7 +1580,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       threads.push({ id: mkId('t'), sourceId: c.id, kind: c.kind, regionId: c.regionId, tensionId: c.tensionId || null, selector: c.selector, locator: c.locator || null, live: c.live || null, quiet: !!c.quiet, candidates: c.candidates || [], lessonIds: c.lessonIds || [], measurement: c.measurement || null, createdAt: now(), resolved: false,
         entries: [{ id: mkId('e'), author: 'optel', text: c.text, why: c.why, at: now() }] }); }
     await saveThreads(ctx, pid, threads);
-    return ok({ threads, audienceLine: audienceLine(d.reading, audience), audience, device });
+    return ok({ threads: threadsOut(threads), audienceLine: audienceLine(d.reading, audience), audience, device });
   }
   // "Redesign from a direction": the prepared run (what Stardust did on this site, replayed) for the live page and its draft
   if (route === 'direct/run') { const bad = needPage(); if (bad) return bad; if (!page.data?.run) return err('No redesign is prepared for this page.', 404); return ok({ run: await ctx.assets.json(page.data.run) }); }
@@ -1673,7 +1734,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           await drafts.savePage(site, id, m); if (page) await keepRecord(ctx, page, url, { action: 'design-system', step: 'run', changes: [{ what: `${d.name}: ${path} migrated, a draft${type ? ` (the ${type.name} example)` : ''}`, kind: 'page', status: 'made' }] });
           return ok({ page: { ...migrationMeta(m), html: m.html } }); }
         const m = await drafts.page(site, id, path); if (!m) return err('That page is not migrated to this draft.', 404);
-        if (route === 'design/draft/page') return ok({ page: { ...migrationMeta(m), html: m.html } });
+        if (route === 'design/draft/page') return ok({ page: { ...migrationMeta(m), html: keptOut(m.html) } });
         if (route === 'design/draft/page/approve') { if (body.at != null && body.at !== m.at) return err('The page was drawn again since. Look, then press again.', 409); const n = { ...m, status: body.approved === false ? 'draft' : 'approved', approvedBy: body.approved === false ? undefined : by, at: now() }; await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
         if (route === 'design/draft/page/drawn') { if (Number(body.version) !== m.version) return ok({ page: migrationMeta(m), stale: true }); const n = { ...m, drawn: (Array.isArray(body.findings) ? body.findings : []).map((f) => clip(String(f), 300)).slice(0, 20) };
           await drafts.savePage(site, id, n); return ok({ page: migrationMeta(n) }); }
@@ -1692,7 +1753,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
           const types = pageTypesOf({ context, site: rec }).types.map((t) => ({ name: t.name, example: approved.find((m) => m.type === t.name)?.path || t.example })); const last = (await drafts.pushes(site, id))[0];
           return ok({ prompt: designPrompt({ siteUrl: `https://main--${e.site}--${e.org}.aem.page/`, org: e.org, site: e.site, branch: last && held[last.branch] === id ? last.branch : branch, types, ...(promptSetup ? { setup: promptSetup } : {}) }), pushed: last || null }); }
         const access = await accessOf(ctx, url); if (!access.has) return err(!access.repo ? 'Pushing a design system needs the site\'s GitHub repository: this page is not on an Edge Delivery site.' : noAccessText(access, 'Pushing a design system'), 403);
-        if (route === 'design/draft/push/plan') { if (body.base != null && Number(body.base) !== d.version) return { status: 409, body: { error: 'The draft changed since. Look, then press again.', version: d.version } }; if (!as) { const b = names[0]?.branch; const of = others.find((o) => o.id === held[b]); return err(`The branch this design would be saved on, ${b}, holds another design${of ? `, "${of.name}"` : ''}, and this site's name leaves no room for a branch of its own.`, 409); } const examples = approved.map((m) => ({ type: m.type, path: m.path, html: m.html, file: exampleFile(m.type) }));
+        if (route === 'design/draft/push/plan') { if (body.base != null && Number(body.base) !== d.version) return { status: 409, body: { error: 'The draft changed since. Look, then press again.', version: d.version } }; if (!as) { const b = names[0]?.branch; const of = others.find((o) => o.id === held[b]); return err(`The branch this design would be saved on, ${b}, holds another design${of ? `, "${of.name}"` : ''}, and this site's name leaves no room for a branch of its own.`, 409); } const examples = approved.map((m) => ({ type: m.type, path: m.path, html: keptOut(m.html), file: exampleFile(m.type) }));
           return ok({ name: as.name, branch, version: d.version, title: `Design system: ${d.name}`.slice(0, 200), body: designBody({ draft: d, examples, site: e }), files: designFiles({ draft: d, examples }), examples: examples.map(({ type, path: p2, file }) => ({ type, path: p2, file })) }); }
         const pr = String(body.pr || ''); if (!names.some((x) => x.branch === String(body.branch || '')) || (pr && !new RegExp(`^https://github\\.com/${access.repo.replace(/[.]/g, '\\.')}/pull/\\d+$`).test(pr))) return err('That is not a branch or pull request of the site\'s repository.', 400);
         const v = { at: now(), by, branch: body.branch, pr: pr || null, version: Number(body.version) || d.version, via: body.via === 'browser' ? 'browser' : 'server', examples: Array.isArray(body.examples) ? body.examples.filter((p) => typeof p === 'string' && p.length <= 200 && MIG_PATH.test(p)).slice(0, 60) : approved.map((m) => m.path) }; await drafts.savePush(site, id, v);
@@ -1750,7 +1811,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // it is, what the tokens lack filled from the site's own CSS, the roles and how text reads, what is missing or broken
   if (route === 'design/foundation') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('A design system is read for an Edge Delivery site: this page is not on one.', 400);
     const got = await foundationFor(ctx, url, { draft: body.id, keep: body.keep === true, again: body.again === true }); return got.error ? err(got.error, got.status) : ok({ of: got.of, foundation: got.foundation, css: got.css }); }
-  if (route === 'design/remove') { if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
+  if (route === 'design/remove') { if (method !== 'POST') return err('Remove it with a POST.', 405); if (!url) return err('no page'); const e = edsOf(url); if (!e) return err('no site'); await ctx.store.put(uploadKey(`${e.org}/${e.site}`), null); return ok({ removed: true }); }
   // one block's contract in the site's design system (the canvas's properties panel)
   if (route === 'design/contract') { if (!url) return err('no page'); const block = String(body.block || ''); if (!/^[a-z0-9-]{1,60}$/.test(block)) return err('no such block');
     const ds = await designOf(ctx, sourceFor(ctx, url, ctx.ghToken)).catch((e) => ({ state: 'error', error: e.message })); const c = ds.pack?.components?.[block];
@@ -1794,8 +1855,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const t = threads.find((x) => x.entries.includes(first)); t.entries.push(e); await saveThreads(ctx, pid, threads);
       const change = { proposalId: e.proposal.id, threadId: t.id, page: pid, pageUrl: clip(url, 400), ...siteReach(reach), ops, node, from: e.from, note: e.proposal.note, shown: true, at: e.at };
       await siteEdit(ctx, url, (l) => [...l.map((c) => (mine.has(c.proposalId) ? { ...c, shown: false } : c)), change]);
-      return ok({ change, entry: e, threads: threads.filter((x) => x === t || now1.some((y) => x.entries.includes(y))) }); }); }
-  if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: await loadThreads(ctx, pid) }); }
+      return ok({ change, entry: e, threads: threadsOut(threads.filter((x) => x === t || now1.some((y) => x.entries.includes(y)))) }); }); }
+  if (route === 'threads' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ threads: threadsOut(await loadThreads(ctx, pid)) }); }
   if (route === 'threads' && method === 'POST') { const bad = needPage(); if (bad) return bad;
     const threads = await loadThreads(ctx, pid); const t = { id: mkId('t'), sourceId: null, kind: 'designer', regionId: body.regionId || null, tensionId: null, selector: clip(body.selector, 600), offset: body.offset || null, label: clip(body.label, 80), quiet: false, createdAt: now(), resolved: false, entries: [] };
     if (Array.isArray(body.selectors) && body.selectors.length > 1) t.selectors = body.selectors.slice(0, 12).map((x) => clip(x, 600)); // several parts, one comment
@@ -1993,6 +2054,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // what the person wrote to sites through Stardust (drafts and pages in a site's content, branches and pull requests in its code): Stardust
   // cannot remove those; the person can, with their own access
   if (route === 'memory/written') return ok(await writtenBy(ctx));
+  // what a delete of everything would remove from the store, read instead (retention.mjs everythingOf): each key of the person's own with
+  // its value, in parts (more: true, after) when it is large
+  if (route === 'memory/export') { const r = await everythingOf(ctx, { board: typeof body.board === 'string' ? body.board : null, after: typeof body.after === 'string' ? body.after.slice(0, 600) : '' }); return r.error ? err(r.error, r.status || 400) : ok(r); }
   if (route === 'memory/mine' || route === 'memory/forget') { const mem = memoryFor(ctx);
     if (!mem.db) return err('This server keeps no memory database: its memory stays under each browser\'s space.', 409);
     if (route === 'memory/mine') return ok(await mem.mine()); if (method !== 'POST') return err('Forget with a POST.', 405);
@@ -2024,7 +2088,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     try { return ok(await siteProgress(ctx, page, url)); } catch (e) { console.error('[progress]', e?.message || e); return err('What is not saved yet could not be read. Try again.', 503); } }
   if (route === 'views' && method === 'GET') { const bad = needPage(); if (bad) return bad; return ok({ views: await loadViews(ctx, pid) }); }
   // reset = this page from scratch: threads, views, the kept OpTel reads, and the cached pull (the next read pulls the visits again)
-  if (route === 'reset') { const bad = needPage(); if (bad) return bad; const all = await loadThreads(ctx, pid);
+  if (route === 'reset') { if (method !== 'POST') return err('Reset with a POST.', 405); const bad = needPage(); if (bad) return bad; const all = await loadThreads(ctx, pid);
     // (a new page not saved yet can be put back for a week, as when it is deleted by itself)
     for (const [i, t] of all.entries()) { const np = t.newPage && [...t.entries].reverse().find((x) => x.newPage && !x.newPage.replacedBy)?.newPage; if (np && !np.written) await keepRemoved(ctx.store, removedKey(pid, ctx.space), { id: `page:${t.id}`, kind: 'page', title: clip(np.title || np.path || 'A new page', 120), i, thread: t }).catch((er) => console.error('[removed]', er?.message || er)); }
     for (const t of all) gone(t.id); await saveThreads(ctx, pid, []); await saveViews(ctx, pid, []); await memoryFor(ctx).clearDecisions(pid); await ctx.store.put(`fixes:${sp(ctx, pid)}`, null);
@@ -2061,7 +2125,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const flips = toggled.flatMap((e) => canvasMade([{ ...e, proposal: { ...e.proposal, replacedBy: undefined } }]).map((c) => ({ ...c, what: '', status: set[e.proposal.id] ? 'made' : 'discarded', why: set[e.proposal.id] ? 'put back on the board' : '' })));
     if (flips.length) { const known = new Set(fold(await siteRecords(ctx, page, url)).map((c) => c.on)); const list = flips.filter((c) => known.has(c.on));
       if (list.length) await keepStatus(ctx, page, url, { action: 'block', step: list.some((c) => c.status === 'made') ? 'show' : 'discard', scope: { block: list[0].block }, changes: list }); }
-    return ok({ threads }); }
+    return ok({ threads: threadsOut(threads) }); }
 
   const gated = gatedNow();
   // who answers a message in a thread (the overlay asks while it captures the screen, so the right agent shows from the start)
@@ -2182,7 +2246,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'findings/attachments') { const whole = body.site === true ? siteAt(url, ctx.profiles) : null; if (body.site === true && !whole) return err('This page is not on a site Stardust knows.'); const bad = whole ? null : needPage(); if (bad) return bad; if (gated) return err('passcode', 401); if (!ctx.llm) return err('Reading files needs the model (no model key on this server).', 503);
     const refs = (Array.isArray(body.refs) ? body.refs : []).filter((x) => typeof x === 'string' && /^[a-z0-9_-]{4,60}$/i.test(x)).slice(0, 20); const roles = rolesOf(refs, body.refsAs, body.output === 'newpage' ? 'newpage' : 'variants');
     const ev = refs.filter((id) => roles[id] === 'evidence'); if (!ev.length) return ok({ findings: [], picked: [] });
-    const pk = await boardPack(ctx, body.board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
+    const pk = await boardPack(ctx, board, ev, 20); if (!pk.refs.length) return err('Those attachments are no longer there.', 404); let text = '';
     // (for the whole site: where each finding is, by its page, block or part; the site's blocks named, as far as its map has them)
     const map = whole ? await ctx.store.get(mapKey(whole.site)).catch(() => null) : null; const ask = whole ? siteEvidenceAsk(Object.keys(map?.where || {}).filter((b) => BLOCK_NAME.test(b) && !/^(section-)?metadata$/.test(b))) : 'Read these attachments into findings.';
     try { const r = await ctx.llm.messages.create({ ...params(ctx, 'stardust.evidence'), system: EVIDENCE_SYSTEM, messages: [{ role: 'user', content: [...pk.content, { type: 'text', text: ask }] }] });
@@ -2261,8 +2325,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
       const looks = (Array.isArray(r.looks) ? r.looks : []).filter((l) => BLOCK_NAME.test(l?.block || '') && /^[a-z0-9-]{1,60}$/.test(l?.class || '')); const blocks = (Array.isArray(r.blocks) ? r.blocks : []).filter((b) => BLOCK_NAME.test(b || ''));
       const sections = (Array.isArray(r.sections) ? r.sections : []).filter(Number.isInteger); if (!looks.length && !blocks.length && !sections.length) continue;
       const rv = revertVariant(e.variant.html, { looks, blocks, sections, plan: e.variant.plan, from: e.variant.from, changed: Array.isArray(e.variant.changed) ? [...e.variant.changed] : null, original: sections.length ? await own() : [] }); if (!rv.done.length) continue;
+      // (a section given back comes from the page's own document as it was sent or read: the variant's document is mended and read again as any
+      // document of sections is, and one the reader does not pass stays as it was)
+      const back = docMended(sitePictures(rv.html, set.doc?.url || url)); if (docFinding(back.html)) continue;
       const why = (Array.isArray(r.why) ? r.why : []).map((x) => clip(x, 300)).filter(Boolean).slice(0, 6);
-      e.variant.html = sitePictures(rv.html, set.doc?.url || url); e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
+      e.variant.html = back.html; e.variant.looks = (e.variant.looks || []).filter((l) => !rv.gone.has(`${l.block} ${l.class}`)); e.variant.blocks = (e.variant.blocks || []).filter((b) => !rv.blocks.includes(b));
       e.variant.reverted = [...(e.variant.reverted || []), ...rv.done.map((d, i) => `${d}${why[i] || why[0] ? `: ${why[i] || why[0]}` : ''}`)].slice(-12);
       if (rv.from) e.variant.from = rv.from; if (rv.changed) { e.variant.changed = rv.changed; v.changed = rv.changed; } e.variant.drawn = drawnOf(e.variant.html); v.drawn = e.variant.drawn; v.looks = e.variant.looks; v.blocks = e.variant.blocks; v.reverted = e.variant.reverted; if (rv.from) v.from = rv.from; done.push(...rv.done.map((d) => `${v.slug}: ${d}`));
       const why0 = why.join('; ') || 'still broken after looking'; const name = v.title || v.slug;
@@ -2351,7 +2418,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const v = (set.variants || []).find((x) => x.slug === String(body.slug || '')); if (!v) return err('no such variant', 404);
     const th = (await loadThreads({ ...ctx, space }, pid)).find((x) => x.id === set.threadId); const e = [...(th?.entries || [])].reverse().find((x) => x.variant?.slug === v.slug && !x.variant.replacedBy);
     if (!e?.variant?.html) return err('That variant\'s document is not there any more.', 404);
-    return ok({ variant: v, html: e.variant.html, made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); }
+    return ok({ variant: v, html: keptOut(e.variant.html), made: usedMade(set.made || { looks: [], blocks: [] }, [v]) }); }
   // a variant's own page: why it is there (its intent, the facts it rests on, the rules it bends)
   // (this space's record, else the one of a set shared from another space)
   if (route === 'variants/explain') { const site = edsOf(url); if (!site) return ok({ variant: null }); let path = ''; try { path = new URL(url).pathname.replace(/\/$/, ''); } catch {}
@@ -2364,7 +2431,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'page/draft') { const bad = needPage(); if (bad) return bad; const np = await newPageOf(ctx, pid, body.threadId); if (!np) return err('That new page is not there any more.', 404);
     // (its blocks: the ones its run made and the ones another draft made, each with the files a save writes; missing: blocks it uses whose
     // code Stardust no longer holds and the site does not have: such a page is not saved)
-    const { html, ...rest } = np.e.newPage; const more = await newPageEarlier(ctx, url, np.e); return ok({ threadId: np.t.id, ...rest, html, blocks: [...newPageBlocks(np.t, np.e), ...more.blocks], ...(more.missing.length ? { missing: more.missing } : {}) }); }
+    const { html, ...rest } = np.e.newPage; const more = await newPageEarlier(ctx, url, np.e); return ok({ threadId: np.t.id, ...rest, html: keptOut(html), blocks: [...newPageBlocks(np.t, np.e), ...more.blocks], ...(more.missing.length ? { missing: more.missing } : {}) }); }
   if (route === 'page/written') { const bad = needPage(); if (bad) return bad; if (!/^https:\/\/[^\s"'<>]{4,600}$/.test(String(body.href || ''))) return err('Where the page was written: its address (href).');
     const threads = await loadThreads(ctx, pid); const np = newPageIn(threads, body.threadId); if (!np) return err('That new page is not there any more.', 404);
     // (preview: false, its document is written and its preview did not come: kept with it)
@@ -2398,7 +2465,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // versions (the overlay's Versions menu): named snapshots of which changes are on (and the redesign under them), saved as new or over the one
   // they came from; the work in progress is kept as one Unsaved entry when the designer opens another version. A new version is named by Stardust.
   if (route === 'views/save') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
-    const patches = viewPatches(body.patches); const runId = body.runId ? clip(body.runId, 80) : null;
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const runId = body.runId ? clip(body.runId, 80) : null;
     if (body.kind === 'unsaved') { let u = views.find((x) => x.kind === 'unsaved'); if (!u) { u = { id: mkId('v'), kind: 'unsaved', name: 'Unsaved' }; views.unshift(u); } Object.assign(u, { at: now(), patches, runId, base: body.base ? clip(body.base, 60) : null }); await saveViews(ctx, pid, views); return ok({ views, view: u }); }
     let v = body.viewId && views.find((x) => x.id === body.viewId && x.kind !== 'unsaved' && x.kind !== 'changed'); // (a changed page's version is its own: saving over it makes a new one)
     if (v) Object.assign(v, { at: now(), patches, runId: runId || v.runId || null }); else { v = { id: mkId('v'), kind: 'version', name: clip(body.name, 60) || await versionName(ctx, pid, patches, views), at: now(), patches, runId }; views.push(v); }
@@ -2410,9 +2478,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ views: kept, view: v }); }
   if (route === 'views/rename') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = views.find((x) => x.id === body.viewId); if (!v) return err('no such version', 404);
     v.name = clip(String(body.name || '').trim(), 60) || v.name; await saveViews(ctx, pid, views); return ok({ views, view: v }); }
-  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
+  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
       // the changes the designer kept stay on over the redesign
-      patches: viewPatches(body.patches) };
+      patches };
     views.push(v); await saveViews(ctx, pid, views); return ok({ views, view: v }); }
   if (route === 'thread/add') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404);
     for (const e of (body.entries || []).slice(0, 4)) t.entries.push({ id: mkId('e'), author: e.author === 'optel' ? 'optel' : 'stardust', kind: e.kind || null, text: clip(e.text, 400), basis: e.basis || null, at: now() });
@@ -2580,7 +2650,10 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
      const page20 = patch?.ops && !patch.look && !extra.prepared && !refs.length; const nt = page20 ? noteOf(note || 'Done.') : { text: words(note || 'Done.', refs.length ? 45 : 30) }; const said = patch?.ops ? didOf(did) : '';
     const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...(said ? { did: said } : {}), ...(nt.over ? { over: nt.over } : {}), ...more };
     if (repair?.noLook && patch?.ops) patch = { ...patch, ops: withoutLookClicks(repair.entry.proposal?.ops, patch.ops) };
-    if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
+    // what the model wrote is checked part by part (modelOps). A single call has no second turn, and a change is one piece (its markup without
+    // its styles is worse than no change): with any part that may not be kept none of it is, and the answer says why, as the engine's tool does
+    const kept = patch?.ops ? modelOps(scopeOps(patch.ops, reach)) : null; if (kept?.left.length) { e.text = `Nothing changed: the change could not be kept as written (${kept.left.slice(0, 4).join('; ')}${kept.left.length > 4 ? '; and more' : ''}). Ask again.`; delete e.did; delete e.over; }
+    if (kept?.ops.length && !kept.left.length) { const ck = checkOps(kept.ops, ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
       if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
       const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)

@@ -44,8 +44,10 @@
   // edits go out one batch at a time, in order: a change and its undo must not cross. Each batch goes to the page live (nothing written), and
   // the edits pile up here, merged per layer, saved about once a second (a hosted server's store takes about one write a second per capture:
   // a dragged colour picker sends many more); a save the server could not make stays pending and goes again
-  let sent = 0; let chain = Promise.resolve(); const pending = {}; let saveTimer = null;
-  const merge = (cap, edits) => { const p = (pending[cap] ||= {}); for (const e of edits) { if (e.test) continue; const cur = p[e.n] || { n: e.n }; for (const [k, v] of Object.entries(e)) cur[k] = k === 'css' ? { ...(cur.css || {}), ...v } : v; p[e.n] = cur; } };
+  // (what is pending is kept by capture and, for a capture, by node, in objects with nothing behind them: each answers only to the names it
+  // was given, so an edit for a node named toString or constructor is that node's)
+  let sent = 0; let chain = Promise.resolve(); const pending = Object.create(null); let saveTimer = null;
+  const merge = (cap, edits) => { const p = (pending[cap] ||= Object.create(null)); for (const e of edits) { if (e.test) continue; const cur = p[e.n] || { n: e.n }; for (const [k, v] of Object.entries(e)) cur[k] = k === 'css' ? { ...(cur.css || {}), ...v } : v; p[e.n] = cur; } };
   const save = () => { saveTimer = null; for (const cap of Object.keys(pending)) { const edits = Object.values(pending[cap]); delete pending[cap]; if (!edits.length) continue;
     chain = chain.then(async () => { try { const r = await retry(() => postJson('figma/edit', { cap, edits })); if (r.error || r.saved === false) { merge(cap, edits); later(2000); } }
       catch { merge(cap, edits); later(3000); } }); } };
@@ -71,7 +73,7 @@
     if (m.type === 'edits') sendEdits(m);
     if (m.type === 'closed') { await chain; postJson('figma/closed', { cap: m.cap }).catch(() => {}); }
     // a new image: its bytes to Stardust, which serves it to the page; the URL back to the plugin
-    if (m.type === 'image') { let url = null; try { let bin = ''; const b = m.bytes; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const data = btoa(bin); const r = await retry(() => postJson('figma/image', { hash: m.hash, data })); url = r.url || null; } catch (e) { /* the plugin says so */ } toCode({ type: 'imaged', id: m.id, url }); }
+    if (m.type === 'image') { let url = null; try { let bin = ''; const b = m.bytes; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); const data = btoa(bin); const r = await retry(() => postJson('figma/image', { hash: m.hash, data, cap: m.cap })); url = r.url || null; } catch (e) { /* the plugin says so */ } toCode({ type: 'imaged', id: m.id, url }); }
     // the self-test asks the page what it shows now (after the edits before it have gone out)
     if (m.type === 'probe') { await chain; let result; try { result = await postJson('figma/probe', { cap: m.cap, n: m.n, ask: m.ask }); } catch (e) { result = { error: e.message }; } toCode({ type: 'probed', id: m.id, result }); }
     if (m.type === 'testing') { if (m.on) say(`Self-test: ${m.total} cases…`); else { const s = m.summary; say(`Self-test: ${s.pass} passed, ${s.fail} failed, ${s.skip} skipped`); postJson('figma/selftest', { cap: m.cap, summary: s, rows: m.rows }).catch(() => {}); } }

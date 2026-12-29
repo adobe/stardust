@@ -75,22 +75,45 @@ is only what was neither.
 | Requests that start model work, per person, per hour | 60 | `SL_RATE_HOUR` (`off`: none) | 429, with when the next one can go |
 | The overlay's own helpers that reach the model (suggestions, routing, names), per person, per hour | 5 times as many | `SL_RATE_HOUR_LIGHT` | the helper answers empty; the model is not called |
 | One upload (an image, a file attached to a message) | 10 MB | `SL_UPLOAD_MAX_MB` | 413 |
+| One SVG picture (it is read and cleaned before it is kept) | 200 KB | `SL_SVG_MAX_KB` | 400 |
 | A person's uploads together | 200 MB | `SL_UPLOAD_TOTAL_MB` | 413 |
-| The day's estimated cost, everyone together (UTC day) | none | `SL_DAILY_CAP_USD` | 503 until midnight UTC |
+| The day's estimated cost, everyone together (UTC day) | none | `SL_DAILY_CAP_USD` | 503 (`day-cap`) until midnight UTC, or for a few minutes when only work going on is in the way |
+| A person's estimated cost in a calendar week (Monday 00:00 UTC) | none | `SL_WEEK_CAP_USD`; for named people `SL_WEEK_CAPS_USD` (JSON: an email address or owner id to dollars; `0`: no week's limit; a value that is no number names nobody, so the common limit holds) | 429 (`week-cap`), with the Monday it starts again |
+| A person's estimated cost in a day (UTC); not for a person named with a week of their own, whom that week bounds | none | `SL_PERSON_DAY_CAP_USD` | 429 (`person-day`) until midnight UTC |
+| What a request is taken to cost before it runs, by kind of output | a block $0.50, a new or changed page $1, each variant asked for $0.60 (six when not said), issues and evidence $0.25, any other request $0.50, a helper $0.05 | `SL_ESTIMATES_USD` (JSON by kind; `main`, `light`) | |
+| How long a request holds its estimate when it never gives it back | 40 minutes; never less than the longest a run may go on (`SL_RUN_MAX_S`) and ten minutes more, whatever is set: a run's hold does not end before the run may | `SL_RESERVE_TTL_S` | |
+| One engine run: its estimated cost, its time | $10, 30 minutes (looked at every 15 s) | `SL_RUN_MAX_USD`, `SL_RUN_MAX_S` (`off`: none), `SL_RUN_CHECK_S` | the run is stopped, what it made is kept, its closing entry says why |
 
 - **A request, not a call**: a reply, a variants run, a new page, Fix the page, a page's migration (`MAIN_ROUTES`) count as one request each,
-  whatever they call inside, and are refused before the model is called. Any other route that reaches the model is counted as a helper.
+  whatever they call inside, and are refused before the model is called. Counted by the route, whatever the method it is asked by. A
+  variants request is taken for what it will make (one changed page, else each variant asked for), whatever output it names. Any other route that reaches the model is counted as a helper.
 - **Per person** where a person is known. Nobody signed in (the anonymous auth, a server for its own computer) has no hourly or upload
   total limit; the size of one upload and the day's cap hold for everyone.
-- **The day's cap is a circuit breaker**: it reads the day's sum before a request starts model work, so a run already going ends; the sum
-  can pass the cap by what was running.
+- **Counted and checked in one step**: a request's row is written only when the person's requests of the last hour are under the limit
+  (one statement), so requests sent at the same moment cannot all read the same count.
+- **The caps are ceilings: hold, then settle.** At its admission a request holds an estimate of its cost (`usage_reserved`), in the one
+  statement that checks that what was spent, what is held and this estimate are not over the day's cap, the person's week and the
+  person's day. What it holds is given back when the request ends (its answer, its stream and the job behind it), or, for a request that
+  started an engine run, where the run settles: the real cost, written as before, stands in its place. A request that fails before the
+  model is called gives it back at once; one that never does (a host that stopped) no longer counts after `SL_RESERVE_TTL_S`. So a
+  day can pass its cap only by what requests cost above their estimates between two looks at a run.
+- **A run's hold follows its cost.** Each time a run is looked at (`SL_RUN_CHECK_S`), what it holds is raised to what its model calls
+  have cost so far, so the day's cap and its person's week and day count the run before it settles. A run is stopped once the day has
+  reached its cap for everyone, and a run that has cost more than it held is stopped when the day has no room for the rest; a run
+  within what it held is never stopped for another's cost. A run that has started is never stopped for its person's week or day: a
+  person is refused before a run starts, never halfway; what the run has cost counts toward them, so their next request is refused. On a Worker the engine's object must be given the caps the
+  Worker's `fetch` has: `engineDurableObject` takes what the host adds as it is, or as a function of the deployment's environment.
+- **A person's week** is theirs alone (no pool): estimated cost, what they hold included. Over it, only that person is refused, before
+  the model is called. `usage/mine` gives `week.share` (used, 0 to 1), `week.left`, `week.resets` and, from 80%, `week.warn` and a
+  sentence (`week.note`). None unless set, so a server run for oneself is as before.
 - **The limits fail open**: when their own store cannot be read, the request goes on (and the failure is logged).
 - The clock is the host's (`ctx.clock`), so a test turns the hour and the day.
 
 ## After a person deletes everything of theirs
 
 Their rows go (`RETENTION.md`). What the limits read stays, under a one-way hash of who they are (`usage_kept`, `hashOwner`): each day's
-totals of this week, and their requests of the last hour, so a delete never frees a limit; the day's cap reads the kept totals too.
+totals of this week, their requests of the last hour and what they hold now, so a delete never frees a limit; the day's cap and the
+person's week and day read the kept totals too.
 `usage/mine` shows them as one kind, `before-delete`. They go when the week is over. An upload is kept 30 days from when it was last
 given, and counts toward the person's total as long.
 
@@ -98,5 +121,7 @@ given, and counts toward the person's total as long.
 
 Where a host gives no database (`ctx.db` absent), the store keeps sums only: per day (`usage:day:<day>`) and per person and day
 (`usage:own:<owner>:<day>`), each with its kinds, for 60 days; a person's request times and upload sizes, one value each. Each is read and
-written again, so two calls at once can lose one: counts there are approximate, and an engine run's calls are counted while the run is in
+written again. Inside one process whoever changes one takes turns (a person's requests, what is held, a call's sums), so the limits
+hold there as with a database; across processes (a Worker's isolates) two at once can still lose one: counts there are approximate, and
+the limits can be passed by what crosses. An engine run's calls are counted while the run is in
 the list of open runs (once, unless the host stops between counting and settling). `usage/mine` and the limits work the same.

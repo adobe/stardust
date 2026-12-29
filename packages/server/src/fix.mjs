@@ -17,6 +17,8 @@ import { params } from './models.mjs';
 import { threadText, usedIds, shownOf } from './memory.mjs';
 import { words } from './text.mjs';
 import { findingOf, findingId, intentOf, intentId } from './findings.mjs';
+import { docMended, docFinding, cssRuns } from './change-checks.mjs';
+import { moduleFindings } from './block.mjs';
 
 // The site's own rules come from its catalog (rules); the authoring format from how the site renders a redesign: a frame
 // renderer takes one section's content per <section>; a site with units (catalog.renderer 'units') takes whole DA
@@ -208,6 +210,15 @@ export async function fixList(ctx, { threads, decisions = {}, views, cache = {} 
 }
 
 // A unit is streamed as authored (DA media URLs) and shown as delivered (catalog.media); a kept unit is the page's own, by number.
+// What the run's model wrote is read before any of it is streamed to the page or kept: a section as any document of sections is (mended
+// tag by tag, then read: change-checks.mjs docMended, docFinding; the mended one goes on), a new block's CSS and a block edit's CSS as any
+// style sheet (cssRuns), a new block's module and a block edit's as a new block's module is (block.mjs moduleFindings). '' when the part goes on, else why
+// it is left out, in a few words
+export function partLeftOut(p) {
+  if (p.type === 'block' || p.type === 'blockedit') { const what = `${p.type === 'block' ? 'the new block' : 'the change to the block'} ${String(p.name || '').slice(0, 60)}`.trim(); if (cssRuns(p.css)) return `${what}: its CSS runs or loads something`;
+    const w = p.js ? moduleFindings(p.js) : []; return w.length ? `${what}: its module ${w[0]}` : ''; }
+  if (p.type === 'section') { const m = docMended(p.html); const no = docFinding(m.html, 200000); if (no) return `a section: ${no}`; p.html = m.html; }
+  return ''; }
 export function fixRun(ctx, page, { read: readIn, id, threads, decisions }) {
   return { stream: (async function* () {
     const t0 = Date.now(); const req = params(ctx, 'stardust.fix'); const res = { id, page: page.id, issueIds: (readIn.issues || []).filter((i) => i.fix).map((i) => i.id), at: new Date().toISOString(), plan: [], blocks: [], edits: [], sections: [], note: '', ms: 0, model: req.model };
@@ -226,6 +237,7 @@ export function fixRun(ctx, page, { read: readIn, id, threads, decisions }) {
         if (e.delta.type !== 'text_delta') continue;
         if (first == null) { first = Date.now() - t0; yield { type: 'writing', ms: first }; }
         for (const p of parse(e.delta.text)) {
+          { const no = partLeftOut(p); if (no) { const line = `Left out, not kept: ${no}`; res.plan.push(line); yield { type: 'plan', line, ms: Date.now() - t0 }; continue; } }
           if (p.type === 'plan') res.plan.push(p.line); else if (p.type === 'block') res.blocks.push(p); else if (p.type === 'note') res.note = p.text;
           else if (p.type === 'blockedit') { if (!read.code) continue; res.edits.push(p); }
           else if (p.type === 'section') { const u = units && p.keep ? unitOf(p.keep) : null;
