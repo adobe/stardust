@@ -63,17 +63,22 @@ describe('the background\'s reads take this browser\'s key first', () => {
     ({ createOps, SERVER_READS } = await import(pathToFileURL(path.join(out, 'ops.js')).href)); });
   after(async () => { globalThis.fetch = realFetch; await rm(tmp, { recursive: true, force: true }); });
   // the server as the background asks it: what it was sent, and its answer to optel/access (never a key: it has none to give)
-  function ops({ local = {}, access = { domain: 'www.acme.com', path: '/home-loans', mapped: true, hourly: false, locales: false, minDays: 0, shared: false } } = {}) { const sent = [];
+  // (own: whether the server is the person's own, the one their sign-in was for, asked about the address the request goes to)
+  function ops({ local = {}, own = true, access = { domain: 'www.acme.com', path: '/home-loans', mapped: true, hourly: false, locales: false, minDays: 0, shared: false } } = {}) { const sent = [];
     globalThis.chrome.storage.local = area(local); globalThis.chrome.storage.session = area();
     globalThis.fetch = async (url, init = {}) => { const u = new URL(url); sent.push({ host: u.host, path: u.pathname, body: init.body ? JSON.parse(init.body) : null, key: u.searchParams.get('domainkey') });
       if (u.href === `${API}/api/optel/access`) return new Response(JSON.stringify(access)); if (u.href === `${API}/api/skills`) return new Response(JSON.stringify({ skills: [] })); return new Response(JSON.stringify({ rumBundles: [] })); };
-    return { sent, o: createOps({ apiBase: async () => API, session: async () => ({ session: 'as_1' }), config: async () => ({}) }) }; }
+    return { sent, o: createOps({ apiBase: async () => API, session: async () => ({ session: 'as_1' }), own: async (api) => own && api === API, config: async () => ({}) }) }; }
 
   test('a key kept here is what the read uses; the server is asked where the data comes from, sent what this browser keeps, and gives no key', async () => {
     const { o, sent } = ops({ local: { optelKeys: { 'www.acme.com': { key: KEY } }, optelFrom: { 'eds:acme/web': { domain: 'www.acme.com', paths: { '/': '/home-loans' } } } } });
     const acc = await o.access(PAGE); assert.deepEqual(acc, { domain: 'www.acme.com', path: '/home-loans', key: KEY, locales: false, hourly: false, minDays: 0 });
     assert.deepEqual(sent, [{ host: 'api.stardust.example', path: '/api/optel/access', body: { url: PAGE, from: { domain: 'www.acme.com', path: '/home-loans' } }, key: null }]);
     const st = await o.keyState({ url: PAGE }); assert.deepEqual(st, { domain: 'www.acme.com', path: '/home-loans', local: true, shared: false }); assert.doesNotMatch(JSON.stringify(st), new RegExp(KEY), 'what the overlay is told holds no key'); });
+  test('a key kept here is read with only for the person\'s own server: for another, the read is as with no key, and nothing is asked of the usage data service', async () => {
+    const { o, sent } = ops({ own: false, local: { optelKeys: { 'www.acme.com': { key: KEY } } } });
+    assert.deepEqual(await o.access(PAGE), { nokey: true, domain: 'www.acme.com', path: '/home-loans', error: '' }); assert.deepEqual(await o.pack({ url: PAGE }), { nokey: true, domain: 'www.acme.com' });
+    assert.deepEqual(await o.keyState({ url: PAGE }), { domain: 'www.acme.com', path: '/home-loans', local: false, shared: false }); assert.ok(sent.every((x) => x.host === 'api.stardust.example' && !x.key)); });
   test('a key the server would send is not taken: the browser reads only with its own', async () => {
     const { o } = ops({ access: { domain: 'www.acme.com', path: '/', shared: false, key: 'S'.repeat(36) } }); const acc = await o.access(PAGE); assert.equal(acc.key, undefined); assert.equal(acc.nokey, true); });
   test('no key here, a copy shared on the server: every read that the server can make is left to it; friction and a block\'s evidence say no key', async () => {

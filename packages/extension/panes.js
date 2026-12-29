@@ -19,8 +19,9 @@
 //   a page and a reference opened to pick from
 //     the reference → the page    ref-alias (a saved part was on the board already); nothing the other way
 //   two panes of one site: any of the above. Two sites the background did not pair: nothing.
-// A change to the page (the wall's messages) never passes between tabs. Nothing here becomes markup, a script, an address outside the
-// server's own files, or a call: the receiving overlay reads the fields below and no others.
+// A change to the page (the wall's messages) never passes between tabs: it goes between the frames of one tab's wall, to those that show
+// the sending frame's site (wallTo). Nothing here becomes markup, a script, an address outside the server's own files, or a call: the
+// receiving overlay reads the fields below and no others.
 const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
 const int = (v, lo, hi) => Math.round(num(v, lo, hi));
@@ -73,6 +74,16 @@ export function pass(m, { from, to, pair = null } = {}) { const s = shape(m); if
   return BETWEEN[pair.kind]?.[pair.role]?.includes(s.type) ? s : null; }
 // between the frames of one tab's wall: a change made in one, for the others (the overlay checks a change as it checks any it applies)
 export const wallType = (m) => (m && typeof m === 'object' && ['wall-apply', 'wall-remove'].includes(m.type) ? m.type : null);
+// a page's path, as two frames compare theirs: no host, hash or query, no .html or trailing index
+const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1')) || '/'; } catch { return String(u || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; } };
+// The frames a wall's message goes to, by their ids. from: the id of the frame that sent it (0: the page under the wall); frames: the page
+// under the wall and the frames the wall made, each { id, url, site } as the background holds it (the page it shows and that page's site).
+// Only a frame the list holds sends, and a frame gets the message only when it shows the sender's site. A change made for one element goes
+// to the frames showing the sender's page only (a frame says its page as m.from; a selector by position would land on another section
+// elsewhere), one made for every block of a name or for the site's shared styles to all of them
+export function wallTo(m, { from = 0, frames = [] } = {}) { if (!wallType(m)) return []; const me = frames.find((f) => f.id === from); if (!me?.site) return [];
+  const here = (m.level || 'element') === 'element' ? pathOf(from ? m.from || '' : me.url) : null;
+  return frames.filter((f) => f.id !== from && f.site === me.site && (here === null || pathOf(f.url) === here)).map((f) => f.id); }
 
 // A redesign's draft is another site's page the overlay goes on to from the page it redesigns. Which page that is, is the server's word, never
 // the page's: what the server answers for the page (identify: its prepared redesign; direct/run: its run), asked here with the session. An
@@ -81,7 +92,7 @@ const samePage = (a, b) => { try { const x = new URL(a), y = new URL(b); const p
 export function createDrafts({ apiBase, session, fetch: fetchImpl = (...a) => fetch(...a), now = () => Date.now() }) {
   const kept = new Map(); // a page's drafts, kept two minutes
   async function draftsOf(pageUrl) { const k = String(pageUrl).split('#')[0]; const had = kept.get(k); if (had && now() - had.at < 120e3) return had.drafts;
-    const api = await apiBase(); const a = await session(); const head = a ? { 'x-sl-session': a.session } : {}; const drafts = [];
+    const api = await apiBase(); const a = await session(api); const head = a ? { 'x-sl-session': a.session } : {}; const drafts = []; // (the session of that server: signin.js)
     const ask = (route, init) => fetchImpl(`${api}/api/${route}`, { credentials: 'omit', cache: 'no-store', ...init }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const id = api ? await ask(`identify?url=${encodeURIComponent(k)}`, { headers: head }) : null;
     if (typeof id?.page?.redesign?.draftUrl === 'string') drafts.push(id.page.redesign.draftUrl);

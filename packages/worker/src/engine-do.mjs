@@ -19,14 +19,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createEngine, durableStore } from '../../server/src/engine.mjs';
 import { engineHost, engineResume } from '../../server/src/handlers.mjs';
-import { sharedStore, sweepShared, kvStore as kvOf } from './engine-proxy.mjs';
+import { sharedStore, sweepShared, kvStore as kvOf, envWith } from './engine-proxy.mjs';
 
 export const kvStore = (env) => kvOf(env.SL_STATE);
 const AWAKE_MS = 30000;
-// baseEnv: what the host adds under the deployment's own bindings and secrets (as the Worker's fetch does)
+// baseEnv: what the host adds under the deployment's own bindings and secrets (as the Worker's fetch does): given as it is, or as a
+// function of the deployment's environment, for what depends on it (engine-proxy.mjs envWith)
 export function engineDurableObject(baseEnv = {}) {
   return class StardustEngine extends DurableObject {
-    get envAll() { return { ...baseEnv, ...this.env }; }
+    get envAll() { return envWith(baseEnv, this.env); }
     // the list of open runs in the object's own storage (strongly consistent), and the threads (stateStore)
     get runsStore() { return { get: (k) => this.ctx.storage.get(k), put: (k, v) => this.ctx.storage.put(k, v) }; }
     // threads in the object's own storage, the rest in KV (engine-proxy.mjs, sharedStore): the requests read and write threads through it

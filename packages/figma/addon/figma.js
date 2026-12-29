@@ -116,7 +116,9 @@
     pseudo: Object.fromEntries(Object.entries(n.pseudoElementNodes || {}).filter(([, p]) => p).map(([k, p]) => [k, { id: p.id, tag: p.tag, rect: p.rect, slShape: !!p.slShape }])), childNodes: (n.childNodes || []).map(treeOf) });
 
   /* ---------- the part, ready for Figma ---------- */
-  const newCap = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  // a capture's id is what the plugin, which holds no session, names the part by: c and 20 letters or digits from the browser's random
+  // source, each drawn evenly (a byte of 252 and over is left out)
+  const newCap = () => { let id = 'c'; while (id.length < 21) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 252 && id.length < 21) id += (b % 36).toString(36); return id; };
   // one element through Figma's capture, rewritten, with the map of its nodes to the page
   // Motion would be captured mid-way: fade-ins and scroll-driven animations (animation-timeline: view(), as on scroll-revealed tiles)
   // leave a part off screen invisible. During the capture every animation and transition is off, so each element shows its
@@ -208,10 +210,15 @@
   // change remembers what it replaced, per part, so one part's live changes can give way to its kept patch.
   const ZPOS = new Set(); // rules given position: relative only so their z-index counts
   const LAYOUT_KEYS = new Set(['display', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'row-gap', 'column-gap', 'grid-template-columns', 'grid-template-rows']);
-  const MAPS = {}; const NODES = {}; const RULES = {}; const sheet = new CSSStyleSheet(); let adopted = false;
-  const WAS = {}; const was = (cap) => (WAS[cap] = WAS[cap] || { text: new Map(), segs: new Map(), svg: new Map(), href: new Map(), pos: new Map(), img: new Map() });
+  // what is kept by capture, by node and by rule answers only to the names it was given (an object with nothing behind it): a capture
+  // or a node named as every object is (__proto__, constructor) is then one that is not there
+  /* KEPT-START */
+  const kept = () => Object.create(null);
+  /* KEPT-END */
+  const MAPS = kept(); const NODES = kept(); const RULES = kept(); const sheet = new CSSStyleSheet(); let adopted = false;
+  const WAS = kept(); const was = (cap) => (WAS[cap] = WAS[cap] || { text: new Map(), segs: new Map(), svg: new Map(), href: new Map(), pos: new Map(), img: new Map() });
   const tok = (cap, n) => `${cap}:${n}`;
-  function load(cap, map) { MAPS[cap] = map; const nodes = (NODES[cap] = {}); const elOf = {}; for (const [n, m] of Object.entries(map)) if (m.tag) elOf[m.sel] = n;
+  function load(cap, map) { MAPS[cap] = map; const nodes = (NODES[cap] = kept()); const elOf = kept(); for (const [n, m] of Object.entries(map)) if (m.tag) elOf[m.sel] = n;
     for (const [n, m] of Object.entries(map)) { let el = null; try { el = (elOf[m.sel] && document.querySelector(`[data-slp="${cap}-${elOf[m.sel]}"]`)) || document.querySelector(m.sel); } catch {} if (!el) continue;
       const t = (el.dataset.slf || '').split(' ').filter(Boolean); if (!t.includes(tok(cap, n))) { t.push(tok(cap, n)); el.dataset.slf = t.join(' '); }
       nodes[n] = { el, pseudo: m.pseudo || null, textNode: m.text >= 0 ? el.childNodes[m.text] || null : null, kind: m.text != null ? 'text' : m.pseudo ? 'pseudo' : 'el', elN: elOf[m.sel] || null, shape: !!m.shape, tag: m.tag || null }; } }
@@ -224,23 +231,36 @@
   function setSegments(cap, node, segs) { const tn = node.textNode; if (!tn) return false; const W = was(cap); const had = W.segs.get(tn); if (had) { had.forEach((x) => x.remove()); W.segs.delete(tn); }
     if (segs?.length) { const spans = segs.map(spanOf); tn.after(...spans); W.segs.set(tn, spans); if (!W.text.has(tn)) W.text.set(tn, tn.nodeValue); tn.nodeValue = ''; }
     else if (had) tn.nodeValue = node.lastText ?? W.text.get(tn); return true; }
+  // [icon-in]
+  // An icon on its way into the page, as its document reads it: what can run or load by itself is taken out first (a script, a frame, an
+  // object, an embed, HTML inside it), with every attribute whose name begins with "on" and every address that begins javascript:,
+  // vbscript: or data:text/html once trimmed, lower-cased and without control characters. Whatever the server handed over.
+  function iconIn(root) { for (const x of [...root.querySelectorAll('*')]) { if (/^(script|iframe|frame|object|embed|base|meta|link|foreignobject)$/i.test(x.localName)) { x.remove(); continue; }
+    for (const a of [...x.attributes]) if (/^on/i.test(a.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) x.removeAttribute(a.name); }
+    for (const a of [...root.attributes]) if (/^on/i.test(a.name)) root.removeAttribute(a.name); return root; }
+  // [/icon-in]
   function setSvg(cap, node, svg) { const el = node.el; if (!(el instanceof SVGElement)) return false; const w = was(cap).svg; if (!w.has(el)) w.set(el, { html: el.innerHTML, viewBox: el.getAttribute('viewBox') });
     if (svg == null) { const o = w.get(el); el.innerHTML = o.html; if (o.viewBox == null) el.removeAttribute('viewBox'); else el.setAttribute('viewBox', o.viewBox); return true; }
     // xmlns added when missing: SVG elements, not plain XML
-    const doc = new DOMParser().parseFromString(svg.replace(/^\s*<svg(?![^>]*\sxmlns=)/i, '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml'); const root = doc.documentElement; if (root.nodeName.toLowerCase() !== 'svg') return false;
+    const doc = new DOMParser().parseFromString(svg.replace(/^\s*<svg(?![^>]*\sxmlns=)/i, '<svg xmlns="http://www.w3.org/2000/svg"'), 'image/svg+xml'); const root = doc.documentElement; if (root.nodeName.toLowerCase() !== 'svg') return false; iconIn(root);
     const vb = root.getAttribute('viewBox') || `0 0 ${parseFloat(root.getAttribute('width')) || 24} ${parseFloat(root.getAttribute('height')) || 24}`; el.setAttribute('viewBox', vb); el.replaceChildren(...[...root.childNodes].map((c) => document.importNode(c, true))); return true; }
   function setHref(cap, node, attr) { const el = node.el; const w = was(cap).href; if (!w.has(el)) w.set(el, el.getAttribute('href')); const v = attr?.href ?? w.get(el); if (v == null) el.removeAttribute('href'); else el.setAttribute('href', v); return true; }
   // an image swapped in Figma: an IMG (or a PICTURE's IMG and its sources) takes the new source and fit; any other element
   // shows it as its background
   const imgIn = (el) => (el.tagName === 'IMG' ? el : el.tagName === 'PICTURE' ? el.querySelector('img') : null);
-  function setImg(cap, node, img) { const im = imgIn(node.el); const w = was(cap).img;
+  // a picture's address as it is written into a rule or an element: one that parses, http or https, with nothing in it that could end
+  // the url("…") it goes into (a quote, a bracket, a backslash, a space); any other counts as no picture
+  /* PICTURE-START */
+  const pictureAt = (v) => { if (typeof v !== 'string' || v.length > 500 || /["'()\\\s<>{}]/.test(v)) return null; let u; try { u = new URL(v); } catch (e) { return null; } return /^https?:$/.test(u.protocol) && !/["'()\\\s<>{}]/.test(u.href) ? u.href : null; };
+  /* PICTURE-END */
+  function setImg(cap, node, given) { const at = given ? pictureAt(given.src) : null; const img = at ? { ...given, src: at } : null; const im = imgIn(node.el); const w = was(cap).img;
     if (!im) { const key = ruleKey(cap, Object.keys(NODES[cap]).find((k) => NODES[cap][k] === node), node.pseudo); RULES[key] = { ...(RULES[key] || {}), 'background-image': img ? `url("${img.src}")` : null, 'background-size': img ? (img.fit === 'none' ? 'auto' : img.fit) : null, 'background-position': img ? 'center' : null, 'background-repeat': img ? (img.fit === 'none' ? 'repeat' : 'no-repeat') : null }; return true; }
     if (!w.has(im)) w.set(im, { src: im.getAttribute('src'), srcset: im.getAttribute('srcset'), fit: im.style.getPropertyValue('object-fit'), sources: [...(im.closest('picture')?.querySelectorAll('source') || [])].map((x) => [x, x.getAttribute('srcset')]) });
     const o = w.get(im); if (img == null) { im.setAttribute('src', o.src); if (o.srcset == null) im.removeAttribute('srcset'); else im.setAttribute('srcset', o.srcset); im.style.removeProperty('object-fit'); if (o.fit) im.style.setProperty('object-fit', o.fit); o.sources.forEach(([x, v]) => x.setAttribute('srcset', v)); return true; }
     o.sources.forEach(([x]) => x.setAttribute('srcset', img.src)); im.removeAttribute('srcset'); im.setAttribute('src', img.src); im.style.setProperty('object-fit', img.fit, 'important'); return true; }
   // deleted in Figma: the element goes (display: none, so the layout closes up as in Figma); a text that shares its element
   // with other content is emptied instead. RMV keeps what is removed now, for the session, the pins and Restore.
-  const RMV = {}; const rmv = (cap) => (RMV[cap] = RMV[cap] || new Set());
+  const RMV = kept(); const rmv = (cap) => (RMV[cap] = RMV[cap] || new Set());
   const alone = (node) => node.kind !== 'text' || [...node.el.childNodes].every((c) => c === node.textNode || (c.nodeType === 3 && !c.nodeValue.trim()));
   function setRemoved(cap, n, node, on) { if (on) rmv(cap).add(n); else rmv(cap).delete(n);
     if (!alone(node)) return setText(cap, node, on ? '' : node.lastText ?? null);
@@ -256,7 +276,7 @@
   // For each property touched since the session started: its value then (read from the page before the first change) and now.
   // A property back where it started drops out. The entry updates in place; it is kept (a proposal) when the designer replies,
   // opens Figma again, resolves, or after two minutes without edits.
-  const SESS = {}; const IDLE = 120000; const BIND = {}; // cap → thread id
+  const SESS = kept(); const IDLE = 120000; const BIND = kept(); // cap → thread id
   const PROP = { 'font-size': 'size', 'font-weight': 'weight', 'font-family': 'font', 'line-height': 'line height', 'letter-spacing': 'letter spacing', 'background-color': 'fill', 'background-image': 'fill', color: 'colour', 'column-gap': 'gap', 'row-gap': 'row gap', 'border-top-left-radius': 'radius', 'text-transform': 'case', 'text-decoration-line': 'underline', 'box-shadow': 'shadow', 'mix-blend-mode': 'blend', 'grid-template-columns': 'columns', 'z-index': 'in front' };
   const hex = (v) => String(v).replace(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/g, (_, r, g, b, a) => `#${[r, g, b].map((x) => (+x).toString(16).padStart(2, '0')).join('')}${a != null && +a < 1 ? ` ${Math.round(a * 100)}%` : ''}`);
   const short = (v) => { const t = hex(String(v ?? '').trim()).replace(/(\d+)\.0+px/g, '$1px').replace(/(\d+\.\d)\d+px/g, '$1px'); return /^url\(/.test(t) ? 'new shape' : t.length > 28 ? `${t.slice(0, 26)}…` : t || 'none'; };
@@ -266,7 +286,7 @@
   const firstWords = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let t = w.nextNode(); t; t = w.nextNode()) { const v = t.nodeValue.trim(); if (v.length > 1) return `The “${v.length > 20 ? `${v.slice(0, 18)}…` : v}” box`; } return 'Box'; };
   function track(cap, node, e) { if (e.test || !BIND[cap] || (e.restored && !SESS[cap])) return; const now = Date.now(); let s = SESS[cap];
     if (!s || s.kept) s = SESS[cap] = { id: `fs${now.toString(36)}`, cap, threadId: BIND[cap], changes: new Map(), edits: 0, startedAt: now, lastAt: now };
-    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || {}; const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
+    const cs = getComputedStyle(node.el, node.pseudo); s.names = s.names || kept(); const nm = s.names[e.n] || (s.names[e.n] = nameOf(cap, node)); // named once, as it was when the session met it
     for (const k of Object.keys(e.css || {})) { const key = `${e.n}|${k}`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: PROP[k] || k.replace(/-/g, ' '), from: cs.getPropertyValue(k), node, k }); }
     if ('text' in e && node.textNode) { const key = `${e.n}|text`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'words', from: node.textNode.nodeValue, node, k: '$text' }); }
     if ('removed' in e) { const key = `${e.n}|removed`; if (!s.changes.has(key)) s.changes.set(key, { who: nm, what: 'removed', from: 'shown', node, n: e.n, cap, k: '$removed' }); }
@@ -370,7 +390,7 @@
     if (a.props?.length) { const cs = getComputedStyle(el, node.pseudo); out.values = Object.fromEntries(a.props.map((p) => [p, cs.getPropertyValue(p)])); }
     // the boxes of elements, each from its part's box: what the plugin compares with Figma (hidden: a zero box)
     // boxes as they rest: a scroll-driven or entrance animation would shift them (measured with motion off, put back at once)
-    if (a.rects) { out.rects = {}; const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
+    if (a.rects) { out.rects = kept(); const moving = still(); for (const x of a.rects) { const e = NODES[q.cap]?.[x.n], an = NODES[q.cap]?.[x.anchor]; if (!e || !an || e.pseudo || e.kind !== 'el') continue;
       const r = e.el.getBoundingClientRect(), ar = an.el.getBoundingClientRect(); const sc = scaleOf(an.el, (n) => getComputedStyle(n)); out.rects[x.n] = e.el.getClientRects().length ? { x: (r.left - ar.left) / sc.x, y: (r.top - ar.top) / sc.y, w: r.width / sc.x, h: r.height / sc.y } : { x: 0, y: 0, w: 0, h: 0 }; } moving(); }
     if (a.text) out.text = el.textContent; if (a.html) out.html = el.innerHTML.slice(0, 4000); if (a.src) { const im = imgIn(el); out.src = im ? im.currentSrc || im.src : getComputedStyle(el, node.pseudo).backgroundImage; if (im) out.values = { ...(out.values || {}), 'object-fit': getComputedStyle(im).objectFit }; }
     if (a.order) { const byEl = new Map(Object.entries(NODES[q.cap]).filter(([, x]) => x.kind === 'el').map(([n, x]) => [x.el, n])); out.order = [...el.children].map((c) => byEl.get(c)).filter(Boolean).join(','); }

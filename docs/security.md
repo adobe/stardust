@@ -74,6 +74,15 @@ or read, a redesign's drafts with their versions, pages and coverage, what is ag
     of before), which were nobody else's already, so nobody loses their own comments and drafts when a site's reach is personal. Only a
     space named as the overlay names one (`sp_…`) is taken so: a space named like a page's id or a block would otherwise make a shared key
     look like one of its own.
+- **A browser's space is the person's who first used it**, whatever its name (`site-access.mjs`, `spaceFor`). A request never has a space
+  because it names it: the claim is the memory's (`spaces`) where there is a database, else the store's (`space:<name>`, holding the
+  person's own id and nothing else of them), and it is known before the request reads or keeps anything. Anyone else who names the space
+  keeps their own behind the same name (`<key>:<space>:me~…`), in a shared reach and in a personal one: they read and change nothing of
+  the first person's, and nothing is refused. So two people who use one browser, or who open the same `#space=` address, each have their
+  own threads, versions and drafts there. A name once claimed is never given to anyone else: after a delete of everything of theirs, the
+  names of a person's spaces stay taken, by nobody (nothing is kept of who had them), and whoever names one afterwards, they too, has
+  their own behind it. A board named by a space that someone else has is the person's own instead. The overlay makes a space from
+  the browser's random source, never lets an address replace the one it keeps, and takes none from an address where the extension put it.
 
   A family nobody listed is the person's own, never shared. What a database keeps per site (what is agreed for it, the records that are
   the site's, design drafts) is keyed by `ctx.siteKey(key)`: the site's when shared, `<key>~me~…` otherwise. A run started by such a
@@ -156,6 +165,11 @@ upgrading.
 
 - The sign-in website runs on **its own origin**, the one your IMS client allows, and nothing else: any script on that origin could ask
   IMS for a token of a visitor who has an IMS session.
+- For the extension, the website keeps **its own list of the servers it signs people in for**. The extension tells it which server the
+  sign-in is for (`api`, beside `ext` and `state`); the website serves only a server on its list, and names it in its answer
+  (`chrome.runtime.sendMessage(ext, { type: 'sl-signin', token, state, api })`). The extension takes an answer only when it names the
+  server it asked for ("The extension", below). A deployment of your own runs its own website, with its own list, and an extension
+  built for it (its manifest's `externally_connectable` names that website).
 - It gets the person's IMS access token and hands it to the server (`POST /api/auth/session`), which reads the profile from IMS (a verified
   email is required) and answers with a **Stardust session** (`as_…`). The page only ever holds the session (`x-sl-session`). The session
   record says who (IMS id, email, name) and when it ends, never the token: **the server keeps no IMS token**. A stolen session, or a read
@@ -165,6 +179,12 @@ upgrading.
   that request only when its payload names the session's own person and it has not ended (`requestToken`; `403 not_your_token` else), and
   handed to the route as `user.token`. The extension's background sends it only on the routes a plugin names, for the tab's own site; a
   page cannot send it (the bridge drops a page's headers, and a preflight is never allowed it). Nothing stores or logs it.
+- **Which IMS clients' tokens are taken** is the deployment's to say: `imsAuth({ clients })`, else `SL_IMS_CLIENTS` in the environment, a
+  list of client ids separated by commas or spaces. With a list, a token is taken only when its payload names a listed client
+  (`client_id`): at sign-in, once IMS has answered for the token (`403`); with one request (`403 not_your_token`); and the developer's own
+  token. A forwarded person's token has a list of its own, `forwardedAuth({ clients })`, else `SL_FORWARD_CLIENTS` (`401`): a forwarding
+  service signs people in with its own client, so it never falls back to the sign-in's list. No list: a token of any client is taken. A
+  list that is set and names no client id takes no token at all, and the server's log says so.
 - The extension's background also keeps the token, for the writes the person confirms there (`docs/WRITES.md`): in `chrome.storage.session`
   (memory only, gone when the browser closes, readable by the extension's own pages and background, not by content scripts or the page),
   sent to `admin.da.live` and `admin.hlx.page` only, dropped with the session (sign-out, or a 401 from the server).
@@ -223,12 +243,12 @@ trusted service that has signed the person in already:
   made (`sp_…`); in another space (one a page's address names, `#space=team-review`) or none it is written as the person's own
   (`<key>:me~<a hash of their name>`), and so kept apart, by realm too. The inspiration board is the exception: it is kept by its own id,
   and its keys (`board`, `ref`) are kept as written in every reach. Its id is the extension's board id when there is one, else the
-  request's space, and then it is not kept apart; with neither, the person's own id (`board:me~…`, in a personal reach or a shared one),
-  and then it is. The overlay always sends a space, so that last case is a call made without the overlay. Two people who open
-  `#space=team-review` without the extension see one board; with the extension, two people on one browser share its board in every space.
+  request's space when it is the person's own, and then it is not kept apart; with neither, the person's own id (`board:me~…`, in a
+  personal reach or a shared one), and then it is. The overlay always sends a space, so that last case is a call made without the overlay. Two people who open
+  `#space=team-review` without the extension each have their own board (the first to use the name has the space); with the extension, two people on one browser share its board in every space.
   A person signed in with a session has a personal reach too unless the site's read holds; in a shared reach every key is kept as written,
   so what is kept in a browser's space, whatever its name, is
-  shared by whoever uses that browser, and what is kept in none by everyone who can read the site (such a person has no realm). A delete
+  the person's who has that space (above), and what is kept in none is shared by everyone who can read the site (such a person has no realm). A delete
   of everything of theirs removes what is theirs by person and what the browsers tied to them hold (`docs/RETENTION.md`). Sessions are
   made only by `imsAuth`'s own sign-in, whose people carry no realm, so a delete of everything of a person with a realm ends none. Without
   a database, the host's store keeps under the person's name only their access as checked, taste, model use and uploads' account; a
@@ -378,20 +398,46 @@ overlay**. What it can then do is held in the background:
   said back to the page (`stardust:extension-declined`), where the site's own copy then mounts.
 - **Taking a draft away, starting a run and saving need a press of the person's** (`packages/extension/press.js`; which requests these are:
   `packages/server/src/acts.mjs`). The bridge, in its isolated world, sees real presses (`isTrusted`) on Stardust's own controls and tells
-  the background, which lets one act through for each: a removal within 10 seconds and only of the draft the control named, a run within 60,
-  a save within 120. Otherwise it answers `409 not_pressed`, whether the request came from the overlay or straight from the page. In a build
-  with the new interface's switch; one without it is as it was.
+  the background, which lets one act through for each: a removal within 10 seconds and only of the draft the control named (where the
+  interface's controls name one: the new interface's), a run within 60, a save within 120. Otherwise it answers `409 not_pressed`,
+  whether the request came from the overlay or straight from the page. In every build, with the new interface's switch or without it.
   - It proves a press, not what the person believed they pressed: the page can draw over the control. So a removed draft is kept a week
     (`removed.mjs`; not a plain comment, nor a page drawn for a redesign, which can be drawn again), a save ends in the extension's own card, and its yes is for the content it was asked with, each document once.
   - A script can use a press meant for one run for another, within the minute. Reading threads and changing them needs none.
+  - A run's words are read from the one field its route takes them from (`acts.mjs`, `WORDS_IN`), by the extension and by the server
+    alike; words that are not text are refused by both (the server: 400). Once a run has gone, a few more requests go without a press
+    of their own: the same words again, with the same beside them (what variants are given as context and constraints), while the run
+    is open and two minutes after, and so does a request of files alone; what follows a run by itself and carries no words
+    (Stardust's look at what it made, a review, a repair), for ten minutes after, as long as the overlay may take for it; a
+    migration's next pages. Other words, and anything else without words, wait for a press of their own. A look that comes later
+    still is skipped, and the person is told so.
+  - A request that leaves later than its press lasts (its board opens first, the page is looked at as drawn) is told to the background
+    at the press, as a digest of its words, whole: it then goes once, within the hour. Today's interface tells every run it starts so;
+    the new one, a request that waits in line.
   - Only the extension has this witness. Where a site mounts the overlay itself (its own loader, a forwarded host), a script of that page
     can do what the person can there: the site vouches for its scripts.
-- **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`).
+- **A build people get keeps none of the tests' functions on the window** (`packages/extension/ship.mjs`): every build is made without
+  them but a tests' one (`build.mjs --test-hosts`).
   - **"Always on this site"** is the person's own switch, in the icon's menu (right-click the icon) and in the options page ("Always on
     these sites", with Remove), kept in `chrome.storage.local`. Neither place can be reached by a page.
   - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site
     loading in the tab gets the overlay back; a page of another site does not, and the mark goes. A frame gets the overlay only where it
     shows the tab's own site.
+  - **The bridge asks before anything starts in its document** (`bridge.js`, `gate.js` `hello`). When the bridge starts in a document, and
+    each time it connects, it asks the background whether that document may have the overlay. The background answers from what the browser
+    says of the sender (its tab, its frame, its own address), nothing the page says: a tab's top document on a tab marked for its site, on
+    a site turned on, or where the background itself starts the overlay now (the icon's click, a pane of a split, a reference opened beside
+    the page: for the site of the address it started on); a frame where it shows the tab's own site. Until a yes the bridge passes nothing,
+    either way, and tells the page nothing, and the background reads nothing else on that connection; on a no the bridge takes itself out
+    and the connection is closed. A bridge that had its yes says so when it connects again (the service worker stopped meanwhile, or the
+    page came back from the back-forward cache: the bridge then forgets its port and connects again).
+  - **The overlay starts at its bridge's word, with the values the bridge gives.** The overlay's values (the server's address, the
+    passcode, the board, the name) go from the background to the bridge, in the extension's world, and the overlay's file is put in once the
+    bridge has its yes. The build of `overlay.js` an extension carries (`ship.mjs` `carried`: one line of the file changed by `build.mjs`)
+    starts nothing by itself: it asks its bridge with a message of the window to itself, and starts with the values the answer brings.
+    Only a message of the window to itself is read, so another document cannot give that answer. That build has no server but the one it
+    is given, and does not start without one. An overlay told by its bridge that the bridge is gone takes itself away, and the next start
+    is a whole one.
   - **A site** is an Edge Delivery repository (every branch of it, on `.aem.page`, `.aem.live` and its login proxy) or, for any other page,
     its origin (`eds-url.mjs` `siteKey`).
   - **Tabs the background opens** at the overlay's asking are marked on its side: a canvas, a variant or a page beside this one, for the
@@ -413,11 +459,22 @@ overlay**. What it can then do is held in the background:
   or a call in the receiving page. Between two sites only what the pair the background made itself needs, each way: a page and its draft
   (the page sends the build, the designs, the end, its headings and its scroll; the draft its steps), a page and a reference (the reference
   only says that a saved part was on the board already; nothing goes to it). Two sites it did not pair pass nothing, so a page's headings
-  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall.
+  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall:
+  from the page under the wall or a frame the wall made, to those of them that show the sender's site (`panes.js`, `wallTo`). The overlay
+  that gets one reads its markup and attributes as it reads any change's, and applies its script operations only where it holds that change
+  with that script from the server (a comment's change on the page, a change kept for the site: `overlay.js`, `wallPatch`); when it later
+  has the change from the server itself, that one takes the place of the one that came without its script.
   What a draft's address carries of a run (`#sl-run`, `#sl-direct`) is read the same way: titles as text, colours as colours, numbers in range.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
+- **A sign-in is for one server** (`signin.js`): the extension opens the server's sign-in website with its own id, a nonce and the
+  server's address (`?ext=…&state=…&api=…`). The website answers with the token, the nonce and the server it signed the person in for
+  (`{ type: 'sl-signin', token, state, api }`). The token is posted to that server (`POST /api/auth/session`) only when it is the one
+  the extension asked for, and the session is kept with it. The session, the Adobe token kept with it, the GitHub token and the usage
+  data keys go with a request only to the server the sign-in was for: with another server in the options none of them goes there, and
+  the person signs in again for that one. A plugin is told the same (`beforeApi`'s `own`), and a header of its that carries a session or
+  a token is added only then. A server on this computer that asks for no sign-in may use the GitHub token and the usage data keys.
 - **The network**: the bridge sends the overlay's requests to the configured Stardust server's origin only, without cookies, with only
   `content-type` kept from the page. Anything else is a plain `GET` answered only if it is a stylesheet or an image (the inspiration board's
   captures). A page cannot use the extension to reach other sites or to send a session or token elsewhere.
@@ -425,7 +482,9 @@ overlay**. What it can then do is held in the background:
   confirm a write in a page of the extension's own, which the web page can neither read nor click. They may return a reply (which ends the
   request), plain string headers, a string body for a non-`GET`/`HEAD` request or a URL at or below the configured server address. Once a
   plugin adds headers, later plugins may only add headers or reply. Anything else is refused and nothing is sent.
-- The extension has **no default server**: until one is set in its options, it opens the options.
+- The extension has **no default server**: until one is set in its options, it opens the options. **A server's address is `https`**,
+  or `http` on this computer (`127.0.0.1`, `localhost`): the options take no other, a build's default is checked the same way
+  (`build.mjs --api`), and any other address kept from before reads as no server set.
 
 ## Secrets
 

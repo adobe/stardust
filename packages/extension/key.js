@@ -16,14 +16,17 @@
 // itself. The tab is told when it is done, so its overlay reads again.
 import * as shared from './shared/shared.mjs';
 import { createKeys, DOMAIN, KEY, PATH, liveOf, notLive } from './keys.js';
+import { createSignin, serverOf } from './signin.js';
 
 const O = shared.optel; const $ = (id) => document.getElementById(id);
 const keys = createKeys({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey, normalizePath: O.normalizePath });
 const tabId = Number(location.hash.slice(1)); const built = await fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-const api = String((await chrome.storage.sync.get('api')).api || built.api || '').replace(/\/$/, '');
-// the server, asked from here with the session (the background never forwards these two for a page)
-async function ask(route, body) { const { auth: a } = await chrome.storage.local.get('auth'); const on = a?.session && a.api === api && a.exp > Date.now();
-  try { const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(on ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify(body) });
+const api = serverOf((await chrome.storage.sync.get('api')).api || built.api);
+// the server, asked from here with its session (the background never forwards these two for a page). The session, and a copy of a key, go
+// only to the server the sign-in was for (signin.js: session, own)
+const signin = createSignin({ apiBase: async () => api });
+async function ask(route, body) { const on = !!api && (await signin.session(api));
+  try { const r = await fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', ...(on ? { 'x-sl-session': on.session } : {}) }, body: JSON.stringify(body) });
     return await r.json().catch(() => ({ error: `HTTP ${r.status}` })); } catch { return { error: 'Stardust could not be reached.' }; } }
 // a key is that domain's when Optel answers one hourly file with it (403: not)
 async function keyWorks(domain, key) { const ep = String(built.optelEndpoint || O.BUNDLER).replace(/\/$/, ''); const d = new Date(Date.now() - 2 * 3600e3);
@@ -65,7 +68,7 @@ else {
         if (key) await keys.setKey(domain, key); const from = fixed ? null : await keys.setFrom(url, { domain, path });
         // shared: the server gets a copy (checked there again); no longer shared: it lets this site's go
         const use = key || had;
-        if ($('share').checked && use) { const r = await ask('optel/key', { url, domain, key: use, ...(from ? { from } : {}) }); if (r?.error) throw new Error(`Kept in this browser, not shared: ${r.error}`); }
+        if ($('share').checked && use) { if (!(await signin.own(api))) throw new Error('Kept in this browser, not shared: sign in to this Stardust server first.'); const r = await ask('optel/key', { url, domain, key: use, ...(from ? { from } : {}) }); if (r?.error) throw new Error(`Kept in this browser, not shared: ${r.error}`); }
         else if (!$('share').checked && a.shared && domain === a.domain) { const r = await ask('optel/key', { url, domain, off: true }); if (r?.error) throw new Error(`Kept in this browser; the server's copy stays: ${r.error}`); }
         done({ domain }); }
       catch (e) { say(String(e?.message || e)); busy = false; $('yes').disabled = false; } };

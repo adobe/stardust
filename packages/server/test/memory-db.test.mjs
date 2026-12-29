@@ -123,7 +123,7 @@ describe('memory store: who owns the memory', () => {
       const shared = { comments: ['t_cy', 't_stage'], records: ["cy's variant", "stage's variant"], pages: [PID, OTHER_PID].sort(), findings: ['f_cy', 'f_stage'], intents: ['i_cy', 'i_stage'] };
       for (const who of ['stage', 'cy']) assert.deepEqual(await seen(who), { ...(db ? own(who) : shared), access: who === 'stage', taste: [`sg_${who}`] }, `${at}, ${who}`); }
   });
-  test('one browser, through the handler (each forwarded person\'s reach is personal), used by a person with a realm and by the same id and email without one: what is kept by the browser\'s space is kept as written, and so shared, only in a space the overlay made (sp_…); in another space or none each has their own; with a database the memory is each one\'s own; access and taste always are', async () => {
+  test('one browser, through the handler (each forwarded person\'s reach is personal), used by a person with a realm and by the same id and email without one: what is kept by the browser\'s space is kept as written only for the first of them to use it, in a space the overlay made (sp_…), and the second has their own behind the same name; in another space or none each has their own; the memory, access and taste are each one\'s own', async () => {
     const cy = { email: 'cy@example.com', name: 'Cy', userId: 'U_CY', via: 'forwarded' }; const twins = { cy, stage: { ...cy, realm: 'stage' } }; const pageOf = { stage: PID, cy: OTHER_PID };
     // (a module's route runs once the handler has made the request's store, the person's own view of it, and its memory: it keeps and reads as the core's routes do)
     const probe = { route: async ({ route, body, ctx }) => { if (route !== 'probe/keep' && route !== 'probe/seen') return null; const m = memoryFor(ctx); await m.ready; const who = body.who; const ids = (list) => list.map((x) => x.id).sort();
@@ -135,15 +135,14 @@ describe('memory store: who owns the memory', () => {
         pages: (await m.sitePages(SITE)).map((p) => p.pid).sort(), findings: ids(await m.findings(PID)), intents: ids(await m.intents(PID)), access: (await m.access('example/demo'))?.push, taste: ids(await m.tasteSignals()) } }; } };
     const h = createHandler({ auth: { config: { required: true, signIn: null }, user: async (ctx, req) => twins[req.body?.who] || null }, modules: [probe] });
     const own = (who) => ({ comments: [`t_${who}`], records: [`${who}'s variant`], pages: [pageOf[who]], findings: [`f_${who}`], intents: [`i_${who}`] });
-    const shared = { comments: ['t_cy', 't_stage'], records: ["cy's variant", "stage's variant"], pages: [PID, OTHER_PID].sort(), findings: ['f_cy', 'f_stage'], intents: ['i_cy', 'i_stage'] };
     for (const db of [true, false]) for (const space of ['sp_shared', 'team-review', '']) { const ctx = db ? withDb() : makeCtx({}); const base = ctx.store; const at = `db: ${db}, space: ${space || 'none'}`;
       const ask = async (who, route, body = {}, method = 'POST') => { const r = await h({ method, route, body: { url: URL_ATTEND, who, space, ...body }, query: {} }, ctx); assert.equal(r.status, 200, `${at}, ${who}, ${route}`); return r.body; };
       for (const who of ['stage', 'cy']) { await ask(who, 'threads', { selector: 'h1', text: who }); await ask(who, 'probe/keep'); }
       const seen = async (who) => ({ threads: (await ask(who, 'threads', {}, 'GET')).threads.map((t) => t.entries[0].text).sort(), ...(await ask(who, 'probe/seen')) });
-      const asWritten = space.startsWith('sp_');
-      for (const who of ['stage', 'cy']) assert.deepEqual(await seen(who), { threads: asWritten ? ['cy', 'stage'] : [who], ...(asWritten && !db ? shared : own(who)), access: who === 'stage', taste: [`sg_${who}`] }, `${at}, ${who}`);
+      const asWritten = space.startsWith('sp_'); // (stage is the first to use the space: it is theirs)
+      for (const who of ['stage', 'cy']) assert.deepEqual(await seen(who), { threads: [who], ...own(who), access: who === 'stage', taste: [`sg_${who}`] }, `${at}, ${who}`);
       const theirs = async (who) => `threads:${PID}${space ? `:${space}` : ''}:${await personalId(personOf(twins[who]))}`; // (a key written as the person's own: their id at its end)
-      assert.deepEqual([...base.map.keys()].filter((k) => k.startsWith('threads:')).sort(), asWritten ? [`threads:${PID}:${space}`] : [await theirs('cy'), await theirs('stage')].sort(), at); }
+      assert.deepEqual([...base.map.keys()].filter((k) => k.startsWith('threads:')).sort(), asWritten ? [`threads:${PID}:${space}`, await theirs('cy')].sort() : [await theirs('cy'), await theirs('stage')].sort(), at); }
   });
 });
 

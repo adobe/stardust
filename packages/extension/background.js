@@ -15,9 +15,11 @@
 // Identity: everything the overlay asks of Stardust goes through here, and only here does anything to do with the designer's identity live:
 // the page (and every script of it, since the overlay runs in the page's own world) never holds a session or a token.
 //  - Sign-in, when the server asks for one (GET /api/auth/config: { required, signIn }): the toolbar's Sign in opens the server's sign-in
-//    website with this extension's id and a nonce; that website (and only its origin) hands back a token, traded at once with the server for a
-//    session. The session is added to the server's requests here. The token itself is kept in chrome.storage.session (memory only, gone when
-//    the browser closes; never in the page) for the writes the person confirms (writes.js), which send it to DA and the admin service only,
+//    website with this extension's id, a nonce and the server's address; that website (and only its origin) hands back a token and the
+//    server it is for, traded at once with that server, when it is the one that was asked for, for a session (signin.js). The session is
+//    added here to the requests that go to the server it was made with, and to no other. The token itself is kept in
+//    chrome.storage.session (memory only, gone when the browser closes; never in the page) for the writes the person confirms (writes.js),
+//    which send it to DA and the admin service only,
 //    and for the server's own writes as the person (adobeFirst below: the server keeps none, so it gets it with those requests alone).
 //  - The network: the server's own origin only, with the session; anything else only as a plain GET for a stylesheet or an image (the board's
 //    captures), without cookies. A page cannot use the extension to reach other sites or to send its tokens elsewhere.
@@ -39,58 +41,42 @@ import * as shared from './shared/shared.mjs';
 import { createOps } from './ops.js';
 import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
-import { createPress, NOT_PRESSED } from './press.js';
+import { createPress, pressAsked, refusalOf, NOT_PRESSED } from './press.js';
 import { uiFor } from './ui.js';
-import { pass as paneMessage, wallType, createDrafts } from './panes.js';
+import { createSignin, serverOf } from './signin.js';
+import { pass as paneMessage, wallTo, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
 // where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
 const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
-// a press of the person's before a page's request takes a draft away, starts a run or saves (press.js). In a build that has the new
-// interface's switch; one without it (today's interface alone) goes as it went. A test build driven by a program needs none, unless a test
-// asks for it (press:strict): its drivers call the overlay's own hooks
+// a press of the person's before a page's request takes a draft away, starts a run or saves (press.js). In every build, with the new
+// interface's switch or without it. A test build driven by a program needs none, unless a test asks for it (press:strict): its drivers
+// call the overlay's own hooks
 const press = createPress({ storage: chrome.storage.session, digest: async (w) => shared.siteWrite.sha1(new TextEncoder().encode(w)) });
 chrome.tabs.onRemoved.addListener((id) => { press.forget(id).catch(() => {}); }); const automated = new Set();
-async function mayAct(tab, a) { const c = await built; if (!a || !c.ui) return true; if (tab == null) return false;
-  if (c.testHosts && automated.has(tab) && !(await chrome.storage.session.get('press:strict'))['press:strict']) return true;
-  return press.admit(tab, a, { named: (await chrome.storage.sync.get('ui')).ui === 'next' || c.ui === 'next' }); }
-const notPressed = () => ({ status: 409, ct: 'application/json', text: JSON.stringify({ error: NOT_PRESSED, code: 'not_pressed' }) });
-// the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none)
+async function mayAct(tab, a) { if (!a) return true; if (tab == null) return false;
+  const asked = pressAsked(await built, { automated: automated.has(tab), strict: !!(await chrome.storage.session.get('press:strict'))['press:strict'], ui: await ui() });
+  return asked ? press.admit(tab, a, asked) : true; }
+const notPressed = (a) => ({ status: 409, ct: 'application/json', text: JSON.stringify({ error: refusalOf(a), code: 'not_pressed' }) });
+// the server: the one set in the options, else the build's default (config.json, from build.mjs --api; the open-source build has none).
+// Its address is https, or http on this computer (signin.js, serverOf): any other reads as no server set
 const built = fetch(chrome.runtime.getURL('config.json')).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-const apiBase = async () => String((await chrome.storage.sync.get('api')).api || (await built).api || '').replace(/\/$/, '');
+const apiBase = async () => serverOf((await chrome.storage.sync.get('api')).api || (await built).api);
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
-// what the server asks of the people who use it (kept for the session, per server)
-async function authConfig(api) { api = api || (await apiBase()); if (!api) return null; const k = `authcfg:${api}`; const { [k]: had } = await chrome.storage.session.get(k); if (had) return had;
-  const c = await fetch(`${api}/api/auth/config`, { credentials: 'omit', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const signIn = typeof c?.signIn === 'string' && /^https:\/\//.test(c.signIn) ? c.signIn.replace(/\/$/, '') : null; const cfg = { required: !!c?.required, signIn };
-  if (c) await chrome.storage.session.set({ [k]: cfg }); return cfg; }
-// the session, for the server it was made with, until shortly before it ends
-// (a session whose Adobe token is gone, the browser having been closed since the sign-in, counts as signed out: the token is what proves to the
-// server that the person can read a site, and what their saves are written with; without it their shared work would only seem to be gone.
-// The session is ended at the server, every tab is told, and one click signs in again)
-async function signedIn() { const { auth: a } = await chrome.storage.local.get('auth'); if (!a?.session) return null; if (a.api !== (await apiBase()) || !(a.exp > Date.now() + 60e3)) return null;
-  const { adobe: t } = await chrome.storage.session.get('adobe'); if (t?.token && t.api === a.api) return a;
-  await chrome.storage.local.remove('auth'); fetch(`${a.api}/api/auth/logout`, { method: 'POST', credentials: 'omit', headers: { 'x-sl-session': a.session } }).catch(() => {}); tellAll(null); return null; }
+// The sign-in and what the person holds (signin.js): what the server asks of the people who use it (authConfig), the session and the Adobe
+// token kept with it (chrome.storage.session, where writes.js reads it; gone with the session), each given only for the server the sign-in
+// was for. signedIn(): for the server the options name now; signedIn(api), adobeFor(api), ownServer(api): asked about the address a
+// request goes to, wherever a session, a token or a key is put on one
 const pub = (a) => (a ? { name: a.name, first: a.first, email: a.email } : null);
 async function tellAll(a) { for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { __slAuth: { me: pub(a) } }).catch(() => {}); }
-async function signIn(fromTab) { const cfg = await authConfig(); if (!cfg?.signIn) return; const state = hex(16); await chrome.storage.session.set({ signin: { state, tab: fromTab ?? null, at: Date.now() } });
-  await chrome.tabs.create({ url: `${cfg.signIn}/?${new URLSearchParams({ ext: chrome.runtime.id, state })}`, ...(fromTab != null ? { openerTabId: fromTab } : {}) }); }
-// the Adobe token, kept for the session made with it (writes.js reads it there); gone with the session
-const ADOBE = 'adobe'; chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
-const dropToken = () => chrome.storage.session.remove(ADOBE).catch(() => {});
-async function signOut() { const { auth: a } = await chrome.storage.local.get('auth'); await chrome.storage.local.remove('auth'); await dropToken();
-  if (a?.session) fetch(`${a.api}/api/auth/logout`, { method: 'POST', credentials: 'omit', headers: { 'x-sl-session': a.session } }).catch(() => {}); tellAll(null); }
+chrome.storage.session.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch?.(() => {});
+const signin = createSignin({ apiBase, hex, tell: tellAll });
+const authConfig = signin.config; const signedIn = signin.session; const adobeFor = signin.adobe; const ownServer = signin.own; const signIn = signin.start; const signOut = signin.signOut; const dropToken = signin.drop;
 // the token from the server's sign-in website (only that origin; the manifest's externally_connectable must name it), traded for a session
+// with the server the website's answer names, when it is the one the sign-in was started for (signin.js, finish)
 chrome.runtime.onMessageExternal.addListener((m, sender, reply) => { if (m?.type !== 'sl-signin') return;
-  (async () => { const cfg = await authConfig(); if (!cfg?.signIn || sender.origin !== new URL(cfg.signIn).origin) return reply({ error: 'Not the sign-in website of this Stardust server.' });
-    const { signin } = await chrome.storage.session.get('signin');
-    if (!signin || m.state !== signin.state || Date.now() - signin.at > 15 * 60e3) return reply({ error: 'This sign-in was not started from the Stardust toolbar.' });
-    await chrome.storage.session.remove('signin'); const api = await apiBase();
-    const r = await fetch(`${api}/api/auth/session`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: String(m.token || '') }) }).then((x) => x.json()).catch(() => ({ error: 'Stardust could not be reached.' }));
-    if (!r.session) return reply({ error: r.error || 'Stardust could not sign you in.' });
-    // (the token first: a session is one only with its token, signedIn)
-    const a = { session: r.session, name: r.name, first: r.first, email: r.email, exp: r.exp, api }; await chrome.storage.session.set({ [ADOBE]: { token: String(m.token || ''), api, exp: r.exp } });
-    await chrome.storage.local.set({ auth: a }); reply({ name: r.name, email: r.email }); tellAll(a);
-    if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (signin.tab != null) chrome.tabs.update(signin.tab, { active: true }).catch(() => {}); })();
+  signin.finish(m, sender).then((r) => { reply(r.reply); if (!r.done) return;
+    if (sender.tab?.id) setTimeout(() => chrome.tabs.remove(sender.tab.id).catch(() => {}), 1200); if (r.tab != null) chrome.tabs.update(r.tab, { active: true }).catch(() => {}); },
+  () => reply({ error: 'Stardust could not sign you in.' }));
   return true; });
 // the named operations (ops.js: skills in the sandbox, friction, the site's map, the design system), their listeners registered now too; also on
 // the worker's global, for the extension's tests
@@ -131,8 +117,8 @@ async function sayNoAccess(tabId, url, a = 'no') { const g = grantOf(url); if (!
 async function ensure(from, url, opts = {}) { if (await access.has(url)) return true; const a = await askAccess(url, opts); if (a === 'yes') return true; if (from?.id != null) { await chrome.storage.session.remove(`accessSaid:${grantOf(url)?.key}`); await sayNoAccess(from.id, url, a); } return false; }
 // an update from a version that held every site at install: Chrome keeps every site granted. Given back once (access.js narrow)
 chrome.runtime.onInstalled?.addListener(() => { access.narrow().catch(() => {}); }); chrome.runtime.onStartup?.addListener(() => { access.narrow().catch(() => {}); });
-const ops = createOps({ apiBase, session: signedIn, config: () => built, askSee, canReach: (origins) => Promise.all(origins.map((o) => access.has(o))).then((all) => all.every(Boolean)), confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
-  ready: async (pageUrl) => { const a = await signedIn(); const api = await apiBase(); if (a && api) await readFirst(api, a, pageUrl); } }); globalThis.stardustOps = ops; // (readFirst: below)
+const ops = createOps({ apiBase, session: signedIn, own: ownServer, config: () => built, askSee, canReach: (origins) => Promise.all(origins.map((o) => access.has(o))).then((all) => all.every(Boolean)), confirm: plugins.some((x) => typeof x.confirmWrites === 'function') ? confirmWrites : null,
+  ready: async (pageUrl) => { const api = await apiBase(); const a = api ? await signedIn(api) : null; if (a) await readFirst(api, a, pageUrl); } }); globalThis.stardustOps = ops; // (readFirst: below)
 // routes the background (or the extension's own key page) asks itself and never forwards for a page: where a page's usage data is read
 // from and with what, and a key shared with a site. A usage data key is entered in the extension's own page and kept here (keys.js)
 const OWN_ROUTES = new Set(['/api/optel/access', '/api/optel/key']);
@@ -154,33 +140,34 @@ function checkFirst(route, req) { if (!CHECKED_ROUTES.has(route) || req.method !
   const r = shared.changeChecks.cleanOps(body.ops, []); if (r.error) return; req.body = JSON.stringify({ ...body, ops: r.ops }); req.headers['x-sl-checked'] = '1'; }
 // Who may change a site's memory (core sitememory.mjs) is the server's to check with GitHub: on that one call, for the tab's own site only, the
 // GitHub token kept here goes along (x-sl-gh-token), so the server asks GitHub whether it can push to the site's repository. The server keeps
-// the answer, never the token; nothing else the page asks of the server carries it
+// the answer, never the token; nothing else the page asks of the server carries it, and it goes only to the person's own server (the one
+// the sign-in was for: signin.js, own)
 const ACCESS_ROUTE = '/api/memory/site/access';
-async function accessFirst(route, req, tab) { if (route !== ACCESS_ROUTE || req.method !== 'POST' || typeof req.body !== 'string') return;
+async function accessFirst(route, req, tab, api) { if (route !== ACCESS_ROUTE || req.method !== 'POST' || typeof req.body !== 'string' || !(await ownServer(api))) return;
   let body; try { body = JSON.parse(req.body); } catch { return; } const a = shared.edsUrl.edsOf(String(body?.url || '')); const t = shared.edsUrl.edsOf(String(tab?.url || ''));
   if (!a || !t || a.org !== t.org || a.site !== t.site) return; const token = (await chrome.storage.session.get('gh')).gh?.token || (await chrome.storage.local.get('gh')).gh?.token; // (as writes.js keeps it)
   if (typeof token === 'string' && token) req.headers['x-sl-gh-token'] = token; }
 // The server keeps no Adobe token (a session says who, nothing more). What it does as the person on their site (a write a plugin's routes
 // make there) needs the token with that request: on the routes a plugin names (adobeRoutes; none in the open-source build), for a POST about
 // the tab's own site, the one kept here for the session goes along (x-sl-adobe-token). The server uses it for that request only, after
-// checking it is this session's person's. No other call carries it, and a page's own header of that name never goes
+// checking it is this session's person's. No other call carries it, a page's own header of that name never goes, and it goes only to the
+// server the sign-in was for (signin.js, adobe)
 const READ_ROUTE = '/api/site/access'; // (core's own: the server asks the site's content store whether this person can read the site)
 const ADOBE_ROUTES = new Set([READ_ROUTE, ...plugins.flatMap((pl) => pl.adobeRoutes || [])]);
-async function adobeFirst(route, req, tab) { if (!ADOBE_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
+async function adobeFirst(route, req, tab, api) { if (!ADOBE_ROUTES.has(route) || req.method !== 'POST' || typeof req.body !== 'string') return;
   let body; try { body = JSON.parse(req.body); } catch { return; } const site = gate.siteOf(String(body?.url || '')); if (!site || site !== gate.siteOf(String(tab?.url || ''))) return; // (the tab's own site, as the gate names sites)
-  const a = await signedIn(); const { [ADOBE]: t } = a ? await chrome.storage.session.get(ADOBE) : {}; // (as writes.js reads it)
-  if (t?.token && t.api === a.api && Number(t.exp) > Date.now() + 60e3) req.headers['x-sl-adobe-token'] = String(t.token); }
+  const token = await adobeFor(api); if (token) req.headers['x-sl-adobe-token'] = token; }
 // Who sees a site's data is the server's to know (site-access.mjs): what a site shares is for the people who can read it. So before a tab's
 // first call about an Edge Delivery site goes, the server is asked once whether this person can read that site (site/access, with their
 // Adobe token: it asks the site's content store and keeps only the answer), and the overlay's first reads are already in the right reach,
 // whatever it asks first. Remembered for the browser session, per sign-in and site: an hour for a yes (asked again then, so a yes never
 // runs out while the person works and one taken away is noticed), ten minutes for a no. A page's own call cannot skip or forge it
 const proving = new Map();
-async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(pageUrl || '')); if (!a || !site || !site.startsWith('eds:')) return; const k = `read:${site}`;
+async function readFirst(api, a, pageUrl) { const site = gate.siteOf(String(pageUrl || '')); if (!a || a.api !== api || !site || !site.startsWith('eds:')) return; const k = `read:${site}`;
   const { [k]: had } = await chrome.storage.session.get(k); if (had && had.session === a.session && Date.now() - had.at < (had.shared ? 3600e3 : 600e3)) return;
   if (proving.has(k)) return proving.get(k);
-  const p = (async () => { const { [ADOBE]: t } = await chrome.storage.session.get(ADOBE); if (!t?.token || t.api !== a.api) return;
-    const r = await fetch(`${api}/api/site/access`, { method: 'POST', credentials: 'omit', cache: 'no-store', headers: { 'content-type': 'application/json', 'x-sl-session': a.session, 'x-sl-adobe-token': String(t.token) }, body: JSON.stringify({ url: String(pageUrl).split('#')[0] }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const p = (async () => { const token = await adobeFor(api); if (!token) return;
+    const r = await fetch(`${api}/api/site/access`, { method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { 'content-type': 'application/json', 'x-sl-session': a.session, 'x-sl-adobe-token': token }, body: JSON.stringify({ url: String(pageUrl).split('#')[0] }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (r && typeof r.shared === 'boolean') await chrome.storage.session.set({ [k]: { session: a.session, at: Date.now(), shared: r.shared } }); })().finally(() => proving.delete(k));
   proving.set(k, p); return p; }
 // the plugins' own listeners (registered now: a service worker's listeners must be there on its first turn)
@@ -209,28 +196,45 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.
 // The overlay stays on its tab across reloads and pages of the same site until the designer closes it (its ×, or the icon): the tabs it is on
 // are kept for the session, each with the site it is on for (gate.js), and a page of that site loading in one gets it back; a page of another
 // site does not, and the tab's mark goes. A site the person turned on gets it on every page. A restore never toggles an overlay already there.
+// A start the background makes without a mark (the icon's click, a pane of a split, a reference opened beside the page) names the tab and
+// the address it starts on first (gate.starting): the bridge's question is answered by that for the moment the start takes.
 const injecting = new Map();
+// The bridge's question (gate.js hello): may the document that asks have the overlay? Answered from what the browser says of the sender (its
+// tab, its frame, its own address), nothing the page says; never for the tab Stardust looks at a page in (see.js)
+const mayHave = async (sender) => { const t = sender?.tab; if (t?.id == null || ops.seeing.owns(t.id)) return false; return gate.hello({ tabId: t.id, tabUrl: t.url || '', url: sender.url || '', frameId: sender.frameId || 0 }).catch(() => false); };
 // A frame of the wall (opts.frameId) gets it too: its zoom is the tab's times the frame's scale, and opts.wall says which frame it is
-function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; if (injecting.has(k)) return injecting.get(k); const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
+// (one start at a time for a tab or a frame. A restore asked while a start is on its way waits for it and then looks again: the page may have
+// been loaded again meanwhile, and the start on its way was for the document before)
+function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; const cur = injecting.get(k); if (cur) return opts.restore ? cur.catch(() => {}).then(() => inject(tabId, opts)) : cur;
+  const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
 async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, frameIds: [opts.frameId] } : { tabId };
   if (opts.restore) { const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: () => !!window.__stardustLive }); if (there) return;
     // a split pane reloaded can come back at normal zoom: it takes its partner's again (a reference pane, its own 50%)
     const pt = !opts.frameId && zoomed.has(tabId) && (await partnerOf(tabId)); if (pt != null && pt !== false) { const [a, b] = await Promise.all([chrome.tabs.getZoom(tabId), ownZoom.has(tabId) ? ownZoom.get(tabId) : chrome.tabs.getZoom(pt)]).catch(() => [1, 1]); if (a !== b) await chrome.tabs.setZoom(tabId, b).catch(() => {}); } }
   const { code = '', model = '', effort = '', ui } = await chrome.storage.sync.get(['code', 'model', 'effort', 'ui']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
-  await chrome.scripting.executeScript({ target, files: ['bridge.js'] });
+  // (the bridge, the overlay's values and the overlay go into one document, the one the bridge went into: a page loaded again meanwhile is
+  // another document, where this start ends and the page's own start gives all three)
+  // The bridge asks first whether its own document may have the overlay (the hello: mayHave, below). The overlay's values go to the bridge,
+  // which keeps them in the extension's world; its reply says whether its document has its yes, and only then is the overlay's file put in.
+  // That file starts nothing by itself: it asks its bridge, which gives it the values (overlay.js, its last lines)
+  // (so the overlay is there a moment after its file is. A restore says to the bridge that it is one, and the bridge gives a document one
+  // such start, and none once another start was given there: a restore that waited for a start on its way and looked before that start's
+  // overlay was there ends at the bridge's no. The file is not put in twice: a second file closes the overlay, as a second click does)
+  const [{ documentId } = {}] = await chrome.scripting.executeScript({ target, files: ['bridge.js'] }); const doc = documentId ? { tabId, documentIds: [documentId] } : target;
   const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
   // one inspiration board and one name across every site (a page's own storage is per origin)
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
-  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl, nx) => { window.__SL_UI = nx; window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null, uiFor(await built, ui)] });
-  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
-  if (RENDERERS.length) await chrome.scripting.executeScript({ target, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
+  const values = { __SL_UI: uiFor(await built, ui), __SL_WALL: opts.wall || null, __SL_TILE: opts.wall?.role === 'tile', __SL_API: api, __SL_CODE: code, __SL_MODE: 'extension', __SL_BRIDGE: true, __SL_ZOOM: zoom, __SL_BOARD: board, __SL_NAME: name, __SL_START: opts.save ? 'save' : '', __SL_AT: opts.at || '', __SL_MODEL: model, __SL_EFFORT: effort };
+  if (await chrome.tabs.sendMessage(tabId, { __slStart: values, restore: !!opts.restore }, documentId ? { documentId } : { frameId: opts.frameId || 0 }).catch(() => false) !== true) return;
+  await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
+  if (RENDERERS.length) await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
 // The icon's click: the overlay at once (Chrome gives the clicked tab to the extension until the tab leaves the site), then, the first time
 // on a site Stardust may not reach yet, its own window asking for it; a site refused before is not asked again, and said once a session
 async function clicked(tab) { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return null; } if (!tab.id || !/^https?:/.test(tab.url || '')) return null;
-  inject(tab.id).catch(() => {}); const a = await askAccess(tab.url).catch(() => 'later'); if (a !== 'yes' && a !== 'later') sayNoAccess(tab.id, tab.url, a).catch(() => {}); return a; }
+  gate.starting(tab.id, tab.url); inject(tab.id).catch(() => {}); const a = await askAccess(tab.url).catch(() => 'later'); if (a !== 'yes' && a !== 'later') sayNoAccess(tab.id, tab.url, a).catch(() => {}); return a; }
 chrome.action.onClicked.addListener((tab) => { clicked(tab).catch(() => {}); }); globalThis.stardustClicked = clicked; // (on the worker's global for the tests, which cannot click the icon)
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '') || ops.seeing.owns(tabId)) return; // (not the tab Stardust looks at a page in: see.js)
   const w = await gate.wants(tabId, tab.url); if (w) inject(tabId, { restore: true, ...w.opts }).catch(() => {}); });
@@ -269,16 +273,14 @@ globalThis.stardustAlways = alwaysOn;
 // the four around (0, 1 left; 2, 3 right; top first): the designer's page in each, to be followed to other pages from there
 function wallUrls(url) { const u = new URL(url); u.hash = ''; return [u.href, u.href, u.href, u.href]; }
 // the wall's frames on a tab, one key each (wall:<tab>:<name> → { id: frame id, url: the page it shows }; kept for the session, the service worker
-// forgets between events). The page a frame shows decides which changes reach it (wallcast below)
+// forgets between events). The page a frame shows decides which changes reach it (wallcast below, panes.js wallTo)
 const wallKey = (tabId) => `wall:${tabId}:`; const wallFrames = async (tabId) => Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith(wallKey(tabId))).map(([k, v]) => [k, typeof v === 'number' ? { id: v, url: '' } : v]);
 const wallForget = async (tabId) => chrome.storage.session.remove((await wallFrames(tabId)).map(([k]) => k)); chrome.tabs.onRemoved.addListener((tabId) => { wallForget(tabId); });
-// a page's path, as two frames compare theirs: no host, hash or query, no .html or trailing index
-const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1')) || '/'; } catch { return String(u || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; } };
 // a frame of the wall has loaded (also after a link followed in it): found by its name, given the overlay, and sent the page's changes
 async function wallFrame(tabId, f) { const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, url: location.href }) }).catch(() => []);
   const hit = all.find((x) => x.frameId && x.result?.name === f.name); if (!hit) throw new Error('That frame of the wall is not there.');
-  // (the overlay only where the frame shows the tab's own site, or a site turned on)
-  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) throw new Error('That frame shows another site.');
+  // (the overlay only where the frame shows the tab's own site; a frame that went on to another site is no longer held for the wall)
+  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) { await chrome.storage.session.remove(wallKey(tabId) + f.name); throw new Error('That frame shows another site.'); }
   await chrome.storage.session.set({ [wallKey(tabId) + f.name]: { id: hit.frameId, url: hit.result.url } });
   await inject(tabId, { restore: true, frameId: hit.frameId, wall: { role: f.role, s: f.s } });
   chrome.tabs.sendMessage(tabId, { __slRelay: { type: 'wall-sync' } }, { frameId: 0 }).catch(() => {}); }
@@ -289,7 +291,7 @@ chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m?.type !== 'sl-fet
 // one the shot shows, capture that one with the same capture, and keep it with the reference. The tab closes when done.
 async function follow(origin, id, url) { let host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
   const { code = '' } = await chrome.storage.sync.get(['code']); const api = await apiBase(); if (!api) return; const { board } = await chrome.storage.local.get('board');
-  const a = await signedIn(); const post = (route, body) => fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify({ board, code, ...body }) }).then((r) => r.json());
+  const a = await signedIn(api); const post = (route, body) => fetch(`${api}/api/${route}`, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json', ...(a ? { 'x-sl-session': a.session } : {}) }, body: JSON.stringify({ board, code, ...body }) }).then((r) => r.json());
   const tell = (m) => chrome.tabs.sendMessage(origin, { __slFollowed: { id, host, ...m } }, { frameId: 0 }).catch(() => {});
   let tab = null;
   try { if (!(await ensure({ id: origin }, url, { why: 'Stardust opens this page in the background to find the part you saved.' }))) throw new Error(`Stardust was not given ${host}: the extension's options give it (Site access).`);
@@ -345,7 +347,7 @@ async function split(tab, url, zoom) {
     const nt = await mk(NATIVE_SPLIT_PAGE).catch(() => mk()); partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
     try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); zoomed.add(nt.id); } catch {}
     const on = async (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; const t = await chrome.tabs.get(nt.id).catch(() => null); if (!t || !/^https?:/.test(t.url || '')) return;
-      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
+      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) { gate.starting(nt.id, t.url); inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); } };
     chrome.tabs.onUpdated.addListener(on); const gone = (tid) => { if (tid !== nt.id) return; chrome.tabs.onUpdated.removeListener(on); chrome.tabs.onRemoved.removeListener(gone); }; chrome.tabs.onRemoved.addListener(gone); return { tabId: nt.id, zoom: z }; }
   await ensure(tab, url, { why: 'Stardust opens this page beside yours and works on both.' });
   const z = zoomFor(await chrome.windows.get(tab.windowId));
@@ -361,7 +363,7 @@ async function split(tab, url, zoom) {
   zoomed.add(nt.id); for (let i = 0; i < 40; i += 1) { try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, nz); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
   partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
   // a model opened beside the page (Infuse): it gets the overlay once loaded, in Save mode (the overlay reads #sl-model)
-  if (MODEL.test(url)) { const on = (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
+  if (MODEL.test(url)) { const on = (tid, info, t) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); gate.starting(nt.id, t?.url || url); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
   return { tabId: nt.id, zoom: nz }; }
 // the other pane of a split loads the page instead, at the zoom asked for (a reference, 50%) or the split's. A navigation resets a per-tab zoom:
 // it is set again once the new page is in the pane and once more when loaded, then the page gets its overlay (Save mode, the saved part marked);
@@ -376,7 +378,7 @@ async function replacePane(pt, url, zoom, from) { const fromUrl = from.url;
   const fit = () => chrome.tabs.setZoomSettings(pt, { mode: 'automatic', scope: 'per-tab' }).then(() => chrome.tabs.setZoom(pt, nz)).catch(() => {});
   const stop = () => chrome.tabs.onUpdated.removeListener(on);
   const on = async (tid, info, t) => { if (tid !== pt || !/^https?:/.test(t.url || '')) return; if (info.status === 'loading') { fit(); return; } if (info.status !== 'complete') return;
-    stop(); await fit(); if (/#sl-model\b/.test(url)) inject(pt, { save: true, at: atOf(url) }).catch(() => {}); };
+    stop(); await fit(); if (/#sl-model\b/.test(url)) { gate.starting(pt, t.url); inject(pt, { save: true, at: atOf(url) }).catch(() => {}); } };
   chrome.tabs.onUpdated.addListener(on); setTimeout(stop, 60e3);
   if (same) await chrome.scripting.executeScript({ target: { tabId: pt }, func: (u) => { history.replaceState(null, '', u); location.reload(); }, args: [url] });
   else await chrome.tabs.update(pt, { url });
@@ -406,7 +408,7 @@ async function joined(tabId) { const pt = await partnerOf(tabId); if (pt == null
   const z = splitZoom.get(ours[0]) ?? (await chrome.tabs.getZoom(ours[0]).catch(() => 0.5));
   for (const id of [tabId, pt]) { const want = splitZoom.get(id) ?? z; const fresh = !zoomed.has(id); zoomed.add(id); splitZoom.set(id, want);
     const now = await chrome.tabs.getZoom(id).catch(() => null); if (now !== want) { try { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, want); } catch {} }
-    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '') && await paneOk(id, t.url, id === tabId ? pt : tabId)) inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } }
+    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '') && await paneOk(id, t.url, id === tabId ? pt : tabId)) { gate.starting(id, t.url); inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } } }
 chrome.tabs.onRemoved.addListener((tabId) => { gate.unmark(tabId); unpair(tabId).catch(() => {}); const p = partners.get(tabId); partners.delete(tabId); if (p != null) { partners.delete(p); chrome.tabs.sendMessage(p, { __slRelay: { type: 'gone' } }).catch(() => {}); } zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); });
 // A block's canvas, opened from the overlay: in a new tab right after the page's, the overlay put on it when it has loaded (as the on:<tab>
 // flag does for a reload), and the site's consent manager kept from loading in it: declarativeNetRequest session rules for that tab alone,
@@ -464,12 +466,21 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
   // an answer to a page that has gone (navigated, closed, or put in the back/forward cache, which closes its port) goes nowhere, quietly:
   // posting on a closed port throws, and the catch that reports an error would throw again
   { const post = port.postMessage.bind(port); let gone = false; port.onDisconnect.addListener(() => { gone = true; void chrome.runtime.lastError; }); port.postMessage = (msg) => { if (gone) return; try { post(msg); } catch { gone = true; } }; }
-  port.onMessage.addListener(async (m) => { if (m.ping) return; const { id, url, init, stream, binary } = m;
+  // The bridge's question comes first on a connection, and nothing else it sends is read before a yes: what came meanwhile waits for the
+  // answer and is dropped on a no, when the connection is closed too. A bridge that had its yes for its document says so when it connects
+  // again (this service worker stopped meanwhile, or the page came back from the back-forward cache): its own world's word, as a press is
+  let may = null;
+  port.onMessage.addListener(async (m) => { if (m.ping) return;
+    if (m.hello) { may = may || (m.hello === 'again' && port.sender?.tab?.id != null ? Promise.resolve(true) : mayHave(port.sender)); const yes = await may; port.postMessage({ hello: yes }); if (!yes) port.disconnect(); return; }
+    if (!may || !(await may)) return;
+    const { id, url, init, stream, binary } = m;
     // (a tab on a site Stardust was not given shows no address once the click's leave is gone: the page's own, as its top frame sent it)
     const tab0 = port.sender?.tab; const me = tab0 && !tab0.url && !port.sender.frameId && port.sender.url ? { ...tab0, url: port.sender.url } : tab0;
     // (from the bridge's own world: a page's message cannot carry it)
+    if (m.automated && !m.pressed) { if (me) automated.add(me.id); return; }
     if (m.pressed) { if (me) { if (m.automated) automated.add(me.id); press.pressed(me.id, m.pressed).catch(() => {}); } return; }
-    if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold).slice(0, 20000)).catch(() => false) : false }); return; }
+    // (the words told at a press are kept whole, as a digest: the request that carries them is compared whole too)
+    if (m.hold != null) { port.postMessage({ id, done: true, ok: me ? await press.hold(me.id, String(m.hold)).catch(() => false) : false }); return; }
     if (m.boardChanged) { for (const t of await chrome.tabs.query({})) if (t.id !== me?.id) chrome.tabs.sendMessage(t.id, { __slBoard: 1 }, { frameId: 0 }).catch(() => {}); return; }
     // the overlay shown or closed on this tab (its ×, the icon): whether a reload brings it back
     // (for the site the tab shows now: a page of another site loading in it later does not get the overlay)
@@ -487,11 +498,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
-    // a change in one window of the wall, to the others: one made for this element goes to the frames showing the same page only (the middle frame
-    // and the page under the wall), one made for every block of a name or for the site's shared styles to every frame (PROMPT-SCOPE-LEVELS.md)
-    if (m.wallcast) { if (!wallType(m.wallcast)) return; const w = me ? (await wallFrames(me.id)).map(([, f]) => f) : []; if (!w.length) return; const fromId = port.sender.frameId || 0; const level = m.wallcast.level || 'element';
-      const here = pathOf(fromId ? m.wallcast.from || '' : me.url); const all = [{ id: 0, url: me.url }, ...w];
-      for (const f of all) { if (f.id === fromId) continue; if (level === 'element' && pathOf(f.url) !== here) continue; chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: f.id }).catch(() => {}); } return; }
+    // a change in one window of the wall, to the others: from the page under the wall or a frame the wall made, to those of them that show the
+    // sender's site. One made for this element goes to the frames showing the same page only (the middle frame and the page under the wall),
+    // one made for every block of a name or for the site's shared styles to every frame (panes.js wallTo, PROMPT-SCOPE-LEVELS.md)
+    if (m.wallcast) { const w = me ? (await wallFrames(me.id)).map(([, f]) => ({ ...f, site: gate.siteOf(f.url) })) : []; if (!w.length) return;
+      const all = [{ id: 0, url: me.url, site: await gate.tabSite(me.id, me.url) }, ...w];
+      for (const to of wallTo(m.wallcast, { from: port.sender.frameId || 0, frames: all })) chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: to }).catch(() => {}); return; }
     // To the other pane of the split: a run's steps, the scroll, a reference's id, each passed on only as what it can be (panes.js: its own
     // fields, read as numbers, short texts and names of the server's own files), and between two sites only what the pair this background
     // made needs, each way. A change to the page never passes between tabs: those go between the frames of one tab's wall only, above
@@ -549,19 +561,22 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
       const toApi = u.origin === new URL(api).origin; let req;
       if (toApi && OWN_ROUTES.has(u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length))) throw new Error('That is the extension\'s own to ask.');
       // what a page asks of the server is about its own site, and never what is the person's own across sites (gate.js)
-      if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api }); if (bad) throw new Error(bad); }
-      if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(); if (a) h['x-sl-session'] = a.session;
-        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store' }; const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me); await adobeFirst(rt, req, me);
+      if (toApi) { const bad = gate.apiScope({ route: u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: u, body: init?.body, senderUrl: port.sender?.url || me?.url || '', api, own: OWN_ROUTES }); if (bad) throw new Error(bad); }
+      if (toApi) { const h = {}; for (const [k, v] of Object.entries(init?.headers || {})) if (/^content-type$/i.test(k)) h[k] = String(v); const a = await signedIn(api); if (a) h['x-sl-session'] = a.session; // (the session of this server, signin.js)
+        req = { method: init?.method || 'GET', headers: h, body: init?.body, credentials: 'omit', cache: 'no-store', redirect: 'error' }; /* (what the person holds goes to the server and no further: an answer that sends the request on is an error) */ const rt = u.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length); await fromFirst(req); checkFirst(rt, req); await accessFirst(rt, req, me, api); await adobeFirst(rt, req, me, api);
         let said = {}; try { said = JSON.parse(init?.body || '{}'); } catch {} const a2 = shared.acts.actOf(decodeURIComponent(rt), said);
-        if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed() }); return; } acted = a2; }
+        if (a2) { if (!(await mayAct(me?.id, a2))) { port.postMessage({ id, done: true, ...notPressed(a2) }); return; } acted = a2; }
         if (rt !== READ_ROUTE && !rt.startsWith('/api/auth/')) await readFirst(api, a, port.sender?.url || me?.url || '').catch(() => {});
-        const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; } ({ url: u, req } = c); }
+        const c = await applyBeforeApi(plugins, { api, url: u, req, sender: port.sender, own: await ownServer(api) }); if (c.reply) { port.postMessage({ id, done: true, ...c.reply }); return; }
+        // (an address or a body a plugin made is held to the gate as the page's was: what leaves is what the gate read)
+        if (c.url.href !== u.href || c.req.body !== req.body) { const bad = gate.apiScope({ route: c.url.pathname.slice(new URL(api).pathname.replace(/\/$/, '').length), url: c.url, body: c.req.body, senderUrl: port.sender?.url || me?.url || '', api, own: OWN_ROUTES }); if (bad) throw new Error(bad); }
+        ({ url: u, req } = c); }
       else { if (stream || (init?.method && init.method !== 'GET') || init?.body || !/^https?:$/.test(u.protocol)) throw new Error('Stardust only sends requests to its own server.'); req = { credentials: 'omit' }; }
       out = true; const r = await fetch(u.href, req); const ct = r.headers.get('content-type') || '';
       // another site: a stylesheet or an image, nothing else
       if (!toApi && !(binary ? /^image\//.test(ct) : /^text\/css\b/.test(ct))) { port.postMessage({ id, done: true, status: 415, ct, text: '' }); return; }
       // the API no longer knows the session (ended, or the sign-in expired): signed out everywhere
-      if (toApi && r.status === 401 && (await signedIn())) { await chrome.storage.local.remove('auth'); await dropToken(); tellAll(null); }
+      if (toApi && r.status === 401 && (await signedIn(api))) { await chrome.storage.local.remove('auth'); await dropToken(); tellAll(null); }
       if (binary) { const buf = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); port.postMessage({ id, done: true, status: r.status, ct, dataUrl: `data:${ct};base64,${btoa(bin)}` }); return; }
       if (stream && ct.includes('event-stream')) { const rd = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
         for (;;) { const { value, done } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2); if (line.startsWith('data: ')) port.postMessage({ id, ev: line.slice(6) }); } }

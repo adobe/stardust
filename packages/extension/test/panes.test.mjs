@@ -14,7 +14,9 @@
 // draft only when the server names it for the page.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, pass, wallType, createDrafts, TYPES } from '../panes.js';
+import * as panes from '../panes.js';
+
+const { shape, pass, wallType, createDrafts, TYPES } = panes;
 
 const A = 'eds:acme/web'; const B = 'eds:other/shop';
 const BUILD = { type: 'build', info: { ask: 'Bolder', ms: 1200.5, blocks: 9, keepChrome: true, quick: { name: 'The Tailfin Cut', skel: 2000, hold: 1000, scroll: 0, base: '/cases/home/', player: 'designs/ui.js', img: 'designs/tailfin.jpg', gen: 'designs/tailfin.gen.json' } } };
@@ -83,6 +85,30 @@ describe('which pane may send the other what', () => {
     for (const m of [BUILD, { type: 'wall-sync' }, { type: 'designs' }, null, 'wall-apply']) assert.equal(wallType(m), null); });
 });
 
+describe('a wall\'s message, and the frames it goes to', () => {
+  // the page under the wall (0) and the frames the wall made, as the background holds them: the page each shows, and that page's site
+  const SHOP = 'https://www.example.com'; const fr = (id, url, site = A) => ({ id, url, site });
+  const WALL = [fr(0, 'https://main--web--acme.aem.page/products/'), fr(3, 'https://main--web--acme.aem.page/products/'), fr(4, 'https://main--web--acme.aem.page/about'), fr(5, 'https://sl-new--web--acme.aem.live/products/index')];
+  const APPLY = (level, from) => ({ type: 'wall-apply', level, patch: { id: 'p1', ops: [] }, ...(from ? { from } : {}) });
+  const to = (m, o) => panes.wallTo(m, o);
+  test('a change for the site or for a block goes to every other frame of the wall; one for an element to those on the sender\'s page', () => {
+    assert.deepEqual(to(APPLY('site'), { from: 0, frames: WALL }), [3, 4, 5]); assert.deepEqual(to(APPLY('block', '/about'), { from: 4, frames: WALL }), [0, 3, 5]);
+    assert.deepEqual(to(APPLY('element'), { from: 0, frames: WALL }), [3, 5]); assert.deepEqual(to(APPLY(undefined, '/products/'), { from: 3, frames: WALL }), [0, 5]); assert.deepEqual(to(APPLY('element', '/about'), { from: 4, frames: WALL }), []);
+    assert.deepEqual(to({ type: 'wall-remove', id: 'p1', level: 'site' }, { from: 5, frames: WALL }), [0, 3, 4]); });
+  test('it goes only to the frames that show the sender\'s site', () => {
+    const mixed = [...WALL, fr(6, `${SHOP}/products/`, SHOP), fr(7, `${SHOP}/about`, SHOP)];
+    assert.deepEqual(to(APPLY('site'), { from: 0, frames: mixed }), [3, 4, 5]); assert.deepEqual(to(APPLY('element'), { from: 0, frames: mixed }), [3, 5]);
+    assert.deepEqual(to(APPLY('site', '/products/'), { from: 6, frames: mixed }), [7]); assert.deepEqual(to(APPLY('element', '/products/'), { from: 6, frames: mixed }), []);
+    // the page under the wall on another site than a frame's: nothing either way
+    const moved = [fr(0, `${SHOP}/`, SHOP), ...WALL.slice(1)];
+    assert.deepEqual(to(APPLY('site'), { from: 0, frames: moved }), []); assert.deepEqual(to(APPLY('site', '/about'), { from: 4, frames: moved }), [3, 5]); });
+  test('a frame the wall did not make sends nothing, and a frame held without its site gets nothing', () => {
+    assert.deepEqual(to(APPLY('site'), { from: 9, frames: WALL }), []); assert.deepEqual(to(APPLY('site'), { from: 0, frames: [] }), []);
+    assert.deepEqual(to(APPLY('site'), { from: 0, frames: [...WALL, fr(8, '', null)] }), [3, 4, 5]); assert.deepEqual(to(APPLY('site'), { from: 8, frames: [...WALL, fr(8, '', null)] }), []); });
+  test('only a change applied or taken off is a wall\'s message', () => {
+    for (const m of [BUILD, { type: 'wall-sync' }, { type: 'hello', keys: [] }, null]) assert.deepEqual(to(m, { from: 0, frames: WALL }), []); });
+});
+
 describe('a redesign\'s draft is the one the server names for the page', () => {
   const PAGE = 'https://www.example.com/pricing.html'; const DRAFT = 'https://main--web--acme.aem.page/pricing'; const API = 'https://api.stardust.example';
   function server({ redesign = null, run = null } = {}) { const calls = [];
@@ -90,7 +116,8 @@ describe('a redesign\'s draft is the one the server names for the page', () => {
       if (u.pathname === '/api/identify') return new Response(JSON.stringify({ page: { id: 'p1', redesign: redesign ? { draftUrl: redesign } : null, run: !!run } }));
       if (u.pathname === '/api/direct/run') return run ? new Response(JSON.stringify({ run: { draftUrl: run, steps: [] } })) : new Response('{}', { status: 404 });
       return new Response('{}', { status: 404 }); };
-    return { calls, drafts: createDrafts({ apiBase: async () => API, session: async () => ({ session: 'as_1' }), fetch }) }; }
+    // (the session is asked for the server the request goes to, and is that server's)
+    return { calls, drafts: createDrafts({ apiBase: async () => API, session: async (api) => (api === API ? { session: 'as_1' } : null), fetch }) }; }
   test('the draft of the page\'s prepared redesign, or of its run, at any of its addresses', async () => {
     let s = server({ redesign: DRAFT }); assert.equal(await s.drafts.isDraftOf(PAGE, `${DRAFT}#sl-reveal=x&sl-run=%5B%5D`), true); assert.equal(await s.drafts.isDraftOf(`${PAGE}#top`, `${DRAFT}.html?x=1#sl-split=%7B%7D`), true);
     assert.deepEqual(s.calls, [{ path: '/api/identify', url: PAGE, session: 'as_1' }], 'asked once for the page, with the session, and kept');

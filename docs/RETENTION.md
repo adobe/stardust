@@ -62,7 +62,7 @@ removed, in counts:
 |---|---|
 | `memory`, `browsers` | their records, pages, findings, intents, taste, access as checked; their name and email; the claims of their browsers' spaces |
 | `keys` (`threads`, `versions`, `sets`, `board` among them) | every key written in their browsers' spaces: threads, versions, variant sets and their data, drafts and what was taken away in the last week, the changes kept for a site there, their inspiration board and the files on it |
-| `uploads` | their uploads (an image somebody else gave too stays for them) and the account of them |
+| `uploads` | their uploads that have gone from the store: an image nobody else gave in its time, a file attached to a message on a board that is theirs. The account of them goes whole |
 | `captures` | captures made in their browsers |
 | `conversations` | the engine's conversations of their threads (below) |
 | `usage` | the rows of their model use |
@@ -80,7 +80,65 @@ removed, in counts:
   deleted when the engine next starts.
 - **A deployment's own**: an auth ends the person's sessions (`auth.forget`); whatever a deployment keeps beside core (a usage log) it
   deletes itself, around this route.
-- Without a database only the browser the request came from can be tied to the person: its space's keys go, others stay.
+- Without a database the store keeps who has a browser's space (`space:<name>`, `docs/security.md`): the keys of every browser of
+  theirs go, from whichever one they ask, as with a database.
+- **Uploads.** The person's account of uploads names an attached file with the board it is kept on (`ref:<board>:<id>`), so it is found
+  whether the request names that board or not. It goes when the board is theirs: one of their browsers' spaces, their own id, or an id a
+  client makes at random that is no other person's browser. An image goes when nobody else gave the same one in its time: the
+  database's account says so, and without a database the store keeps who gave an image beside it (`usage:gave:img:<hash>`, for the
+  image's own time). `uploads` counts what has gone from the store. What is not theirs alone stays for its own time, and the answer says
+  how many (`kept.uploads`): an image somebody else gave too (or one already there when the store's account of it began), a file on a
+  board named by a plain word or that is someone else's browser, a file counted before its board was kept with it (`ref:<id>`) that did
+  not go with a board of theirs.
+- **A server given its database after uploads were counted.** What was counted before is in the store's accounts (a person's uploads:
+  `usage:up:<owner>`; who gave an image: `usage:gave:img:<hash>`, where that was kept), and the database's account begins without it.
+  With a database both are read (`model-usage.mjs`, `usageStore`): a person's uploads are the database's rows and what the store's
+  account names beside them, in the delete and in the export; somebody else gave an image when the database says so, or the store's
+  account of who gave it, or, where the store keeps none for it, another person's account of uploads there. An image that is already
+  in the store when its first giver is counted in the database, and of which neither account names a giver, was given by someone they
+  cannot name: it is never taken as one person's alone and stays for its time. The store's account of a person goes with their delete;
+  at the hourly look an upload past its time leaves it, and the last one takes the account with it (one counted with no time is
+  taken as given at the first look). No new upload is counted in the store, and the sizes a person may give are read from the database.
+- **A store that lists only so many names.** A Worker's store lists 100,000 names at most, in the order of the alphabet (`kvStore`,
+  `listMax`). When a listing stopped there, the answer says that not everything was looked at: `unseen: { listed, from, families }` (how
+  many names were listed, the family the listing ended in, the families of a person's own keys it did not reach) and `note`, the same in
+  words. What was listed is deleted as always. `memory/written` and one site's content dropped answer `unseen` the same way. The
+  options page shows `note` (and `kept.named`, `kept.uploads`) under the counts. Its first line says that everything is deleted only
+  when nothing stays and everything was looked at; when something stays it says what was deleted and what stays, in one sentence
+  (`staysSaid`); when the listing was cut, that not everything could be looked at. The overlay's own delete shows the note and what
+  stays too, and then does not say that everything is deleted.
+- A key is taken as written in a browser's space only when the space is named as the overlay names one (`sp_…`) and the key's family is
+  one written with the space as its last part (threads, versions, variant sets and their data and records, fixes, probes, what was taken
+  away, a site's changes, and the memory's keys of before a database). A key that ends in the person's own id is theirs, whatever its
+  family. What was kept under a space given any other name (one named in an address) is not matched by that name: it stays, here and
+  where one site's content is dropped, and is not listed among what they wrote. The answer then says so (`kept.named`). A usage read
+  (`optelread:<page>:<space>:<device>`) is matched by the space before its device, the same way.
+- A space a person was given behind a name that is someone else's (`<name>:<their own id>`, `docs/security.md`) ends in their own id.
+  So what they kept there is theirs: its keys, its usage reads and the captures made in it go with them, from whichever browser they
+  ask, and the answer names nothing left. What the name's own person kept is not touched; their delete takes none of the second person's.
+  A name stays taken after its person deleted everything, so what stayed under a name from an address is read by nobody who names it later.
+- A board and what is on it go when the board's id is one a client makes at random (the extension's `bd_` and 12 hex, a browser's space
+  of the overlay's) or the person's own id. A board named by a plain word (the one of a request that names none, a name from an address)
+  is no one person's and stays.
+
+## Everything of a person, exported
+
+`POST /api/memory/export` (`everythingOf`) reads what the delete above would remove from the store: the same walk over the store's
+names by the same tests (the keys of their browsers' spaces, of their own id and of their board, what the memory keeps under their name
+where there is no database, their captures), each key with its value, and their account of uploads (`uploads`: id, size, kind, when;
+an image they gave is their own file, its content is not copied) and the names of their browsers (`browsers`). The files they attached
+to messages are taken from that account, by the test the delete uses (`ref:<board>:<id>` on a board that is theirs), whether the
+request names the board or not. A board the request names by an id a client makes is read by that id alone: of what is kept on it the
+export holds the board's list, what the list has, and the files the person's own account names (one counted before its board was
+kept with it, `ref:<id>`, by its id); a file somebody else attached there is not in it. The keys come in the order
+of their names, as many as about 4 MB take: `more: true` and `after` say where the next call goes on (`{ after }`). A listing that was
+cut is said as the delete says it (`unseen`, `note`). Not in it: their sessions, the engine's conversations, their model use
+(`usage/mine` has it) and whatever a deployment keeps beside core (a usage log).
+
+"Export everything of yours" on the extension's options page puts it in its file as `kept`, beside the memory's rows (`mine`:
+`memory/mine`, where the server has a memory database) and what they prefer (`taste`). A server without a database gives `kept` alone;
+one from before this route gives `mine` alone. The route is the person's own across sites: like `memory/mine` and `memory/forget`, the
+extension never asks it for a page.
 
 ## What a person wrote to sites
 

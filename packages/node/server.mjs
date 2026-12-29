@@ -33,6 +33,8 @@ import { createHandler } from '../server/src/handlers.mjs';
 import { bearerOf, FORWARDED_DENIED, FORWARDED_HEADER, forwardingDigests, forwardingMatches, forwardingOf, withoutForwarding } from '../server/src/auth-forwarded.mjs';
 import { ADOBE_TOKEN_HEADER, pageHeaders } from '../server/src/auth-ims.mjs';
 import { client, describe } from '../server/src/client.mjs';
+import { queryOf } from '../server/src/query.mjs';
+import { rawHeaders } from '../server/src/raw-answer.mjs';
 import { parsePath, proxyRequest, fromCopy, injectFor } from '../server/src/proxy.mjs';
 import { servedOverlay } from '../overlay/served.mjs';
 
@@ -111,9 +113,10 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': ['content-type', 'x-sl-session', ...allowed].join(', '), 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-private-network': 'true' };
   const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve) => { let s = ''; req.on('data', (c) => { s += c; }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { resolve({}); } }); });
-  const sendFile = async (req, res, file) => { let st; try { st = await stat(file); if (!st.isFile()) throw new Error('dir'); } catch { res.writeHead(404, cors); return res.end('not found'); }
+  // (more: headers a route adds for what it serves)
+  const sendFile = async (req, res, file, more = {}) => { let st; try { st = await stat(file); if (!st.isFile()) throw new Error('dir'); } catch { res.writeHead(404, cors); return res.end('not found'); }
     if (res.destroyed) return;
-    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': st.size, ...cors });
+    res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': st.size, ...cors, ...more });
     const stream = createReadStream(file); let responseClosedFirst = false;
     // Run before pipeline's close listener can destroy a source that was still open.
     const closed = () => { responseClosedFirst = !stream.destroyed || stream.readableEnded; }; res.once('close', closed);
@@ -135,7 +138,9 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
     if (routes && await routes(req, res, url, tools)) return;
     if (api) {
       const body = req.method === 'POST' ? await readBody(req) : {};
-      const query = Object.fromEntries(url.searchParams); if (trusted) delete query.sls;
+      // (an address that names the page, the space or the board more than once is refused here: query.mjs)
+      const asked = queryOf(url.searchParams); if (asked.error) return json(res, 400, { error: asked.error });
+      const query = asked.query; if (trusted) delete query.sls;
       const bearer = trusted ? bearerOf(claim.authorization) : undefined;
       let r; try { const handed = { method: req.method, route: p.slice(5), body, query, ...(trusted ? { bearer } : { sessionId: req.headers['x-sl-session'] }), local: isLocal(req), from: req.headers.origin || '', ip: req.socket?.remoteAddress || '', checked: req.headers['x-sl-checked'] === '1', ...(await requestExtras(req)), ...(trusted ? {} : { adobeToken: req.headers[ADOBE_TOKEN_HEADER] }) };
         if (trusted) { handed.bearer = bearer; delete handed.sessionId; handed.query = query; } else if (forwarding.on) delete handed.bearer;
@@ -145,7 +150,7 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
       if (r.job) keep(r.job);
       // a page gone (reloaded) does not stop the answer: it is written to the end and kept
       if (r.stream) { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', ...cors }); for await (const ev of r.stream) { if (!res.destroyed) res.write(`data: ${JSON.stringify(ev)}\n\n`); } return res.end(); }
-      if (r.raw) { res.writeHead(r.status, { 'content-type': r.raw.type, 'cache-control': r.raw.immutable ? 'public, max-age=31536000, immutable' : 'no-store', ...cors }); return res.end(Buffer.from(r.raw.data, 'base64')); }
+      if (r.raw) { res.writeHead(r.status, rawHeaders(r.raw, cors)); return res.end(Buffer.from(r.raw.data, 'base64')); }
       if (r.status === 204) { res.writeHead(204, cors); return res.end(); } return json(res, r.status, r.body);
     }
     // the overlay as pages get it (with its starter, served.mjs), and the scripts it loads
