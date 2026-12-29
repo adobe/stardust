@@ -41,7 +41,7 @@ import { createAccess, grantOf } from './access.js';
 import { createGate } from './gate.js';
 import { createPress, pressAsked, refusalOf, NOT_PRESSED } from './press.js';
 import { uiFor } from './ui.js';
-import { pass as paneMessage, wallType, createDrafts } from './panes.js';
+import { pass as paneMessage, wallTo, createDrafts } from './panes.js';
 globalThis.stardustShared = shared;
 // where the overlay may be and what a page may ask of the server (gate.js); also on the worker's global, for the extension's tests
 const gate = createGate({ storage: chrome.storage, siteKey: shared.edsUrl.siteKey }); globalThis.stardustGate = gate;
@@ -209,28 +209,45 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => { if (!String(sender.
 // The overlay stays on its tab across reloads and pages of the same site until the designer closes it (its ×, or the icon): the tabs it is on
 // are kept for the session, each with the site it is on for (gate.js), and a page of that site loading in one gets it back; a page of another
 // site does not, and the tab's mark goes. A site the person turned on gets it on every page. A restore never toggles an overlay already there.
+// A start the background makes without a mark (the icon's click, a pane of a split, a reference opened beside the page) names the tab and
+// the address it starts on first (gate.starting): the bridge's question is answered by that for the moment the start takes.
 const injecting = new Map();
+// The bridge's question (gate.js hello): may the document that asks have the overlay? Answered from what the browser says of the sender (its
+// tab, its frame, its own address), nothing the page says; never for the tab Stardust looks at a page in (see.js)
+const mayHave = async (sender) => { const t = sender?.tab; if (t?.id == null || ops.seeing.owns(t.id)) return false; return gate.hello({ tabId: t.id, tabUrl: t.url || '', url: sender.url || '', frameId: sender.frameId || 0 }).catch(() => false); };
 // A frame of the wall (opts.frameId) gets it too: its zoom is the tab's times the frame's scale, and opts.wall says which frame it is
-function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; if (injecting.has(k)) return injecting.get(k); const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
+// (one start at a time for a tab or a frame. A restore asked while a start is on its way waits for it and then looks again: the page may have
+// been loaded again meanwhile, and the start on its way was for the document before)
+function inject(tabId, opts = {}) { const k = `${tabId}:${opts.frameId || 0}`; const cur = injecting.get(k); if (cur) return opts.restore ? cur.catch(() => {}).then(() => inject(tabId, opts)) : cur;
+  const p = injectNow(tabId, opts).finally(() => injecting.delete(k)); injecting.set(k, p); return p; }
 async function injectNow(tabId, opts) { const target = opts.frameId ? { tabId, frameIds: [opts.frameId] } : { tabId };
   if (opts.restore) { const [{ result: there } = {}] = await chrome.scripting.executeScript({ target, world: 'MAIN', func: () => !!window.__stardustLive }); if (there) return;
     // a split pane reloaded can come back at normal zoom: it takes its partner's again (a reference pane, its own 50%)
     const pt = !opts.frameId && zoomed.has(tabId) && (await partnerOf(tabId)); if (pt != null && pt !== false) { const [a, b] = await Promise.all([chrome.tabs.getZoom(tabId), ownZoom.has(tabId) ? ownZoom.get(tabId) : chrome.tabs.getZoom(pt)]).catch(() => [1, 1]); if (a !== b) await chrome.tabs.setZoom(tabId, b).catch(() => {}); } }
   const { code = '', model = '', effort = '', ui } = await chrome.storage.sync.get(['code', 'model', 'effort', 'ui']); const api = await apiBase(); if (!api) { chrome.runtime.openOptionsPage(); return; }
-  await chrome.scripting.executeScript({ target, files: ['bridge.js'] });
+  // (the bridge, the overlay's values and the overlay go into one document, the one the bridge went into: a page loaded again meanwhile is
+  // another document, where this start ends and the page's own start gives all three)
+  // The bridge asks first whether its own document may have the overlay (the hello: mayHave, below). The overlay's values go to the bridge,
+  // which keeps them in the extension's world; its reply says whether its document has its yes, and only then is the overlay's file put in.
+  // That file starts nothing by itself: it asks its bridge, which gives it the values (overlay.js, its last lines)
+  // (so the overlay is there a moment after its file is. A restore says to the bridge that it is one, and the bridge gives a document one
+  // such start, and none once another start was given there: a restore that waited for a start on its way and looked before that start's
+  // overlay was there ends at the bridge's no. The file is not put in twice: a second file closes the overlay, as a second click does)
+  const [{ documentId } = {}] = await chrome.scripting.executeScript({ target, files: ['bridge.js'] }); const doc = documentId ? { tabId, documentIds: [documentId] } : target;
   const zoom = (await chrome.tabs.getZoom(tabId).catch(() => 1)) * (opts.wall?.s || 1);
   // one inspiration board and one name across every site (a page's own storage is per origin)
   let { board, name = '' } = await chrome.storage.local.get(['board', 'name']); if (!board) { board = `bd_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`; await chrome.storage.local.set({ board }); }
-  await chrome.scripting.executeScript({ target, world: 'MAIN', func: (a, c, z, b, n, st, at, mo, ef, wl, nx) => { window.__SL_UI = nx; window.__SL_WALL = wl; window.__SL_TILE = wl?.role === 'tile'; window.__SL_API = a; window.__SL_CODE = c; window.__SL_MODE = 'extension'; window.__SL_BRIDGE = true; window.__SL_ZOOM = z; window.__SL_BOARD = b; window.__SL_NAME = n; window.__SL_START = st; window.__SL_AT = at; window.__SL_MODEL = mo; window.__SL_EFFORT = ef; }, args: [api, code, zoom, board, name, opts.save ? 'save' : '', opts.at || '', model, effort, opts.wall || null, uiFor(await built, ui)] });
-  await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
-  if (RENDERERS.length) await chrome.scripting.executeScript({ target, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
+  const values = { __SL_UI: uiFor(await built, ui), __SL_WALL: opts.wall || null, __SL_TILE: opts.wall?.role === 'tile', __SL_API: api, __SL_CODE: code, __SL_MODE: 'extension', __SL_BRIDGE: true, __SL_ZOOM: zoom, __SL_BOARD: board, __SL_NAME: name, __SL_START: opts.save ? 'save' : '', __SL_AT: opts.at || '', __SL_MODEL: model, __SL_EFFORT: effort };
+  if (await chrome.tabs.sendMessage(tabId, { __slStart: values, restore: !!opts.restore }, documentId ? { documentId } : { frameId: opts.frameId || 0 }).catch(() => false) !== true) return;
+  await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: ['capture.js', 'overlay.js'] });
+  if (RENDERERS.length) await chrome.scripting.executeScript({ target: doc, world: 'MAIN', files: RENDERERS }).catch((e) => console.warn('[stardust] site renderers', e?.message || e));
   // a split's new tab can be injected before its zoom settles: tell the overlay again once it has
   if (!opts.frameId && zoomed.has(tabId)) setTimeout(() => chrome.tabs.getZoom(tabId).then((z) => chrome.tabs.sendMessage(tabId, { __slZoom: z })).catch(() => {}), 1200);
 }
 // The icon's click: the overlay at once (Chrome gives the clicked tab to the extension until the tab leaves the site), then, the first time
 // on a site Stardust may not reach yet, its own window asking for it; a site refused before is not asked again, and said once a session
 async function clicked(tab) { if (!(await apiBase())) { chrome.runtime.openOptionsPage(); return null; } if (!tab.id || !/^https?:/.test(tab.url || '')) return null;
-  inject(tab.id).catch(() => {}); const a = await askAccess(tab.url).catch(() => 'later'); if (a !== 'yes' && a !== 'later') sayNoAccess(tab.id, tab.url, a).catch(() => {}); return a; }
+  gate.starting(tab.id, tab.url); inject(tab.id).catch(() => {}); const a = await askAccess(tab.url).catch(() => 'later'); if (a !== 'yes' && a !== 'later') sayNoAccess(tab.id, tab.url, a).catch(() => {}); return a; }
 chrome.action.onClicked.addListener((tab) => { clicked(tab).catch(() => {}); }); globalThis.stardustClicked = clicked; // (on the worker's global for the tests, which cannot click the icon)
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => { if (info.status !== 'complete' || !/^https?:/.test(tab.url || '') || ops.seeing.owns(tabId)) return; // (not the tab Stardust looks at a page in: see.js)
   const w = await gate.wants(tabId, tab.url); if (w) inject(tabId, { restore: true, ...w.opts }).catch(() => {}); });
@@ -269,16 +286,14 @@ globalThis.stardustAlways = alwaysOn;
 // the four around (0, 1 left; 2, 3 right; top first): the designer's page in each, to be followed to other pages from there
 function wallUrls(url) { const u = new URL(url); u.hash = ''; return [u.href, u.href, u.href, u.href]; }
 // the wall's frames on a tab, one key each (wall:<tab>:<name> → { id: frame id, url: the page it shows }; kept for the session, the service worker
-// forgets between events). The page a frame shows decides which changes reach it (wallcast below)
+// forgets between events). The page a frame shows decides which changes reach it (wallcast below, panes.js wallTo)
 const wallKey = (tabId) => `wall:${tabId}:`; const wallFrames = async (tabId) => Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith(wallKey(tabId))).map(([k, v]) => [k, typeof v === 'number' ? { id: v, url: '' } : v]);
 const wallForget = async (tabId) => chrome.storage.session.remove((await wallFrames(tabId)).map(([k]) => k)); chrome.tabs.onRemoved.addListener((tabId) => { wallForget(tabId); });
-// a page's path, as two frames compare theirs: no host, hash or query, no .html or trailing index
-const pathOf = (u) => { try { return (new URL(u).pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1')) || '/'; } catch { return String(u || '').replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/'; } };
 // a frame of the wall has loaded (also after a link followed in it): found by its name, given the overlay, and sent the page's changes
 async function wallFrame(tabId, f) { const all = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => ({ name: window.name, url: location.href }) }).catch(() => []);
   const hit = all.find((x) => x.frameId && x.result?.name === f.name); if (!hit) throw new Error('That frame of the wall is not there.');
-  // (the overlay only where the frame shows the tab's own site, or a site turned on)
-  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) throw new Error('That frame shows another site.');
+  // (the overlay only where the frame shows the tab's own site; a frame that went on to another site is no longer held for the wall)
+  if (!(await gate.frameOk(tabId, (await chrome.tabs.get(tabId).catch(() => null))?.url || '', hit.result.url))) { await chrome.storage.session.remove(wallKey(tabId) + f.name); throw new Error('That frame shows another site.'); }
   await chrome.storage.session.set({ [wallKey(tabId) + f.name]: { id: hit.frameId, url: hit.result.url } });
   await inject(tabId, { restore: true, frameId: hit.frameId, wall: { role: f.role, s: f.s } });
   chrome.tabs.sendMessage(tabId, { __slRelay: { type: 'wall-sync' } }, { frameId: 0 }).catch(() => {}); }
@@ -345,7 +360,7 @@ async function split(tab, url, zoom) {
     const nt = await mk(NATIVE_SPLIT_PAGE).catch(() => mk()); partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
     try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); zoomed.add(nt.id); } catch {}
     const on = async (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; const t = await chrome.tabs.get(nt.id).catch(() => null); if (!t || !/^https?:/.test(t.url || '')) return;
-      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); };
+      chrome.tabs.onUpdated.removeListener(on); zoomed.add(nt.id); try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, z); } catch {} if (await paneOk(nt.id, t.url, tab.id)) { gate.starting(nt.id, t.url); inject(nt.id, { restore: true, save: /#sl-model\b/.test(t.url) }).catch(() => {}); } };
     chrome.tabs.onUpdated.addListener(on); const gone = (tid) => { if (tid !== nt.id) return; chrome.tabs.onUpdated.removeListener(on); chrome.tabs.onRemoved.removeListener(gone); }; chrome.tabs.onRemoved.addListener(gone); return { tabId: nt.id, zoom: z }; }
   await ensure(tab, url, { why: 'Stardust opens this page beside yours and works on both.' });
   const z = zoomFor(await chrome.windows.get(tab.windowId));
@@ -361,7 +376,7 @@ async function split(tab, url, zoom) {
   zoomed.add(nt.id); for (let i = 0; i < 40; i += 1) { try { await chrome.tabs.setZoomSettings(nt.id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(nt.id, nz); break; } catch { await new Promise((r) => setTimeout(r, 150)); } }
   partners.set(tab.id, nt.id); partners.set(nt.id, tab.id);
   // a model opened beside the page (Infuse): it gets the overlay once loaded, in Save mode (the overlay reads #sl-model)
-  if (MODEL.test(url)) { const on = (tid, info) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
+  if (MODEL.test(url)) { const on = (tid, info, t) => { if (tid !== nt.id || info.status !== 'complete') return; chrome.tabs.onUpdated.removeListener(on); gate.starting(nt.id, t?.url || url); inject(nt.id, { save: true, at: atOf(url) }).catch(() => {}); }; chrome.tabs.onUpdated.addListener(on); }
   return { tabId: nt.id, zoom: nz }; }
 // the other pane of a split loads the page instead, at the zoom asked for (a reference, 50%) or the split's. A navigation resets a per-tab zoom:
 // it is set again once the new page is in the pane and once more when loaded, then the page gets its overlay (Save mode, the saved part marked);
@@ -376,7 +391,7 @@ async function replacePane(pt, url, zoom, from) { const fromUrl = from.url;
   const fit = () => chrome.tabs.setZoomSettings(pt, { mode: 'automatic', scope: 'per-tab' }).then(() => chrome.tabs.setZoom(pt, nz)).catch(() => {});
   const stop = () => chrome.tabs.onUpdated.removeListener(on);
   const on = async (tid, info, t) => { if (tid !== pt || !/^https?:/.test(t.url || '')) return; if (info.status === 'loading') { fit(); return; } if (info.status !== 'complete') return;
-    stop(); await fit(); if (/#sl-model\b/.test(url)) inject(pt, { save: true, at: atOf(url) }).catch(() => {}); };
+    stop(); await fit(); if (/#sl-model\b/.test(url)) { gate.starting(pt, t.url); inject(pt, { save: true, at: atOf(url) }).catch(() => {}); } };
   chrome.tabs.onUpdated.addListener(on); setTimeout(stop, 60e3);
   if (same) await chrome.scripting.executeScript({ target: { tabId: pt }, func: (u) => { history.replaceState(null, '', u); location.reload(); }, args: [url] });
   else await chrome.tabs.update(pt, { url });
@@ -406,7 +421,7 @@ async function joined(tabId) { const pt = await partnerOf(tabId); if (pt == null
   const z = splitZoom.get(ours[0]) ?? (await chrome.tabs.getZoom(ours[0]).catch(() => 0.5));
   for (const id of [tabId, pt]) { const want = splitZoom.get(id) ?? z; const fresh = !zoomed.has(id); zoomed.add(id); splitZoom.set(id, want);
     const now = await chrome.tabs.getZoom(id).catch(() => null); if (now !== want) { try { await chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }); await chrome.tabs.setZoom(id, want); } catch {} }
-    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '') && await paneOk(id, t.url, id === tabId ? pt : tabId)) inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } }
+    if (fresh) { const t = await chrome.tabs.get(id).catch(() => null); if (t && /^https?:/.test(t.url || '') && await paneOk(id, t.url, id === tabId ? pt : tabId)) { gate.starting(id, t.url); inject(id, { restore: true, save: /#sl-model\b/.test(t.url), at: atOf(t.url) }).catch(() => {}); } } } }
 chrome.tabs.onRemoved.addListener((tabId) => { gate.unmark(tabId); unpair(tabId).catch(() => {}); const p = partners.get(tabId); partners.delete(tabId); if (p != null) { partners.delete(p); chrome.tabs.sendMessage(p, { __slRelay: { type: 'gone' } }).catch(() => {}); } zoomed.delete(tabId); ownZoom.delete(tabId); splitZoom.delete(tabId); });
 // A block's canvas, opened from the overlay: in a new tab right after the page's, the overlay put on it when it has loaded (as the on:<tab>
 // flag does for a reload), and the site's consent manager kept from loading in it: declarativeNetRequest session rules for that tab alone,
@@ -464,7 +479,14 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
   // an answer to a page that has gone (navigated, closed, or put in the back/forward cache, which closes its port) goes nowhere, quietly:
   // posting on a closed port throws, and the catch that reports an error would throw again
   { const post = port.postMessage.bind(port); let gone = false; port.onDisconnect.addListener(() => { gone = true; void chrome.runtime.lastError; }); port.postMessage = (msg) => { if (gone) return; try { post(msg); } catch { gone = true; } }; }
-  port.onMessage.addListener(async (m) => { if (m.ping) return; const { id, url, init, stream, binary } = m;
+  // The bridge's question comes first on a connection, and nothing else it sends is read before a yes: what came meanwhile waits for the
+  // answer and is dropped on a no, when the connection is closed too. A bridge that had its yes for its document says so when it connects
+  // again (this service worker stopped meanwhile, or the page came back from the back-forward cache): its own world's word, as a press is
+  let may = null;
+  port.onMessage.addListener(async (m) => { if (m.ping) return;
+    if (m.hello) { may = may || (m.hello === 'again' && port.sender?.tab?.id != null ? Promise.resolve(true) : mayHave(port.sender)); const yes = await may; port.postMessage({ hello: yes }); if (!yes) port.disconnect(); return; }
+    if (!may || !(await may)) return;
+    const { id, url, init, stream, binary } = m;
     // (a tab on a site Stardust was not given shows no address once the click's leave is gone: the page's own, as its top frame sent it)
     const tab0 = port.sender?.tab; const me = tab0 && !tab0.url && !port.sender.frameId && port.sender.url ? { ...tab0, url: port.sender.url } : tab0;
     // (from the bridge's own world: a page's message cannot carry it)
@@ -489,11 +511,12 @@ chrome.runtime.onConnect.addListener((port) => { if (port.name !== 'stardust-liv
     if (m.frameKey) { if (me) chrome.tabs.sendMessage(me.id, { __slFrameKey: m.frameKey }).catch(() => {}); return; }
     if (m.follow) { if (me) follow(me.id, m.follow.id, m.follow.url); return; }
     if (m.frames != null) { if (me) frames(me.id, !!m.frames); return; }
-    // a change in one window of the wall, to the others: one made for this element goes to the frames showing the same page only (the middle frame
-    // and the page under the wall), one made for every block of a name or for the site's shared styles to every frame (PROMPT-SCOPE-LEVELS.md)
-    if (m.wallcast) { if (!wallType(m.wallcast)) return; const w = me ? (await wallFrames(me.id)).map(([, f]) => f) : []; if (!w.length) return; const fromId = port.sender.frameId || 0; const level = m.wallcast.level || 'element';
-      const here = pathOf(fromId ? m.wallcast.from || '' : me.url); const all = [{ id: 0, url: me.url }, ...w];
-      for (const f of all) { if (f.id === fromId) continue; if (level === 'element' && pathOf(f.url) !== here) continue; chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: f.id }).catch(() => {}); } return; }
+    // a change in one window of the wall, to the others: from the page under the wall or a frame the wall made, to those of them that show the
+    // sender's site. One made for this element goes to the frames showing the same page only (the middle frame and the page under the wall),
+    // one made for every block of a name or for the site's shared styles to every frame (panes.js wallTo, PROMPT-SCOPE-LEVELS.md)
+    if (m.wallcast) { const w = me ? (await wallFrames(me.id)).map(([, f]) => ({ ...f, site: gate.siteOf(f.url) })) : []; if (!w.length) return;
+      const all = [{ id: 0, url: me.url, site: await gate.tabSite(me.id, me.url) }, ...w];
+      for (const to of wallTo(m.wallcast, { from: port.sender.frameId || 0, frames: all })) chrome.tabs.sendMessage(me.id, { __slRelay: m.wallcast }, { frameId: to }).catch(() => {}); return; }
     // To the other pane of the split: a run's steps, the scroll, a reference's id, each passed on only as what it can be (panes.js: its own
     // fields, read as numbers, short texts and names of the server's own files), and between two sites only what the pair this background
     // made needs, each way. A change to the page never passes between tabs: those go between the frames of one tab's wall only, above

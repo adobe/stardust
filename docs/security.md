@@ -418,6 +418,21 @@ overlay**. What it can then do is held in the background:
   - **A tab's mark is for one site** (`chrome.storage.session`, `on:<tab>`: the site it was clicked or opened on). A page of that site
     loading in the tab gets the overlay back; a page of another site does not, and the mark goes. A frame gets the overlay only where it
     shows the tab's own site.
+  - **The bridge asks before anything starts in its document** (`bridge.js`, `gate.js` `hello`). When the bridge starts in a document, and
+    each time it connects, it asks the background whether that document may have the overlay. The background answers from what the browser
+    says of the sender (its tab, its frame, its own address), nothing the page says: a tab's top document on a tab marked for its site, on
+    a site turned on, or where the background itself starts the overlay now (the icon's click, a pane of a split, a reference opened beside
+    the page: for the site of the address it started on); a frame where it shows the tab's own site. Until a yes the bridge passes nothing,
+    either way, and tells the page nothing, and the background reads nothing else on that connection; on a no the bridge takes itself out
+    and the connection is closed. A bridge that had its yes says so when it connects again (the service worker stopped meanwhile, or the
+    page came back from the back-forward cache: the bridge then forgets its port and connects again).
+  - **The overlay starts at its bridge's word, with the values the bridge gives.** The overlay's values (the server's address, the
+    passcode, the board, the name) go from the background to the bridge, in the extension's world, and the overlay's file is put in once the
+    bridge has its yes. The build of `overlay.js` an extension carries (`ship.mjs` `carried`: one line of the file changed by `build.mjs`)
+    starts nothing by itself: it asks its bridge with a message of the window to itself, and starts with the values the answer brings.
+    Only a message of the window to itself is read, so another document cannot give that answer. That build has no server but the one it
+    is given, and does not start without one. An overlay told by its bridge that the bridge is gone takes itself away, and the next start
+    is a whole one.
   - **A site** is an Edge Delivery repository (every branch of it, on `.aem.page`, `.aem.live` and its login proxy) or, for any other page,
     its origin (`eds-url.mjs` `siteKey`).
   - **Tabs the background opens** at the overlay's asking are marked on its side: a canvas, a variant or a page beside this one, for the
@@ -439,7 +454,11 @@ overlay**. What it can then do is held in the background:
   or a call in the receiving page. Between two sites only what the pair the background made itself needs, each way: a page and its draft
   (the page sends the build, the designs, the end, its headings and its scroll; the draft its steps), a page and a reference (the reference
   only says that a saved part was on the board already; nothing goes to it). Two sites it did not pair pass nothing, so a page's headings
-  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall.
+  never reach a page of another site the person merely put beside it. A change to the page passes only between the frames of one tab's wall:
+  from the page under the wall or a frame the wall made, to those of them that show the sender's site (`panes.js`, `wallTo`). The overlay
+  that gets one reads its markup and attributes as it reads any change's, and applies its script operations only where it holds that change
+  with that script from the server (a comment's change on the page, a change kept for the site: `overlay.js`, `wallPatch`); when it later
+  has the change from the server itself, that one takes the place of the one that came without its script.
   What a draft's address carries of a run (`#sl-run`, `#sl-direct`) is read the same way: titles as text, colours as colours, numbers in range.
 
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to

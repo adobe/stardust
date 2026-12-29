@@ -14,6 +14,7 @@
 // stay SVG, and applyPatch puts markup in only through it. The Figma add-on's reading of an icon (figma.js iconIn) is held the same way.
 //   node test/smoke/op-markup.mjs
 import { chromium } from 'playwright';
+import { fenced } from './harness.mjs';
 import { readFile } from 'node:fs/promises'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); const src = await readFile(path.join(HERE, '../../packages/overlay/src/overlay.js'), 'utf8');
@@ -23,7 +24,7 @@ const a = src.indexOf('// [op-markup]'), b = src.indexOf('// [/op-markup]'); che
 const lines = src.split('\n'); const used = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /innerHTML = (String\()?o\.html/.test(l)).map(([n]) => n);
 check(a > 0 && used.length === 0, "no line sets an operation's markup as innerHTML by itself", `lines ${used.join(', ')}`);
 if (a > 0 && b > a) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await page.setContent('<main><div class="hero"><h1>Title</h1><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></div></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opMarkup = new Function(`${fn}\nreturn opMarkup;`)(); const hero = document.querySelector('.hero'); const put = (html) => { const box = document.createElement('div'); box.append(...opMarkup(html).content.childNodes); hero.append(box); return box; };
@@ -65,7 +66,7 @@ if (a > 0 && b > a) {
 const loops = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /of Object\.entries\(o\.set \|\| \{\}\)\) \w+\.setAttribute\(k, v\)/.test(l)).map(([n]) => n);
 check(a > 0 && /function opAttr\(/.test(src.slice(a, b)) && loops.length === 0, "no line sets an operation's attributes by itself (opAttr says what may be set where)", `lines ${loops.join(', ')}`);
 if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
-  const browser = await chromium.launch(); const page = await browser.newPage();
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage();
   await page.setContent('<head><link id="x6" rel="stylesheet" href="data:text/css,"></head><main><a id="x1" href="/ok">a</a><iframe id="x2" src="about:blank"></iframe><form id="x3" action="/ok"></form><p id="x4">p</p><img id="x5" src="./a.png" srcset="./a.png 2x"></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opAttr = new Function(`${fn}\nreturn opAttr;`)(); const put = (id, o) => { const el = document.getElementById(id); const may = opAttr(el, o); if (!may) return null; for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); return may.set.map(([k]) => k).join(); };
@@ -83,7 +84,7 @@ if (a > 0 && /function opAttr\(/.test(src.slice(a, b))) {
 const draw = lines.find((l) => /async function pvDrawDoc\(/.test(l)) || ''; const drawAt = lines.indexOf(draw); const body = lines.slice(drawAt, drawAt + 8).join('\n');
 check(a > 0 && /function opClean\(root\)/.test(src.slice(a, b)) && body.indexOf('opClean(src)') > 0 && body.indexOf('opClean(src)') < body.indexOf('pvHtml('), "a draft's document is cleaned (opClean) before pvDrawDoc puts its sections in the page");
 if (a > 0 && /function opClean\(root\)/.test(src.slice(a, b))) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await page.setContent('<body><header></header><main><div><p>the page it is drawn on</p></div></main><footer></footer></body>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const opClean = new Function(`${fn}\nreturn opClean;`)();
@@ -110,7 +111,7 @@ if (a > 0 && /function opClean\(root\)/.test(src.slice(a, b))) {
 const fig = await readFile(path.join(HERE, '../../packages/figma/addon/figma.js'), 'utf8'); const fa = fig.indexOf('// [icon-in]'), fb = fig.indexOf('// [/icon-in]');
 check(fa > 0 && fb > fa && /iconIn\(root\)/.test(fig.slice(fb)), 'figma.js has the one function an icon goes through (iconIn), and setSvg uses it');
 if (fa > 0 && fb > fa) {
-  const browser = await chromium.launch(); const page = await browser.newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); await page.setContent('<main><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></main>');
   const out = await page.evaluate(async (fn) => { // eslint-disable-next-line no-new-func
     const iconIn = new Function(`${fn}\nreturn iconIn;`)();
     const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="window.MARKER = 20" viewBox="0 0 24 24"><g onclick ="window.MARKER = 21" id="g1"><path d="M1 1L9 9" fill="url(#p)"/></g><script>window.MARKER = 22</script><a id="a1" xlink:href="javascript:window.MARKER = 23"><circle cx="5" cy="5" r="2"/></a><foreignObject><p onclick="window.MARKER = 24">x</p></foreignObject></svg>', 'image/svg+xml');
@@ -120,6 +121,31 @@ if (fa > 0 && fb > fa) {
   }, fig.slice(fa, fb));
   check(out.marker === null, 'nothing of the icon ran, on its own or when pressed', `MARKER ${out.marker}`);
   check(out.kids.join() === 'g,a' && out.on.length === 0 && out.xlink === null && out.fill === 'url(#p)', "the icon's shapes are in the page as drawn, without a script, HTML inside it, a handler or an address that runs", JSON.stringify(out));
+  await browser.close();
+}
+// the board's frame of the page is drawn a change's operations the same way (nxFrameOp, the new interface): what an operation brings is
+// cleaned before it is in the frame, and an attr operation is judged by the element it lands on
+const fo = lines.findIndex((l) => /^ {2}function nxFrameOp\(doc, patch, o\) \{$/.test(l)); const fe = fo < 0 ? -1 : lines.findIndex((l, i) => i > fo && l === '  }');
+check(fo > 0 && fe > fo, "overlay.js has the one function that draws a change's operation on the board's frame of the page (nxFrameOp)");
+if (a > 0 && b > a && fo > 0 && fe > fo) {
+  const browser = await chromium.launch(); const page = await (await fenced(await browser.newContext())).newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  await page.setContent('<main><div class="hero"><h1 id="t">Title</h1><p id="x1">words</p><a id="x2" href="/ok">a link</a><svg id="icon" viewBox="0 0 24 24"><path d="M0 0"></path></svg></div></main>');
+  const out = await page.evaluate(async ([ops, fn]) => { // eslint-disable-next-line no-new-func
+    const nxFrameOp = new Function(`${ops}\nconst FC = { undo: [] }; const pvHtml = (win, el, html) => { el.innerHTML = html; };\n${fn}\nreturn nxFrameOp;`)(); const draw = (o) => nxFrameOp(document, {}, o);
+    draw({ op: 'insert', parent: '.hero', html: '<p id="f0" onclick="window.MARKER = 60">added</p><img id="f5" src="x" onerror="window.MARKER = 61"><script>window.MARKER = 62</script><iframe src="javascript:window.MARKER = 63"></iframe>' });
+    draw({ op: 'content', target: '#t', html: 'New <b id="f1" onclick="window.MARKER = 64">title</b><img src="x" onerror="window.MARKER = 65">' });
+    draw({ op: 'content', target: '#icon', html: '<path id="f2" d="M1 1L9 9" onclick="window.MARKER = 66"/><script>window.MARKER = 67</script>' });
+    draw({ op: 'content', target: '#x1', index: 0, html: '<i id="f4" onclick="window.MARKER = 68">more</i>' });
+    draw({ op: 'wrap', target: '#x1', html: '<div id="f3" onclick="window.MARKER = 69"></div>' });
+    draw({ op: 'attr', target: '#x1', set: { onclick: 'window.MARKER = 70', title: 'kept' } }); draw({ op: 'attr', target: '#x2', set: { href: 'javascript:window.MARKER = 71', rel: 'kept' } });
+    for (const id of ['f0', 'f1', 'f2', 'f3', 'f4', 'x1']) document.getElementById(id)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise((r) => { setTimeout(r, 400); });
+    const hero = document.querySelector('.hero'); const at = (id) => document.getElementById(id);
+    return { marker: window.MARKER ?? null, on: [...hero.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((x) => /^on/i.test(x.name)).map((x) => `${e.localName}.${x.name}`)), left: [...hero.querySelectorAll('script, iframe')].map((e) => e.localName),
+      there: ['f0', 'f1', 'f2', 'f3', 'f4', 'f5'].filter((id) => at(id)).join(), title: at('t').textContent, svg: at('f2')?.namespaceURI === 'http://www.w3.org/2000/svg', wrapped: at('f3')?.contains(at('x1')) === true, x1: at('x1').getAttribute('title'), x2: `${at('x2').getAttribute('href')} ${at('x2').getAttribute('rel')}` };
+  }, [src.slice(a, b), lines.slice(fo, fe + 1).join('\n')]);
+  check(out.marker === null && errors.length === 0, 'nothing an operation brought ran in the frame, on its own or when pressed', `MARKER ${out.marker} ${errors.join(' | ')}`);
+  check(out.there === 'f0,f1,f2,f3,f4,f5' && out.title === 'New title' && out.svg && out.wrapped && out.x1 === 'kept' && out.x2 === '/ok kept', "a change's ordinary markup and attributes are in the frame as written", JSON.stringify(out));
+  check(out.on.length === 0 && out.left.length === 0, 'the frame keeps no script, frame or handler an operation brought', JSON.stringify(out));
   await browser.close();
 }
 console.log(`${results.filter(Boolean).length} of ${results.length} hold`); process.exit(results.every(Boolean) ? 0 : 1);
