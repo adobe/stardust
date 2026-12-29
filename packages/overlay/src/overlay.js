@@ -2958,7 +2958,7 @@
   function askTyped(v) { const t = String(v || '').trim().toLowerCase(); if (!t || !XR.qOpts) return false; const n = Number.parseInt(t, 10);
     const o = (n >= 1 && n <= XR.qOpts.length && String(n) === t ? XR.qOpts[n - 1] : null) || XR.qOpts.find((x) => x.title.toLowerCase().startsWith(t) || t.startsWith(x.title.toLowerCase())); if (!o) { xrQuestionClose(); return false; } XR.qPick?.(o); return true; }
   // an answer: the server records it with its question (not asked again where it holds) and says what to make
-  async function askAnswer(v, refs, q, o, where, selected) { const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut) return;
+  async function askAnswer(v, refs, q, o, where, selected) { const key = NEXT ? nxAimKey() : ''; const r = await askRoute(v, refs, where, selected, { key: q.key, id: o.id }); if (forwardedOut || (NEXT && nxAimLost(key, v, refs))) return;
     if (r?.ask) { xrQuestion(r.ask, (o2) => askAnswer(v, refs, r.ask, o2, where, selected)); return; } if (r?.act && await xrAct(r.act, { refs, where, selected })) return; if (CV.page) pvRun({ text: v, refs }); else askHere(v, refs); }
   // what was assumed, said once it is under way (every output is a draft: undoable)
   const askSaid = (a, what) => (NEXT ? nxRunAssumed(a.assumed) || nxNote('bar', `${what}. Assumed: ${a.assumed.join('; ')}.`, { stay: true }) : toast(`${what}${a.assumed?.length ? `. Assumed: ${a.assumed.join('; ')}` : ''}.`, 6000));
@@ -3533,6 +3533,7 @@
       if (r?.act && !['element', 'answer'].includes(r.act.output)) return on(r.act); }
     if (!NEXT && text && !opts.review) pressKept(text); // (its part is pictured, and on a block's board its usage read, before it leaves)
     try { localStorage.setItem('sl:asks', String(Number(localStorage.getItem('sl:asks') || 0) + 1)); } catch {} if (!(await saveDraft(t)) || forwardedOut) return; await keepLive(t.id); if (forwardedOut) return; // writing here ends a live session in another tool: it is kept first
+    if (NEXT && nxAimGone(t, opts)) return;
     // on a block's canvas, a request in so many words for a new variant makes one (the "new" reach); a thread that made a look works on its frame
     if (CV.on && NEWV.test(text) && !lookOf(t) && libHas(reachBlock(t)) && reachBlock(t) === CV.id) S.reach[t.id] = 'new';
     // a request on an existing block's board is the block output: its reach is every block of the name unless the card says otherwise
@@ -3549,6 +3550,21 @@
     if (CV.on && bdFrom && !opts.review && (NEXT && opts.partial || BD_GEN.test(text) || (CV.fresh && !CV.b))) { const fromMade = bdFromId ? bdNode(bdFromId)?.made || null : null; BD.asked.set(t.id, { from: bdFromId, cls: bdFromCls, text, n: bdCountOf(text), before: new Set(bdMades().keys()), ...(fromMade && fromMade !== CV.id ? { made: fromMade, looks: new Set((cvMadeOf(fromMade)?.block.contract?.looks || []).map((l) => l.class || l.name)) } : {}) }); bdRender(); }
     else if (CV.on && !CV.page && !CV.system && bdFromId && !opts.review && text && !/\?\s*$/.test(text)) { (BD.revising ||= new Map()).set(t.id, bdFromId); bdRender(); }
     if (NEXT) { if (opts.asked) { BD.asked.set(t.id, opts.asked); bdRender(); } nxWorkAt(t); nxTaleNew(t, opts.review); }
+    // (what it is for is settled here, before anything is waited for: the board may be another one by the time it goes)
+    const rc = (NEXT && nxPickedReach(t, text)) || reachOf(t); const cvb = CV.on && CV.b && reachBlock(t) === CV.id ? CV.id : null;
+    const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: nxNotTaken(cvKnownLooks(cvb || rc.block), opts.partial) } : {}),
+      ...(NEXT && nxPicked(t) ? { picked: nxPicked(t).say } : {}), ...(cvb ? { canvas: cvb, own: NEXT ? nxOwnOf(t) : ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
+    // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
+    // (asked from the node of a direction or a spun-off block, on the board of the block it comes from, FEEDBACK F40: the request is for
+    // that block, as on its own board: a change revises it, "a new variant" makes a look of it, from the look asked from when it is one)
+    // (asked from a direction's node, on the site block's board or on a new block's: the request is about that direction)
+    const madeAt = CV.on && !CV.page && !CV.system && bdFrom ? bdNode(bdFrom) : null; const madeNode = madeAt?.made && madeAt.made !== CV.id ? madeAt : null;
+    const ownMade = NEXT ? nxMadeBy(t) : null;
+    // (in the new interface: a new block's own comment makes a new one wherever it is sent from, and a comment about something that is not on
+    // this board, a part of the page, stays about that)
+    const newOwn = NEXT && t.selector === '#sl-cv-new' && !ownMade; const others = NEXT && nxNotOnBlock(t);
+    const nbr = ownMade && ownMade !== CV.id ? { level: 'new-block', newBlock: { name: ownMade, blocks: cvSiteBlocks(), vars: cssVars() } } : newOwn && nxAimIs() !== '' ? { level: 'new-block', newBlock: { name: null, blocks: cvSiteBlocks(), vars: cssVars() } } : CV.on && CV.fresh && !madeNode && !others ? { level: 'new-block', newBlock: { name: CV.b?.made && !(NEXT && t.twin && !ownMade) ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } }
+      : madeNode ? { level: 'new-block', newBlock: { name: madeNode.made, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(madeNode.vcls?.length ? { from: madeNode.vcls } : {}) } } : null;
     const screen = await captureScreen(el).catch(() => null); if (forwardedOut) { delete S.working[t.id]; return; }
     routed.then((a) => { if (a && !forwardedOut) setAgent(t, a); });
     const agent = await routed; if (forwardedOut) { delete S.working[t.id]; return; }
@@ -3559,17 +3575,6 @@
     // how far the change reaches, with the CSS of that level as the page has it: the block's whole CSS, or the shared styles
     // on the block's canvas, at any reach: the block, its looks, its CSS and the pinned instance's classes, so Stardust can make new looks of it
     // when the designer asks for new variants in their own words
-    const rc = (NEXT && nxPickedReach(t, text)) || reachOf(t); const cvb = CV.on && CV.b && reachBlock(t) === CV.id ? CV.id : null;
-    const reach = { level: rc.level, block: rc.block, ...(rc.classes ? { classes: rc.classes } : {}), ...(rc.look ? { look: rc.look } : {}), ...(rc.level === 'new' || cvb ? { looks: nxNotTaken(cvKnownLooks(cvb || rc.block), opts.partial) } : {}),
-      ...(NEXT && nxPicked(t) ? { picked: nxPicked(t).say } : {}), ...(cvb ? { canvas: cvb, own: NEXT ? nxOwnOf(t) : ownClasses(t), ...(/^(block|variant|new)$/.test(rc.level) ? {} : { blockCss: cssOfBlock(cvb) }) } : {}), css: /^(block|variant|new)$/.test(rc.level) ? cssOfBlock(rc.block) : rc.level === 'style' ? cssShared() : '' };
-    // on a new block's canvas: the request makes the block, or revises the one made here; the site's blocks are names it must not take
-    // (asked from the node of a direction or a spun-off block, on the board of the block it comes from, FEEDBACK F40: the request is for
-    // that block, as on its own board: a change revises it, "a new variant" makes a look of it, from the look asked from when it is one)
-    // (asked from a direction's node, on the site block's board or on a new block's: the request is about that direction)
-    const madeAt = CV.on && !CV.page && !CV.system && bdFrom ? bdNode(bdFrom) : null; const madeNode = madeAt?.made && madeAt.made !== CV.id ? madeAt : null;
-    const ownMade = NEXT ? nxMadeBy(t) : null;
-    const nbr = ownMade && ownMade !== CV.id ? { level: 'new-block', newBlock: { name: ownMade, blocks: cvSiteBlocks(), vars: cssVars() } } : CV.on && CV.fresh && !madeNode ? { level: 'new-block', newBlock: { name: CV.b?.made && !(NEXT && t.twin && !ownMade) ? CV.id : null, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(CV.b?.made && bdFromCls.length ? { from: bdFromCls } : {}) } }
-      : madeNode ? { level: 'new-block', newBlock: { name: madeNode.made, blocks: cvSiteBlocks(), vars: cssVars(), ...(CV.forT ? { for: CV.forT } : {}), ...(madeNode.vcls?.length ? { from: madeNode.vcls } : {}) } } : null;
     await (NEXT ? nxTurns1() : tnFlush(t)); if (forwardedOut) { delete S.working[t.id]; return; } /* what the hand tuned is saved before Stardust reads the thread */
     // this thread's changes that are on the page: Stardust sees their patches, and may write one change that takes their place (<replaces>)
     const active = t.entries.filter((e) => e.proposal && P[e.proposal.id]).map((e) => e.proposal.id); let broke = false;
@@ -8339,7 +8344,7 @@ ${FD_CSS}
     S.exp.delete(t.id);
     S.open = null;
   }
-  const nxOtherBlock = (t) => nxOnBlock() && !!BD.sel && BD.sel === BD.model[0]?.id && !CV.b?.made && !!t && t.kind !== 'answer' && !isDock(t) && !nxBusy(t) && !!targetOf(t) && reachBlock(t) !== CV.id && ![...nxFrames().values()].some((c) => c.card === t.id);
+  const nxOtherBlock = (t) => nxOnBlock() && !!BD.sel && BD.sel === BD.model[0]?.id && !!t && nxMadeBy(t) !== CV.id && t.kind !== 'answer' && !isDock(t) && !nxBusy(t) && !!targetOf(t) && reachBlock(t) !== CV.id && ![...nxFrames().values()].some((c) => c.card === t.id);
   // the frame selected is no part of the open card: neither made in it nor what it was asked at
   const nxOtherFrame = (t) => CV.on && !CV.page && !CV.system && !!BD.sel && BD.sel !== BD.model[0]?.id && !!bdNode(BD.sel) && !bdNode(BD.sel).pending && nxFrameCard(BD.sel)?.card !== t.id && !targetOf(t)?.closest?.(`[data-id="${CSS.escape(BD.sel)}"]`) && !nxBusy(t);
 
@@ -8749,6 +8754,7 @@ ${FD_CSS}
     track('nx-ask', { at: A.at, sent: true, files: refs.length, form: A.form && A.about === 'page' ? 'new-page' : null });
     if (!ans && !A.form && await nxGoFirst(v, refs)) return;
     if (NX.draft && !A.form) { nxDraftSend(v, refs, ans); return; }
+    if (!A.form && nxWantsBlock(v)) { nxTaken(A.t || null, v, refs); await nxNewBlockFrom(v, refs); return; }
     if (A.about === 'part') { nxAskGo(v, refs); return; }
     if (A.t && !ans && nxDsOn() && nxOnBlock() && !lookOf(A.t)) { const { t } = A; nxTaken(t, v, refs); if (nxDsMeant(v, null, refs) && !/\?\s*$/.test(v)) { nxDsAsk(v); return; } nxAskReply(t, v, refs); return; }
     // (new variants asked for while the card of a change to the block is open: a request of its own, from the block, as "A new variant" makes it)
@@ -8764,10 +8770,13 @@ ${FD_CSS}
     const part = ans && !CV.on ? nxAnsPart(ans) : null;
     const where = part ? 'comment' : askWhere();
     const selected = part ? askPart(tnEl(part.selector), part.selector) : askSelected();
+    const key = nxAimKey();
     const d = v ? await askRoute(v, refs, where, selected) : null;
     A.sent = null;
     if (forwardedOut) return;
     if (d?.act?.output === 'go') { nxAskSync(); await nxGoTo(d.act, refs); return; }
+    // (a new page, or a block the words name, is the same from anywhere; all else is about what was on the screen as it was sent)
+    if (!/^new-page$/.test(d?.act?.output || '') && d?.ask?.key !== 'new-page-path' && !(d?.act?.output === 'block' && d.act.named) && nxAimLost(key, v, refs)) return;
     if (ans && nxAnsOn(ans, d, v, refs)) return;
     if (draft && !/^(answer|new-page)$/.test(d?.act?.output || '') && d?.ask?.key !== 'new-page-path') { nxAskSync(); npRun({ change: draft, intent: v || NX_USE_FILES, refs }); return; }
     if (nxDsMeant(v, d?.act, refs)) { nxDsAsk(v); return; }
@@ -8779,7 +8788,7 @@ ${FD_CSS}
     if (d?.ask?.key === 'which-part') { nxWhich(d.ask, v, refs); return; }
     if (d?.ask) {
       NX.routed = { text: v, refs };
-      xrQuestion(d.ask, (o) => askAnswer(v, refs, d.ask, o, where, selected));
+      xrQuestion(d.ask, (o) => { if (!nxAimLost(key, v, refs)) askAnswer(v, refs, d.ask, o, where, selected); });
       nxPanelOpen('sent');
       nxAskPut();
       return;
@@ -8828,6 +8837,7 @@ ${FD_CSS}
     const left = [...NX.left].filter(([id, to]) => to === t.id && nxIsOn(id)).map(([id]) => id); // (still on the part it was moved from)
     if (left.length) opts = { ...opts, replaces: [...new Set([...(opts.replaces || []), ...left])] };
     const s = { v, refs, n: t.entries.length, done: false, taken: false };
+    opts = { ...opts, place: nxAimKey() };
     t._sent = s;
     nxSent(t, opts);
     render();
@@ -8839,6 +8849,13 @@ ${FD_CSS}
     if (t._sent === s) nxSettle(t, no);
     render();
     nxDrain(t);
+  }
+  // the board it was sent on is no longer up, and what it is about went with it: its words are given back. (A new block's own request needs
+  // nothing of its board, one of a block made here says its name: both go on)
+  function nxAimGone(t, opts) {
+    if (!opts.place || opts.place === nxAimKey() || opts.place === 'page' || t.selector === '#sl-cv-new' || targetOf(t)) return false;
+    nxTell(t, { note: 'Not sent: its board was left before it went.', back: true });
+    return true;
   }
   // On the board of a new block, while there is no block: the comment that this board started. Every new block's comment names the same place,
   // so the place does not tell them apart. (Kept with the address, slNew: a load, or Back to it, finds it again)
@@ -8853,8 +8870,11 @@ ${FD_CSS}
   // went: called as the request goes
   // fresh: a comment of its own, also when the block has one
   async function nxAskHere(v, refs, { reach = null, assumed = '', went = null, fresh: anew = false, about = null } = {}) {
-    const n = cvBlockInView() || (CV.on && CV.fresh && document.getElementById('sl-cv-new')) || document.querySelector('main') || document.body;
-    const making = CV.on && CV.fresh && !CV.b;
+    const making = nxAimIs() === '';
+    const here = cvBlockInView() || (making && document.getElementById('sl-cv-new'));
+    // (a block's board with nothing drawn on it yet: never the page behind it)
+    if (nxOnBlock() && !here) { nxAskBack(v, refs); nxAskNote(NX.noBoard === CV.id ? 'Not sent: the block could not be drawn.' : 'Not sent: the block is still being drawn.', true); return; }
+    const n = here || document.querySelector('main') || document.body;
     let t = making ? nxNewThread() : anew ? null : nxThreadOf(n);
     if (t) nxOpen(t);
     else try { await newThread(n, { x: 0.5, y: 0 }); t = S.threads.at(-1); } catch (e) { nxAskNo(e, v, refs); return; }
@@ -11560,7 +11580,7 @@ ${FD_CSS}
   const nxPressKept = (words) => { if (BR && words) extReq({ hold: String(words) }); };
   function nxWaitAdd(t, text, refs = [], opts = {}) {
     nxPressKept(text);
-    (NX.wait[t.id] ||= []).push({ text, refs, opts, hold: false, on: nxOnBlock() ? (CV.fresh && !CV.b ? '' : CV.id) : null });
+    (NX.wait[t.id] ||= []).push({ text, refs, opts, hold: false, on: nxAimIs() });
     track('ask', { waits: NX.wait[t.id].length }, { thread: t.id });
     render();
   }
@@ -12673,7 +12693,7 @@ ${FD_CSS}
     }
     if (g.kind !== 'block') return;
     const id = nxGuideWorks(g);
-    if (!g.sent) { if (id && nxOnBlock()) Object.assign(g, { sent: Date.now(), tid: id, no: false }); return; }
+    if (!g.sent) { if (id && S.threads.find((t) => t.id === id)?.selector === '#sl-cv-new') Object.assign(g, { sent: Date.now(), tid: id, no: false }); return; }
     if (!g.ready) {
       if (id || Date.now() - g.sent < 4000) return;
       const name = nxGuideMake(g);
@@ -12803,14 +12823,14 @@ ${FD_CSS}
     const menu = $('.menu.nx-new [data-new]') && $(`.menu.nx-new [data-new=${g.kind}]`);
     const open = { n: 1, do: `Press New, then ${g.kind === 'page' ? 'Page' : 'Block'}.`, marks: [menu ? { el: menu, says: '', tool: true } : { el: nxBarItem('new'), says: 'New', tool: true }] };
     if (!g.sent) {
-      if (g.kind === 'page' ? !NX.ask.form : !(nxOnBlock() && CV.fresh)) return open;
+      if (g.kind === 'page' ? !NX.ask.form : nxAimIs() !== '') return open;
       if (!nxGuideTyped()) return { n: 2, do: g.kind === 'page' ? 'Say who the page is for and what it says. Or use these words:' : 'Say what the block is for. Or use these words:', words: g.kind === 'page' ? nxGuidePage() : NX_GUIDE_BLOCK };
       return g.kind === 'page' ? { ...nxGuideSend('Have a brief? Add the file with +. It takes about 3 minutes.', 2), do: 'Check the address, then press the arrow.' } : nxGuideSend(`It takes about 4 minutes.${nxTwinOn() ? ' “Two ways” makes two versions at once.' : ''}`, 2);
     }
     const wait = [...(nxGuideOff(4) || NX.first.done.includes(4) ? [] : [['data', 'Look at the usage data meanwhile', 'two']]), ['leave', 'Leave']];
     if (g.kind === 'page') return { n: 3, do: 'Your page is being made beside this one.', sub: 'The card says what Stardust is doing. You can go on working. Keep this tab open.', run: g.sent, about: 'about 3 min', acts: wait };
     if (!g.ready) return { n: 3, do: 'Your block is being made.', sub: 'You can go on working, on this board or another. Keep this tab open.', run: g.sent, about: 'about 4 min', acts: wait };
-    if (!nxOnBlock() || (!CV.fresh && CV.id !== g.name && !nxTwinPair())) return { n: 3, do: 'Your new block is ready.', acts: [['block', 'Show it', 'go']] };
+    if (!nxOnBlock() || (CV.id !== g.name && !nxTwinPair()?.some((n) => nxTwinName(n) === g.name))) return { n: 3, do: 'Your new block is ready.', acts: [['block', 'Show it', 'go']] };
     const warn = [...S.threads].reverse().find((t) => t.id === g.tid);
     if (!g.git && warn && nxTokenOf(warn) && NX.github !== 'none' && !NX.github) return { n: 3, warn: 'Made without the site’s design system', do: 'Stardust went by what the page shows. Connect GitHub and it can read the design system too.', sub: 'You can skip this. Everything else works.', acts: [['git', 'Skip', 'go']] };
     const pair = nxTwinPair();
@@ -13029,6 +13049,9 @@ ${FD_CSS}
   // the words in the ask, as if typed. They are not sent
   function nxGuideUse() {
     const words = nxGuideStep().words;
+    // (a card left open is about something else than what these words ask for)
+    const { at, got } = NX.first;
+    if (words && S.open && (at === 4 || (at === 3 && !got.sent))) nxAskLoose();
     const f = NX.ask.at ? NX.ask.el.querySelector('textarea') : null;
     if (!words || !f) return;
     f.value = words;
@@ -16424,7 +16447,8 @@ ${FD_CSS}
   NX.later = {}; // by comment: what a request made that Stardust has not looked at, since its board was left
   const NX_LOOK_LATER = 'Stardust has not looked at the result yet: it does when its board is open.';
   function nxWorkAt(t) {
-    if (nxOnBlock()) NX.workAt.set(t.id, { on: CV.fresh && !CV.b ? '' : CV.id, plans: [] }); else NX.workAt.delete(t.id);
+    const on = t.selector === '#sl-cv-new' && !nxMadeBy(t) ? '' : nxAimIs(); // (a new block's, sent again from another board: not that one's)
+    if (on !== null) NX.workAt.set(t.id, { on, plans: [] }); else NX.workAt.delete(t.id);
   }
   // is that comment's board the one that is up (one nothing is known of: as if it were)
   function nxWorkHere(tid) {
@@ -20142,6 +20166,7 @@ ${FD_CSS}
     for (const a of ticked) Object.assign(a, { tick: false, chosen: true });
     track('define', { chosen: ticked.length, runs: 'block' });
     nxSigClose('sent');
+    if (BD.sel && BD.sel !== BD.model[0]?.id) bdSelect(null); // (it says "on every page": the block, not the look that was selected)
     await nxAskHere(run.text, []);
   }
 
@@ -22933,6 +22958,33 @@ ${FD_CSS}
   }
   const nxBlockWord = (name, at = null, thread = '') => (name === '' ? `sl-new-block${thread ? `&sl-for=${thread}` : ''}` : `sl-component=${name || ''}${Number.isInteger(at) ? `&sl-at=${at}` : ''}${name && NX.in ? `&sl-in=${NX.in.id}` : ''}`);
   const nxOnBlock = () => CV.on && !CV.page && !CV.system;
+  // The place a request belongs to, settled as it is sent and not read again: a block's board by its name, '' a new block's while nothing is
+  // on it, null the page (or its own board). CV.fresh alone says neither: it is on for the board of any block made in Stardust
+  const nxAimIs = () => (nxOnBlock() ? (CV.fresh && !CV.b ? '' : CV.id) : null);
+  // the same, told apart from the site's board, and one new block's board from the next
+  const nxAimKey = () => { const p = nxAimIs(); return CV.system ? 'site' : p === null ? 'page' : p ? `block:${p}` : `new:${CV.sw || 0}`; };
+  // something that waited (the words were read, a question was answered) while another board came up: the words are given back, nothing is sent
+  function nxAimLost(key, v, refs = []) {
+    if (forwardedOut || key === nxAimKey()) return false;
+    nxAskBack(v, refs);
+    nxAskNote('Not sent: another board came up before it went. Send it again if it is for this one.', true);
+    nxAskPut();
+    return true;
+  }
+  // Words on a block's board that ask for a block of its own: a new block's board, with the words in its ask. They are not sent: another
+  // board has come up, and a block takes minutes
+  const NX_NEW_BLOCK = /^\W*(?:(?:please|now|ok(?:ay)?|and|then|also|can you|could you|let['’]?s|i(?:['’]d| would)? (?:want|need|like)(?: to)?|you to)[\s,]+)*(?:(?:make|create|build|design|add|start|try|give)\s+(?:me\s+|us\s+)?)?(?:a\s+(?:[\w-]+\s+)?(?:new|separate|second)|another|one more)\s+(?:(?!(?:variants?|variations?|looks?|directions?|versions?|takes?|options?|of|the|this|that|for|to|in|on|with|and)\b)[\w-]+\s+){0,3}block\b/i;
+  const nxWantsBlock = (v) => !!nxAimIs() && !NX.in && !NX.draft && NX_NEW_BLOCK.test(v);
+  async function nxNewBlockFrom(v, refs) {
+    const ok = await nxBlockOpen('');
+    if (forwardedOut) return;
+    nxAskBack(v, refs);
+    nxAskNote(ok ? 'A new block has a board of its own. Send it to make the block here.' : 'Not sent: the new block’s board did not open.', true);
+    nxAskPut();
+    if (ok) NX.ask.el?.querySelector('textarea')?.focus({ preventScroll: true });
+  }
+  const nxOfId = (id) => S.threads.find((t) => t.id === id);
+  if (NEXT) Object.assign(window.__slNext, { asksBlock: (v) => NX_NEW_BLOCK.test(v), again: (id) => nxAgain(nxOfId(id)), askIn: (id, v) => { nxAskReply(nxOfId(id), v); } }); // for tests
   // The board of a block ('' : a new one) put over the page, or over the board that is up. at: the instance on this page it is opened from;
   // thread: the comment a new block is made for, placed on the page once it is there.
   // A promise: true when it is up. On a block's board already, the other block is drawn on it
@@ -23144,7 +23196,7 @@ ${FD_CSS}
     A.sent = mine;
     if (!(await nxBlockOpen(name, { thread }))) { back('Not sent: the block’s board did not open.'); return true; }
     const st = CV.stage;
-    const here = () => !forwardedOut && CV.stage === st && !NX.late && nxOnBlock() && (name ? CV.id === name : CV.fresh);
+    const here = () => !forwardedOut && CV.stage === st && !NX.late && nxOnBlock() && (name ? CV.id === name : nxAimIs() === '');
     await NX.up?.catch(() => {});
     if (here()) await cvKnown();
     if (!here()) { back('Not sent: the board was left before it went.'); return true; }
@@ -23241,7 +23293,9 @@ ${FD_CSS}
     // (which draft it goes into is said there: the one this browser had open last, else one it starts)
     const START = 'It starts a draft of the design system';
     const site = { id: 'site', title: 'Open the site', sub: sysProject() ? '' : START };
+    const key = nxAimKey();
     xrQuestion({ key: 'to-site', says: NX.offEds ? 'This asks for the design system, for every page. That is changed on an Edge Delivery site, and this is not one.' : 'This changes the design system, for every page. Open the site to make it there?', options: [site, { id: 'page', title: 'Change this page only' }].slice(NX.offEds ? 1 : 0) }, async (x) => {
+      if (x.id === 'page' && nxAimLost(key, of.text, refs)) return true;
       if (x.id === 'page') { await nxAskHere(a.text, refs, { assumed: (a.assumed || []).join('; ') }); return true; }
       const back = (why) => { nxAskBack(of.text, refs); nxAskNote(why, true); nxAskPut(); };
       if (refs.length) { back('Stardust does not read files on the site yet. Take them off to send the words.'); return true; }
