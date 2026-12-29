@@ -81,6 +81,11 @@ export async function sweepSessions(dir) { let n = 0;
   for (const f of await readdir(dir).catch(() => [])) { if (!/^authsess_as_[a-f0-9]{48}\.json$/.test(f)) continue; const file = path.join(dir, f);
     let s = null; try { s = JSON.parse(await readFile(file, 'utf8')); } catch {} if (!s || Object.hasOwn(s, 'token') || !(s.exp > Date.now())) { await unlink(file).catch(() => {}); n += 1; } }
   return n; }
+// The memory's database and the engine keep their data with Node's own SQLite (node:sqlite, there without a flag since 22.13). Without it the
+// server used to start and then fail every reply: it says so instead, before it listens. Null: this Node will do.
+export function tooOld(env = process.env, builtin = process.getBuiltinModule) {
+  if ((env.SL_MEMORY === 'off' && env.SL_ENGINE === 'off') || (typeof builtin === 'function' && builtin('node:sqlite'))) return null;
+  return `Stardust needs Node 22.13 or later (this is ${process.version}). Install a newer one from https://nodejs.org, then start again.`; }
 export async function startServer({ auth, modules = [], profiles, llm: given, wrap = (h) => h, requestExtras = async () => ({}), routes = null, assets: assetDirs = [], headers: allow = [], forwarded = false, env = process.env, log = true, skillFetch = null } = {}) {
   const forwarding = forwardingOf(forwarded, env); if (forwarding.on && !forwarding.valid) throw new Error(forwarding.error);
   if (forwarding.on && auth?.forwarded !== true) throw new Error('forwarded needs an auth marked forwarded: true');
@@ -175,4 +180,4 @@ export async function startServer({ auth, modules = [], profiles, llm: given, wr
   return server;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await startServer();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { const old = tooOld(); if (old) { console.error(old); process.exitCode = 1; } else await startServer(); }

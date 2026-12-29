@@ -67,7 +67,7 @@ describe('a canvas reply on the engine', () => {
     assert.equal(events[0].type, 'design'); assert.equal(t.engine.sub, 1); assert.equal(t.engine.done, true); assert.deepEqual(await ctx0.store.get('engine:runs'), []); });
   test('a request off the canvas, or with no engine, takes the one-call path', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); ctx.engine = { start: () => { throw new Error('the engine was used'); } };
-    const r = await quiet(() => post(ctx, 'reply', { threadId: 't_1', text: 'x', target: { html: '<div></div>' } })); assert.equal(r.status, 503, 'no model: the one-call path answers'); });
+    const r = await quiet(() => post(ctx, 'reply', { threadId: 't_1', text: 'x', target: { html: '<div></div>' } })); let last; for await (const ev of r.stream) last = ev; assert.match(last.entry.text, /has no model key/, 'no model: the one-call path answers'); });
   test('settling waits for the run outside the thread\'s lock: tools that write after it started are not blocked', async () => {
     const ctx = makeCtx({ seed: { [THREADS_KEY]: [thread()] } }); const host = engineHost(ctx.store);
     let finish; const ran = new Promise((ok) => { finish = ok; });
