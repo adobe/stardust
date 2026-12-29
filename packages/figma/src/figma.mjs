@@ -64,12 +64,14 @@ const nodeOk = (n) => !NOT_A_NODE.has(n);
 // null for any field: back to the page's own (the override dropped, the text, link or icon restored)
 const cssVal = (v) => (v == null ? null : String(v).replace(/[;{}<>]/g, '').slice(0, 20000)); // data: SVG backgrounds are long
 const cssOf = (o) => { const out = {}; for (const [k, v] of Object.entries(o || {})) if (CSS_PROP.test(k)) out[k] = cssVal(v); return out; };
-const svgOk = (v) => (typeof v === 'string' && /^\s*<svg[\s>]/i.test(v) && !/<script|\son\w+=|javascript:/i.test(v) ? v.slice(0, 200000) : null);
-const clean = (e) => { const out = { n: String(e?.n || '').slice(0, 60) }; if (!out.n || !nodeOk(out.n)) return null;
+// an icon redrawn in Figma: the whole <svg> read tag by tag by the server's reader with its list for an icon (markupFinding, handed over by
+// the module), not by patterns over its text; with no reader, or anything the reader does not know, no icon goes to the page
+const svgOk = (v, reader) => (typeof v === 'string' && /^\s*<svg[\s>]/i.test(v) && typeof reader === 'function' && !reader(v, 200000, true) ? v : null);
+const clean = (e, reader) => { const out = { n: String(e?.n || '').slice(0, 60) }; if (!out.n || !nodeOk(out.n)) return null;
   if (e.css && typeof e.css === 'object') out.css = cssOf(e.css);
   if ('text' in (e || {})) out.text = typeof e.text === 'string' ? e.text.slice(0, 4000) : null;
   if ('segments' in e) out.segments = Array.isArray(e.segments) ? e.segments.slice(0, 200).map((g) => ({ text: String(g?.text ?? '').slice(0, 4000), css: cssOf(g?.css) })) : null;
-  if ('svg' in e) out.svg = svgOk(e.svg);
+  if ('svg' in e) out.svg = svgOk(e.svg, reader);
   if ('attr' in e) out.attr = e.attr && /^(https?:|mailto:|tel:|\/|#)/i.test(String(e.attr.href || '')) ? { href: String(e.attr.href).slice(0, 2000) } : null;
   if ('img' in e) out.img = e.img && /^https?:\/\//.test(String(e.img.src || '')) ? { src: String(e.img.src).slice(0, 500), fit: ['cover', 'contain', 'fill', 'none'].includes(e.img.fit) ? e.img.fit : 'cover' } : null;
   if ('order' in e) out.order = Array.isArray(e.order) ? e.order.map((x) => String(x).slice(0, 60)).filter(nodeOk).slice(0, 200) : null;
@@ -84,7 +86,7 @@ export async function figmaReset(ctx, url, space) { const page = pageKey(url); c
   for (const k of list) { const c = await ctx.store.get(`figma:${k}`); if (c && lineKey(c.space, c.url) !== lineKey(space, page)) keep.push(k); else await ctx.store.put(`figma:${k}`, null); }
   await ctx.store.put(`figma-page:${page}`, keep); await emit(ctx, lineKey(space, page), { type: 'reset' }); }
 
-export async function figmaRoute(route, body, query, ctx, method = 'POST') {
+export async function figmaRoute(route, body, query, ctx, method = 'POST', { markupFinding } = {}) {
   if (route === 'figma/capture') { const { cap, url, label, tree, map } = body; if (!capOk(cap) || !url || !tree) return err('capture needs cap, url and tree');
     if (map && typeof map === 'object' && !Object.keys(map).every(nodeOk)) return err('a capture\'s map is kept by the names of its nodes');
     const page = pageKey(url); await ctx.store.put(`figma:${cap}`, { cap, url: page, space: spaceIn(ctx, body, query), label: String(label || '').slice(0, 120), tree, map: map || {}, edits: {}, threadId: body.threadId ? String(body.threadId).slice(0, 40) : null, session: null, at: new Date().toISOString() });
@@ -92,7 +94,7 @@ export async function figmaRoute(route, body, query, ctx, method = 'POST') {
     return ok({ cap }); }
   if (route === 'figma/cap') { const c = capOk(query.cap) && await ctx.store.get(`figma:${query.cap}`); return c ? ok({ cap: c.cap, label: c.label, url: c.url, tree: c.tree, threadId: c.threadId || null }) : err('no such capture', 404); }
   if (route === 'figma/edit') { const cap = body.cap; const c = capOk(cap) && await ctx.store.get(`figma:${cap}`); if (!c) return err('no such capture', 404);
-    const edits = (Array.isArray(body.edits) ? body.edits : []).map(clean).filter(Boolean).slice(0, 200); if (!edits.length) return ok({ applied: 0 });
+    const edits = (Array.isArray(body.edits) ? body.edits : []).map((e) => clean(e, markupFinding)).filter(Boolean).slice(0, 200); if (!edits.length) return ok({ applied: 0 });
     // live (body.live): to the page at once, nothing written; the plugin saves the merged edits apart, about once a second (a store such as
     // Workers KV takes about one write a second per key: a dragged colour picker sends many more). A save the store refuses still reaches
     // the page and answers saved: false, for the plugin to save again

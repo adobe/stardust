@@ -61,16 +61,12 @@ import { parsePack, designOf, textsOf, designFor, designNote, designEvent, sourc
 import { checkOps, scriptFindings } from './checks.mjs';
 // what a client may post as a change (shared: the extension's background runs the same before it sends, docs/CHECKS.md)
 import { keepRemoved, dropRemoved, removedOf, removedSaid, removedKey, removedSiteKey } from './removed.mjs';
-import { cleanHtml, cleanCss, cleanOps, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
+import { cleanHtml, cleanCss, cleanOps, addonOps, modelOps, markupFinding, withoutLookClicks, browserChecked, timed, codeFindings } from './change-checks.mjs';
 export { cleanHtml, cleanCss, cleanOps };
-// The ops a client posts for a change (edit/keep, proposal/tune), checked once where it matters: a change the site's list takes (a block or site
-// reach: others see it) is always checked here; one kept in the caller's own thread only is checked here unless the extension's background
-// checked it already (browserChecked), which then gets only its shape bounded. Each check's time on ctx.checks
-const OWN_KINDS = new Set(['style', 'content', 'attr']);
-function keptOps(ctx, req, raw, held, shared) { if (shared || !browserChecked(req)) return timed(ctx, 'cleanOps', () => cleanOps(raw, held));
-  return timed(ctx, 'cleanOps:browser', () => { if (!Array.isArray(raw)) return { ops: [] }; if (raw.length > 200 || JSON.stringify(raw).length > 400000) return { error: 'the change is too large to keep' };
-    const have = new Set((Array.isArray(held) ? held : []).map((o) => JSON.stringify(o)));
-    return raw.every((o) => o && typeof o === 'object' && (OWN_KINDS.has(o.op) || have.has(JSON.stringify(o)))) ? { ops: raw } : cleanOps(raw, held); }); }
+// The ops a client posts for a change (edit/keep, proposal/tune) are always checked here, whoever the change is for. A request may say the
+// extension's background checked it already (req.checked, the x-sl-checked header: today's extension sends it): that is read and skips
+// nothing, since a script outside a browser can say the same. The check's time on ctx.checks
+function keptOps(ctx, req, raw, held) { return timed(ctx, 'cleanOps', () => cleanOps(raw, held)); }
 import { madeBlock, directionArgs, sampleOf, twinOf, apart, BLOCK_NAME } from './block.mjs';
 import { readSiteCss, siteFromVars, definedOf, siteTokens, siteCssText, layoutLeftovers } from './site-css.mjs';
 import { inventoryOf, inDraft, readSiteSheets, renameOf } from './design-inventory.mjs';
@@ -350,6 +346,13 @@ const sliderOf = (x) => { const key = String(x?.key || ''); const i = key.lastIn
   return tn && tn.value != null ? { entry: String(x.entry), key, value: tn.value, ...(tn.token ? { token: tn.token } : {}) } : null; };
 const viewPatches = (raw) => (Array.isArray(raw) ? raw : []).slice(0, 400).map((x) => { const sliders = (Array.isArray(x.sliders) ? x.sliders : []).slice(0, TUNERS_KEPT).map(sliderOf).filter(Boolean);
   return { id: clip(x.id, 60), ops: Array.isArray(x.ops) ? x.ops.slice(0, 200) : [], ...(reachOf(x.reach) ? { reach: reachOf(x.reach) } : {}), ...(sliders.length ? { sliders } : {}) }; });
+// What a page's comments hold as changes (each change's parts, and what a tuned one was made from): a route that keeps parts a client sends
+// keeps these again as they are (cleanOps's held), and checks every other part
+export const heldParts = (threads) => (Array.isArray(threads) ? threads : []).flatMap((t) => (t.entries || []).flatMap((e) => [...(e.proposal?.base || []), ...(e.proposal?.ops || [])]));
+// A version's changes as a client sends them: a part the page's comments, the site's list or the page's versions already hold is kept as it is;
+// any other part is checked as a change made by hand is (cleanOps: a style, words in place, a picture's attributes). One part refused: no
+// version, and the reason ({ error })
+const keptPatches = (raw, held) => { const patches = viewPatches(raw); for (const x of patches) { const cl = cleanOps(x.ops, held); if (cl.error) return { error: cl.error }; x.ops = cl.ops; } return { patches }; };
 // The value lines of a change, as the page sends them (proposal/values): 12 at most, each { sel, prop, label, from, to }. A line is known by
 // its selector and property (as a tuner is), so a selector is kept whole or its line left out; the rest is cut at 120 characters. Markup is
 // refused: these are values and words, never a piece of a page
@@ -781,6 +784,9 @@ export function engineHost(store, env = {}, { runs = store, fetch: get = globalT
         const why = scriptFindings(js); if (why.length) return { text: `The behaviour cannot run: ${why.join('; ')}. Nothing changed.` };
         if (!new RegExp(`\\.${String(doc.block || '').replace(/[-.]/g, (m) => `\\${m}`)}(?![\\w-])`).test(js)) return { text: `The behaviour must find its blocks by .${doc.block}. Nothing changed.` }; ops = [...ops, { op: 'script', js }]; } }
     if (!ops.every((o) => o.op !== 'style' || cleanCss(o.css))) return { text: 'That CSS cannot be kept (a script, an expression or a binding in it).' };
+    // every part of what the model wrote, by its kind (modelOps: markup put in, an attribute set, a script, a style): with one that may not be
+    // kept nothing is, and the model is told which, to write the change again without it
+    { const no = modelOps(ops).left; if (no.length) return { text: `That change cannot be kept: ${no.slice(0, 4).join('; ')}. Nothing changed.` }; }
     // (a new block on a site whose design system was not read: its literals are tied to the site's own custom properties instead)
     const ck = checkOps(ops, (await pack(doc)) || (made && site ? { tokens: siteTokens(site) } : null), reach);
     if (made) { const { css: _css, ...rest } = made; made = rest; } // its CSS is the change's (checked, tied to tokens): the block keeps the rest
@@ -1487,7 +1493,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (method !== 'GET' && pid && (TURNS.has(route) || modules.some((m) => m.comments?.includes(route)))) held.end = await turnOf(pageTurn(ctx.space, pid));
 
   // routes of the modules this server was made with (createHandler({ modules })): Refine in Figma (packages/figma), and a deployment's own (Save to EDS, Express…)
-  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, scopeOps, reachOf, siteEdit };
+  { const kit = { req, route, method, body, query, ctx, user, url, page, pid, board, off, needPage, gatedNow, ok, err, clip, mkId, now, loadThreads, saveThreads, loadViews, saveViews, sp, cleanOps, addonOps, heldParts, markupFinding, scopeOps, reachOf, siteEdit };
     for (const m of modules) { if (!m.route) continue; const r = await m.route(kit); if (r) return r; } }
   // edit on the page (EDIT.md): a stretch of the designer's own edits as one entry, the net change updated in place (lines), kept as a proposal
   // with the designer's ids (the live patch on the page is the proposal); no ops left means the stretch undid itself: the entry goes.
@@ -2444,7 +2450,8 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // versions (the overlay's Versions menu): named snapshots of which changes are on (and the redesign under them), saved as new or over the one
   // they came from; the work in progress is kept as one Unsaved entry when the designer opens another version. A new version is named by Stardust.
   if (route === 'views/save') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
-    const patches = viewPatches(body.patches); const runId = body.runId ? clip(body.runId, 80) : null;
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const runId = body.runId ? clip(body.runId, 80) : null;
     if (body.kind === 'unsaved') { let u = views.find((x) => x.kind === 'unsaved'); if (!u) { u = { id: mkId('v'), kind: 'unsaved', name: 'Unsaved' }; views.unshift(u); } Object.assign(u, { at: now(), patches, runId, base: body.base ? clip(body.base, 60) : null }); await saveViews(ctx, pid, views); return ok({ views, view: u }); }
     let v = body.viewId && views.find((x) => x.id === body.viewId && x.kind !== 'unsaved' && x.kind !== 'changed'); // (a changed page's version is its own: saving over it makes a new one)
     if (v) Object.assign(v, { at: now(), patches, runId: runId || v.runId || null }); else { v = { id: mkId('v'), kind: 'version', name: clip(body.name, 60) || await versionName(ctx, pid, patches, views), at: now(), patches, runId }; views.push(v); }
@@ -2456,9 +2463,11 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     return ok({ views: kept, view: v }); }
   if (route === 'views/rename') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = views.find((x) => x.id === body.viewId); if (!v) return err('no such version', 404);
     v.name = clip(String(body.name || '').trim(), 60) || v.name; await saveViews(ctx, pid, views); return ok({ views, view: v }); }
-  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid); const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
+  if (route === 'views/redesign') { const bad = needPage(); if (bad) return bad; const views = await loadViews(ctx, pid);
+    const { patches, error: refused } = keptPatches(body.patches, [...heldParts(await loadThreads(ctx, pid)), ...(await siteChanges(ctx, url)).flatMap((c) => c.ops || []), ...views.flatMap((x) => (x.patches || []).flatMap((y) => y.ops || []))]); if (refused) return err(`This version cannot be kept: ${refused}.`, 400);
+    const v = { id: mkId('v'), kind: 'redesign', runId: String(body.runId || ''), name: `Redesign ${views.filter((x) => x.kind === 'redesign').length + 1}`, fixes: body.fixes || 0, ms: body.ms || 0, at: now(),
       // the changes the designer kept stay on over the redesign
-      patches: viewPatches(body.patches) };
+      patches };
     views.push(v); await saveViews(ctx, pid, views); return ok({ views, view: v }); }
   if (route === 'thread/add') { const bad = needPage(); if (bad) return bad; const threads = await loadThreads(ctx, pid); const t = threads.find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404);
     for (const e of (body.entries || []).slice(0, 4)) t.entries.push({ id: mkId('e'), author: e.author === 'optel' ? 'optel' : 'stardust', kind: e.kind || null, text: clip(e.text, 400), basis: e.basis || null, at: now() });
@@ -2626,7 +2635,10 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
      const page20 = patch?.ops && !patch.look && !extra.prepared && !refs.length; const nt = page20 ? noteOf(note || 'Done.') : { text: words(note || 'Done.', refs.length ? 45 : 30) }; const said = patch?.ops ? didOf(did) : '';
     const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...(said ? { did: said } : {}), ...(nt.over ? { over: nt.over } : {}), ...more };
     if (repair?.noLook && patch?.ops) patch = { ...patch, ops: withoutLookClicks(repair.entry.proposal?.ops, patch.ops) };
-    if (patch?.ops) { const ck = checkOps(scopeOps(patch.ops, reach), ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
+    // what the model wrote is checked part by part (modelOps). A single call has no second turn, and a change is one piece (its markup without
+    // its styles is worse than no change): with any part that may not be kept none of it is, and the answer says why, as the engine's tool does
+    const kept = patch?.ops ? modelOps(scopeOps(patch.ops, reach)) : null; if (kept?.left.length) { e.text = `Nothing changed: the change could not be kept as written (${kept.left.slice(0, 4).join('; ')}${kept.left.length > 4 ? '; and more' : ''}). Ask again.`; delete e.did; delete e.over; }
+    if (kept?.ops.length && !kept.left.length) { const ck = checkOps(kept.ops, ds?.pack, reach); e.proposal = { id: mkId('p'), ops: ck.ops, note: words(note, 30), ...(reach ? { reach } : {}), ...extra }; if (instead.length) { e.proposal.replaces = [...new Set([...(e.proposal.replaces || []), ...instead])]; instead = []; } // (once: by the first change this answer makes; takeOver keeps those that are the comment's)
       if (ck.fixed.length || ck.findings.length) e.checks = { fixed: ck.fixed.slice(0, 20), findings: ck.findings.slice(0, 5) };
       const lk = e.proposal.reach?.level === 'variant' && e.proposal.reach.look; if (lk) { const node = `look:${e.proposal.reach.block}:${lk.class}`; Object.assign(e, { node, from: keepFrom(threads, node, lineage(body.from, { look: e.proposal.reach })) }); } } // lineage (elements.mjs)
     // a repair takes the first answer's place (the first change is already off the page)

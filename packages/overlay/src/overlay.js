@@ -138,6 +138,27 @@
   let WALL_IN = false; const wallOut = (data) => { if (BRIDGE && !WALL_IN) window.postMessage({ __sl: 'wall-out', data: { ...data, from: location.pathname } }, '*'); };
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
+  // [op-markup]
+  // Markup an operation brings (an insert, a wrap, a placed block, an element's words or its icon) goes into the page only through here. It is
+  // parsed first where nothing loads or runs (a template's own document; for an element's contents, a copy of that element there, so an icon's
+  // parts are read as SVG), and before any of it is in the page what can run or load by itself is taken out, by the document's own reading of
+  // the markup and not by patterns over its text: a script, a frame, an object, an embed, a base, a meta and a link; every attribute whose
+  // name begins with "on"; an address (href, src, action, formaction, xlink:href) that begins javascript:, vbscript: or data:text/html once
+  // trimmed, lower-cased and without control characters; an animation of an address. Whatever a server handed over. A script operation is not
+  // markup and does not come through here: that one is the feature.
+  function opMarkup(html, inside) { const tpl = document.createElement('template'); let root = tpl.content;
+    if (inside) { root = tpl.content.ownerDocument.importNode(inside, false); root.innerHTML = String(html ?? ''); } else tpl.innerHTML = String(html ?? '');
+    for (const el of [...root.querySelectorAll('*')]) { const tag = el.localName.toLowerCase();
+      if (/^(script|iframe|frame|object|embed|base|meta|link)$/.test(tag) || (/^(animate|set|animatetransform|animatemotion)$/.test(tag) && /href$/i.test(el.getAttribute('attributeName') || ''))) { el.remove(); continue; }
+      for (const a of [...el.attributes]) { const k = a.name.toLowerCase(); if (k.startsWith('on') || (/^(href|src|action|formaction|xlink:href)$/.test(k) && /^(javascript:|vbscript:|data:text\/html)/.test(a.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase()))) el.removeAttribute(a.name); } }
+    return { content: root }; }
+  // An attr operation lands on elements by a selector, so it is judged by the element it lands on, not by the selector's words. An element
+  // that can run or load by itself (the list above, and a form) keeps its attributes: it takes an add-on's own mark (data-slp) and nothing
+  // else. On any other element: no name that begins with "on", no value that begins javascript:, vbscript: or data:text/html, read as above.
+  // Answers what may be set and removed on this element, or null when it is left as it is
+  function opAttr(el, o) { const kept = /^(script|iframe|frame|object|embed|base|meta|link|form)$/i.test(el.localName); const runs = (v) => /^(javascript:|vbscript:|data:text\/html)/.test(String(v).replace(/[\u0000-\u0020\u007f-\u009f]/g, '').toLowerCase());
+    const set = Object.entries(o.set || {}).filter(([k, v]) => (kept ? k === 'data-slp' : !/^on/i.test(k)) && !runs(v)); return kept && !set.length ? null : { set, remove: kept ? [] : (o.remove || []).filter((k) => typeof k === 'string') }; }
+  // [/op-markup]
   function applyPatch(patch, force) { if (P[patch.id]) return; if (!force && waiting[patch.id]) return; const level = patch.level || levelOf(patch.id); if (!force) wallOut({ type: 'wall-apply', patch: JSON.parse(JSON.stringify(patch)), level });
     if (NEXT && nxPut(patch, force)) return;
     if (!force && !patchReady(patch)) { const t0 = Date.now(); waiting[patch.id] = new MutationObserver(() => { if (patchReady(patch) || Date.now() - t0 > 15000) { waiting[patch.id].disconnect(); clearTimeout(waiting[patch.id].t); delete waiting[patch.id]; applyPatch(patch, true); } });
@@ -150,28 +171,28 @@
     if (indirect) mo.observe(document.documentElement, { attributes: true, attributeOldValue: true, subtree: true, childList: true }); rec.stopObserving = () => { try { mo.takeRecords().length && mo.callback; } catch {} mo.disconnect(); }; setTimeout(() => mo.disconnect(), 1500);
     for (const o of patch.ops || []) { if (NEXT) nxOpStart(rec, o); try {
       if (NEXT && o.op === 'again') { nxDoByHand(o); continue; }
-      if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '').trim(); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
+      if (o.op === 'insert') { const parent = document.querySelector(o.parent); if (!parent) continue; const tpl = opMarkup(String(o.html || '').trim()); const nodes = [...tpl.content.childNodes]; nodes.forEach((n) => n.nodeType === 1 && n.setAttribute('data-sl-patch', patch.id)); const frag = document.createDocumentFragment(); nodes.forEach((n) => frag.appendChild(n));
         if (o.position === 'afterbegin') parent.insertBefore(frag, parent.firstChild); else if (o.position === 'beforebegin') parent.parentNode.insertBefore(frag, parent); else if (o.position === 'afterend') parent.parentNode.insertBefore(frag, parent.nextSibling); else parent.appendChild(frag); rec.nodes.push(...nodes.filter((n) => n.nodeType === 1)); }
       else if (o.op === 'style') { try { const sh = new CSSStyleSheet(); sh.replaceSync(o.css || ''); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; rec.sheets = rec.sheets || []; rec.sheets.push(sh); } catch { const s = document.createElement('style'); s.setAttribute('data-sl-patch', patch.id); s.textContent = o.css || ''; document.head.appendChild(s); rec.nodes.push(s); } }
-      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const snap = {}; for (const k of [...Object.keys(o.set || {}), ...(o.remove || [])]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of Object.entries(o.set || {})) el.setAttribute(k, v); for (const k of o.remove || []) el.removeAttribute(k); }); }
+      else if (o.op === 'attr') { document.querySelectorAll(o.target).forEach((el) => { const may = opAttr(el, o); if (!may) return; const snap = {}; for (const k of [...may.set.map(([k]) => k), ...may.remove]) snap[k] = el.getAttribute(k); rec.attrs.push(NEXT ? { el, snap, o } : { el, snap }); for (const [k, v] of may.set) el.setAttribute(k, v); for (const k of may.remove) el.removeAttribute(k); }); }
       // structure: move page elements, or wrap siblings in a new element (a carousel track, a grid); content is never copied or lost
       else if (o.op === 'move' || o.op === 'wrap') { const els = [...document.querySelectorAll(o.target)].filter((el) => !ours(el)); if (!els.length) continue; rec.moves = rec.moves || []; rec.moved = rec.moved || new Set();
         const take = (el) => { rec.moves.push({ el, parent: el.parentNode, next: el.nextSibling }); rec.moved.add(el); };
         if (o.op === 'move') { const ref = document.querySelector(o.parent); if (!ref) continue; const pos = o.position || 'beforeend';
           for (const el of pos === 'afterbegin' || pos === 'afterend' ? [...els].reverse() : els) { take(el); if (pos === 'afterbegin') ref.insertBefore(el, ref.firstChild); else if (pos === 'beforebegin') ref.parentNode.insertBefore(el, ref); else if (pos === 'afterend') ref.parentNode.insertBefore(el, ref.nextSibling); else ref.appendChild(el); } }
-        else { const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '<div></div>').trim(); const w = tpl.content.firstElementChild; if (!w) continue; w.setAttribute('data-sl-patch', patch.id);
+        else { const tpl = opMarkup(String(o.html || '<div></div>').trim()); const w = tpl.content.firstElementChild; if (!w) continue; w.setAttribute('data-sl-patch', patch.id);
           els[0].parentNode.insertBefore(w, els[0]); rec.nodes.push(w); const inner = (o.into && w.querySelector(o.into)) || w; for (const el of els) { take(el); inner.appendChild(el); } } }
       // a text node's words or styled spans, or an element's markup (an icon redrawn elsewhere); put back on removal
       else if (o.op === 'content') { const el = document.querySelector(o.target); if (!el) continue; rec.content = rec.content || [];
-        if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) continue; const c = { tn, text: tn.nodeValue }; if (o.html != null) { const tpl = document.createElement('template'); tpl.innerHTML = o.html; c.added = [...tpl.content.childNodes]; tn.after(...c.added); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; rec.content.push(c); }
-        else { rec.content.push({ el, html: el.innerHTML, viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; } }
+        if (o.index != null) { const tn = el.childNodes[o.index]; if (!tn || tn.nodeType !== 3) continue; const c = { tn, text: tn.nodeValue }; if (o.html != null) { const tpl = opMarkup(o.html); c.added = [...tpl.content.childNodes]; tn.after(...c.added); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; rec.content.push(c); }
+        else { rec.content.push({ el, html: el.innerHTML, viewBox: el.getAttribute('viewBox') }); if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.replaceChildren(...opMarkup(o.html ?? '', el).content.childNodes); } }
       // a component the page's script drives (a tab, a carousel dot): its own control clicked; undone by clicking back what was active
       else if (o.op === 'click') { const el = document.querySelector(o.target); if (!el) continue; const was = [...(el.parentElement?.children || [])].find((x) => x !== el && (x.classList.contains('active') || x.getAttribute('aria-selected') === 'true' || x.getAttribute('aria-pressed') === 'true'));
         rec.clicks = rec.clicks || []; rec.clicks.push(was || null); el.click(); }
       // one of the site's blocks placed by an element, in a section of its own after (or before) that element's section, decorated and loaded
       // by the site's own code (a block made in Stardust by its module) once it is in place
       else if (o.op === 'block') { const at = document.querySelector(o.target); const sec = at && [...document.querySelectorAll('main > div')].find((x) => x.contains(at) && !x.closest('.sl-cv-stage')); if (!sec) continue;
-        const tpl = document.createElement('template'); tpl.innerHTML = String(o.html || '').trim(); const blk = tpl.content.firstElementChild; if (!blk) continue;
+        const tpl = opMarkup(String(o.html || '').trim()); const blk = tpl.content.firstElementChild; if (!blk) continue;
         const sc = document.createElement('div'); sc.setAttribute('data-sl-patch', patch.id); sc.append(blk); const wrap = document.createElement('div'); wrap.style.display = 'contents'; wrap.append(sc);
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); if (NEXT && nxPlaced(rec, o, sc, wrap)) continue; placeLoad(wrap, sc, blk.classList[0]); }
       else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
@@ -24964,16 +24985,16 @@ ${FD_CSS}
     }
   }
   function nxPlanDo(o, q) {
-    const frag = (html) => { const t = document.createElement('template'); t.innerHTML = String(html || '').trim(); return t.content; };
+    const frag = (html) => opMarkup(String(html || '').trim()).content;
     const place = (ref, nodes) => { if (o.position === 'afterbegin') ref.prepend(...nodes); else if (o.position === 'beforebegin') ref.before(...nodes); else if (o.position === 'afterend') ref.after(...nodes); else ref.append(...nodes); };
     const [el] = q(o.target);
     if (!el) return;
-    if (o.op === 'attr') for (const e of q(o.target)) { for (const [k, v] of Object.entries(o.set || {})) e.setAttribute(k, v); for (const k of o.remove || []) e.removeAttribute(k); }
+    if (o.op === 'attr') for (const e of q(o.target)) { const may = opAttr(e, o); if (!may) continue; for (const [k, v] of may.set) e.setAttribute(k, v); for (const k of may.remove) e.removeAttribute(k); }
     else if (o.op === 'insert') place(el, [...frag(o.html).childNodes]);
     else if (o.op === 'move') place(q(o.parent)[0], q(o.target));
     else if (o.op === 'wrap') { const w = frag(o.html || '<div></div>').firstElementChild; const els = q(o.target); els[0].before(w); ((o.into && w.querySelector(o.into)) || w).append(...els); }
     else if (o.op === 'content' && o.index != null) { const tn = el.childNodes[o.index]; if (o.html != null) { tn.after(frag(o.html)); tn.nodeValue = ''; } else tn.nodeValue = o.text ?? ''; }
-    else if (o.op === 'content') { if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.innerHTML = o.html ?? ''; }
+    else if (o.op === 'content') { if (o.viewBox) el.setAttribute('viewBox', o.viewBox); el.replaceChildren(...opMarkup(o.html ?? '', el).content.childNodes); }
   }
   function nxPlanPage(ids) {
     const id = (n) => NX_MADE.get(n) || (ids.has(n) || ids.set(n, ids.size), ids.get(n));
@@ -25157,9 +25178,7 @@ ${FD_CSS}
     const of = (el) => [...[...el.classList].map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : []), ...el.getAttributeNames().map((k) => `[${k}`)];
     if (o.op === 'attr') return Object.entries(o.set || {}).flatMap(([k, val]) => [`[${k}`, ...(k === 'class' ? String(val).split(/\s+/).filter(Boolean).map((c) => `.${c}`) : k === 'id' ? [`#${val}`] : [])]);
     if (!o.html) return [];
-    const t = document.createElement('template');
-    t.innerHTML = String(o.html);
-    return [...t.content.querySelectorAll('*')].flatMap(of);
+    return [...opMarkup(o.html).content.querySelectorAll('*')].flatMap(of);
   }
 
   /* what is in a save, in the words of the cards: [{ name, what }], for the card that asks (the plan's `says`). A version: a line for each part
