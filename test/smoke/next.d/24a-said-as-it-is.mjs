@@ -143,6 +143,8 @@ export default async (h) => {
     await x.page.waitForTimeout(400);
     const v = await x.$('.nx-card.open').evaluate((c) => { const l = c.closest('.nx-list'); l.scrollTop = 0; const [w, b] = [c.querySelector('.nx-need .nx-way'), l].map((e) => e.getBoundingClientRect()); return { tall: c.offsetHeight > l.clientHeight, inside: w.bottom <= b.bottom + 1, looked: c.querySelector('.nx-looked')?.textContent || '' }; });
     must(v.tall && v.inside, 'in view on a tall card', v);
+    const under = await x.$('.nx-card.open').evaluate((c) => Math.round(c.closest('.nx-list').getBoundingClientRect().bottom - c.querySelector('.nx-need').getBoundingClientRect().bottom));
+    must(under <= 0, 'nothing shows under them', under);
     must(/^Stardust looked at the result, and mended/.test(v.looked) && !/too tall/.test(v.looked), 'one sentence of the look', v);
   });
 

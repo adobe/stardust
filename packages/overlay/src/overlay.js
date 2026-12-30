@@ -19080,7 +19080,7 @@ ${FD_CSS}
     ${H} .nx-way{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;padding-top:10px}
     ${H} .nx-way>.nx-stand{flex:1 0 auto;white-space:nowrap;font-size:13px;line-height:18px;color:var(--nx-ink-2)}
     ${H} .nx-run .nx-need>.nx-way{margin:0;border:0}
-    ${H} .nx-card.open>.nx-need:is(:has(>.nx-way:last-child),:has(>.nx-frame:only-child)){position:sticky;bottom:0;z-index:2;margin:0 -12px;padding:0 12px 10px;background:var(--nx-ground)}
+    ${H} .nx-card.open>.nx-need:is(:has(>.nx-way:last-child),:has(>.nx-frame:only-child)){position:sticky;bottom:-12px;z-index:2;margin:0 -12px;padding:0 12px 12px;background:var(--nx-ground)}
     ${H} .nx-panel a.nx-btn{text-decoration:none}
     ${H} .nx-run .nx-need>.nx-lv{padding-top:10px}
     ${H} .nx-ck{margin-top:8px}
