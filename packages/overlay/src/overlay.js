@@ -9955,7 +9955,7 @@ ${FD_CSS}
         for (const x of got) { const base = re.test(x.prop) && x.prop.replace(re, name); const k = base && [x.sel, base, x.from, x.to, x.set].join('|'); if (k) by.set(k, [...(by.get(k) || []), x]); }
         for (const l of by.values()) if (l.length === n) { l[0].prop = l[0].prop.replace(re, name); l.slice(1).forEach((x) => got.splice(got.indexOf(x), 1)); }
       }
-      return got.map((x) => { const token = /^var\(\s*--([\w-]+)/.exec(x.set || '')?.[1]; return { sel: String(x.sel).slice(0, 600), prop: x.prop.slice(0, 120), label: nxProp(x.prop).slice(0, 120), from: x.from, to: (token || x.to).slice(0, 120) }; });
+      return got.map((x) => { const token = /^var\(\s*--([\w-]+)/.exec(x.set || '')?.[1]; return { sel: String(x.sel).slice(0, 600), prop: x.prop.slice(0, 120), label: nxProp(x.prop).slice(0, 120), from: x.from, to: (token ? nxVarWord(token) : x.to).slice(0, 120) }; });
     };
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (!on()) return;
@@ -19036,7 +19036,7 @@ ${FD_CSS}
       if (rec) {
         rec.stopped ||= !r?.done;
         (rec.live ? rec.lines : rec.more).push({ html: esc(words), cls: '' });
-      } else if (t && !t.newPage) nxTell(t, { note: words });
+      } else if (t && !t.newPage) { if (r?.done) nxTell(t, { note: words }); } // (what a stop left is said by its answer, in the comment)
       else NX.runSaid[tid] = { log: [], ...NX.runSaid[tid], on: null, note: words };
     }
     render();

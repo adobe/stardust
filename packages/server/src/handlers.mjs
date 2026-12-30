@@ -890,7 +890,10 @@ export async function engineSettle(ctx, engine, { pageId, threadId, conv, sub, k
     // on a page, a request that made a change (or handed over to a new block's canvas) has said what it did in that entry: the closing words would only repeat it (a question,
     // or a run that stopped, still gets its entry); on a canvas the closing answer sums up its looks
     const since = ft.entries.length - 1 - [...ft.entries].reverse().findIndex((x) => x.author === 'designer'); const changed = ft.entries.slice(since + 1).some((x) => x.proposal?.callId || x.handoff?.callId);
-    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : watch.why || `Stopped before an answer (${s.reason || s.status}).`), 90), at: now() };
+    const halt = /abort|cancel/i.test(`${s.reason || ''} ${s.status}`); const made = changed || ft.entries.slice(since + 1).some((x) => x.proposal || x.variant || x.newPage || x.plans);
+    // (stopped by the person: said as it is, once; for anything else that ended it the reason goes to the log, it is no word for a person)
+    if (s.status !== 'done' && !halt) console.error('[engine] ended', s.status, s.reason || '');
+    const e = kind === 'page' && changed && s.status === 'done' ? null : { id: mkId('e'), author: 'stardust', text: closing(withoutIds(said) || (s.status === 'done' ? 'Done.' : watch.why || (halt ? `Stopped. ${made ? 'What was made so far stays.' : 'Nothing was changed.'}` : 'It stopped before it was finished.')), 90), at: now(), ...(halt ? { halt: true } : {}) };
     if (e) ft.entries.push(e); ft.engine = { ...(ft.engine || {}), conv, sub, done: true }; await saveThreads(ctx, pageId, threads); onSettled?.(e, ft); return { entry: e, thread: ft }; });
   const runs = ctx.runs || ctx.store; await locked('engine:runs', async () => { await runs.put('engine:runs', ((await runs.get('engine:runs')) || []).filter((r) => r.sub !== sub)); });
   return out;
