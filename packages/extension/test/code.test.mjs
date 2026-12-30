@@ -61,6 +61,14 @@ test('a page asks by name only: an unknown name, a text or another tab\'s frame 
   assert.deepEqual((await code.need(sender, { names: [n] })).got, [n]); assert.deepEqual(api.ran.at(-1).target, { tabId: 7, documentIds: ['D1'] });
 });
 
+test('the page\'s own scripts a request tells the model of do not keep the answer\'s code away; one that comes back as it was is not taken', async () => {
+  const own = 'export default function decorate(b) { b.dataset.on = 1; }'; const asked = JSON.stringify({ text: 'tabs', map: { have: {}, scripts: [{ block: 'accordion', js: own }] } }); const made = 'export default (el) => { el.dataset.tabs = 1; }';
+  const api = fakeChrome(); const code = createCode({ api }); assert.deepEqual(await code.arrived(JSON.stringify({ type: 'result', thread: { entries: [{ proposal: { block: { name: 'tabs', js: made } } }] } }), { asked, sender }), [codeName(made)]); assert.equal(api.ran.length, 1);
+  assert.deepEqual(await code.arrived(JSON.stringify({ block: { js: ` ${own} ` } }), { asked, sender }), []); assert.deepEqual((await code.need(sender, { names: [codeName(own)] })).got, []);
+  // (only there: the same text anywhere else in the request is code the page sent, as before)
+  for (const more of [{ ops: [{ op: 'script', js: 'steal()' }] }, { js: 'steal()' }, { map: { scripts: [{ block: 'accordion', js: own }], more: { js: 'steal()' } } }]) assert.deepEqual(await code.arrived('{"js":"(() => { steal() })()"}', { asked: JSON.stringify({ ...JSON.parse(asked), ...more }), sender }), []);
+});
+
 test('a frame is found by the mark on its window', async () => {
   const api = fakeChrome({ frames: [{ frameId: 0, documentId: 'D1', result: false }, { frameId: 4, documentId: 'D4', result: true }] }); const code = createCode({ api }); await code.arrived('{"js":"go()"}', { sender });
   assert.deepEqual((await code.need(sender, { names: [codeName('go()')], into: '__slIn_abcdef12' })).got, [codeName('go()')]); assert.deepEqual(api.ran.at(-1).target, { tabId: 7, documentIds: ['D4'] });

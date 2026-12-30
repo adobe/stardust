@@ -53,6 +53,10 @@ export function codesIn(value, out = new Map(), deep = 0) {
 // the code a request of the page's carries
 const scriptsOf = (value, out = [], deep = 0) => { if (!value || typeof value !== 'object' || deep > 40) return out; if (typeof value.js === 'string' && value.js.trim()) out.push(value.js.trim());
   for (const v of Object.values(value)) if (v && typeof v === 'object') scriptsOf(v, out, deep + 1); return out; };
+// but the page's own scripts a request tells of (its map: the modules of the blocks a request is about, llm.mjs) are there for the model to
+// read, and the server puts them in no answer. They say nothing against what the model wrote; one that did come back as it was is not taken
+const toldOf = (body) => (Array.isArray(body?.map?.scripts) ? body.map.scripts : []).map((x) => (typeof x?.js === 'string' ? x.js.trim() : '')).filter(Boolean);
+const without = (body) => (Array.isArray(body?.map?.scripts) ? { ...body, map: { ...body.map, scripts: null } } : body);
 const read = (text) => { if (typeof text !== 'string' || !text.includes('"js"')) return null; try { return JSON.parse(text); } catch { return null; } };
 
 // A piece as the user script that installs it: a function under its name. A script gets the change it is for, as it always had it (PATCH_ID, and
@@ -85,7 +89,8 @@ export function createCode({ api = chrome, now = () => Date.now() } = {}) {
   // An answer of the server's, before the page is given it: its code kept, and installed in the document that asked
   async function arrived(text, { asked = '', sender = null } = {}) { const v = read(text); if (!v) return []; const found = codesIn(v); if (!found.size) return [];
     // (the page itself sent code the server never gave: nothing new is taken from what comes back, whatever was made of it)
-    const sent = scriptsOf(read(asked)); if (sent.some((js) => js.length > MOST) || (sent.length && !(await all(sent.map(codeName))))) { const known = await get([...found.keys()]); for (const n of [...found.keys()]) if (!known.has(n)) found.delete(n); }
+    const body = read(asked); const known = found.size && toldOf(body).length ? await get(toldOf(body).map(codeName)) : new Map(); for (const js of toldOf(body)) if (!known.has(codeName(js))) found.delete(codeName(js));
+    const sent = scriptsOf(without(body)); if (sent.some((js) => js.length > MOST) || (sent.length && !(await all(sent.map(codeName))))) { const known = await get([...found.keys()]); for (const n of [...found.keys()]) if (!known.has(n)) found.delete(n); }
     if (!found.size) return []; keep(found); const target = docOf(sender); if (target) await install(target, found); return [...found.keys()]; }
   // the document of this tab whose window has the overlay's mark
   async function marked(sender, mark) { if (!MARK.test(String(mark || ''))) return null; const tabId = sender?.tab?.id; if (tabId == null) return null;
