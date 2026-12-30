@@ -61,6 +61,8 @@ export default async (h) => {
     await x.ask('Make it bolder, zz-bolder');
     await x.idle();
     await x.until(() => /1\s*not saved/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-panel .nx-ph').innerText));
+    const gap = await x.$('.nx-panel .nx-wip').evaluate((b) => b.querySelector('span').getBoundingClientRect().left - b.querySelector('i').getBoundingClientRect().right);
+    must(gap >= 3, 'the number and its words apart', gap);
     const words = await head();
     must((words.match(/saved/g) || []).length === 1 && !/In progress/.test(words), 'said once', words);
   });

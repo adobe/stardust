@@ -9993,7 +9993,7 @@ ${FD_CSS}
     for (const e of t.entries) {
       if (!e.tuners?.length || !is(tnProposal(t, e)?.id)) continue;
       const say = (tn, v) => (tn.kind === 'text' ? nxCut(tnPlainText(v)) : tn.kind === 'image' ? fileOf(v) || 'a picture' : nxChoice(tn) ? nxChoiceSay(tn.property, v, tn.label) : `${tnFmt(v)}${tn.unit || ''}`);
-      for (const tn of e.tuners) if (nxMoved(tn) && !tn.off && !nxPassed(t, e, tn, is)) add(tn.selector, nxTnProp(tn), nxTnName(tn, nxPartsOf(t)[0]), say(tn, tn.from), tn.token ? tn.token.replace(/^--/, '') : say(tn, tn.value), { hand: true, ...(tn.kind === 'image' ? { pics: [tn.from, tn.value] } : {}) });
+      for (const tn of e.tuners) if (nxMoved(tn) && !tn.off && !nxPassed(t, e, tn, is)) add(tn.selector, nxTnProp(tn), nxTnName(tn, nxPartsOf(t)[0]), say(tn, tn.from), tn.token ? nxVarWord(tn.token) : say(tn, tn.value), { hand: true, ...(tn.kind === 'image' ? { pics: [tn.from, tn.value] } : {}) });
     }
     return nxSides([...out.values()].filter((x) => x.from !== x.to && (x.hand || !NX_RAW.test(x.prop))));
   }
@@ -10072,7 +10072,9 @@ ${FD_CSS}
   // Not done, all of it: the last request was for a change and nothing was changed (said as such), so its card is not that of one that was done
   const nxNotDone = (t) => { if (nxBusy(t) || !nxUndoneOf(t)) return false; const at = t.entries.findLastIndex((x) => x.author === 'designer' && !x.review); return !t.entries.slice(at + 1).some((x) => x.proposal); };
   // new words Stardust wrote and did not put on the page: used with a press, never typed again by the person
-  const nxWordsGiven = (t) => { const e = nxLastSaid(t); const w = !nxBusy(t) && e?.author === 'stardust' && !e.proposal && nxAsks(t.entries[t.entries.findLastIndex(nxAsks)] || {}) ? /[“"]([^“”"]{12,})[”"]/.exec(e.text || '')?.[1]?.trim() : ''; return w && w.split(/\s+/).length > 2 && !(nxRequests(t).at(-1)?.text || '').includes(w) && /\b(?:text|words?|sentences?|headings?|titles?|copy|shorter|longer|rewrite|reword|rephrase|tone|wording|label)\b/i.test(nxRequests(t).at(-1)?.text || '') ? w : ''; };
+  // (the one text an answer offers: not one the page has, and none when it offers a choice of them)
+  const nxOffered = (said) => { const has = (document.querySelector('main')?.innerText || '').toLowerCase().replace(/\s+/g, ' '); const l = [...said.matchAll(/[“"]([^“”"]{12,})[”"]/g)].map((m) => m[1].trim()).filter((x) => !has.includes(x.toLowerCase().replace(/\s+/g, ' '))); return l.length === 1 ? l[0] : ''; };
+  const nxWordsGiven = (t) => { const e = nxLastSaid(t); const w = !nxBusy(t) && e?.author === 'stardust' && !e.proposal && nxAsks(t.entries[t.entries.findLastIndex(nxAsks)] || {}) ? nxOffered(e.text || '') : ''; return w && w.split(/\s+/).length > 2 && !(nxRequests(t).at(-1)?.text || '').includes(w) && /\b(?:text|words?|sentences?|headings?|titles?|copy|shorter|longer|rewrite|reword|rephrase|tone|wording|label)\b/i.test(nxRequests(t).at(-1)?.text || '') ? w : ''; };
   const nxWordsHtml = (t) => (nxWordsGiven(t) ? `<div class="nx-acts">${nxBtn('Use these words', 'use-words', { fill: true })}</div>` : '');
   // an answer that says the request takes a draft of the whole page: the button that makes it, from the same words
   const nxPageAsk = (t) => { const e = nxLastSaid(t); return !nxOnBlock() && !CV.system && !nxBusy(t) && !S.off?.has('variants') && e?.author === 'stardust' && !e.proposal && /\bdrafts? of the whole page\b/i.test(e.text || '') ? nxRequests(t).at(-1) || null : null; };
@@ -14243,7 +14245,7 @@ ${FD_CSS}
   const nxPicSay = (was) => (was ? 'the one before' : 'the new one');
   // a slider's value as it is said: "36 px", "Deep plum", “the words”
   function nxSayValue(tn, v, token) {
-    if (token) return token.replace(/^--/, '');
+    if (token) return nxVarWord(token);
     if (tn.kind === 'text') return `“${nxCut(tnPlainText(v), 18)}”`;
     if (nxChoice(tn)) return nxChoiceSay(tn.property, v, tn.label);
     return `${tnFmt(v)}${tn.unit === '%' ? '%' : tn.unit ? ` ${tn.unit}` : ''}`;
@@ -14553,7 +14555,7 @@ ${FD_CSS}
     row.classList.toggle('tok', !!tn.token);
     put('.nx-was', tn.off ? 'not taking here' : nxMoved(tn) ? `${nxChoice(tn) ? nxChoiceSay(tn.property, tn.from, tn.label) : tnFmt(tn.from)} →` : '');
     if (nxChoice(tn)) { row.querySelector('.nx-pick').value = tn.value; return; }
-    put('.nx-tkn', tn.token ? tn.token.replace(/^--/, '') : '');
+    put('.nx-tkn', tn.token ? nxVarWord(tn.token) : '');
     input.style.width = `${Math.max(1, input.value.length) + 0.3}ch`;
     if (tnColor(tn)) row.querySelector('.tsw').style.setProperty('--c', edShort(edEval(tn.property, tnVal(tn)) || '') || String(tn.value));
     else row.querySelector('.tns').style.setProperty('--p', `${Math.max(0, Math.min(100, ((tn.value - tn.min) / (tn.max - tn.min || 1)) * 100))}%`);
@@ -15471,6 +15473,8 @@ ${FD_CSS}
     ${H} .nx-wip:hover{background:var(--nx-hover)}
     ${H} .nx-wip[aria-pressed=true]{background:var(--nx-lit)}
     ${H} .nx-wip i{font-style:normal;color:var(--nx-ink-2);font-variant-numeric:tabular-nums}
+    ${H} .nx-panel .nx-wip{display:inline-flex;align-items:center;gap:4px}
+    ${H} .nx-panel .nx-wip i{color:inherit}
     ${H} .nx-wip:focus-visible{outline:2px solid var(--nx-focus);outline-offset:-1px}
     ${H} .nx-state{flex:none;box-sizing:border-box;height:22px;padding:0 9px;border:1px solid var(--nx-line-2);border-radius:11px;color:var(--nx-ink-2);font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis}
     ${H} .nx-where.short .nx-state{flex:0 1 auto;min-width:0}
@@ -15504,7 +15508,8 @@ ${FD_CSS}
     ${H} .sl-cv-bar :is(.nx-hb,.nx-wip){all:unset;box-sizing:border-box;flex:none;display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;border-radius:8px;font:400 13px/34px var(--bd-font);color:#f5f5f5;white-space:nowrap;cursor:pointer}
     ${H} .sl-cv-bar :is(.nx-hb,.nx-wip):hover{background:rgba(90,114,154,.22)}
     ${H} .sl-cv-bar .nx-wip[aria-pressed=true]{background:rgba(90,114,154,.45)}
-    ${H} .sl-cv-bar .nx-wip i{font-style:normal;color:#9cabbd;font-variant-numeric:tabular-nums}
+    ${H} .sl-cv-bar .nx-wip{gap:4px}
+    ${H} .sl-cv-bar .nx-wip i{font-style:normal;color:#f5f5f5;font-variant-numeric:tabular-nums}
     ${H} .sl-cv-bar .nx-wip[aria-pressed=true] i{color:#f5f5f5}
     ${H} .sl-cv-bar .nx-wip::before{content:"";width:1px;height:20px;margin:0 7px 0 -13px;background:#5a729a;opacity:.7}
     ${H} .sl-cv-bar .nx-wip{margin-left:13px}
@@ -18842,11 +18847,13 @@ ${FD_CSS}
   function nxProgCount() {
     const P1 = NX.prog;
     if (!P1.got && (CV.on || S.threads.some((t) => t.entries.some((e) => e.proposal && nxIsOn(e.proposal.id) && (e.node || e.proposal.block || e.proposal.reach?.look))))) return null;
-    return nxProgress().rows.unsaved.length;
+    const n = nxProgress().rows.unsaved.length;
+    // ("All saved" is said only when it is known: not while something is being made, or when what is saved could not be read)
+    return n || (P1.state !== 'failed' && !Object.keys(S.working).length && !NX.run.live && !S.following?.size) ? n : null;
   }
   function nxSwitchHtml() {
     const n = nxProgCount();
-    return `<button type="button" class="nx-wip" data-prog="1" aria-pressed="${NX.prog.on}" aria-label="${n === null ? 'What is not saved yet' : n ? `${n} not saved yet` : 'All saved'}" title="${NX.prog.state === 'failed' ? 'What is saved could not be read' : 'Show what is not saved yet'}">${n ? `<i>${n}</i>` : ''}<span>${n === 0 ? 'All saved' : n ? 'not saved' : 'Not saved'}</span></button>`;
+    return `<button type="button" class="nx-wip" data-prog="1" aria-pressed="${NX.prog.on}" aria-label="${n === null ? 'What is not saved yet' : n ? `${n} not saved yet` : 'All saved'}" title="${NX.prog.state === 'failed' ? 'What is saved could not be read' : 'Show what is not saved yet'}">${n ? `<i>${n}</i> ` : ''}<span>${n === 0 ? 'All saved' : n ? 'not saved' : 'Not saved'}</span></button>`;
   }
   function nxProgPress(e) {
     const b = e.composedPath().find((x) => x.dataset?.prog);
