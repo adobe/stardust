@@ -86,7 +86,7 @@ export default async (h) => {
     await x.$(FIELD).evaluate((e) => e.blur());
     for (const k of ['Shift+b', 'Alt+b']) await x.key(k);
     must((await x.is('full')).mark, 'a modifier', null);
-    await x.key('Escape');
+    await x.$('.nx-bar [data-n=close]').click();
     await x.until(() => !window.__stardustLive.state.visible);
     await x.key('b');
     must(!/sl-variants/.test(x.page.url()), 'closed', x.page.url());

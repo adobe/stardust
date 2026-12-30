@@ -514,7 +514,7 @@ export default async (h) => {
     await x.page.keyboard.up('Shift');
     await x.tell('Bolder, both, zz-bolder');
     const c = await x.card();
-    must(c.tag === '1Heading, Paragraph' && same((await x.marks()).map((m) => m.tag), ['1Heading', '1Paragraph']) && same(c.buttons.map((b) => b.words), ['Undo', 'More']), 'two parts', { c, m: await x.marks() });
+    must(c.tag === '1Heading, Paragraph' && same((await x.marks()).map((m) => m.tag), ['1Heading', '1Paragraph']) && same(c.buttons.map((b) => b.words), ['Undo', 'More', 'Save']), 'two parts', { c, m: await x.marks() });
     await x.shot('two-parts');
     await x.page.evaluate(() => { const S = window.__stardustLive.state; S.threads.push({ id: 't_voice', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Page', createdAt: new Date().toISOString(), entries: [{ id: 'e_v', author: 'optel', text: '62 of 100 visitors <b>leave</b> here.', at: new Date().toISOString() }] }); S.open = 't_voice'; S.exp = new Set(['t_voice']); });
     await x.$('.nx-bar [data-n=changes]').click();

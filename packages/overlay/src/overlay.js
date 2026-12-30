@@ -2969,7 +2969,7 @@
     if (!o.thread) { say(NEXT ? `${h.name} works on a part of the page: select the part, then press the ${h.name} button beside its words.` : `${h.name} works on a part of the page: select the part (or open its comment), then press the ${h.name} button in its card.`, 9000); return true; }
     try { await h.open(o.thread, { from: o.from || 'comment' }); } catch (e) { say(`${h.name}: ${String(e?.message || e).slice(0, 160)}`, 6000); } return true; }
   function nxQuotes() { return NEXT ? { outsideQuotes: true } : {}; } // (a heading's new words, in quotes, are not what is asked)
-  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(NEXT ? { outsideQuotes: true, ...nxRouteMore(where, selected), ...(NX.sig.data || NX.sig.crowd ? { hasData: true } : {}) } : {}), ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
+  const askRoute = (text, refs, where, selected, answer = null) => api('ask/route', { ...(NEXT ? { outsideQuotes: true, ...(where === 'board-block' && nxAimIs() === '' ? { empty: true } : {}), ...nxRouteMore(where, selected), ...(NX.sig.data || NX.sig.crowd ? { hasData: true } : {}) } : {}), ...(sysProject() ? { project: sysProject() } : {}), ...(handoffs().length ? { tools: handoffs().map((h) => ({ id: h.id, name: h.name })) } : {}), text, refs: (refs || []).map((id) => ({ id, as: refsAsOf([id], 'variants')[id] || 'evidence' })), where, ...(selected ? { selected } : {}), ...(answer ? { answer } : {}) }).catch(() => null);
   // the question card (DESIGN.md, Question Card): one sentence, the options as rows (the likely one first, its ring gold); typing an answer in
   // the Ask bar works too (a number, or an option's first words)
   function xrQuestion(q, pick, anchor = null) { if (NEXT) { const r = nxSeam('xrQuestion', q, pick, anchor); if (r !== undefined) return r; } xrQuestionClose(); const c = document.createElement('div'); c.className = 'xq'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'Stardust asks'); c.dataset.slChrome = '';
@@ -18269,7 +18269,7 @@ ${FD_CSS}
   const nxRunSaidOf = (s) => s.parts.map((p) => p.t && NX.runSaid[p.t.id]).find((x) => x && (x.note || x.failed || x.work || x.done || x.unsure) && (!x.on || !s.one || x.on === s.one.id)) || null;
   function nxRunNeed(s, said) {
     if (s.nothing) return `<div class="nx-failure"><p class="nx-nh">${bdSvg('alert')}<b>${esc(nxRunFirst(s))}</b></p>${s.why && !s.stopped ? `<p>${esc(nxWhy(s.why))}</p>` : ''}<p>The page is as it was.</p><div class="nx-acts">${nxBtn('Change the words', 'run-words')}${CV.page && nxRunAsWas(s) ? nxBtn('Send again', 'run-again', { fill: true }) : ''}</div></div>`;
-    if (s.lost && !s.made.length) return `<div class="nx-acts">${nxBtn('Remove', 'run-remove')}${nxRunAsWas(s) ? nxBtn(`Make ${s.lost === 1 ? 'it' : 'them'} again`, 'run-remake', { fill: true }) : ''}</div>`;
+    if (s.lost && !s.made.length) return `<div class="nx-acts">${nxBtn('Remove', 'run-remove')}${nxRunAsWas(s) ? nxBtn(`Make ${s.lost === 1 ? 'it' : 'them'} again`, 'run-remake', { fill: true }) : nxBtn('Change the words', 'run-words')}</div>`;
     const way = nxRunWays(s);
     const busy = !!said?.work;
     const stand = nxRunStands(s);
@@ -18955,8 +18955,13 @@ ${FD_CSS}
   }
   // the request as it was sent, where this tab still has all of it: a thread keeps its words alone, not the frame, the count or the files' use
   function nxRunAsWas(s) {
-    // (after a load only its comment says what was asked: the words, the files, what it was to make)
-    const kept = (t) => { const e = t.newPage || t.variants?.group ? null : t.entries.find((x) => x.author === 'designer' && x.text); const refs = (e?.refs || []).map((x) => x.id); return e ? { refs, args: { text: e.text, refs, ...(t.variants?.output ? { output: t.variants.output } : {}) } } : null; };
+    // (after a load: as the server's record says it was asked for, and only when nothing else went with it)
+    const kept = (t) => {
+      const { asked, group, output } = t.variants || {};
+      const e = asked?.whole && !group ? t.entries.find((x) => x.author === 'designer' && x.text) : null;
+      const refs = (e?.refs || []).map((x) => x.id);
+      return e ? { refs, args: { text: e.text, refs, ...(asked.n ? { n: asked.n } : {}), ...(asked.from ? { from: asked.from } : {}), ...(output ? { output } : {}) } } : null;
+    };
     const recs = [...s.c.threads.map((t) => NX.run[t.id] || kept(t)), s.c.unsent].filter((x) => x !== undefined);
     return recs.length === 1 && recs[0] && recs[0].refs.every((id) => nxAskFile(id)) ? recs[0] : null;
   }

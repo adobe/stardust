@@ -58,6 +58,17 @@ export default async (h) => {
     return x;
   };
 
+  await step('on the board of a block not made yet, what is typed is read as words about that block', async () => {
+    const x = await up();
+    const read = [];
+    x.page.on('request', (r) => { if (/ask\/route$/.test(r.url())) read.push(r.postDataJSON()); });
+    await x.visit(`${HOME}?sl-new-block`);
+    await x.empty();
+    await x.ask('How to begin: three steps, each with a number');
+    await x.sent(1);
+    must(read.length === 1 && read[0].where === 'board-block' && read[0].empty === true, 'said to the reading', read);
+  });
+
   await step('on the board of a block made here, the ask changes that block; the guide sends one to a new block\'s board first', async () => {
     const x = await up();
     await x.steps();

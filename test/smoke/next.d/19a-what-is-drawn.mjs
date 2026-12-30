@@ -61,7 +61,7 @@ export default async (h) => {
       await x.page.locator('.hero h1').click();
       await x.$(FIELD).fill('This title takes too much room');
       await x.page.keyboard.press('Enter');
-      await x.until(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-opts b'));
+      await x.until(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-q button'));
     };
     await ask();
     await x.act({ output: 'answer' });

@@ -109,7 +109,7 @@ export default async (h) => {
   });
 
   await step('a run that stopped before its drafts were finished says that, with the two ways on', async () => {
-    const x = await start('/blocks?sl-variants', { data: (y) => { const r = RUN('lost01', 'Two takes on the opening', { names: ['One', 'Two'] }); y.world.threads.push({ ...r.done(), createdAt: new Date(Date.now() - 6e6).toISOString() }); } });
+    const x = await start('/blocks?sl-variants', { data: (y) => { const r = RUN('lost01', 'Two takes on the opening', { names: ['One', 'Two'] }); y.world.threads.push({ ...r.done(), variants: { ...r.thread.variants, asked: { n: 2, whole: true } }, createdAt: new Date(Date.now() - 6e6).toISOString() }); } });
     await x.board();
     await x.open();
     await x.until(() => window.__slNext.panel().cards.some((c) => c.id === 'run:t_lost01'));
@@ -128,6 +128,31 @@ export default async (h) => {
       return Object.fromEntries(['--nx-ink-3', '--nx-check', '--nx-ground', '--nx-box'].map((n) => [n, get(n)]));
     });
     for (const ink of ['--nx-ink-3', '--nx-check']) for (const on of ['--nx-ground', '--nx-box']) must(ratio(v[ink], v[on]) >= 4.5, `${ink} on ${on}`, v);
+  });
+
+  await step('a request not done says so in its head, open and closed; names stand in place of variables and computed colours', async () => {
+    const at = new Date().toISOString();
+    const t = (id, i, text, more = {}) => ({ id, kind: 'designer', selector: `main p:nth-of-type(${i})`, label: `Part ${i}`, createdAt: at, entries: [{ id: `${id}a`, author: 'designer', at, text: 'Please' }, { id: `${id}b`, author: 'stardust', at, text, ...more }] });
+    const x = await start('/demo', { data: (y) => { y.world.threads.push(t('t_no', 1, 'Not done: the photo stays as it is.'), t('t_var', 2, 'It uses --ab-pale-blue from the site.')); } });
+    await x.open();
+    const c = (await x.cards()).find((y) => y.id === 't_no');
+    must(/not done/i.test(c.tag), 'in its head', c);
+    await x.$('.nx-list .nx-card').last().click();
+    await x.until(() => window.__slNext.panel().cards.some((y) => y.id === 't_var' && y.open));
+    const said = await x.$('.nx-card.open').innerText();
+    must(/pale blue/.test(said) && !/--ab/.test(said), 'the name', said);
+  });
+
+  await step('with a card open on the page\'s board, a request about the whole page is the page\'s: a run of its own', async () => {
+    const x = await start('/blocks?sl-variants');
+    await x.act({ output: 'variants', n: 2 });
+    await x.board();
+    await x.pick('page:/blocks').catch(() => {});
+    await x.ask('Make 2 variants of this page: one that leads with the prices, one that is much shorter');
+    const live = x.live();
+    await live.up();
+    must((await live.body()).n === 2, 'made', await live.body());
+    await live.end();
   });
 
   await step('the panel opens on the newest card', async () => {

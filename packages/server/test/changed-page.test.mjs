@@ -64,6 +64,11 @@ describe('a changed page', () => {
     const t = (await stored(ctx)).at(-1); assert.equal(t.label, 'A changed page'); assert.equal(t.variants.output, 'changed-page');
     const recs = (await records(ctx)).filter((r) => r.step === 'run'); assert.equal(recs[0].action, 'changed-page'); assert.ok(recs[0].changes.some((c) => c.on === 'look:hero:bold-cta' && c.kind === 'design'));
     const plainRun = await run({}); assert.equal(plainRun.set.output, undefined, 'variants stay the default'); assert.equal((await records(plainRun.ctx)).find((r) => r.step === 'run').action, 'variants'); });
+  test('a run keeps how it was asked for, so that it can be asked for again: whole only when nothing else went with it', async () => {
+    const asked = async (body) => (await stored((await run(body)).ctx)).find((t) => t.variants).variants.asked;
+    assert.deepEqual(await asked({ n: 2 }), { n: 2, whole: true });
+    assert.deepEqual(await asked({ n: 3, context: 'Notes of today', intents: [] }), { n: 3 }, 'notes that are not in the comment');
+  });
   test('runs started together keep their group on the thread: an id, how many, what is said of them; anything else is left out', async () => {
     const of = async (group) => { const { ctx } = await run({ output: 'changed-page', group }); return (await stored(ctx)).at(-1).variants; };
     const v = await of({ id: 'g_a1', n: 2, says: 'x'.repeat(400), more: 1 }); assert.deepEqual(v.group, { id: 'g_a1', n: 2, says: 'x'.repeat(300) }); assert.equal(v.output, 'changed-page');
