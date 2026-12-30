@@ -86,6 +86,16 @@ export default async (h) => {
     must(!(await x.stop().isVisible()), 'the button is gone', null);
   });
 
+  await step('a connection that is lost is said in words, on the card, and the request is still there', async () => {
+    const x = await start();
+    await x.ctx.route('**/api/**', (r) => r.abort());
+    await x.part('.hero h1');
+    await x.ask('Make it bolder');
+    await x.until(() => /No connection to Stardust\. Try again\./.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-panel')?.innerText || ''));
+    const words = await x.$('.nx-panel').innerText();
+    must(!/Failed to fetch|NetworkError|TypeError/.test(words) && /Make it bolder/.test(words), 'no code in it', words);
+  });
+
   await step('Escape closes one thing at a time and never Stardust: what is selected, the panel, then nothing; the × closes it', async () => {
     const x = await start();
     await x.open();
