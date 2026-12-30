@@ -194,7 +194,8 @@ export const RULES = [
   { id: 'define', says: 'Asked what to improve, or data brought with no intent: the opportunities its findings show, for the creator to choose from.',
     when: (i, s) => (i.signals.define || i.signals.dataOnly) && s.where !== 'board-block' && s.where !== 'board-system' && s.where !== 'comment', then: (i, s) => act('define', i, s) },
   { id: 'question', says: 'A question, not a request: answered where it was asked, nothing changes.',
-    when: (i) => i.signals.question, then: (i, s) => act('answer', i, s) },
+    // (on a new block's board, while nothing is on it, words describe the block to make ("How to begin: four steps"): only a question mark asks)
+    when: (i, s) => i.signals.question && !(s.empty && !/\?["'”’)\s]*$/.test(i.text)), then: (i, s) => act('answer', i, s) },
   { id: 'unread', says: 'A page of the site it cannot read: asked which one, or go on without it.',
     when: (i, s, c) => (c.unread || []).length > 0,
     then: (i, s, c) => ask('unread', `I cannot read ${c.unread[0]} on this site. Which page did you mean?`, [...(c.near || []).slice(0, 2).map((p) => ({ title: p, sub: 'Use this page', again: true, fix: { path: c.unread[0], to: p } })), { id: 'without', title: 'Go on without it', sub: 'Use what this page has', again: true }]) },

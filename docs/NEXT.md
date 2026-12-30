@@ -159,7 +159,7 @@ One address and one state, said the same in a board's top bar, in the chip at fu
 - **The page's name** is one function too, `nxPageName()`: the frame, the address, the panel and the tag say the same.
 - **The chip** stands only where what is drawn at full size is not the live page: "Draft · its name · Back to the board" for a draft or a new page, and Draft or
   Site while a design draft is on. At the left of the window on the toolbar's line; at the right when the toolbar stands at the left; over the toolbar and the
-  ask when there is no room beside them. Under 720 px the name goes. On the live page the changes are counted on the toolbar, "In progress" is in the
+  ask when there is no room beside them. Under 720 px the name goes. On the live page the changes are counted on the toolbar, what is not saved ("3 not saved", "All saved") is in the
   panel's header, and the site is one step above the page's board.
 - **A draft at full size** (`?sl-draft`, `?sl-np`, `?sl-mig`) is said by the chip, not in passing: `nxAt(kind, { name, node, saved })`.
   `nxToBoard()` is its way to the board. One that is gone, or could not be read, has a card that stays: `nxGone(words, { button, run })`.
@@ -526,7 +526,7 @@ an action to tick. Nothing is read of it before, and nothing there calls a model
   `chosen` does, once the request went. Words that wait in a page's ask are remembered in the tab (`sl:nx-asked`) and count at the press there
   (`nxSiteSent`), when they are still in what is sent.
 - **What a file or an audit says is text**: escaped here, and data to the model.
-- **"In progress"** is the boards' switch: every row of `site/progress`, those with a frame lit by the same marks (`nxSiteProg`). One page drawn in two
+- **"n not saved"** ("All saved" when nothing is) is the boards' switch: every row of `site/progress`, those with a frame lit by the same marks (`nxSiteProg`). One page drawn in two
   designs is two rows, each opening its own design. The navigator's count is
   the list's length; when it could not be read it says so. A row with no frame goes to where the thing was made.
 
@@ -651,7 +651,7 @@ each request, with the page's other cards, in one order and one sequence of numb
 - **`nxNote(at, words, { ms, ok, stay, copy })`** (`kit.note`; `stay` and `copy`: "Versions and saving"): one line (`ok`: of something done, not refused) beside an element, a frame, the toolbar (`'bar'`) or a point, gone by itself and at Escape; one at a
   time. `nxRunAssumed(list)` puts what was assumed on the card of the request just sent, false when there is none.
 - **The name row of a frame** is `nxLabel(el, n)`: the card's number, the name, a grey word for what it is (`nxWhat`), how it stands.
-- **Everything, In progress** (`NX.prog`, `where:switch`): what is not saved where one stands, and what was saved lately. The list and what is lit are one
+- **n not saved** (`NX.prog`, `where:switch`): what is not saved where one stands, and what was saved lately. The list and what is lit are one
   thing, `nxProgress()`: `rows` and `marks` (by frame, or by card at full size). What the page holds is known here (`nxUnsaved()`: a change on, or held by the Unsaved
   entry, that no version has as it is now); the rest is `site/progress`'s to say. A draft of the page with no frame is counted: "4 drafts set aside". Asked for when it is switched on, when one goes elsewhere and
   after a save, and when drafts come or go, never on a timer. Not read: it says so, and never "Everything is saved".
@@ -720,7 +720,7 @@ A save in Stardust and a save to the site are two acts. "Saved" alone is Stardus
 - **Half a save** says which: `NX_UNASKED` (written, with no pull request; not saved, so it can be saved again), `NX_DARK` (written, with no
   preview: the draft keeps `preview: false`, and its label says so after a load too).
 - **On a block's board** a frame is saved when `site/progress` has it so, or when this page saved it as it is now (`nxStateOf(n)`): its label, its
-  card and "In progress" read the same thing. A direction or a new block whose code was saved is on record as such: `block/written` takes
+  card and "n not saved" read the same thing. A direction or a new block whose code was saved is on record as such: `block/written` takes
   `made`, its name. A look, or a change of the block: the window that draws it on the pages first (`nxCodeWindow`), its button the verb.
 - **At full size on a draft** "Versions" is that draft's save (`nxDraftSave`): the extension's card asks. With no extension a card there asks first
   (`nxDraftCard`), and nothing goes before its button is pressed.
@@ -871,6 +871,7 @@ answers null (`move()`…). `nxUndo()`, `nxRedo()`, `nxTurn(fn)` are real ("One 
 | `tnFill`, `tnSet`, `tnTakes`; `inTuner` | a keyword (`nxChoice`): read, set as it is, measured by its name; ⌘Z on its list is the page's | step 4 |
 | `saveDraft` | one call however many want it; not under the hand; the card that is open stays; the stacks follow the id (`nxHandRenamed`) | step 4 |
 | the tuners' `pagehide` | words being typed are taken as they are | step 4 |
+| Escape | closes one thing at a time (a menu, a note, the selection, the panel) and never Stardust: `nxEscape` | step 24 |
 | Escape | in a slider's field, or its menu, it leaves that first | step 4 |
 | `reply` | waits for the queue (`nxTurns1`); `replaces`; the tuners of a change it took the place of stay, for its undo | step 4 |
 | `workingPatches`; `edited`, `keepUnsaved`; `applyView` | where the tuners stand goes into a version (`nxWithSliders`) and comes back from it (`nxAsSaved`); a value moved since is unsaved work (`nxAsKept`) | step 4 |

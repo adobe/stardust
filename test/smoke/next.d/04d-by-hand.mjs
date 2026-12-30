@@ -43,7 +43,7 @@ export default async (h) => {
     await row.locator('.etok').click();
     await x.$('.epop .row.more').click();
     await x.$('.epop .row:has-text("space-l")').click();
-    must(await size(x) === '48px' && (await see()).token === 'space-l' && await row.locator('.ein').isHidden(), 'a token, by its name', await see());
+    must(await size(x) === '48px' && (await see()).token === 'space l' && await row.locator('.ein').isHidden(), 'a token, by its name', await see());
     await row.locator('.nx-tkn').click();
     must(await row.locator('.ein').isVisible(), 'its name pressed: a field', null);
     await x.page.keyboard.press('Escape');

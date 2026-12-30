@@ -72,7 +72,7 @@ export default async (h) => {
     await x.until(() => window.__slNext.where().view === 'full' && !window.__slNext.moving());
     must(await x.at() === where, 'back on the page', [where, await x.at()]);
     const named = await x.shadow((root) => [...root.querySelectorAll('.nx-bar [data-n]')].map((e) => [e.getAttribute('aria-label'), e.dataset.key || '']));
-    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', '⌘K', 'C', 'V', 'B', 'D', '', '', 'Esc']), 'each named, with its key', named);
+    must(named.every(([l]) => l) && same(named.map((n) => n[1]), ['', '⌘K', 'C', 'V', 'B', 'D', '', '', '']), 'each named, with its key', named);
   });
 
   await step('Select is one button, on or off, and V does the same; off, a click is the page\'s own; its tooltip says what a click does and what a press changes', async () => {

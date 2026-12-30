@@ -61,8 +61,8 @@ export default async (h) => {
     const x = await up('/blocks', { space: PAGES_SPACE });
     await point(x, 'main .teaser h2');
     await x.ask('make 2 variants of this block and then build 2 new variants of this page with them');
-    await x.until(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-opts b'));
-    await x.$('.nx-opts [data-k=opt]').first().click();
+    await x.until(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-q button.fill'));
+    await x.$('.nx-q button.fill').click();
     const live = x.live();
     await live.up();
     const b = await live.body();

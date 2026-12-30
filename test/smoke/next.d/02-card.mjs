@@ -78,7 +78,7 @@ export default async (h) => {
     const after = await x.css('.hero h1', 'font-weight', 'font-size');
     must((await x.panel()).cards.length === 1 && c.kind === 'change' && c.did === 'Made the heading bolder' && c.note === 'It is heavier and larger, the words are the same.' && !c.grey.includes(' | '), 'the answer', c);
     must(same(c.values, [`Weight ${before[0]} → ${after[0]}`, `Size ${parseFloat(before[1])} → ${parseFloat(after[1])} px`]) && after[0] === '600' && after[1] === '58px', 'the values', { v: c.values, before, after });
-    must(same(c.buttons.map((b) => b.words), ['Compare', 'Undo', 'More']) && /^Worked for \d+s/.test(c.worked), 'its head and its work', c);
+    must(same(c.buttons.map((b) => b.words), ['Compare', 'Undo', 'More', 'Save']) && /^Worked for \d+s/.test(c.worked), 'its head and its work', c);
     await twins(x, 'the tag');
     must((await x.marks()).length === 1 && !(await x.marks())[0].dashed, 'one tag', await x.marks());
     // the words first, the values folded under them
@@ -514,7 +514,7 @@ export default async (h) => {
     await x.page.keyboard.up('Shift');
     await x.tell('Bolder, both, zz-bolder');
     const c = await x.card();
-    must(c.tag === '1Heading, Paragraph' && same((await x.marks()).map((m) => m.tag), ['1Heading', '1Paragraph']) && same(c.buttons.map((b) => b.words), ['Undo', 'More']), 'two parts', { c, m: await x.marks() });
+    must(c.tag === '1Heading, Paragraph' && same((await x.marks()).map((m) => m.tag), ['1Heading', '1Paragraph']) && same(c.buttons.map((b) => b.words), ['Undo', 'More', 'Save']), 'two parts', { c, m: await x.marks() });
     await x.shot('two-parts');
     await x.page.evaluate(() => { const S = window.__stardustLive.state; S.threads.push({ id: 't_voice', kind: 'designer', selector: 'main', offset: { x: 0.5, y: 0 }, label: 'Page', createdAt: new Date().toISOString(), entries: [{ id: 'e_v', author: 'optel', text: '62 of 100 visitors <b>leave</b> here.', at: new Date().toISOString() }] }); S.open = 't_voice'; S.exp = new Set(['t_voice']); });
     await x.$('.nx-bar [data-n=changes]').click();

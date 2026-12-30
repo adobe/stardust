@@ -155,7 +155,7 @@ export default async (h) => {
     await x.$('.nx-panel').getByText('Not now').click();
     must(await x.$(FIELD).inputValue() === 'Shorter words here' && (await x.is('full', NODE)), 'the words are back', await x.$(FIELD).inputValue());
     await x.$(FIELD).press('Enter');
-    await x.$('.nx-panel').getByText('Step out and make it').click();
+    await x.$('.nx-panel').getByText('Make a draft', { exact: true }).click();
     await x.is('board');
     await x.page.waitForTimeout(400);
     const m = x.made[0];

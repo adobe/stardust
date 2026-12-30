@@ -112,7 +112,7 @@ export default async function asItSays(h) {
     await x.until(() => { const d = document.querySelector('.sl-bd-node[data-id$="/one"] iframe')?.contentDocument; const t = d?.querySelector('main h2'); return t && d.defaultView.getComputedStyle(t).color === 'rgb(214, 0, 28)'; });
     await x.open();
     const card = await x.page.evaluate(() => [...document.querySelector('#stardust-host').shadowRoot.querySelectorAll('.nx-own-with, .nx-own-not')].map((e) => e.textContent));
-    must(card.length === 2 && /are on the draft too/.test(card[0]) && /^Not on the draft/.test(card[1]), 'on the card', card);
+    must(card.join(' ') === 'With your change “Red titles”. Without your changes “New title” and “A label”.', 'on the card, once, from what is drawn on it', card);
   });
 
   await step('a carousel that turns by itself stands on its first slide in every frame', async () => {

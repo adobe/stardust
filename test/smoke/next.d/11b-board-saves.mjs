@@ -161,7 +161,7 @@ export default async (h) => {
     await x.page.waitForTimeout(400);
     await way(x).getByRole('button', { name: 'Save for the developers', exact: true }).waitFor({ timeout: h.T(10) });
     words = await text(x);
-    must(wrote(x) === n && !/Not saved|\bSaved\b|could not/.test(words), 'called off: as it was before', words);
+    must(wrote(x) === n && /Not saved yet/.test(words) && !/Not saved(?! yet)|\bSaved\b|could not/.test(words), 'called off: as it was before', words);
     must(!(await toasts(x)).length, 'no toast', await toasts(x));
   });
 

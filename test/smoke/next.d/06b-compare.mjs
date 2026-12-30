@@ -32,7 +32,7 @@ export default async (h) => {
     for (let i = h.problems.length - 1; i >= 0; i -= 1) if (/ask\/route/.test(h.problems[i])) h.problems.splice(i, 1);
   });
 
-  await step('what a run could not do stands in its card, while it goes and after; findings are counted only when it cites some; its folds stand under each other, "To review" on one line; no number after a load', async () => {
+  await step('what a run could not do stands in its card, while it goes and after; findings are counted only when it cites some; its folds stand under each other, "Not saved yet" on one line; no number after a load', async () => {
     const x = await up('/blocks?sl-variants', { space: PAGES_SPACE });
     await x.board();
     await x.act({ output: 'changed-page' });
@@ -54,7 +54,7 @@ export default async (h) => {
     const tops = await ans.locator(':scope > .nx-fold').evaluateAll((l) => l.map((e) => Math.round(e.getBoundingClientRect().top)));
     must(tops.length === 2 && tops[1] - tops[0] >= 18, 'one under the other', tops);
     const stand = x.$('.nx-card.open .nx-way > .nx-stand');
-    must(await stand.innerText() === 'To review' && (await stand.boundingBox()).height <= 20 && /Keep as the page/.test(await x.$('.nx-card.open .nx-way').innerText()), 'on one line', await stand.boundingBox());
+    must(await stand.innerText() === 'Not saved yet' && (await stand.boundingBox()).height <= 20 && /Keep as the page/.test(await x.$('.nx-card.open .nx-way').innerText()), 'on one line', await stand.boundingBox());
     must(/Worked for \d+/.test(await x.$('.nx-card.open .nx-log').innerText()), 'its work', await x.$('.nx-card.open .nx-log').innerText());
     await h.shot('run-missed', x.page);
     await x.visit('/blocks?sl-variants');
@@ -76,7 +76,7 @@ export default async (h) => {
     await x.open();
     await x.pick('block:offer-cards');
     const way = x.$('.nx-card.open .nx-way');
-    must(/To review/.test(await way.innerText()) && /Save for the developers/.test(await way.innerText()), 'not saved yet', await way.innerText());
+    must(/Not saved yet/.test(await way.innerText()) && /Save for the developers/.test(await way.innerText()), 'not saved yet', await way.innerText());
     await x.until(() => /Used on 3 of the 100 pages read/.test(window.__slNext.where().state));
     made = { unsaved: [], saved: [{ ...made.unsaved[0] }] };
     site = { whole: true, read: 100 };
@@ -85,7 +85,7 @@ export default async (h) => {
     await x.open();
     await x.pick('block:offer-cards');
     await x.until(() => /Saved/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-card.open .nx-way')?.innerText || ''));
-    must(!/Save for the|To review/.test(await way.innerText()), 'nothing to save', await way.innerText());
+    must(!/Save for the|Not saved yet/.test(await way.innerText()), 'nothing to save', await way.innerText());
     await x.until(() => /Used on 3 pages/.test(window.__slNext.where().state));
   });
 };

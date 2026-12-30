@@ -84,10 +84,10 @@ export default async (h) => {
     await h.shot('checked', y.page);
   });
 
-  await step('one look made and looked at: its own words stay, and what the look changed is said after them', async () => {
+  await step('one look made and looked at: it is summed up once, and what the look changed is said after it', async () => {
     const x = await board([TWO[0], TWO[1], TWO[3], { id: 'e_say', author: 'stardust', text: 'A dark one. - Words: white. - Ground: deep blue.', at }, LOOK, ...MEND], false);
     const c = (await x.$('.nx-card.open').innerText()).replace(/\s+/g, ' ');
-    must(/The night look/.test(c) && /A dark one\. • Words: white\. • Ground/.test(c) && /After the check: the link is white now/.test(c), 'both', c);
+    must(!/The night look/.test(c) && /A dark one\. • Words: white\. • Ground/.test(c) && /After the check: the link is white now/.test(c), 'both', c);
   });
 
   await step('made again after the look under the same description: the card says what the look changed, not the description twice', async () => {
@@ -101,7 +101,7 @@ export default async (h) => {
     const x = await board([...TWO.slice(0, -1), { id: 'e_say', author: 'stardust', text: 'Two looks. Not done: the photo.', at: new Date(Date.parse(at) + 9000).toISOString() }]);
     must((await x.$('.nx-card.open [data-k=fold][data-i=work]').getAttribute('aria-expanded')) === 'false' && !(await x.$('.nx-card.open .nx-work').count()), 'folded', await x.$('.nx-card.open .nx-log').innerText());
     const c = await x.$('.nx-card.open .nx-undone').evaluate((e) => [getComputedStyle(e.querySelector('svg')).color, getComputedStyle(e.querySelector('b')).color]);
-    must(c.every((y) => y === 'rgb(231, 165, 45)' || y === 'rgb(166, 109, 0)'), 'gold', c);
+    must(c.every((y) => y === 'rgb(231, 165, 45)' || y === 'rgb(148, 97, 0)'), 'gold', c);
     const grey = await x.$('.nx-ask textarea').getAttribute('placeholder');
     must(/Teaser/i.test(grey || ''), 'the block, in the ask', grey);
   });

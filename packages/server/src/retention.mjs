@@ -103,7 +103,7 @@ export function sweepSoon(ctx) { if (!ctx.db) return null; const now = Date.now(
 // (store.lossy: the Node host's files) is matched the same way, by how the name starts and ends.
 // (written with the space last: handlers.mjs threads, views, fixes, variants, variantsdata, variantof, sitechanges; removed.mjs removed;
 // outcomes.mjs probes; memorydb.mjs decisions, findings, intents, records, sitepages)
-const IN_SPACE = new Set(['threads', 'views', 'fixes', 'variants', 'variantsdata', 'variantof', 'sitechanges', 'removed', 'probes', 'decisions', 'findings', 'intents', 'records', 'sitepages']);
+const IN_SPACE = new Set(['threads', 'views', 'fixes', 'variants', 'variantsdue', 'variantsdata', 'variantof', 'sitechanges', 'removed', 'probes', 'decisions', 'findings', 'intents', 'records', 'sitepages']);
 const familyOf = (name) => /^[a-z0-9-]+/i.exec(name)?.[0] || '';
 const ownForm = (id) => OWN_SPACE.test(id) || PERSONAL_ID.test(id); // a browser's space of the overlay's, or a person's own id
 // the space a person is given behind a name that is someone else's (<name>:<their own id>, site-access.mjs spaceFor): theirs alone, as
