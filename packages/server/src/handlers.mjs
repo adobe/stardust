@@ -1095,6 +1095,46 @@ const groupOf = (g) => (g && typeof g === 'object' && /^[\w-]{1,40}$/.test(g.id 
 // what was guessed of a request: by who read it (intake.mjs), a list of short sentences; by who makes it (its plan's `assumed`), one
 const saidOf = (list) => { const l = (Array.isArray(list) ? list : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => clip(x.trim(), 300)).slice(0, 4); return l.length ? l : null; };
 const guessed = (args) => { const x = typeof args?.assumed === 'string' ? args.assumed.replace(/\s+/g, ' ').trim() : ''; return x && !/^(?:none|nothing|no|n\/a|-)\W*$/i.test(x) ? { assumed: clip(x, 240) } : {}; };
+// A run's set, written down once it has ended: by the stream that started it, or, when that stream ended first (the tab was closed), by the next
+// reading of the page's sets (setsDue). due: what the run started with (kept then); entries: its thread's. The first to come writes it.
+const dueKey = (ctx, pid) => `variantsdue:${pid}${ctx.space ? `:${ctx.space}` : ''}`;
+const setDown = (ctx, page, due, all) => locked(dueKey(ctx, page.id), () => setWrite(ctx, page, due, all));
+async function setWrite(ctx, page, { url, base, intent, findings }, all) {
+  const changed = base.output === 'changed-page'; const { followUp, context: more, threadId } = base; const setId = base.id; const { path } = base.doc; const site = siteOf(url, ctx.profiles); const mem = memoryFor(ctx);
+  const over = async () => { const l = (await ctx.store.get(dueKey(ctx, page.id))) || []; if (l.some((d) => d.base.id === setId)) await ctx.store.put(dueKey(ctx, page.id), l.filter((d) => d.base.id !== setId)); };
+  const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; const had = sets.find((x) => x.id === setId); if (had) { await over(); return { set: had, keep: null }; }
+  // the set as made: each variant's last version (a later one of the same name takes its place), kept for the page canvas and the explain card
+  // (each a draft: nothing is written to DA until the creator saves it, variants/written)
+  const vs = new Map(); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
+  // (a changed page's one draft answers its plan's one item, whatever slug it was written under: its probe and records find it by that slug)
+  if (changed) { const its = all.filter((e) => e.plans).at(-1)?.plans.items; if (its?.length === 1 && vs.size === 1) its[0].slug = [...vs.keys()][0]; }
+  // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
+  const st = { ...base, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) }; sets.push(st);
+  // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
+  // (each variant judged by its own intent from the plan: what it answers, the findings it cites, the goal the plan gives it; else the run's)
+  const planned = all.filter((e) => e.plans).at(-1)?.plans.items || []; const variantIntent = (pi) => ({ id: intentId('variant', page.id, setId, pi.slug), says: pi.intent, rests: pi.cites, ...(pi.goal ? { goal: pi.goal } : {}) });
+  const byPlan = Object.fromEntries(planned.filter((pi) => pi.intent).map((pi) => [pi.slug, variantIntent(pi)]));
+  await measureSet(ctx, page.id, { set: st, intent, intents: byPlan, findings, entries: all, words: `${followUp} ${more}` }).catch((e) => console.error('[measures]', e?.message || e));
+  await ctx.store.put(varKey(ctx, page.id), sets.slice(-10)); await over();
+  // the run's record: each variant, look and block it made (a draft), its words after the run (the response's job: nobody waits for it)
+  // each variant answers its own intent (a competing intent, or a competing way to meet the stated one), kept as a proposed intent; each change
+  // of its plan is recorded with its kind, that intent and the findings it cites
+  const keep = async () => { const ids = new Map();
+    for (const v of st.variants) { const pi = planned.find((x) => x.slug === v.slug); if (!pi?.intent) continue; const it = intentOf({ id: intentId('variant', page.id, setId, v.slug), says: pi.intent, ...(pi.for ? { who: { label: pi.for } } : {}), ...(pi.goal ? { goal: pi.goal } : {}), reach: 'page', where: { site: site || undefined, page: path }, rests: pi.cites, source: pi.cites.length ? 'proposed' : 'stated', status: 'proposed' });
+      if (!it.error && !checkIntent(it, findings).length) { await mem.saveIntent(page.id, it, { site }).catch(() => {}); ids.set(v.slug, it.id); } }
+    const of = (v) => ids.get(v.slug) || (intent?.id); const byLook = new Map(); const byBlock = new Map();
+    for (const v of st.variants) for (const c of planned.find((x) => x.slug === v.slug)?.changes || []) { if (c.kind === 'block' && c.name) byBlock.set(c.name, { c, v }); else if (c.name && c.block) byLook.set(`${c.block} ${c.name}`, { c, v }); }
+    const inner = st.variants.flatMap((v) => (planned.find((x) => x.slug === v.slug)?.changes || []).filter((c) => !c.name || (c.kind !== 'block' && !c.block)).map((c) => ({ what: c.what, kind: c.kind, in: `variant:${v.path}`, intent: of(v), cites: c.cites, choice: c.choice, block: c.block })));
+    return keepRun(ctx, page, url, { action: changed ? 'changed-page' : 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent?.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: threadId },
+      changes: [...st.variants.map((v) => ({ ...variantChange(v), ...(changed && v.name ? { named: true } : {}), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
+        ...st.made.looks.filter((l) => !l.given).map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
+        ...st.made.blocks.map((b) => { const p = byBlock.get(b.name); return { ...blockChange(b), ...(p ? { intent: of(p.v), cites: p.c.cites } : {}) }; })] }); };
+  return { set: st, keep }; }
+// the page's runs that ended with nobody there: their sets, written down now. A run that made nothing has none; one whose comment is gone neither
+async function setsDue(ctx, page) { const due = (await ctx.store.get(dueKey(ctx, page.id))) || []; if (!due.length) return; const threads = await loadThreads(ctx, page.id);
+  for (const d of due) { const t = threads.find((x) => x.id === d.base.threadId); const old = Date.now() - Date.parse(d.at) > 86400e3;
+    if (t?.engine?.done && t.entries.some((e) => e.variant && !e.variant.replacedBy)) { const { keep } = await setDown(ctx, page, d, t.entries); if (keep) { const k = keep().catch((e) => console.error('[records]', e?.message || e)); if (ctx.waitUntil) ctx.waitUntil(k); else await k; } }
+    else if (old || t?.engine?.done) await locked(dueKey(ctx, page.id), async () => ctx.store.put(dueKey(ctx, page.id), ((await ctx.store.get(dueKey(ctx, page.id))) || []).filter((x) => x.base.id !== d.base.id))); } }
 async function variantsMake(ctx, page, body) {
   if (!ctx.engine || ctx.env?.SL_ENGINE === 'off') return err('Page variants need Stardust\'s engine, which is off on this server.', 409);
   const followUp = clip(body.followUp, 3000).trim(); if (!followUp) return err('Say what the variants are for.'); const more = clip(body.context, 8000).trim();
@@ -1172,35 +1212,13 @@ async function variantsMake(ctx, page, body) {
     const text = `${baseE ? `These variants are made from a variant of the page, "${baseE.variant.title || baseE.variant.slug}" (${clip(baseE.variant.intent, 300)}): its sections are the page's for this run, numbered below; keep what made it that variant unless the intent says otherwise.\n\n` : ''}${aboutFrom(body.about) ? `${aboutText(aboutFrom(body.about))}\n\n` : ''}${givenText(given)}${db.text}\n\nThe page as it is, the material for the variants:${secs}${drawn}${how}`;
     const pics = seen.flatMap((im) => [{ type: 'text', text: im.label || 'The page as it is drawn:' }, { type: 'image', data: im.data, mimeType: 'image/jpeg' }]);
     const input = (Array.isArray(files) && files.length) || pics.length ? [{ type: 'text', text }, ...(Array.isArray(files) ? files : []), ...pics] : text;
-    const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
-    // the set as made: each variant's last version (a later one of the same name takes its place), kept for the page canvas and the explain card
-    // (each a draft: nothing is written to DA until the creator saves it, variants/written)
-    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const vs = new Map(); const all = withStreamed(ft?.entries, streamed); for (const e of all) if (e.variant && !e.variant.replacedBy) vs.set(e.variant.slug, { ...(({ html, callId, plan, ...v }) => v)(e.variant), draft: true });
-    // (a changed page's one draft answers its plan's one item, whatever slug it was written under: its probe and records find it by that slug)
-    if (changed) { const its = all.filter((e) => e.plans).at(-1)?.plans.items; if (its?.length === 1 && vs.size === 1) its[0].slug = [...vs.keys()][0]; }
-    // the looks and blocks made in the run, the ones its variants use: the page canvas draws them in the frames before any code is on the site
+    // (what the set needs besides what the run writes, kept as the run starts: the run goes on without the tab that asked, this stream does not)
     const names = (l) => (Array.isArray(l) ? l : []).map((x) => clip(x, 80)).filter(Boolean).slice(0, 12); const theirs = body.own && typeof body.own === 'object' ? { with: names(body.own.with), without: names(body.own.without) } : null;
-    const sets = (await ctx.store.get(varKey(ctx, page.id))) || []; sets.push({ ...(theirs && (theirs.with.length || theirs.without.length) ? { own: theirs } : {}), id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says }, variants: [...vs.values()], made: usedMade(variantsMade(all), [...vs.values()]) });
-    // each variant's probes: the measure its intent is judged by, its number today (docs/MEASURES.md)
-    // (each variant judged by its own intent from the plan: what it answers, the findings it cites, the goal the plan gives it; else the run's)
-    const planItems = all.filter((e) => e.plans).at(-1)?.plans.items || []; const variantIntent = (pi) => ({ id: intentId('variant', page.id, setId, pi.slug), says: pi.intent, rests: pi.cites, ...(pi.goal ? { goal: pi.goal } : {}) });
-    const byPlan = Object.fromEntries(planItems.filter((pi) => pi.intent).map((pi) => [pi.slug, variantIntent(pi)]));
-    await measureSet(ctx, page.id, { set: sets.at(-1), intent: intent.error ? null : intent, intents: byPlan, findings, entries: all, words: `${followUp} ${more}` }).catch((e) => console.error('[measures]', e?.message || e));
-    await ctx.store.put(varKey(ctx, page.id), sets.slice(-10));
-    // the run's record: each variant, look and block it made (a draft), its words after the run (the response's job: nobody waits for it)
-    // each variant answers its own intent (a competing intent, or a competing way to meet the stated one), kept as a proposed intent; each change
-    // of its plan is recorded with its kind, that intent and the findings it cites
-    const st = sets.at(-1); const planned = all.filter((e) => e.plans).at(-1)?.plans.items || []; const keep = async () => { const ids = new Map();
-      for (const v of st.variants) { const pi = planned.find((x) => x.slug === v.slug); if (!pi?.intent) continue; const it = intentOf({ id: intentId('variant', page.id, setId, v.slug), says: pi.intent, ...(pi.for ? { who: { label: pi.for } } : {}), ...(pi.goal ? { goal: pi.goal } : {}), reach: 'page', where: { site: site || undefined, page: doc.path }, rests: pi.cites, source: pi.cites.length ? 'proposed' : 'stated', status: 'proposed' });
-        if (!it.error && !checkIntent(it, findings).length) { await mem.saveIntent(page.id, it, { site }).catch(() => {}); ids.set(v.slug, it.id); } }
-      const of = (v) => ids.get(v.slug) || (intent.error ? undefined : intent.id); const byLook = new Map(); const byBlock = new Map();
-      for (const v of st.variants) for (const c of planned.find((x) => x.slug === v.slug)?.changes || []) { if (c.kind === 'block' && c.name) byBlock.set(c.name, { c, v }); else if (c.name && c.block) byLook.set(`${c.block} ${c.name}`, { c, v }); }
-      const inner = st.variants.flatMap((v) => (planned.find((x) => x.slug === v.slug)?.changes || []).filter((c) => !c.name || (c.kind !== 'block' && !c.block)).map((c) => ({ what: c.what, kind: c.kind, in: `variant:${v.path}`, intent: of(v), cites: c.cites, choice: c.choice, block: c.block })));
-      return keepRun(ctx, page, url, { action: changed ? 'changed-page' : 'variants', asked: `${followUp}${more ? `\n\n${more}` : ''}`, intent: intent.error ? undefined : intent.id, findings: findings.map((f) => f.id), ref: { set: setId, thread: t.id },
-        changes: [...st.variants.map((v) => ({ ...variantChange(v), ...(changed && v.name ? { named: true } : {}), intent: of(v), cites: planned.find((x) => x.slug === v.slug)?.cites })), ...inner,
-          ...st.made.looks.filter((l) => !l.given).map((l) => { const p = byLook.get(`${l.block} ${l.class}`); return { ...lookChange(l), ...(p ? { kind: p.c.kind === 'behaviour' || l.js ? 'behaviour' : 'design', intent: of(p.v), cites: p.c.cites, choice: p.c.choice } : {}) }; }),
-          ...st.made.blocks.map((b) => { const p = byBlock.get(b.name); return { ...blockChange(b), ...(p ? { intent: of(p.v), cites: p.c.cites } : {}) }; })] }); };
-    done(keep().catch((e) => console.error('[records]', e?.message || e)));
+    const due = { at, url, base: { ...(theirs && (theirs.with.length || theirs.without.length) ? { own: theirs } : {}), id: setId, folder: `${varsBase(url)}/${setPath(setId)}`, at, threadId: t.id, ...(changed ? { output } : {}), ...(fromNode ? { from: fromNode } : {}), doc: (({ signals, made, ...d }) => d)(doc), followUp, context: more, data: data ? { facts: data.facts, groups: data.groups } : null, findings: findingsCard(findings), intent: intent.error ? null : { id: intent.id, says: intent.says } }, intent: intent.error ? null : intent, findings };
+    await locked(dueKey(ctx, page.id), async () => ctx.store.put(dueKey(ctx, page.id), [...((await ctx.store.get(dueKey(ctx, page.id))) || []), due].slice(-10)));
+    const streamed = new Map(); yield* tapEntries(engineStream(ctx, page.id, t, followUp, { kind: 'variants', doc, input, target: { selector: 'main', html: '', css: '' } }), streamed);
+    const ft = (await loadThreads(ctx, page.id)).find((x) => x.id === t.id); const { set: st, keep } = await setDown(ctx, page, due, withStreamed(ft?.entries, streamed));
+    if (keep) done(keep().catch((e) => console.error('[records]', e?.message || e)));
     yield { type: 'set', set: st }; }
 }
 async function variantsReview(ctx, page, body) {
@@ -1898,7 +1916,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   if (route === 'ask/route') { const bad = needPage(); if (bad) return bad; const input = readInput({ text: body.text, refs: Array.isArray(body.refs) ? body.refs : [], outsideQuotes: body.outsideQuotes === true });
     if (!input.text && !(body.refs || []).length) return err('Say what you would like, or attach something.');
     const sel = body.selected && typeof body.selected === 'object' ? { kind: clip(body.selected.kind, 20), id: clip(body.selected.id, 300), name: clip(body.selected.name, 120), selector: clip(body.selected.selector, 300), ...((({ selector, ...x }) => x)(aboutFrom(body.selected) || {})), ...(body.selected.whole === true ? { whole: true } : {}) } : null;
-    const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
+    const scope = { where: WHERE.includes(body.where) ? body.where : 'page', ...(sel ? { selected: sel } : {}), ...(body.empty === true && body.where === 'board-block' ? { empty: true } : {}), ...(typeof body.project === 'string' && DRAFT_ID.test(body.project) ? { project: body.project } : {}) };
     const records = await siteRecords(ctx, page, url); const answers = {}; for (const r of records) if (r.action === 'question' && r.key && r.answer && !answers[r.key]) answers[r.key] = r.answer;
     const { unread, near } = await unreadPaths(ctx, url, input.signals.paths);
     // (the site's blocks, from its map: a request naming one of them for every page goes to that block's board)
@@ -2268,7 +2286,10 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     await ctx.store.put(`variantsdata:${page.id}${ctx.space ? `:${ctx.space}` : ''}`, d); const fs = await keepFindings(ctx, url, page.id, d); return ok({ ok: true, audiences: d.audiences.length, findings: fs.length }); }
   // the creator's browser answers a run's read of a site behind a login (the relay, engineHost)
   // Stop making: the thread's run, where the engine runs it, aborted; it settles as stopped (engineSettle), keeping what it made so far
-  if (route === 'engine/stop') { const bad = needPage(); if (bad) return bad; if (!ctx.engine?.stop) return err('Stardust\'s engine is off on this server.', 409);
+  // (an answer made by one call has no run to abort: the comment is marked, and what the call brings after that is not kept, reply's finish)
+  if (route === 'engine/stop') { const bad = needPage(); if (bad) return bad;
+    if (body.answer === true) { const r = await onThreads(ctx, pid, async (list) => { const x = list.find((y) => y.id === body.threadId); if (!x) return err('unknown thread', 404); if (x.engine?.conv && !x.engine.done) return null; x.halted = now(); delete x.busy; await saveThreads(ctx, pid, list); return ok({ stopped: true }); }); if (r) return r; }
+    if (!ctx.engine?.stop) return err('Stardust\'s engine is off on this server.', 409);
     const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); if (!t.engine?.conv || t.engine.done) return ok({ stopped: false, done: true });
     const r = await Promise.resolve(ctx.engine.stop(t.engine.conv)).catch((e) => ({ error: clip(e?.message || e, 200) })); if (r?.error) return err(r.error, 500);
     return r === null ? err('This server cannot stop a run yet: it ends by itself.', 409) : ok({ stopped: !!r }); }
@@ -2298,7 +2319,7 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
     const fs = await keepFindings(ctx, url, page.id, data); return ok({ data, findings: fs.length }); }
   if (route === 'variants/make') { const bad = needPage(); if (bad) return bad; if (gated) return err('passcode', 401); return variantsMake(ctx, page, { ...body, board }); }
   // the page's sets of variants: this space's, then the ones shared from other spaces (their unfinished looks and blocks, before any code)
-  if (route === 'variants') { const bad = needPage(); if (bad) return bad; const own = ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st);
+  if (route === 'variants') { const bad = needPage(); if (bad) return bad; await setsDue(ctx, page).catch((e) => console.error('[sets]', e?.message || e)); const own = ((await ctx.store.get(varKey(ctx, pid))) || []).map(({ doc, ...st }) => st);
     const others = ((await ctx.store.get(sharedKey(pid))) || []).filter((x) => x && !own.some((o) => o.id === x.id) && (x.space || '') !== (ctx.space || '')).map(({ space, ...st }) => ({ ...st, fromOthers: true }));
     return ok({ sets: [...own, ...others].sort((a, b) => String(a.at).localeCompare(String(b.at))) }); }
   // a set shared (or no longer): anyone with Stardust on its pages, in any space, sees it on this canvas and its new pieces drawn on its pages
@@ -2609,7 +2630,7 @@ async function repairReply(ctx, page, body) {
   return stardustReply(ctx, page, body, t, threads, request.text, [], { entry: e, request, findings, noLook: body.repair.noLook === true });
 }
 
-async function stardustReply(ctx, page, body, t, threads, text, refs = [], repair = null) {
+async function stardustReply(ctx, page, body, t, threads, text, refs = [], repair = null) { const began = now();
   const pid = page.id;
   const d = await pageData(ctx, page); const region = d.reading.regions.find((r) => r.id === t.regionId) || null; const lessons = lessonsById(d.lessons, t.lessonIds);
   const audience = body.audience || page.optel?.audience, device = body.device || page.optel?.device;
@@ -2646,7 +2667,7 @@ async function stardustReply(ctx, page, body, t, threads, text, refs = [], repai
   // the changes of this comment the person's own act takes the place of (its reach changed: the words run again), with the ones the model names
   let instead = repair ? [] : replacesOf(body).replaces || [];
   let named = ''; // the comment's name as this answer gives it, kept with it
-  const finish = (note, patch, extra = {}, { did = '', ...more } = {}) => onThreads(ctx, pid, async (list) => { if (!caughtUp(threads, t, list)) return { type: 'error', message: DELETED }; if (named) t.title = named; if (patch?.look) t.reach = reach;
+  const finish = (note, patch, extra = {}, { did = '', ...more } = {}) => onThreads(ctx, pid, async (list) => { if (!caughtUp(threads, t, list)) return { type: 'error', message: DELETED }; if (t.halted >= began) return { type: 'stopped' }; if (named) t.title = named; if (patch?.look) t.reach = reach;
      const page20 = patch?.ops && !patch.look && !extra.prepared && !refs.length; const nt = page20 ? noteOf(note || 'Done.') : { text: words(note || 'Done.', refs.length ? 45 : 30) }; const said = patch?.ops ? didOf(did) : '';
     const e = { id: mkId('e'), author: 'stardust', text: nt.text, at: now(), ...(said ? { did: said } : {}), ...(nt.over ? { over: nt.over } : {}), ...more };
     if (repair?.noLook && patch?.ops) patch = { ...patch, ops: withoutLookClicks(repair.entry.proposal?.ops, patch.ops) };

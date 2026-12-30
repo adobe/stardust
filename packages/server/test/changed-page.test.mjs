@@ -38,6 +38,25 @@ async function run(body) {
 }
 const records = (ctx) => memoryFor({ ...ctx, memory: null }).records({ site: 'main--demo--example.aem.page', pages: [PID] });
 
+describe('a run that ends with nobody there (the tab was closed)', () => {
+  const begin = async (body = {}, script = true) => { const ctx = { ...makeCtx({ seed: { [THREADS_KEY]: [], ...USAGE } }), db: nodeDb(':memory:') }; const host = engineHost(ctx.store, {}, { db: ctx.db }); let over; const ended = new Promise((r) => { over = r; });
+    const engine = { async start(o) { engine.doc = o.doc; host.started(o.doc, { conv: 5, sub: 1 }); return { convId: 5, subId: 1 }; }, tools: async () => [], wait: async () => { await ended; return { status: 'done', answer: 1 }; }, answer: async () => 'One draft.', progress: (k, s) => host.progress(k, s) };
+    host.attach(engine); ctx.engine = engine; const jobs = []; ctx.waitUntil = (p) => jobs.push(p);
+    const r = await post(ctx, 'variants/make', { followUp: 'make the tickets button stand out', blocks: ['hero'], rendered: DRAWN, plain: PLAIN, own: { with: ['Bolder'], without: [] }, ...body });
+    for await (const x of r.stream) if (x.type === 'engine') break; // (the tab goes: the stream ends here, the run does not)
+    const finish = async () => { if (script) { await host.made(engine.doc, 'plans', { variants: JSON.stringify([{ slug: 'clearer', title: 'Clearer call', intent: 'The tickets button stands out.', changes: [{ kind: 'design', block: 'hero', what: 'A bolder button', section: 0, choice: true }] }]) }, 'c0'); await host.made(engine.doc, 'variant', { slug: 'clearer', title: 'Attend', intent: 'The tickets button stands out.', sections: JSON.stringify([{ from: 0 }]) }, 'c2'); } over(); for (let i = 0; i < 80 && !(await stored(ctx)).at(-1).engine?.done; i += 1) await new Promise((x) => setTimeout(x, 25)); await Promise.all(jobs); };
+    return { ctx, finish }; };
+  const due = async (ctx) => (await ctx.store.get(`variantsdue:${PID}`)) || [];
+  test('its drafts are on the board the next time the page is read: the same set, once, recorded as any run', async () => { await quiet(async () => {
+    const { ctx, finish } = await begin(); assert.deepEqual((await post(ctx, 'variants', {})).body.sets, [], 'while it goes there is no set'); assert.equal((await due(ctx)).length, 1);
+    await finish(); const [set, more] = (await post(ctx, 'variants', {})).body.sets; assert.equal(more, undefined); assert.deepEqual(set.variants.map((v) => [v.slug, v.draft]), [['clearer', true]]); assert.equal(set.followUp, 'make the tickets button stand out'); assert.deepEqual(set.own, { with: ['Bolder'], without: [] }); assert.equal(set.doc, undefined);
+    assert.equal(set.threadId, (await stored(ctx)).at(-1).id); assert.equal((await post(ctx, 'variants', {})).body.sets.length, 1, 'read again: once'); assert.deepEqual(await due(ctx), []);
+    assert.equal((await records(ctx)).filter((r) => r.step === 'run').length, 1);
+    // taken off the board, it stays off
+    await post(ctx, 'variants/remove', { setId: set.id, slug: 'clearer' }); assert.deepEqual((await post(ctx, 'variants', {})).body.sets[0].variants, []); }); });
+  test('a run that made nothing leaves no set, and is not looked for again', async () => { await quiet(async () => { const { ctx, finish } = await begin({}, false); await finish(); assert.deepEqual((await post(ctx, 'variants', {})).body.sets, []); assert.deepEqual(await due(ctx), []); }); });
+  test('a run that was watched to its end leaves nothing due', async () => { const { ctx, set } = await run({}); assert.deepEqual(await due(ctx), []); assert.equal((await post(ctx, 'variants', {})).body.sets[0].id, set.id); });
+});
 describe('a changed page', () => {
   test('made as one draft (whatever number came), its brief says a changed page, its set and thread say so, its run recorded as a changed page', async () => {
     const { ctx, calls, set } = await run({ output: 'changed-page', n: 3 });
