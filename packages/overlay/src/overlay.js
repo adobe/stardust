@@ -7646,13 +7646,17 @@ ${FD_CSS}
   // A block made here as it will stand: drawn in this page, after its first part, on a desktop and on a phone, in the extension's hidden frames,
   // and held against what a new page's blocks are. On its own board it has the whole screen and nothing beside it, which hides how it sits
   async function nxBlockInPage(name) {
-    const b = cvMadeOf(name)?.block;
+    const m = cvMadeOf(name);
+    const b = m?.block;
     if (!b?.sample || !BR || SERVER_ONLY || SEE_OFF) return null;
+    // (a made block's styles are its change's, not a part of the block: with none found there is nothing to judge)
+    const css = (m.ops || []).filter((o) => o.op === 'style').map((o) => o.css).join('\n');
+    if (!css.trim()) return null;
     const src = await fetch(pvPlain(location.pathname), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
     const parts = [...new DOMParser().parseFromString(src, 'text/html').body.children].filter((x) => x.localName === 'div').slice(0, 5).map((x) => x.outerHTML);
     const html = `<body><main>${parts.slice(0, 1).join('')}<div>${b.sample}</div>${parts.slice(1).join('')}</main></body>`;
     const draft = { slug: name, draft: true, html, from: null, looks: [], blocks: [name] };
-    const seen = await pvSee({ made: { looks: [], blocks: [{ name, css: b.css || '', js: b.js || '' }] }, base: null, drafts: [draft], gate: true, review: { pieces: 2, total: 3, each: 1, joins: true } }).catch(() => null);
+    const seen = await pvSee({ made: { looks: [], blocks: [{ name, css, js: b.js || '' }] }, base: null, drafts: [draft], gate: true, review: { pieces: 2, total: 3, each: 1, joins: true } }).catch(() => null);
     if (!seen?.review) return null;
     const got = pvSeeReviewOf(seen, [{ slug: name, title: b.title || name, intent: 'the block in the page' }]);
     const why = ['desktop', 'phone'].flatMap((d) => seen.gate?.[d]?.[name]?.why || []);
