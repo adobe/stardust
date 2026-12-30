@@ -12,6 +12,7 @@
 // The extension's hidden frames themselves, on the test's site: its own files (see-host.js, see-run.js, see-frame.js as the build makes it), with
 // the extension's page and the site on one address here, so only who the extension is (SELF) is said another way.
 import { readFile } from 'node:fs/promises';
+import { codesIn, installer } from '../../packages/extension/code.js';
 
 const EXT_DIR = new URL('../../packages/extension/', import.meta.url);
 
@@ -30,6 +31,8 @@ export async function seeSite(y) {
 // one look: what it answers. read: a function's text, given each frame's document as the frame goes; its answers come by the frame's width
 export async function look(x, job, read = '() => ({})') {
   const p = await x.ctx.newPage();
+  // (the job's drafts' code, put into its frames as the page begins, as Chrome's user scripts are: packages/extension/see.js)
+  for (const [name, c] of codesIn(job)) await p.addInitScript(installer(name, c, new URL(x.page.url()).origin));
   try {
     await p.goto(new URL('/__see/host.html', x.page.url()).href);
     await p.evaluate(() => { window.chrome = { runtime: { connect: () => ({ onMessage: { addListener: (f) => { window.t_job = f; } }, postMessage: (m) => { if (m.done) window.t_done = m.done; } }) } }; });

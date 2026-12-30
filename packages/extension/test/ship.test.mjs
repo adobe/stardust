@@ -65,6 +65,9 @@ const stored = async (args, add = null) => { const dir = await mkdtemp(path.join
   try { if (add) { await mkdir(path.join(dir, 'add')); for (const [f, text] of Object.entries(add)) await writeFile(path.join(dir, 'add', f), text); }
     const r = spawnSync(process.execPath, [BUILD, '--out', out, '--store', ...(add ? ['--add', path.join(dir, 'add')] : []), ...args], { encoding: 'utf8' });
     return { status: r.status, said: r.stderr, overlay: await readFile(path.join(out, 'overlay.js'), 'utf8').catch(() => null) }; } finally { await rm(dir, { recursive: true, force: true }); } };
+test('a build for the store holds no code made of a text and no script element made for a page; the sandbox\'s own files aside', async () => {
+  for (const [file, text] of [['more.js', "const s = document.createElement('script'); s.textContent = js;"], ['more.js', 'const f = new Function(js);'], ['more.mjs', 'eval(js)'], ['shared/x.mjs', 'const e = document.createElement( "script" )']]) assert.equal(storeLeftovers([{ file, text }]).length, 1, text);
+  for (const [file, text] of [['sandbox.js', 'eval(js)'], ['more.js', 'const r = medieval(js); scope.evaluate(1); new Functions()'], ['a.html', '<script src="a.js"></script>']]) assert.deepEqual(storeLeftovers([{ file, text }]), [], text); });
 test('a build for the store has none of the tests\' functions, with or without the switch, and takes no test flag', async () => { const source = await readFile(OVERLAY, 'utf8');
   const plain = await stored(['--api', 'https://stardust.example']); assert.equal(plain.status, 0, plain.said); assert.equal(plain.overlay, carried(withoutTestHooks(source)));
   for (const flags of [['--test-hosts'], ['--test-hosts', 'edge'], ['--test-sources', 'http://127.0.0.1:4999']]) { const r = await stored(flags); assert.notEqual(r.status, 0, flags.join(' ')); assert.match(r.said, /--store.*takes no --test-sources and no --test-hosts/); assert.equal(r.overlay, null); } });

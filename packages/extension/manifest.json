@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "138",
   "name": "Stardust",
   "version": "0.1.0",
   "description": "Stardust on any page: select, comment, change, measure.",
@@ -41,7 +42,8 @@
     "storage",
     "declarativeNetRequest",
     "contextMenus",
-    "offscreen"
+    "offscreen",
+    "userScripts"
   ],
   "optional_permissions": [
     "debugger"

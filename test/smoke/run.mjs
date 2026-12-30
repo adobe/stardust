@@ -17,9 +17,9 @@
 // A screenshot per step in test/smoke/out/. It fails on an overlay error, an API error, or a step that never happens.
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
-import { press, pressToday } from './press.mjs'; import { wall } from './wall.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { pathToFileURL } from 'node:url';
+import { press, pressToday } from './press.mjs'; import { wall } from './wall.mjs'; import { behaviour } from './behaviour.mjs'; import { consent } from './consent.mjs'; import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; import http from 'node:http';
-import { SEEDED, SEEDED_EDS, SEEDED_NEWPAGE } from './seed-pages.mjs'; import { HERE, HEADED, PAGES_SPACE, T, fenced, inside, own, prepare, report, startApi, stepper, watch } from './harness.mjs';
+import { SEEDED, SEEDED_EDS, SEEDED_NEWPAGE } from './seed-pages.mjs'; import { HERE, HEADED, PAGES_SPACE, T, allowUserScripts, fenced, inside, own, prepare, report, startApi, stepper, watch } from './harness.mjs';
 
 const OUT = path.join(HERE, 'out');
 // (SMOKE_PORT: another port than its own, for when two smokes run on one computer)
@@ -755,7 +755,7 @@ async function extension() { const s0 = Date.now(); const label = "the extension
   try {
     await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-sources', fx.origin, '--test-hosts', '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = '';
       p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.trim().split('\n')[0]}`)))); });
-    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
+    ctx = await allowUserScripts(await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })));
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }).catch(() => { throw new Error('the background did not start (an import it could not load?)'); });
     const there = await sw.evaluate(`globalThis.stardustShared ? (${SHARED_PROBE})(globalThis.stardustShared) : null`); if (!there) throw new Error('the background has no shared modules');
     const here = SHARED_PROBE(await import(pathToFileURL(path.resolve(HERE, '../../packages/server/src/shared.mjs')).href));
@@ -773,7 +773,7 @@ async function extension() { const s0 = Date.now(); const label = "the extension
   // the same build with the permission it only may ask for (what a yes in its window gives): the background tab's route
   { const t0 = Date.now(); const name = 'a page behind a wall, the permission given: drawn, checked and pictured in a background tab, gone after'; let c2 = null;
     try { await ctx?.close().catch(() => {}); ctx = null; const mf = JSON.parse(await readFile(path.join(ext, 'manifest.json'), 'utf8')); mf.permissions.push('debugger'); mf.optional_permissions = (mf.optional_permissions || []).filter((x) => x !== 'debugger'); await writeFile(path.join(ext, 'manifest.json'), JSON.stringify(mf));
-      c2 = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile-2'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })); let [sw2] = c2.serviceWorkers(); if (!sw2) sw2 = await c2.waitForEvent('serviceworker', { timeout: T(15) });
+      c2 = await allowUserScripts(await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile-2'), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }))); let [sw2] = c2.serviceWorkers(); if (!sw2) sw2 = await c2.waitForEvent('serviceworker', { timeout: T(15) });
       await OPS.seeTab({ sw: sw2, ctx: c2 }); steps.push({ label: name, ok: true, ms: Date.now() - t0 }); }
     catch (e) { steps.push({ label: name, ok: false, ms: Date.now() - t0, error: String(e.message || e).split('\n')[0] }); } finally { await c2?.close().catch(() => {}); } }
   await ctx?.close().catch(() => {}); fx.srv.close(); await rm(dir, { recursive: true, force: true }); }
@@ -784,7 +784,7 @@ async function extension() { const s0 = Date.now(); const label = "the extension
 // optional, which is also what an update from the every-site build leaves, and what the extension gives back once)
 async function access() { const label = 'site access: nothing held from the start, a site asked for in the extension\'s own window, a no kept, a grant used and removed, every site from an earlier version given back'; const s0 = Date.now();
   const dir = await mkdtemp(path.join(os.tmpdir(), 'sl-smoke-acc-')); const ext = path.join(dir, 'ext'); const fx = await fixtures(); let ctx = null; const site = `${fx.origin}/page`; const pattern = `${fx.origin}/*`;
-  const start = async (profile) => { ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, profile), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })); let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }); return sw; };
+  const start = async (profile) => { ctx = await allowUserScripts(await fenced(await chromium.launchPersistentContext(path.join(dir, profile), { headless: !HEADED, channel: 'chromium', args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }))); let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) }); await sw.evaluate(() => stardustConsent.give()); return sw; }; // (the yes of the consent step, whose window comes before this one: consent.mjs tests it)
   const stop = async () => { await ctx?.close().catch(() => {}); ctx = null; };
   const live = (page) => page.evaluate(() => !!window.__stardustLive); const on = async (sw, page) => { await sw.evaluate(async () => { for (const t of await chrome.tabs.query({})) await chrome.storage.session.set({ [`on:${t.id}`]: true }); }); await page.reload(); await page.waitForTimeout(1500); };
   try {
@@ -833,6 +833,6 @@ const api = await startApi({ port: PORT });
 const browser = await chromium.launch({ headless: !HEADED, ...(process.env.SL_CHROME ? { channel: 'chrome' } : {}) });
 const t0 = Date.now();
 try { await demo(browser); } finally { await browser.close(); }
-try { await extension(); await access(); await press({ steps }); await pressToday({ steps }); await wall({ steps }); } finally { await api.stop(); }
+try { await extension(); await access(); await press({ steps }); await pressToday({ steps }); await wall({ steps }); await behaviour({ steps }); await consent({ steps }); } finally { await api.stop(); }
 const ok = report('demo', steps, t0, OUT);
 process.exit(ok ? 0 : 1);

@@ -466,6 +466,40 @@ overlay**. What it can then do is held in the background:
   has the change from the server itself, that one takes the place of the one that came without its script.
   What a draft's address carries of a run (`#sl-run`, `#sl-direct`) is read the same way: titles as text, colours as colours, numbers in range.
 
+- **Nothing of a page is sent before the person has agreed** (`packages/extension/consent.js`). The first click on the icon, the first "Always on
+  this site" and the first sign-in open a window of the extension (`consent.html`) that says what is sent, that a model gets it and whose it
+  is, and how to stop. Until "Agree and start" no page is given the overlay, and the bridge's question gets a no, so a page's own messages
+  go nowhere either.
+  - The words are the package's; a deployment adds its own in `consent.json` in its add-on folder: `model` (whose model it is), `sends`
+    (more lines), `more`, `privacy` (its policy's address) and `words`, a number to raise when what is said changes in meaning: everyone is
+    then asked again.
+  - The yes is kept in `chrome.storage.local`, where no page can write. The options show it, with the words, and "Stop sending" takes it
+    back: every connection ends and every tab's overlay goes. What the server already holds is deleted with "Delete everything of yours".
+  - A package made for the store (`build.mjs --no-key`) is not made without the policy's address and the model's name. A test build
+    (`--test-hosts`) has its yes from the start.
+  - Where a site mounts the overlay itself, asking is the site's to do.
+- **What a draft does runs through Chrome's User Scripts API only** (`packages/extension/code.js`), once the person has turned on "Allow
+  User Scripts" for Stardust. A change's script, a look's script and a new block's module are written by the model and checked by the server
+  (`change-checks.mjs`); the extension makes code of a text in no other way, and the overlay in none.
+  - **The code comes from the server, never from a page.** Every answer to a request of the overlay's passes the background, which keeps the
+    code in it (`chrome.storage.session`) under a name made from its text, and installs it in the document that asked, as a function under
+    that name, before the page is given the answer. A page sends names. A name nothing was kept under runs nothing, and a text a page sends
+    is never run.
+  - An answer to a request that itself carried code the server never gave is not learned from, since the server may hand such code back.
+    The page's own scripts a request tells the model of (`map.scripts`) are told apart: the server puts them in no answer, and one that comes
+    back as it was sent is not taken.
+  - **It runs with the page's own rights**, in the page's own world, as it will once it is saved: no extension API is there. The page's
+    scripts can call an installed function, as they can call any of the page's; what they can do they could do before.
+  - A frame of the board is found by a mark the overlay leaves on its window; the background installs in the one document of that tab that
+    has it. In the extension's hidden frames the pieces are registered for the looked-at site while a look runs, and wake only inside the
+    extension's own hidden document.
+  - The site's own modules, which a frame of the board needs, are imported by a function of the package, from the frame's own site or one its
+    page already has a script from.
+  - **Without the switch** a draft is drawn without its behaviour. The overlay says so once, with a button to a window of the extension's
+    own (`behaviour.html`) that explains the switch and opens Chrome's page for it. No check of the drawn page counts what did not run, and a
+    save leaves such a behaviour out and says why. A person can read a draft's code ("Show its code", in its menu).
+  - Where a site mounts the overlay itself there is no extension: the starter, or the host, makes the code run (`packages/overlay/README.md`).
+
 - **Identity lives in the background**, never in the page: the session (from the server's sign-in website, which hands it over only to
   this extension, and only from that website's origin: the manifest's `externally_connectable` must name it) is added to requests there.
 - **A sign-in is for one server** (`signin.js`): the extension opens the server's sign-in website with its own id, a nonce and the

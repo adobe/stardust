@@ -62,7 +62,7 @@ export function sitePack({ text, read = {}, failed = [], now = null }) { const i
   if (now?.runs.length || now?.waiting.length) items.push({ id: 'now', kind: 'now', title: 'Being made now', text: nowText(now) });
   const kept = (read.records || []).filter((r) => r.action !== 'question'); let hits = recallLines(kept, { about: text, max: 10 }); if (!hits.length) hits = recallLines(kept, { max: 8 });
   for (const { record, text: t } of hits) if (/^r_[\w-]{4,90}$/.test(record.id || '')) items.push({ id: record.id, kind: 'record', title: recordTitle(record), text: clip(t, 900) });
-  for (const i of (read.agreed || []).slice(-20)) items.push({ id: i.id, kind: 'agreed', title: `${clip(i.says, 60)}${i.by?.name ? ` · ${clip(i.by.name, 40)}` : ''}`, text: `${i.kind === 'ruled-out' ? 'Ruled out for the site: ' : i.kind === 'rule' ? 'A rule of the site: ' : 'Agreed for the site: '}${clip(i.says, 300)}` });
+  for (const i of (read.agreed || []).slice(-20)) items.push({ id: i.id, kind: 'agreed', title: clip(i.says, 60), ...(i.by?.name ? { by: clip(i.by.name, 40) } : {}), text: `${i.kind === 'ruled-out' ? 'Ruled out for the site: ' : i.kind === 'rule' ? 'A rule of the site: ' : 'Agreed for the site: '}${clip(i.says, 300)}` });
   const found = findContent(read.content || [], text); for (const p of found.pages.slice(0, 6)) { if (moveOf({ move: 'page', path: p.path })?.path !== p.path) continue; given.paths.add(p.path); // (an address the person could be sent to, or it is no source)
     items.push({ id: `p:${p.path}`, kind: 'page', title: clip(p.title || p.path, 80), text: `The page ${p.path}: ${clip((p.heads || []).slice(0, 8).join(' · '), 400)}` }); }
   if (read.pages) items.push({ id: 'map', kind: 'map', title: `${read.pages} ${read.pages === 1 ? 'page' : 'pages'} read`, text: `The site's map: ${read.pages} of its pages were read. Its blocks, and how many times each is used: ${Object.entries(read.blocks || {}).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([n, k]) => `${n} ${k}`).join(', ') || 'none found'}` });
@@ -93,6 +93,7 @@ Something may be under way as they ask: the item [now], or a card "being worked 
 An id, or the number of a card, stands in sources and show only: in first, text and facts call a thing by its name.
 If neither pack answers the question, say what you can in general and set sources to []. When what it needs could not be read, say that it could not be read, never that there is none.
 Answer JSON only: {"about":"docs"|"site","first":"…","text":"…","facts":["…"],"sources":["…"],"show":{…}|null}`;
+// (what the model is given of an item: never who agreed it (`by`), which only the person sees, with the answer's sources)
 const packText = (items) => items.map((i) => `[${i.id}] ${i.title}\n${i.text}`).join('\n\n');
 
 // No id of ours is read by a person, whatever the model wrote: a card's is its name, any other goes with the words that only hold it
@@ -120,6 +121,6 @@ export async function answerFor(ctx, { text, thread = null, page = '', part = nu
   const str = (v) => (typeof v === 'string' ? line(named(v, given)) : ''); let first = str(j?.first), rest = str(j?.text); if (!first) { const all = rest.split(/(?<=[.!?])\s+/); first = all.shift() || ''; rest = all.join(' '); } if (!first) throw Object.assign(new Error('No answer came. Ask again.'), { done });
   // (60 words at most, in whole sentences: a sentence that does not fit is left out, never cut in the middle)
   if (countWords(first) > 20) first = sentences(first, 20); const room = ANSWER_WORDS - countWords(first); const fit = rest ? sentences(rest, room) : ''; rest = fit && countWords(fit) <= room && !fit.endsWith('…') ? fit : '';
-  const sources = [...new Set((Array.isArray(j.sources) ? j.sources : []).filter((s) => typeof s === 'string' && items.has(s)))].slice(0, 4).map((id) => { const i = items.get(id); return { id, title: i.title, kind: i.kind }; });
+  const sources = [...new Set((Array.isArray(j.sources) ? j.sources : []).filter((s) => typeof s === 'string' && items.has(s)))].slice(0, 4).map((id) => { const i = items.get(id); return { id, title: i.by ? `${i.title} · ${i.by}` : i.title, kind: i.kind }; });
   const docs = sources.some((s) => s.kind === 'guide'); const own = sources.some((s) => s.kind !== 'guide'); const about = docs && !own ? 'docs' : own && !docs ? 'site' : j.about === 'site' ? 'site' : 'docs';
   return { text: `${first}${rest ? ` ${rest}` : ''}`, answer: { about, first, facts: heldFacts((Array.isArray(j.facts) ? j.facts : []).map(str).filter(Boolean), sources.map((x) => items.get(x.id))).slice(0, 4).map((f) => f.slice(0, 120)), sources, show: showOf(j.show, given, text), ...(sources.length ? {} : { general: true }) }, done }; }

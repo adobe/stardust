@@ -146,6 +146,20 @@
   // a canvas frame being built and decorated (cvFrame, cvShow): the overlay's doing, never a script's effect to undo with its change
   const cvBuilding = (n) => n.classList?.contains('sl-cv-cell') || !!n.closest?.('.sl-cv-cell[data-sl-building]');
   // <see-frame>
+  // [draft-code]
+  // A draft's behaviour (a change's script, a look's, a new block's module) is code the model wrote for this person. This file never makes code
+  // of a text: it calls a function that is there already, found by the text's name (codeName), in the window the draft is drawn in. Who puts it
+  // there: in the extension, its background, through Chrome's User Scripts API (packages/extension/code.js; its codeName is this one), from
+  // what the server gave, never from what a page says; elsewhere the host's own way (codeMake: Stardust.mount's makeCode, or the starter's,
+  // web-start.js). None there: the draft is drawn still, without its behaviour, and says so (codeStays)
+  const codeName = (js) => { const t = String(js || '').trim(); let a = 0xdeadbeef ^ t.length, b = 0x41c6ce57 ^ t.length;
+    for (let i = 0; i < t.length; i += 1) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return `c${t.length.toString(36)}_${(a >>> 0).toString(36)}_${(b >>> 0).toString(36)}`; };
+  const codeOf = (win, js) => { const t = String(js || '').trim(); if (!win || !t) return null; const name = codeName(t); let fn = null; try { fn = win.__slCode?.[name]; } catch {} return typeof fn === 'function' ? fn : codeMake(win, t, name); };
+  // these are drawn without their behaviour (the checks pass over what only it would put right: pvGateOne, pvPieces); js: what was not run
+  const codeStays = (els, js) => { for (const x of els) x.setAttribute('data-sl-still', ''); codeOff(js, null, els[0]); };
+  // [/draft-code]
   // [op-markup]
   // Markup an operation brings (an insert, a wrap, a placed block, an element's words or its icon) goes into the page only through here. It is
   // parsed first where nothing loads or runs (a template's own document; for an element's contents, a copy of that element there, so an icon's
@@ -179,8 +193,8 @@
     // anything a script changes in the DOM (inline styles, classes, attributes, added nodes) is recorded for a clean revert. Only a script or a
     // click changes the DOM indirectly: for the other ops nothing is recorded, else a patch applied while the page still decorates its blocks
     // would count the page's own work as its (and take it away when switched off; seen with a style patch applied at load)
-    const indirect = (patch.ops || []).some((o) => o.op === 'script' || o.op === 'click');
-    const seen = new Set(); const mo = new MutationObserver((list) => { if (!indirect) return; for (const m of list) { if (m.type === 'attributes') { const k = m.attributeName; if (ours(m.target) || m.target.closest?.('[data-sl-patch]')) continue; const key = `${k}|${rec.mut.length}`; if (![...rec.mut].some((x) => x.el === m.target && x.name === k)) rec.mut.push({ el: m.target, name: k, old: m.oldValue }); } else if (m.type === 'childList') for (const n of m.addedNodes) if (n.nodeType === 1 && !ours(n) && !n.hasAttribute('data-sl-patch') && !rec.nodes.includes(n) && !rec.moved?.has(n) && !cvBuilding(n)) rec.added.push(n); } });
+    const indirect = (patch.ops || []).some((o) => (o.op === 'script' && codeOf(window, o.js)) || o.op === 'click'); // (a script that does not run here changes nothing)
+    const seen = new Set(); const mo = new MutationObserver((list) => { if (!indirect) return; for (const m of list) { if (m.type === 'attributes') { const k = m.attributeName; if (ours(m.target) || m.target.closest?.('[data-sl-patch]')) continue; const key = `${k}|${rec.mut.length}`; if (![...rec.mut].some((x) => x.el === m.target && x.name === k)) rec.mut.push({ el: m.target, name: k, old: m.oldValue }); } else if (m.type === 'childList') for (const n of m.addedNodes) if (n.nodeType === 1 && !ours(n) && !n.hasAttribute('data-sl-patch') && !n.hasAttribute('data-sl-code') && !rec.nodes.includes(n) && !rec.moved?.has(n) && !cvBuilding(n)) rec.added.push(n); } });
     if (indirect) mo.observe(document.documentElement, { attributes: true, attributeOldValue: true, subtree: true, childList: true }); rec.stopObserving = () => { try { mo.takeRecords().length && mo.callback; } catch {} mo.disconnect(); }; setTimeout(() => mo.disconnect(), 1500);
     for (const o of patch.ops || []) { if (NEXT) nxOpStart(rec, o); try {
       if (NEXT && o.op === 'again') { nxDoByHand(o); continue; }
@@ -208,7 +222,7 @@
         const tpl = opMarkup(String(o.html || '').trim()); const blk = tpl.content.firstElementChild; if (!blk) continue;
         const sc = document.createElement('div'); sc.setAttribute('data-sl-patch', patch.id); sc.append(blk); const wrap = document.createElement('div'); wrap.style.display = 'contents'; wrap.append(sc);
         if (o.position === 'beforebegin') sec.before(wrap); else sec.after(wrap); rec.nodes.push(sc, wrap); if (NEXT && nxPlaced(rec, o, sc, wrap)) continue; placeLoad(wrap, sc, blk.classList[0]); }
-      else if (o.op === 'script') { const s = document.createElement('script'); s.setAttribute('data-sl-patch', patch.id); s.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(patch.id)})`; document.body.appendChild(s); rec.nodes.push(s); }
+      else if (o.op === 'script') { const run = codeOf(window, o.js); if (run) run.call(window, patch.id); else { rec.still = true; if (rec.nx) rec.nx.still = true; codeOff(o.js, patch.id); } }
     } catch (e) { console.warn('[stardust live] patch op failed', o.op, e); } }
     P[patch.id] = rec; if (NEXT) nxOpsDone(rec); if ((patch.ops || []).some((o) => o.op !== 'script')) remeasure(); }
   function removePatch(id, quiet) { if (!quiet && !/^(chk|plan)_/.test(id)) wallOut({ type: 'wall-remove', id, level: P[id]?.level || levelOf(id) }); if (waiting[id]) { waiting[id].disconnect(); clearTimeout(waiting[id].t); delete waiting[id]; } const rec = P[id]; if (NEXT && nxTakeOff(id, rec)) return; if (!rec) return; patchedAt = Date.now(); try { window.__slStop[id]?.(); window.__smPatches?.[id]?.stop?.(); } catch {} delete window.__slStop[id]; if (window.__smPatches) delete window.__smPatches[id];
@@ -293,6 +307,57 @@
   if (BR) window.addEventListener('message', (e) => { if (e.source !== window || e.data?.__sl !== 'res') return; const h = pending[e.data.id]; if (!h) return; if (e.data.ev) { try { h.onEvent?.(JSON.parse(e.data.ev)); } catch {} } if (e.data.done) { delete pending[e.data.id]; h.resolve(e.data); } });
   // the extension's sign-in: asked of the background, which holds the session; the page only learns who it is
   const extReq = (body) => new Promise((resolve) => { const id = `r${++seq}`; pending[id] = { resolve }; window.postMessage({ __sl: 'req', id, ...body }, '*'); });
+  /* ---------- drafts' behaviour: put in place, asked for again, said when it is off (codeOf, above) ---------- */
+  // The host's own way, for pages without the extension: Stardust.mount's makeCode, or the starter's (web-start.js), which make the function
+  // at once from the text the server gave; and importIn, the site's modules imported in a page's own realm. In the extension neither is asked
+  const hostMake = () => (typeof O.makeCode === 'function' ? O.makeCode : typeof window.__slMakeCode === 'function' ? window.__slMakeCode : null);
+  const codeMake = (win, js, name) => { if (BR) return null; try { const fn = hostMake()?.({ win, js, name }); return typeof fn === 'function' ? fn : null; } catch (e) { console.warn('[stardust live] a draft\'s behaviour', e); return null; } };
+  // a frame of this page, told to the background: a function on its window under a name made up here (the background looks for the one document
+  // of the tab that has it), which also takes what the frame hands back
+  const codeInto = async (win, take, ask) => { const mark = `__slIn_${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36).padStart(2, '0')).join('')}`; win[mark] = take;
+    try { return await Promise.race([extReq({ code: ask(mark) }), new Promise((ok) => { setTimeout(ok, 8000, {}); })]); } finally { try { delete win[mark]; } catch {} } };
+  // these pieces in place in that window, as far as the background has them and Chrome lets it
+  async function codeIn(win, list) { if (!BR || !win) return; const names = [...new Set(list.filter(Boolean).map(codeName))].filter((n) => typeof win.__slCode?.[n] !== 'function'); if (!names.length) return;
+    const r = win === window ? await extReq({ code: { need: names } }) : await codeInto(win, () => {}, (into) => ({ need: names, into })); if (typeof r?.on === 'boolean') codeIs(r.on); }
+  // the site's own modules, imported in that window: by the background (a function of its package, in the frame), or the starter
+  function pvImportIn(win, urls) { if (!BR) return typeof window.__slImportIn === 'function' ? window.__slImportIn(win, urls) : Promise.reject(new Error('nothing here imports in a page'));
+    return new Promise((ok, no) => { codeInto(win, ok, (into) => ({ modules: urls, into })).then((r) => setTimeout(no, r?.ran ? 1000 : 0, new Error('the page did not run the import')), no); }); }
+  // on: may Chrome run it (null: not asked yet); names, ids: what was drawn still, and which changes; tries: how often a name was asked for
+  const CODE = { on: null, el: null, names: new Set(), ids: new Set(), tries: new Map(), t: 0, said: false };
+  function codeOff(js, id, el) { if (el) CODE.el ||= el; if (id) CODE.ids.add(id); if (js) { const n = codeName(js); if ((CODE.tries.get(n) || 0) > 2) return; CODE.names.add(n); } clearTimeout(CODE.t); CODE.t = setTimeout(codeAsk, 60); }
+  async function codeAsk() { if (!CODE.names.size || forwardedOut) return; if (!BR) { if (!CODE.said) { CODE.said = true; console.warn('[stardust] drafts are drawn without their behaviour: nothing gave the overlay a way to run it (Stardust.mount\'s makeCode option)'); } return; }
+    const names = [...CODE.names]; for (const n of names) CODE.tries.set(n, (CODE.tries.get(n) || 0) + 1); const r = await extReq({ code: { need: names } }); if (forwardedOut || typeof r?.on !== 'boolean') return;
+    codeIs(r.on); if (r.on) codeAgain(r.got || []); else codeSay(); }
+  // what was drawn without its behaviour, drawn again with it: the changes taken off and put back in their order, the frames, the board's cells
+  function codeAgain(got) { for (const n of got) CODE.names.delete(n); if (!got.length) return;
+    const ids = [...CODE.ids].filter((id) => P[id]?.still && P[id].patch.ops.every((o) => o.op !== 'script' || codeOf(window, o.js))); for (const id of [...CODE.ids]) if (ids.includes(id) || !P[id]) CODE.ids.delete(id);
+    if (NEXT) { if (ids.length) nxOrder(ids, () => {}); } else for (const id of ids) { const { patch } = P[id]; removePatch(id, true); applyPatch(patch, true); }
+    for (const el of PV.root?.querySelectorAll('.sl-pv-frame') || []) pvDress(el);
+    const cells = CV.on ? (CV.shown || []).filter((f) => f.area.querySelector('[data-sl-still]')) : []; for (const f of cells) { CV.frames.delete(f.key); f.cell.remove(); } if (cells.length) cvShow();
+    madeOnPage().catch(() => {}); render(); }
+  // said once on a page, beside what is drawn still, with the way to the window that explains Chrome's switch (packages/extension/behaviour.html)
+  const CODE_OFF = 'Drawn still: Chrome needs your permission to run its behaviour.';
+  const codeHow = () => { track('behaviour', { how: true }); return extReq({ code: { how: true } }); };
+  function codeSay() { if (CODE.said) return; CODE.said = true; track('behaviour', { off: true }); const node = (CODE.el?.ownerDocument.defaultView?.frameElement || CODE.el)?.closest?.('.sl-bd-node')?.dataset.id;
+    if (NEXT) nxNote((node && bdEl(node) ? node : null) || $('.nx-ask') || 'bar', CODE_OFF, { stay: true, act: { words: 'How to allow it', run: codeHow } }); else toast(CODE_OFF, 9000, { label: 'How to allow it', run: codeHow }); }
+  // the switch as last heard. Turned on (told by the extension, found when the person comes back to this tab, or by whatever asks next): what
+  // was said goes, and what was drawn still is asked for again
+  const codeIs = (on) => { if (on && CODE.on === false) codeOn(); else CODE.on = on; };
+  const codeOn = () => { CODE.on = true; CODE.said = false; CODE.tries.clear(); if (NEXT) for (const n of NX.notes.filter((x) => x.words === nxPlain(CODE_OFF))) nxNoteOff(n); codeAsk(); };
+  if (BR) { window.addEventListener('message', (e) => { if (e.source === window && e.data?.__sl === 'code' && e.data.on) codeIs(true); });
+    window.addEventListener('focus', () => { if (CODE.on === false && CODE.names.size) extReq({ code: { state: true } }).then((r) => { if (r?.on) codeIs(true); }); }); }
+  // a draft's code, to read: what it is of, and each piece's text as it runs. pieces: [{ name, css, js }]
+  function codeShow(title, pieces) { xl.querySelector('.codeshow')?.remove(); const d = document.createElement('div'); d.className = 'npdlg codeshow'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', `The code of ${title}`); const list = pieces.filter((p) => p.js || p.css);
+    d.innerHTML = `<h2>The code of ${esc(title)}</h2><p class="np-note">${CODE.on === false ? 'It does not run here: Chrome has not been told that Stardust may run it.' : 'Written by Stardust for you, checked, and run on this page only.'}</p>${list.map((p) => `<h3>${esc(p.name)}</h3>${p.js ? `<pre tabindex="0" aria-label="Its behaviour">${esc(p.js)}</pre>` : ''}${p.css ? `<pre tabindex="0" aria-label="Its style">${esc(p.css)}</pre>` : ''}`).join('')}<div class="np-acts">${CODE.on === false ? '<button type="button" data-c="how">How to allow it</button>' : ''}<span class="sp"></span><button type="button" data-c="copy">Copy</button><button type="button" class="go" data-c="close">Close</button></div>`;
+    const close = () => d.remove(); const copy = d.querySelector('[data-c=copy]'); d.querySelector('[data-c=close]').onclick = close; d.querySelector('[data-c=how]')?.addEventListener('click', codeHow);
+    copy.onclick = () => navigator.clipboard?.writeText(list.map((p) => `/* ${p.name} */\n${[p.js, p.css].filter(Boolean).join('\n\n')}`).join('\n\n')).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Not copied: select it'; });
+    d.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }); xl.append(d); d.querySelector('[data-c=close]').focus({ preventScroll: true }); track('behaviour', { shown: list.length }); }
+  // the code of a comment's changes, of a board's node
+  const codeOfThread = (t) => (t?.entries || []).filter((e) => e.proposal?.ops?.some((o) => o.op === 'script')).map((e) => ({ name: e.proposal.note || e.proposal.title || 'A change', js: e.proposal.ops.filter((o) => o.op === 'script').map((o) => o.js).join('\n\n') }));
+  function codeOfNode(n) { if (!n || !bdBehaves(n)) return [];
+    if (n.page) { const made = pvMadeOf(bdEl(n.id)); const doc = bdPageDoc(n); return [...made.looks.filter((l) => l.js && doc?.querySelector(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)).map((l) => ({ name: `The look ${l.class} of ${l.block}`, js: l.js, css: l.css })), ...made.blocks.filter((b) => doc?.querySelector(`[data-block-name="${CSS.escape(b.name)}"]`)).map((b) => ({ name: `The block ${b.name}`, js: b.js, css: b.css }))]; }
+    const ids = bdLookChanges(n.cls || String(n.id).split(':')[2]); const all = [...proposals().filter((p) => ids.own.includes(p.id)), ...(S.site || []).filter((c) => ids.site.includes(c.proposalId))];
+    return all.flatMap((p) => (p.ops || []).filter((o) => o.op === 'script').map((o) => ({ name: p.note || p.title || n.name, js: o.js }))); }
   // a run that leaves later than its press lasts (its board opens first, the page is looked at as drawn, the site is read): the extension is
   // told its words at the press, and lets the request that carries them through, once (packages/extension/press.js). Today's interface
   const pressKept = (words) => { const w = String(words || '').trim(); if (BR && w) extReq({ hold: w }); };
@@ -889,6 +954,7 @@
 .npdlg label.np-path input{all:unset;flex:1;padding:6px 10px;border-radius:8px;background:var(--sl-field);outline:1px solid rgba(180,196,255,.25);color:var(--sl-fg);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
 .npdlg .np-files{display:flex;flex-wrap:wrap;gap:6px}.npdlg .np-files .np-tall{flex-basis:100%;margin:2px 0 0}.npdlg .np-files span{padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px}.npdlg .np-files span.pending{opacity:.6}.np-files button.as{all:unset;margin-left:6px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.12);font-size:10px;cursor:pointer}
 .npdlg .np-note{color:var(--sl-muted);font-size:12px;margin:0}
+.npdlg.codeshow h3{margin:4px 0 0;font-size:12px;font-weight:600}.npdlg.codeshow pre{margin:0;padding:10px 12px;border-radius:10px;background:var(--sl-field);color:var(--sl-fg);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;flex:none;max-height:44vh;overflow:auto;user-select:text;-webkit-user-select:text}
 .npdlg .np-acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}.npdlg .np-acts .sp{flex:1}
 .npdlg button{font:600 12px/1 -apple-system,BlinkMacSystemFont,"Inter",sans-serif;padding:8px 12px;border-radius:999px;border:1px solid var(--sl-bar-line);background:transparent;color:var(--sl-fg);cursor:pointer}
 .npdlg button.go{background:var(--sl-accent);border-color:transparent;color:#fff}.npdlg button:disabled{opacity:.5;cursor:default}
@@ -1336,18 +1402,17 @@
   function pvDressDoc(doc, made, after = () => {}) { if (!doc?.head || (!made.looks.length && !made.blocks.length)) return;
     let st = doc.getElementById('sl-pv-made'); if (!st) { st = doc.createElement('style'); st.id = 'sl-pv-made'; } const css = [...made.blocks.map((x) => x.css || ''), ...made.looks.map((x) => x.css || '')].join('\n');
     if (st.textContent !== css) st.textContent = css; if (doc.head.lastElementChild !== st) doc.head.append(st); // after the site's stylesheets, as they load
-    // a look's behaviour, once per frame's page (a classic script in the frame, finding its blocks there)
-    for (const lk of made.looks) { if (!lk.js || !doc.querySelector(`.${CSS.escape(lk.block)}.${CSS.escape(lk.class)}`)) continue; const key = `${lk.block}.${lk.class}`; doc.__slLooks ||= new Set(); if (doc.__slLooks.has(key)) continue; doc.__slLooks.add(key);
-      // (under the page's own policy: its nonce, and Trusted Types where it requires them)
-      const sc = doc.createElement('script'); const nonce = doc.querySelector('script[nonce]')?.nonce || doc.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(doc.defaultView);
-      try { sc.textContent = tp ? tp.createScript(lk.js) : lk.js; doc.body.append(sc); } catch (e) { console.warn('[stardust live] a look\'s script', e); } }
-    pvMadeBlocks(doc, made).then(after).catch((x) => console.warn('[stardust live] new block in a frame', x)); }
+    // a look's behaviour, once per frame's page (called in the frame's own window, finding its blocks there)
+    const win = doc.defaultView; const on = (lk) => doc.querySelectorAll(`.${CSS.escape(lk.block)}.${CSS.escape(lk.class)}`); const todo = []; doc.__slLooks ||= new Set();
+    for (const lk of made.looks) { const key = `${lk.block}.${lk.class}`; if (!lk.js || doc.__slLooks.has(key) || !on(lk).length) continue; doc.__slLooks.add(key); todo.push(lk); }
+    const run = (lk) => { const fn = codeOf(win, lk.js); if (!fn) { doc.__slLooks.delete(`${lk.block}.${lk.class}`); codeStays(on(lk), lk.js); return; } for (const x of on(lk)) x.removeAttribute('data-sl-still'); try { fn.call(win, `look:${lk.block}.${lk.class}`); } catch (e) { console.warn('[stardust live] a look\'s script', e); } };
+    (async () => { if (todo.some((lk) => !codeOf(win, lk.js))) await codeIn(win, todo.map((lk) => lk.js)); todo.forEach(run); await pvMadeBlocks(doc, made); after(); })().catch((x) => console.warn('[stardust live] new block in a frame', x)); }
   // a made block in a frame's page: once the site's code is done with it (it has no code for it yet), decorated by its module
   async function pvMadeBlocks(doc, made) { for (const bk of made.blocks) { if (!BLOCK_RE.test(bk.name)) continue;
     const els = [...doc.querySelectorAll(`main [data-block-name="${bk.name}"]`)].filter((x) => !x.dataset.slMade); if (!els.length) continue;
     PV.hasCode ||= new Map(); if (!PV.hasCode.has(bk.name)) PV.hasCode.set(bk.name, fetch(`${window.hlx?.codeBasePath || ''}/blocks/${bk.name}/${bk.name}.js`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok).catch(() => false));
-    if (await PV.hasCode.get(bk.name)) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
-    for (const x of els) { for (let i = 0; i < 20 && x.dataset.blockStatus && x.dataset.blockStatus !== 'loaded'; i += 1) await pause(250); if (x.dataset.slMade) continue; x.dataset.slMade = '1';
+    if (await PV.hasCode.get(bk.name)) continue; const mod = await cvMadeModule({ block: { name: bk.name, js: bk.js } }); if (!mod) { codeStays(els, bk.js); continue; }
+    for (const x of els) { for (let i = 0; i < 20 && x.dataset.blockStatus && x.dataset.blockStatus !== 'loaded'; i += 1) await pause(250); if (x.dataset.slMade) continue; x.dataset.slMade = '1'; x.removeAttribute('data-sl-still');
       try { await mod.default?.(x); x.dataset.blockStatus = 'loaded'; delete x.dataset.failed; } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } } }
   // A block's own code in a page: its stylesheet in, its script run (FEEDBACK F45). The site marks a block "loaded" whether or not its files
   // came: a stylesheet or a script its host refused once (asked for with many others) leaves the block on the page without its styles, and
@@ -1401,8 +1466,8 @@
     try { await r?.content(sec); } catch {} sec.dataset.sectionStatus = 'loaded'; sec.classList.add('sl-on');
     b.main.append(sec); sec.style.display = 'none'; pvDress(el); // its CSS in the frame, then its module, as on a written page
     const made = pvMadeOf(el); for (const bk of made.blocks) for (const x of sec.querySelectorAll(`[data-block-name="${bk.name}"]`)) { x.dataset.blockStatus = 'loaded'; }
-    for (const bk of made.blocks) { const els = [...sec.querySelectorAll(`[data-block-name="${bk.name}"]`)]; if (!els.length) continue; const mod = await cvMadeModule({ id: `pv:${bk.name}:${(bk.js || '').length}:${(bk.js || '').slice(-40)}`, block: { name: bk.name, js: bk.js } });
-      for (const x of els) { x.dataset.slMade = '1'; try { await mod.default?.(x); } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } }
+    for (const bk of made.blocks) { const els = [...sec.querySelectorAll(`[data-block-name="${bk.name}"]`)]; if (!els.length) continue; const mod = await cvMadeModule({ block: { name: bk.name, js: bk.js } }); if (!mod) { codeStays(els, bk.js); continue; }
+      for (const x of els) { x.dataset.slMade = '1'; x.removeAttribute('data-sl-still'); try { await mod.default?.(x); } catch (e) { x.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } } }
     sec.style.display = ''; return sec; }
   // a frame's page swapped for another (the written variant, a revision): the new one loads under the old, then takes its place with one pulse
   // a variant's plan, drawn in the frame set for it: the frame planned under its name, else the first planned frame not yet taken
@@ -1420,18 +1485,13 @@
   // the site has decorated the page's sections (its first pass): the main can be replaced then; a section that never finishes loading (a
   // fragment the site fails to fetch) does not hold it up
   const pvReady = async (doc) => { for (let i = 0; i < 60; i += 1) { if (doc.querySelector('main > .section')) { await pause(400); return true; } await pause(250); } return false; };
-  // The site's code, run on a draft's sections in the page's own realm, as the site runs it, under the page's own policy: no eval (a strict
-  // Content Security Policy forbids it), a module script carrying the page's nonce (allowed by nonce-… and strict-dynamic) that imports the
-  // site's modules there and hands them back, and Trusted Types where the page requires them. If the page refuses even that, the site's
-  // modules run from this window on the frame's elements, and the blocks' stylesheets are copied into the frame.
+  // The site's code, run on a draft's sections in the page's own realm, as the site runs it, under the page's own policy: nothing
+  // evaluated (a strict Content Security Policy forbids it) and no script element of ours: the frame imports the site's own modules itself and hands them back
+  // (pvImportIn: a function of the extension's, or of the starter's), and Trusted Types for markup where the page requires them. If the page
+  // refuses even that, the site's modules run from this window on the frame's elements, and the blocks' stylesheets are copied into the frame.
   const pvTT = new WeakMap(); const pvPolicy = (win) => { if (!win) return null; /* (a frame taken away meanwhile) */ if (pvTT.has(win)) return pvTT.get(win); let p = null;
-    try { if (win.trustedTypes?.createPolicy) p = win.trustedTypes.createPolicy(`sl-draft-${Math.random().toString(36).slice(2, 8)}`, { createHTML: (x) => x, createScript: (x) => x, createScriptURL: (x) => x }); } catch { p = null; } pvTT.set(win, p); return p; };
+    try { if (win.trustedTypes?.createPolicy) p = win.trustedTypes.createPolicy(`sl-draft-${Math.random().toString(36).slice(2, 8)}`, { createHTML: (x) => x }); } catch { p = null; } pvTT.set(win, p); return p; };
   const pvHtml = (win, el, html) => { const p = pvPolicy(win); el.innerHTML = p ? p.createHTML(html) : html; };
-  function pvImportIn(win, urls) { return new Promise((resolve, reject) => { const d = win.document; const id = `__slImport${Math.random().toString(36).slice(2, 10)}`; const p = pvPolicy(win);
-    const t = setTimeout(() => { delete win[id]; reject(new Error('the page did not run the import')); }, 8000); win[id] = (mods) => { clearTimeout(t); delete win[id]; resolve(mods); };
-    const sc = d.createElement('script'); sc.type = 'module'; const nonce = d.querySelector('script[nonce]')?.nonce || d.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce;
-    const code = `Promise.all(${JSON.stringify(urls)}.map((u) => import(u).catch(() => null))).then((m) => window[${JSON.stringify(id)}]?.(m));`;
-    try { sc.textContent = p ? p.createScript(code) : code; d.head.append(sc); } catch (e) { clearTimeout(t); delete win[id]; reject(e); } }); }
   // ---------- site renderers (packages/overlay/README.md, "Site renderers") ----------
   // An area of a page or of a frame's page (a section, a main) is decorated by the site's own code, as the site does on load: the canvas's
   // frames, a draft drawn in the board's frames and in the hidden frames, a made block's section, a block whose code came late. Which code
@@ -1860,10 +1920,12 @@
   // desktop and on a phone, and measured for what breaks them most (a picture its CSS turns into one flat colour, a block that uses only part
   // of its width, an empty box given a ground or a border), beside what any area is measured for.
   // <see-frame>
+  // drawn without its behaviour (codeStays): what it looks like and does then is not measured against it
+  const pvStill = (el) => el.hasAttribute('data-sl-still');
   const pvMadeFor = (v, made) => ({ looks: (made?.looks || []).filter((l) => (v.looks || []).some((x) => x.block === l.block && x.class === l.class)), blocks: (made?.blocks || []).filter((b) => (v.blocks || []).includes(b.name)) });
-  const pvPieces = (doc, made) => { if (!doc) return []; const out = [];
-    for (const l of made.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) out.push({ el, what: `the new look ${l.class} of ${l.block}` });
-    for (const b of made.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) out.push({ el, what: `the new block ${b.name}` });
+  const pvPieces = (doc, made) => { if (!doc) return []; const out = []; const still = (el) => (pvStill(el) ? ', drawn here without its behaviour (this browser does not run it: not a fault of the code)' : '');
+    for (const l of made.looks || []) for (const el of doc.querySelectorAll(`.${CSS.escape(l.block)}.${CSS.escape(l.class)}`)) out.push({ el, what: `the new look ${l.class} of ${l.block}${still(el)}` });
+    for (const b of made.blocks || []) for (const el of doc.querySelectorAll(`[data-block-name="${CSS.escape(b.name)}"]`)) out.push({ el, what: `the new block ${b.name}${still(el)}` });
     return out.slice(0, 4); };
   // an element named as its markup has it, for a finding the agent can act on: tag, classes, label, words
   const pvName = (k) => `${k.localName}${[...k.classList].filter((c) => !/^sl-/.test(c)).slice(0, 3).map((c) => `.${c}`).join('')}${k.getAttribute('aria-label') ? `[aria-label="${k.getAttribute('aria-label').slice(0, 30)}"]` : ''}${k.textContent.trim() ? ` "${k.textContent.trim().replace(/\s+/g, ' ').slice(0, 30)}"` : ''}`;
@@ -2049,7 +2111,7 @@
     const isOff = (k) => k.disabled || k.getAttribute('aria-disabled') === 'true';
     for (const name of names) {
       const b = [...doc.querySelectorAll(`[data-block-name="${CSS.escape(name)}"]`)].find((x) => x.offsetHeight > 8);
-      if (!b) continue;
+      if (!b || pvStill(b)) continue;
       const at = `${label.replace('{}', name)}`;
       const scrolls = () => [...b.querySelectorAll('*')].filter((e) => e.scrollLeft || e.scrollTop).map((e) => [e, `${Math.round(e.scrollLeft)},${Math.round(e.scrollTop)}`]);
       const sig = () => `${b.outerHTML}|${scrolls().map((x) => x[1]).join(';')}|${doc.documentElement.className}|${doc.body.className}|${doc.body.children.length}|${doc.querySelectorAll('dialog[open]').length}|${[...b.querySelectorAll('video')].map((v) => v.paused).join()}|${b.contains(doc.activeElement) ? [...b.querySelectorAll('*')].indexOf(doc.activeElement) : ''}`;
@@ -2160,7 +2222,7 @@
     return [`${at}: its words touch the side of the screen ("${x.textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}", ${d}px from the ${side}): nothing around a block gives it room there, so the block brings its own: as wide as the site's own content, centred, with the site's side padding (a coloured ground may still run across)`];
   }
   Object.assign(window, { __slCut: pvCut, __slLined: pvLined, __slEdges: pvEdges, __slAtSide: pvAtSide }); /* (for tests) */
-  function pvPieceFindings({ el, what }, label, dev, alone = false) { const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
+  function pvPieceFindings({ el, what }, label, dev, alone = false) { if (pvStill(el)) return []; const win = el.ownerDocument.defaultView; const at = `${label}, ${what} (${dev})`; const out = [];
     let flat = 0; const flats = []; for (const img of el.querySelectorAll('img')) { if (!img.complete || !img.naturalWidth || img.offsetWidth < 16 || img.offsetParent === null) continue;
       try { const c = document.createElement('canvas'); c.width = 24; c.height = 24; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = win.getComputedStyle(img).filter || 'none'; x.drawImage(img, 0, 0, 24, 24);
         const d = x.getImageData(0, 0, 24, 24).data; let lo = 255, hi = 0, n = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; n += 1; const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -2371,7 +2433,7 @@
       if (hit && !pvSlides(k, hit) && !(hit.closest('footer') && !k.closest('footer'))) add(`covered ${pvPart(k)}`, `"${k.textContent.trim().slice(0, 40)}" is covered by ${pvName(hit)} drawn over it`, k); }
     return out; }
   // a piece's hard findings (a look, a new block): the gate's own, and the piece checks that make a draft broken
-  const pvPieceHard = (el, dev) => { const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
+  const pvPieceHard = (el, dev) => { if (pvStill(el)) return new Map(); const m = new Map(pvGateFound(el)); for (const f of pvPieceFindings({ el, what: 'x' }, 'x', dev, true)) if (PV_HARD.test(f)) m.set(`piece ${pvNorm(f)}`, { text: f.replace(/^x, x \([a-z]+\): /, ''), el }); return m; };
   // </see-frame>
   const pvBaseKey = (st) => (st?.from?.startsWith('variant:') && PV.els?.has(st.from.slice(8)) ? st.from.slice(8) : 'original');
   // <see-frame>
@@ -7171,7 +7233,7 @@ ${FD_CSS}
     const made = { looks: code.looks, blocks: code.revisions.map((r) => ({ name: block, css: r.css })) }; pvDressDoc(doc, made);
     const inst = [...doc.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of code.looks) x.classList.add(l.class);
     // the revision's behaviour running on the instances, as the block's module will run it after decorate()
-    if (js) { const sc = doc.createElement('script'); sc.textContent = js; doc.body.append(sc); await pause(400); }
+    if (js) { const win = doc.defaultView; if (!codeOf(win, js)) await codeIn(win, [js]); const run = codeOf(win, js); if (run) { try { run.call(win, 'replay'); } catch (e) { console.warn('[stardust live] the behaviour, on its page', e); } } else codeStays(inst, js); await pause(400); }
     // checked on a desktop and on a phone: in the extension's hidden frames when they answered (hidden: that page's result), so the card's
     // frame keeps its width; else on this frame, made a phone's width for a moment
     const seen = hidden ? await hidden : null; const findings = seen ? [...seen.findings] : [];
@@ -7237,9 +7299,10 @@ ${FD_CSS}
       if (ch.own.length) setShown(map); if (ch.site.length) api('show', { shown: Object.fromEntries(ch.site.map((id) => [id, false])) }).catch(() => {});
       bdStore({ at: { [n.id]: null } }); bdSelect(null); CV.lookKey = undefined; cvLooks(); toast(`${n.name} is off the board: its change is switched off (Versions keeps it).`, 5000); return; }
     if (k === 'more') { const asm = (CV.asm || []).length && !n.parent;
-      return bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${asm ? `<button type="button" data-m="alone">${bdSvg('block')}Show ${esc(CV.b?.name || 'it')} alone</button>` : ''}${bdCanDup(n) ? `<button type="button" data-m="dup">${bdSvg('copy')}Duplicate</button>` : `<button type="button" data-m="dup" aria-disabled="true">${bdSvg('copy')}Duplicate<small>${n.state === 'making' ? 'once made' : n.kind === 'look' && CV.b?.made ? 'ask Stardust for a copy' : 'ask for a variant'}</small></button>`}`, (m, _b, menu) => {
+      return bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${codeOfNode(n).length ? `<button type="button" data-m="shown">${bdSvg('code')}Show its code</button>` : ''}${asm ? `<button type="button" data-m="alone">${bdSvg('block')}Show ${esc(CV.b?.name || 'it')} alone</button>` : ''}${bdCanDup(n) ? `<button type="button" data-m="dup">${bdSvg('copy')}Duplicate</button>` : `<button type="button" data-m="dup" aria-disabled="true">${bdSvg('copy')}Duplicate<small>${n.state === 'making' ? 'once made' : n.kind === 'look' && CV.b?.made ? 'ask Stardust for a copy' : 'ask for a variant'}</small></button>`}`, (m, _b, menu) => {
         if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
         else if (m === 'copy') { bdMenuClose(); navigator.clipboard?.writeText(new URL(bdHref(n.id), location.href).href).then(() => toast('Its address is copied.', 2500)).catch(() => (NEXT ? nxNoCopy(n.id, new URL(bdHref(n.id), location.href).href) : toast(new URL(bdHref(n.id), location.href).href, 6000))); }
+        else if (m === 'shown') { bdMenuClose(); codeShow(n.name, codeOfNode(n)); }
         else if (m === 'alone') { bdMenuClose(); CV.asm = []; cvShow(); }
         else if (m === 'dup') { bdMenuClose(); bdDuplicate(n); } }); }
   }
@@ -7251,9 +7314,10 @@ ${FD_CSS}
       if (NEXT && r.back) { nxTookAway(r.back, n.name, 'variant'); return; } toast(`${n.name} is off the board.`, 6000, { label: 'Not my taste', run: () => api('variants/why', { setId: st.id, slug: n.v.slug, why: 'not-my-taste' }).then((w) => { track('taste', { why: 'not-my-taste', ok: !w?.error }); toast(w?.error ? `Not noted: ${w.error}` : 'Noted: not your taste. Stardust learns from it, a little.', 3500); }).catch(() => {}) }); }).catch(() => {}); return null; }
     if (k !== 'more') return undefined; const runs = PV.sets.filter((x) => x.variants.some(pvShown)); const aside = runs.length - pvRuns().length;
     const code = st?.made && (st.made.looks?.length || st.made.blocks?.length) && !st.fromOthers;
-    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button>${NEXT ? '' : `<button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>`}` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}${NEXT ? 'Save its new looks and blocks for the developers' : 'Save its new code'}<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside"${NEXT && PV.running ? ' disabled title="Variants are being made: set them aside once they are done"' : ''}>${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
+    bdMenu(b, `<input type="text" aria-label="Its name" value="${esc(n.name)}" spellcheck="false"><button type="button" data-m="name">${bdSvg('draft')}Rename<small>↵</small></button><button type="button" data-m="copy">${bdSvg('open')}Copy its address</button>${codeOfNode(n).length ? `<button type="button" data-m="shown">${bdSvg('code')}Show its code</button>` : ''}${n.kind === 'variant' ? `<button type="button" data-m="dup"${bdCanDup(n) ? '' : ' aria-disabled="true"'}>${bdSvg('copy')}Duplicate${bdCanDup(n) ? '' : '<small>once made</small>'}</button>${NEXT ? '' : `<button type="button" data-m="why">${bdSvg('eye')}Why this variant</button>`}` : ''}${code ? `<hr><button type="button" data-m="code">${bdSvg('code')}${NEXT ? 'Save its new looks and blocks for the developers' : 'Save its new code'}<small>${st.made.looks.length + st.made.blocks.length}</small></button>` : ''}${n.kind === 'variant' && !st.fromOthers ? `<button type="button" data-m="share">${bdSvg('open')}${st.shared ? 'Stop sharing its run' : 'Share its run'}</button>` : ''}${n.kind === 'page' && pvRuns().length ? `<hr><button type="button" data-m="aside"${NEXT && PV.running ? ' disabled title="Variants are being made: set them aside once they are done"' : ''}>${bdSvg('close')}Set these variants aside<small>${pvRuns().length} run${pvRuns().length === 1 ? '' : 's'}</small></button>` : ''}${n.kind === 'page' && aside > 0 ? `<button type="button" data-m="back">${bdSvg('look')}Show the runs set aside<small>${aside}</small></button>` : ''}`, async (m, _b, menu) => {
       if (m === 'name') { const v = menu.querySelector('input').value.trim(); bdMenuClose(); bdStore({ names: { [n.id]: v && v !== n.name ? v : null } }); bdRender(); bdTools(); }
       else if (m === 'copy') { bdMenuClose(); const href = new URL(bdHref(n.id), location.href).href; navigator.clipboard?.writeText(href).then(() => toast('Its address is copied.', 2500)).catch(() => (NEXT ? nxNoCopy(n.id, href) : toast(href, 6000))); }
+      else if (m === 'shown') { bdMenuClose(); codeShow(n.name, codeOfNode(n)); }
       else if (m === 'dup') { bdMenuClose(); pvDuplicate(n); }
       else if (m === 'why') { bdMenuClose(); pvWhy(n.v, n.set); }
       else if (m === 'code') { bdMenuClose(); if (NEXT) nxRunCode(st, n); else pvSaveCode(st); }
@@ -7511,7 +7575,7 @@ ${FD_CSS}
   // the changes of a look that carry a script, applied again (taken off and put back, so the script runs on the frames there now)
   function cvLookScripts(cls) { const all = [...proposals().map((pr) => ({ id: pr.id, ops: pr.ops, reach: pr.reach })), ...S.site.map((c) => ({ id: c.proposalId, ops: c.ops, reach: c }))]; const done = new Set();
     for (const x of all) { if (done.has(x.id) || !P[x.id] || x.reach?.look?.class !== cls) continue; done.add(x.id);
-      for (const o of x.ops || []) if (o.op === 'script') { const el = document.createElement('script'); el.setAttribute('data-sl-patch', x.id); el.textContent = `(function(PATCH_ID){ var __id=PATCH_ID; window.__smPatches=window.__smPatches||{}; window.__smPatches[__id]=window.__smPatches[__id]||{}; ${o.js}\n})(${JSON.stringify(x.id)})`; document.body.appendChild(el); P[x.id].nodes?.push(el); } } }
+      for (const o of x.ops || []) if (o.op === 'script') { const run = codeOf(window, o.js); if (!run) { P[x.id].still = true; codeOff(o.js, x.id); continue; } try { run.call(window, x.id); } catch (e) { console.warn('[stardust live] a look\'s script', e); } } } }
   // a look just made: added to what is in view (the instance it came from, and the looks made with it)
   function cvLookShow(cls) { cvLooks(); if (CV.b?.instances.some((x) => x.look === cls)) cvShow(); }
   // the frame of the look a thread works on: its block there
@@ -7693,22 +7757,23 @@ ${FD_CSS}
     if (NEXT && at !== (CV.sw || 0)) { nxLookLater(t, made); return; } if (!images.length) return; if (round > 1) { const left = nxFirm(findings); if (!left.length) return; if (round > 2) { nxTell(t, { note: `Measured again, and still not right: ${left[0].replace(/^[^:]*: /, '')}` }); return; } } track('review', { canvas: true, images: images.length, findings: findings.length }, { thread: t.id }); await reply(t, 'Look at the result as drawn and fix what is off.', [], { review: { images, findings } }); if (NEXT && nxFirm(findings).length && !forwardedOut) { await pause(600); await cvReview(t, made, CV.sw || 0, round + 1); } }
   // a made block's canvas opens on all its looks at once
   const cvMadePicked = () => (CV.b?.made ? CV.b.instances.map((_, k) => k) : [0]);
-  // its module, from its source: the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js)
+  // its module, from its source (codeOf): the site's own scripts it imports are found where the block will live (blocks/<name>/<name>.js).
+  // Nothing when its code does not run here: the block is drawn still
   // <see-frame>
   const cvMods = new Map();
-  function cvMadeModule(m) { if (cvMods.has(m.id)) return cvMods.get(m.id); const base = new URL(`${window.hlx?.codeBasePath || ''}/blocks/${m.block.name}/${m.block.name}.js`, location.origin).href;
-    const src = String(m.block.js || 'export default function decorate() {}').replace(/(\b(?:import|export)\s+(?:[\w$*{}\s,]+?\s+from\s+)?)(['"])([^'"]+)\2/g, (x, a, q, spec) => `${a}${q}${new URL(spec, base).href}${q}`);
-    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); const p = import(url).finally(() => URL.revokeObjectURL(url)); cvMods.set(m.id, p); return p; }
+  async function cvMadeModule(m) { const src = String(m.block.js || '').trim(); if (!src) return {}; const key = `${m.block.name} ${codeName(src)}`; if (cvMods.has(key)) return cvMods.get(key);
+    if (!codeOf(window, src)) await codeIn(window, [src]); const make = codeOf(window, src); if (!make) return null; if (cvMods.has(key)) return cvMods.get(key);
+    const p = Promise.resolve(make(new URL(`${window.hlx?.codeBasePath || ''}/blocks/${m.block.name}/${m.block.name}.js`, location.origin).href)); cvMods.set(key, p); return p; }
   // </see-frame>
   // a frame's made blocks, decorated by their modules before the site loads the rest (the site skips a block already loading)
   async function cvMadeDecorate(area) { for (const el of area.querySelectorAll('[data-block-name]')) { const m = cvMadeOf(el.dataset.blockName); if (!m || el.dataset.blockStatus === 'loaded') continue; el.dataset.blockStatus = 'loading';
-    el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; await mod.default?.(el); } catch (e) { el.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } el.dataset.blockStatus = 'loaded'; } }
+    el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; if (mod) await mod.default?.(el); else codeStays([el], m.block.js); } catch (e) { el.dataset.failed = 'true'; console.warn('[stardust live] new block', e); } el.dataset.blockStatus = 'loaded'; } }
   // a page that uses a block made in Stardust whose code is not on the site yet (a new page written without a GitHub token, or before its branch
   // is merged): the site could not load it, so Stardust draws it live with its module, as the canvas does
   async function madeOnPage() { if (CV.on || forwardedOut) return; for (const c of S.site || []) { const b = c.block; if (!b?.name || c.shown === false || !BLOCK_RE.test(b.name)) continue;
     const els = [...document.querySelectorAll(`main [data-block-name="${b.name}"]`)].filter((el) => !el.dataset.slMade && !el.closest('.sl-cv-stage')); if (!els.length) continue;
     const has = await fetch(`${window.hlx?.codeBasePath || ''}/blocks/${b.name}/${b.name}.js`, { method: 'HEAD', cache: 'no-store' }).then((r) => r.ok).catch(() => false); if (has || forwardedOut) continue;
-    const m = cvMadeOf(b.name); if (!m) continue; for (const el of els) { el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; await mod.default?.(el); el.dataset.blockStatus = 'loaded'; } catch (e) { console.warn('[stardust live] new block', e); } } } }
+    const m = cvMadeOf(b.name); if (!m) continue; for (const el of els) { el.dataset.slMade = '1'; try { const mod = await cvMadeModule(m); if (forwardedOut) return; if (!mod) { delete el.dataset.slMade; codeStays([el], m.block.js); continue; } el.removeAttribute('data-sl-still'); await mod.default?.(el); el.dataset.blockStatus = 'loaded'; } catch (e) { console.warn('[stardust live] new block', e); } } } }
   // <see-frame>
   const BLOCK_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
   // </see-frame>
@@ -11429,6 +11494,7 @@ ${FD_CSS}
         again: () => nxAgain(t),
         words: () => nxTakeBack(t),
         'whole-page': () => nxPageAskGo(t),
+        'show-code': () => { NX.more = null; render(); codeShow('this change', codeOfThread(t)); },
         'use-words': () => { const w = nxWordsGiven(t); if (w) nxAskReply(t, `Use these words: “${w}”`); },
         'card-save': () => nxCardSave(),
       } : {}),
@@ -11454,7 +11520,7 @@ ${FD_CSS}
     m.setAttribute('role', 'menu');
     m.setAttribute('aria-label', 'More');
     const busy = nxBusy(t) || !!NX.wait[t.id]?.length;
-    m.innerHTML = `${cmpLink(t)}${t.draft ? '' : `<button type="button" role="menuitem" data-k="resolve"${busy ? ' disabled title="It is still at work"' : ''}>Done with this</button>`}<button type="button" role="menuitem" data-k="remove">Delete</button>`;
+    m.innerHTML = `${cmpLink(t)}${codeOfThread(t).length ? '<button type="button" role="menuitem" data-k="show-code">Show its code</button>' : ''}${t.draft ? '' : `<button type="button" role="menuitem" data-k="resolve"${busy ? ' disabled title="It is still at work"' : ''}>Done with this</button>`}<button type="button" role="menuitem" data-k="remove">Delete</button>`;
     m.querySelector('a')?.setAttribute('role', 'menuitem');
     NX.panel.el.append(m);
     const r = from.getBoundingClientRect();
@@ -13427,7 +13493,7 @@ ${FD_CSS}
     if (nxRuns(o)) {
       rec.nx.asks.set(rec.nx.i, nxRunAsks(o));
       const key = `${rec.id} ${JSON.stringify(o)}`; // (each time it ran: a version saved earlier shows what it did then)
-      if (!/^(chk|plan)_/.test(rec.id)) NX.o.did.set(key, [{ nx: rec.nx, i: rec.nx.i }, ...(NX.o.did.get(key) || [])].slice(0, 6));
+      if (!/^(chk|plan)_/.test(rec.id) && (o.op !== 'script' || codeOf(window, o.js))) NX.o.did.set(key, [{ nx: rec.nx, i: rec.nx.i }, ...(NX.o.did.get(key) || [])].slice(0, 6));
     }
     if (o.op !== 'style') {
       const found = nxOpAsks({ id: rec.id, patch: { ops: [o] } }, null, false);
@@ -13528,8 +13594,8 @@ ${FD_CSS}
       const el = m.target;
       nx.idx = null;
       if (m.type === 'childList') {
-        // (the script element itself stands beside the other changes' at the end of the page, and is no work on it)
-        if (m.addedNodes[0]?.localName === 'script' && m.addedNodes[0].getAttribute('data-sl-patch') === rec.id) continue;
+        // (the element by which the starter puts a behaviour in place, web-start.js, there and gone, is nobody's work on the page)
+        if ([...m.addedNodes, ...m.removedNodes].every((n) => n.localName === 'script' && n.hasAttribute('data-sl-code'))) continue;
         ran(m);
         nx.steps.push({ at: el, added: [...m.addedNodes], removed: [...m.removedNodes], prev: m.previousSibling, next: m.nextSibling, op: nx.op });
         continue;
@@ -18620,23 +18686,24 @@ ${FD_CSS}
      hand, selected. No words: the one that stands there is taken off */
   NX.notes = [];
   const nxNoteEl = (at) => (at instanceof Element ? at : typeof at !== 'string' ? null : nxBarItem(at) || (at !== 'bar' && bdEl(at) ? bdCard(bdEl(at)) : bar));
-  function nxNote(at, words, { ms = 4000, ok = false, stay = false, copy = '' } = {}) {
+  function nxNote(at, words, { ms = 4000, ok = false, stay = false, copy = '', act = null } = {}) {
     if (!stay) nxHintOff();
     for (const n of NX.notes.filter((x) => x.at === at)) nxNoteOff(n);
     if (forwardedOut || !words) return;
     const spot = nxNoteEl(at);
-    if (at == null || (spot && !spot.getClientRects().length)) { toast(nxPlain(words), Math.max(ms, 5000)); return; }
+    if (at == null || (spot && !spot.getClientRects().length)) { toast(nxPlain(words), Math.max(ms, 5000), act ? { label: act.words, run: act.run } : undefined); return; }
     const el = document.createElement('div');
     el.className = 'nx-hint';
     el.dataset.nxUi = 'note';
     el.setAttribute('role', 'status');
-    el.innerHTML = `${bdSvg(ok ? 'check' : 'alert')}<span>${esc(nxPlain(words))}${copy ? `<input readonly value="${esc(copy)}" aria-label="The address">` : ''}</span>${stay ? `<button type="button" aria-label="Close" data-tip="Close">×</button>` : ''}`;
+    el.innerHTML = `${bdSvg(ok ? 'check' : 'alert')}<span>${esc(nxPlain(words))}${copy ? `<input readonly value="${esc(copy)}" aria-label="The address">` : ''}</span>${act ? `<button type="button" class="act">${esc(act.words)}</button>` : ''}${stay ? `<button type="button" class="x" aria-label="Close" data-tip="Close">×</button>` : ''}`;
     ui.append(el);
     track('said', { where: 'note', text: String(words).slice(0, 200) });
     const n = { el, at, spot, words: nxPlain(words) };
     nxNotePlace(n);
     if (!stay) { NX.hint = { ...n, t: setTimeout(nxHintOff, ms) }; return; }
-    nxPress(el.querySelector('button'), () => nxNoteOff(n));
+    nxPress(el.querySelector('button.x'), () => nxNoteOff(n));
+    if (act) nxPress(el.querySelector('button.act'), () => act.run());
     if (copy) { const i = el.querySelector('input'); i.focus({ preventScroll: true }); i.select(); }
     NX.notes.push(n);
     if (NX.notes.length === 1) nxNotesKeep();
@@ -25868,7 +25935,7 @@ ${FD_CSS}
       const act = (x, it) => {
         ran.add(it);
         const did = nxDidRun(x.ops[it.i], it.i, recOf(x), rec.nx.again);
-        if (did.pick.lost) { no.set(it, did.pick.never ? 'it has not run on this page: open the version, and save it again' : 'what it did in this version is not known here'); return; }
+        if (did.pick.lost) { no.set(it, did.pick.never ? (CODE.on === false ? 'Chrome has not been told that Stardust may run it (Stardust’s options, Drafts’ behaviour): allow it, and save again' : 'it has not run on this page: open the version, and save it again') : 'what it did in this version is not known here'); return; }
         if (!order && did.pick.asks.some(([w, els]) => { const there = here(els.filter((e) => !ours(e))); return (els.length && !there.length) || !like(edQ(w), there); })) { no.set(it, 'on the site it would not find what it worked on here'); return; }
         nxDoByHand(did);
         heard(x, it);
@@ -25961,6 +26028,7 @@ ${FD_CSS}
   function nxDidRun(o, i, own, again = null) {
     const was = own?.patch.ops[i];
     const did = was?.op === 'again' ? was.pick : JSON.stringify(was) === JSON.stringify(o) && own.nx ? { runs: own.nx.runs.filter((r) => r.i === i), asks: own.nx.asks.get(i) || [] } : { runs: [], asks: [] };
+    if (own?.nx?.still && o.op === 'script' && !did.runs.length) Object.assign(did, { lost: true, never: true }); // (drawn without it: codeOf)
     return Object.defineProperties({ op: 'again' }, { pick: { value: did, writable: true }, map: { value: again } });
   }
   function nxDidThen(o, id, again, may, gone) {
@@ -26704,6 +26772,7 @@ ${FD_CSS}
     ${H} .menu .nx-vnote button{display:inline;width:auto;padding:0;color:var(--nx-ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--nx-line-2)}
     ${H} .nx-hint:has(button){pointer-events:auto}
     ${H} .nx-hint button{all:unset;flex:none;width:20px;height:20px;border-radius:4px;text-align:center;line-height:20px;cursor:pointer;color:var(--nx-ink-2)}
+    ${H} .nx-hint button.act{width:auto;padding:0 8px;border-radius:999px;font-weight:600;white-space:nowrap;color:var(--nx-ink);box-shadow:inset 0 0 0 1px var(--nx-line-2)}
     ${H} .nx-hint button:hover{background:var(--nx-hover);color:var(--nx-ink)}
     ${H} .nx-hint button:focus-visible{outline:2px solid var(--nx-focus)}
     ${H} .nx-hint svg+span{min-width:0;overflow-wrap:anywhere}

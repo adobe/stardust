@@ -119,6 +119,8 @@ export default async (h) => {
     await x.ask('A block with the tides');
     const { thread } = await x.sent(1);
     await x.until((id) => !window.__stardustLive.state.working[id], thread);
+    // (the answer's own words are read after the page has them: waited for, so they are not taken for a problem later)
+    for (let i = 0; i < 100 && !h.problems.some((p) => /It stopped/.test(p)); i += 1) await x.page.waitForTimeout(50);
     h.problems.splice(0, h.problems.length, ...h.problems.filter((p) => !/It stopped/.test(p)));
     await x.nav();
     await x.page.locator('.nx-nav [data-n="new"]').click();

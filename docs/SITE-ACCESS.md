@@ -25,6 +25,9 @@ grants; `background.js` asks and checks; the options page lists, gives and remov
 
 ## When a site is asked for
 
+Before any of this, the first click ever opens the window that says what Stardust sends (`consent.html`, `consent.js`): until the person agrees no
+page is read, nothing goes into a tab and no site is asked for.
+
 1. **The icon's click.** The overlay comes at once (activeTab). If the site is not granted and was never refused, the extension's window
    (`access.html`) opens, in three sentences: what the grant is for, which addresses it covers, what works without it; "Not now" and "Allow". Allow asks Chrome, in that click.
 2. **Something that needs the site and has no click of its own**: a tab Stardust opens for the page (a variant, a version, a block's

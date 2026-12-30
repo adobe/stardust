@@ -51,11 +51,15 @@ export function carried(source) { const n = source.split(SITE_COPY).length - 1;
 // or a file it does not read (a picture) passes it.
 const ADDRESSES = [['cc-embed.adobe.com', "the address of Adobe Express's SDK"], ['figma/capture.js', "the address of Figma's capture script"]];
 const ON_WINDOW = NAMES.map((name) => [`window.${name} = `, `the tests' ${name} on the window`]);
+const MAKES = [[/createElement\(\s*(['"`])script\1\s*\)/, 'a script element made for a page'], [/\bnew Function\s*\(|(^|[^.\w])eval\s*\(/m, 'code made of a text (Function, eval)']];
 const read = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 // files: [{ file, text }], every file of the built folder → what was found, a line each (none: the build may go)
 export function storeLeftovers(files) { const found = [];
   for (const { file, text } of files) { const low = text.toLowerCase(); for (const [mark, what] of ADDRESSES) if (low.includes(mark)) found.push(`${file}: ${what}`);
     for (const [mark, what] of ON_WINDOW) if (text.includes(mark)) found.push(`${file}: ${what}`);
+    // (code made of a text, or a script put into a page: drafts' behaviour runs through Chrome's User Scripts API alone, code.js. The sandbox's
+    // two files are the skills' own, apart from every page)
+    if (/\.m?js$/.test(file) && !/^(sandbox|skill-runner)\.js$/.test(file)) for (const [mark, what] of MAKES) if (mark.test(text)) found.push(`${file}: ${what}`);
     if (file === 'config.json') for (const k of ['skillsFrom', 'optelEndpoint', 'testHosts']) if (k in read(text)) found.push(`config.json: a test build's ${k}`);
     if (file === 'manifest.json' && (read(text).host_permissions || []).includes('<all_urls>')) found.push('manifest.json: every site held from the start, as a test build has'); }
   return found; }

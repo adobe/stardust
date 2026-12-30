@@ -38,6 +38,8 @@ When the page's host signs the person in and forwards the overlay's calls throug
     // fetch: (url, init) => myFetch(url, init),
     // and how add-ons are loaded (the served /overlay.js brings a loader of its own; see "Add-ons")
     // load: ({ name, url, api }) => myLoad(url),
+    // and how a draft's code is made to run (the starter brings its own; see "What a draft does")
+    // makeCode: ({ win, js, name }) => aFunctionOf(PATCH_ID),
     off: ['versions'],
   });
 </script>
@@ -132,6 +134,18 @@ starts it does.
   `load` and without the starter, the add-ons are not loaded and the console says so.
 
 An app may also include an add-on's script itself, before or after the overlay.
+
+## What a draft does
+
+A draft can have a script: a change's, a look's, a new block's module. The overlay never makes code of a text itself:
+
+- Inside the extension the background installs it through Chrome's User Scripts API, once the person has allowed it (`docs/security.md`,
+  "The extension").
+- A page that includes the served `/overlay.js` gets it from the starter (`src/web-start.js`), which adds it by a script element, with the
+  page's own nonce where it has one.
+- A host that mounts the overlay itself may pass the way: `Stardust.mount({ …, makeCode })`, where `makeCode({ win, js, name })` returns the
+  function for that code in that window (`win` is the page's, or a frame's of the board), called with the change's id as `PATCH_ID`. Without
+  `makeCode` and without the starter, drafts are drawn without their behaviour and the console says so.
 
 ```js
 (() => {

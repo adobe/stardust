@@ -45,6 +45,12 @@ export async function fenced(ctx) { const first = new Map();
   await ctx.route(LOCAL, (r) => (others(r.request().url()) ? r.abort() : r.fallback()));
   wrap(ctx); for (const page of ctx.pages()) wrap(page); ctx.on('page', wrap); return ctx; }
 
+// Chrome's own switch for an extension, "Allow User Scripts" (packages/extension/code.js), turned on (or off) as the person does it on
+// Chrome's page for the extension: drafts' behaviour runs only with it. Every smoke that has the extension turns it on; behaviour.mjs is the
+// one that begins without it
+export async function allowUserScripts(ctx, on = true) { const page = await ctx.newPage(); try { await page.goto('chrome://extensions');
+  await page.evaluate(async (yes) => { const own = (await chrome.developerPrivate.getExtensionsInfo()).filter((x) => x.location === 'UNPACKED' || /stardust/i.test(x.name)); for (const x of own) await chrome.developerPrivate.updateExtensionConfiguration({ extensionId: x.id, userScriptsAccess: yes }); }, on); } finally { await page.close(); } return ctx; }
+
 // what the extension sets before it injects (`globals`: window.__SL_API …), and the designer's name, so the name prompt stays away
 export const prepare = (ctx, globals) => ctx.addInitScript((g) => { Object.assign(window, g); try { localStorage.setItem('sl:name', 'Sam'); } catch {} }, globals);
 
