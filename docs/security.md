@@ -486,6 +486,8 @@ overlay**. What it can then do is held in the background:
     that name, before the page is given the answer. A page sends names. A name nothing was kept under runs nothing, and a text a page sends
     is never run.
   - An answer to a request that itself carried code the server never gave is not learned from, since the server may hand such code back.
+    The page's own scripts a request tells the model of (`map.scripts`) are told apart: the server puts them in no answer, and one that comes
+    back as it was sent is not taken.
   - **It runs with the page's own rights**, in the page's own world, as it will once it is saved: no extension API is there. The page's
     scripts can call an installed function, as they can call any of the page's; what they can do they could do before.
   - A frame of the board is found by a mark the overlay leaves on its window; the background installs in the one document of that tab that
