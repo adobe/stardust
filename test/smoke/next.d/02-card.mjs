@@ -78,7 +78,7 @@ export default async (h) => {
     const after = await x.css('.hero h1', 'font-weight', 'font-size');
     must((await x.panel()).cards.length === 1 && c.kind === 'change' && c.did === 'Made the heading bolder' && c.note === 'It is heavier and larger, the words are the same.' && !c.grey.includes(' | '), 'the answer', c);
     must(same(c.values, [`Weight ${before[0]} → ${after[0]}`, `Size ${parseFloat(before[1])} → ${parseFloat(after[1])} px`]) && after[0] === '600' && after[1] === '58px', 'the values', { v: c.values, before, after });
-    must(same(c.buttons.map((b) => b.words), ['Compare', 'Undo', 'More']) && /^Worked for \d+s/.test(c.worked), 'its head and its work', c);
+    must(same(c.buttons.map((b) => b.words), ['Compare', 'Undo', 'More', 'Save']) && /^Worked for \d+s/.test(c.worked), 'its head and its work', c);
     await twins(x, 'the tag');
     must((await x.marks()).length === 1 && !(await x.marks())[0].dashed, 'one tag', await x.marks());
     // the words first, the values folded under them

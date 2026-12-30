@@ -130,7 +130,7 @@ export default async (h) => {
     // (the check draws each draft at both widths and rests between: some 25 seconds of its own)
     await x.until(() => !window.__slNext.run('t_ccccc3').live, null, 60);
     c = await x.card('run:t_ccccc3');
-    must(c.did === '2 of 3 made' && c.grey.startsWith('Made from the page as it is saved: your change is not in them. | Measured by') && c.guess === 'Assumed: for everyone.', 'what came of it', c);
+    must(c.did === '2 of 3 made' && c.note.endsWith('With your change “More air around the page”.') && c.grey.startsWith('Measured by') && c.guess === 'Assumed: for everyone.', 'what came of it', c);
     const rows = await x.$('.nx-card.open .nx-fr').allInnerTexts();
     must(rows.length === 3 && /Three · not made: The third one asked for a block that is not there\./.test(rows[2]) && /^One\s· One says what it is for\.$/.test(rows[0].replace(/\s+/g, ' ').replace('One ·', 'One\u00a0·').replace(/\u00a0/g, ' ')), 'a line each, and why', rows);
     must(same((await x.nx('board')).frames.filter((f) => f.card === 'run:t_ccccc3').map((f) => [f.n, f.state]), [[c.n, 'draft'], [c.n, 'draft']]) && await x.words() === 'the next one', 'its frames, and the words', await x.nx('board'));
@@ -153,7 +153,7 @@ export default async (h) => {
     const kept = before.lines.filter((l) => after.lines.includes(l));
     must(after.first === '2 of 3 made' && after.lines.some((l) => /^Planned: One · Two · Three$/.test(l)) && kept.length >= after.lines.length - 1 && await x.words() === 'the next one', 'after a load', { before, after, words: await x.words() });
     await x.pick(`variant:${r.set.variants[0].path}`);
-    must((await x.card('run:t_ccccc3')).grey === 'Made from the page as it is saved: your change is not in them. | Measured by the clicks that go nowhere: 25% today', 'what it is measured by', await x.card('run:t_ccccc3'));
+    must((await x.card('run:t_ccccc3')).grey === 'Measured by the clicks that go nowhere: 25% today', 'what it is measured by', await x.card('run:t_ccccc3'));
   });
 
   await step('two requests in line: the second waits for the first, keeps its frame, and says when that is gone; one that failed keeps its card; left waiting, the words come back', async () => {
@@ -462,9 +462,10 @@ export default async (h) => {
     await x.visit('/blocks?sl-variants');
     await x.board();
     await x.open();
+    await x.until((id) => /“More air around the page”/.test(window.__slNext.panel().cards.find((y) => y.id === id)?.note || ''), `run:${g.id}`); // (said once its frames are drawn)
     const c = await x.card(`run:${g.id}`);
     const run = await x.nx('run', 't_aaa111');
-    must(run.id === `run:${g.id}` && run.first === 'Two things made from what you ticked' && c.grey === 'Made from the page as it is saved: your change is not in them. | One changed page, and one variant for phones.', 'one card after a load', [run, c]);
+    must(run.id === `run:${g.id}` && run.first === 'Two things made from what you ticked' && c.note.endsWith('With your change “More air around the page”.') && c.grey === 'One changed page, and one variant for phones.', 'one card after a load', [run, c]);
     must(/2 suggested actions, from the signals/.test(await x.$('.nx-card.open').innerText()) && (await x.nx('board')).frames.filter((f) => f.card === `run:${g.id}`).length === 2, 'where it came from, and its frames', await x.$('.nx-card.open').innerText());
     await h.shot('do-these', x.page);
   });

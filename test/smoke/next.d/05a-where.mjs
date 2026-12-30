@@ -38,7 +38,7 @@ export default async (h) => {
     return x;
   };
 
-  await step('on the live page nothing stands at the bottom left; where() still says the page and its state, "In progress" is in the panel', async () => {
+  await step('on the live page nothing stands at the bottom left; where() still says the page and its state, what is not saved is in the panel', async () => {
     const x = await up('/demo');
     const w = await x.where();
     must(w.view === 'full' && w.crumbs.length === 2 && w.crumbs[1].here && w.crumbs[0].way && w.state === 'Live page' && w.on === 'page:/demo', 'where', w);
@@ -52,7 +52,7 @@ export default async (h) => {
     if (!(await x.page.evaluate(() => window.__slNext.panel().open))) await x.page.keyboard.press('c');
     await x.$('.nx-panel [data-prog]').click();
     await x.until(() => window.__slNext.progress().on);
-    must(/In progress/.test(await x.$('.nx-panel .nx-ph').innerText()), 'in the panel', null);
+    must(/not saved|All saved/i.test(await x.$('.nx-panel .nx-ph').innerText()), 'in the panel', null);
     await x.$('.nx-panel [data-prog]').click();
     await x.until(() => !window.__slNext.progress().on);
     await h.shot('full', x.page);
@@ -188,7 +188,7 @@ export default async (h) => {
     await h.shot('narrow-board', x.page);
     // (one button: it goes on and off)
     const one = x.page.locator('.sl-cv-bar [data-prog]:visible');
-    for (const on of [true, false]) { await one.click(); must((await one.count()) === 1 && (await x.page.evaluate(() => window.__slNext.progress().on)) === on, 'In progress, by one press', on); }
+    for (const on of [true, false]) { await one.click(); must((await one.count()) === 1 && (await x.page.evaluate(() => window.__slNext.progress().on)) === on, 'what is not saved, by one press', on); }
     const y = await up('/eds?sl-component=cards', { space: PAGES_SPACE });
     await y.page.locator('.sl-bd-node').first().waitFor({ timeout: T(20) });
     // (every page of the site read: then a count is the site's)

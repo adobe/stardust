@@ -18,7 +18,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sse = (...evs) => ({ contentType: 'text/event-stream', body: evs.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
 const FIELD = '.nx-ask textarea';
 const FRAME = '.sl-bd-node[data-id^="page:"]';
-const ASKS = 'This makes a draft of the whole page. Drafts live on the board, beside the page.';
+const ASKS = 'Nothing is selected. Make a draft of the whole page?';
 
 // counts what is listened to on the window, the document and its body, and what is left on them
 const count = () => {
@@ -284,23 +284,23 @@ export default async (h) => {
     must((await x.is('full')).mark && !new URL(x.page.url()).search, 'the page', x.page.url());
   });
 
-  await step('a request that needs the board asks first; "Not now" gives the words back; a yes makes it there, with its files', async () => {
+  await step('a request that needs the board asks first, one question with two answers; the other one gives the words back and selects; a yes makes it there, with its files', async () => {
     const x = await up('/tall', { data: (y) => y.route({ output: 'variants', n: 2, parts: { content: 'For winter' } }) });
     await x.$('.nx-ask input[type=file]').setInputFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Winter comes first.') });
     await x.until(() => window.__slNext.ask().files.length === 1 && !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-ask-spin'));
     const says = () => x.$('.nx-q > p').innerText();
     await x.ask('Two versions of this page for winter');
     await x.$('.nx-q').waitFor({ timeout: T(15) });
-    must(await says() === ASKS && same(await x.$('.nx-opts b').allInnerTexts(), ['Step out and make it', 'Not now']) && (await x.at()).view === 'full' && !x.asked.length, 'asked first', [await says(), x.asked]);
+    must(await says() === ASKS && same(await x.$('.nx-q button').allInnerTexts(), ['Select a part', 'Make a draft']) && (await x.at()).view === 'full' && !x.asked.length, 'asked first', [await says(), x.asked]);
     await h.shot('asks', x.page);
-    await x.$('.nx-opts button').first().evaluate((b) => b.click());
+    await x.$('.nx-q button.fill').evaluate((b) => b.click());
     must((await x.at()).view === 'full', 'a script answers nothing', null);
-    await x.$('.nx-opts button').nth(1).click();
+    await x.$('.nx-q button').first().click();
     await x.until(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-q'));
     must(await x.words() === 'Two versions of this page for winter' && (await x.page.evaluate(() => window.__slNext.ask().files.length)) === 1 && !x.asked.length, 'not now', [await x.words(), x.asked]);
     await x.$(FIELD).press('Enter');
     await x.$('.nx-q').waitFor({ timeout: T(15) });
-    await x.$('.nx-opts button').first().click();
+    await x.$('.nx-q button.fill').click();
     const a = await x.is('board');
     await x.until(() => window.__slNext.panel().cards.some((c) => c.kind === 'failure')); // (told in the run's card: step 6)
     must(a.mark && !/sl-ask/.test(x.page.url()) && x.asked.length === 1 && x.asked[0].route === 'variants/make' && x.asked[0].n === 2 && x.asked[0].refs.length === 1 && /For winter/.test(x.asked[0].context), 'made on the board, in place', [a, x.page.url(), x.asked]);
@@ -484,7 +484,7 @@ export default async (h) => {
 
   await step('a new page\'s words are its own, whatever was asked before', async () => {
     const x = await up('/tall', { data: (y) => y.route({ output: 'variants', n: 2 }) });
-    const no = async () => { await x.$('.nx-opts button').nth(1).click(); await x.until(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-q')); };
+    const no = async () => { await x.$('.nx-q button').first().click(); await x.until(() => !document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-q')); };
     await x.ask('Two versions for winter');
     await x.$('.nx-q').waitFor({ timeout: T(15) });
     await no();

@@ -1,0 +1,160 @@
+/*
+ * Copyright 2026 Adobe. All rights reserved.
+ * This file is licensed to you under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License. You may obtain a copy
+ * of the License at http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR REPRESENTATIONS
+ * OF ANY KIND, either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+// What is said is what is so: a change not saved, a request not done, a run that was stopped, a design system not followed; one Stop for every kind
+// of work; Escape closes one thing at a time; names in place of code.
+import { boardKit, FIELD, must, same } from '../next-board.mjs';
+
+// the answer to a change, said line by line by the test
+const replies = () => {
+  const real = window.fetch;
+  window.fetch = function f(url, o) {
+    if (!/\/api\/reply$/.test(String(url?.url || url).split('?')[0]) || !window.t_hold) return real.call(this, url, o);
+    let to = null;
+    const body = new ReadableStream({ start: (c) => { to = c; } });
+    window.t_reply = { body: JSON.parse(o.body), say: (e) => { try { to.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)); } catch {} }, end: () => { try { to.close(); } catch {} } };
+    return Promise.resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+  };
+};
+const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((x) => { const v = Number(x) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+export default async (h) => {
+  const { step, up, RUN } = boardKit(h);
+  const start = async (where = '/demo', more = {}) => {
+    const x = await up(where, { ...more, data: async (y) => { await y.ctx.addInitScript(replies); await more.data?.(y); } });
+    x.cards = async () => (await x.nx('panel')).cards;
+    x.one = async () => (await x.cards()).find((c) => c.open);
+    x.part = async (q) => { if (!(await x.$('.nx-bar [data-n=point].on').count())) await x.$('.nx-bar [data-n=point]').click(); await x.page.locator(q).first().click(); };
+    x.idle = () => x.until(() => { const S = window.__stardustLive.state; return !Object.keys(S.working).length && !S.threads.some((t) => t._sent); });
+    x.stop = () => x.$('.nx-ask [data-k=stop]');
+    return x;
+  };
+
+  await step('a finished change says it is not saved, at the end of its card, with the button that saves; saved, it says so no more', async () => {
+    const x = await start();
+    await x.part('.hero h1');
+    await x.ask('Make it bolder, zz-bolder');
+    await x.idle();
+    await x.until(() => /Not saved yet/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-card.open .nx-need')?.innerText || ''));
+    const line = await x.$('.nx-card.open').evaluate((c) => { const n = c.querySelector('.nx-need .nx-way').getBoundingClientRect(); const l = c.closest('.nx-list').getBoundingClientRect(); return { inside: n.bottom <= l.bottom + 1 && n.top >= l.top, filled: !!c.querySelector('.nx-way .fill') }; });
+    must(line.inside && !line.filled, 'in view, a quiet button', line);
+    await h.shot('24a-not-saved', x.page);
+    await x.$('.nx-card.open [data-k=card-save]').click();
+    await x.until(() => !/Not saved yet/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-card .nx-need')?.innerText || ''));
+  });
+
+  await step('the switch says how many are not saved, and "All saved" when nothing is; one word, once', async () => {
+    const x = await start();
+    await x.open();
+    const head = () => x.$('.nx-panel .nx-ph').innerText();
+    await x.until(() => /All saved/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-panel .nx-ph').innerText));
+    await x.part('.hero h1');
+    await x.ask('Make it bolder, zz-bolder');
+    await x.idle();
+    await x.until(() => /1\s*not saved/.test(document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-panel .nx-ph').innerText));
+    const words = await head();
+    must((words.match(/saved/g) || []).length === 1 && !/In progress/.test(words), 'said once', words);
+  });
+
+  await step('a change being made can be stopped by the same button as a run: nothing of it comes after, and the comment says it was stopped', async () => {
+    const x = await start();
+    const sent = [];
+    await x.ctx.route('**/api/engine/stop', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { stopped: true } }); });
+    await x.page.evaluate(() => { window.t_hold = true; });
+    await x.part('.hero h1');
+    await x.ask('Make it bolder');
+    await x.until(() => !!window.t_reply);
+    await x.stop().waitFor();
+    must(await x.stop().isEnabled(), 'it can be pressed', null);
+    await x.stop().click();
+    await x.until(() => !Object.keys(window.__stardustLive.state.working).length);
+    must(sent.length === 1 && sent[0].answer === true, 'the server is told', sent);
+    await x.page.evaluate(() => { window.t_reply.say({ type: 'result', entry: { id: 'e_late', author: 'stardust', text: 'Late.', at: new Date().toISOString() } }); window.t_reply.end(); });
+    await x.page.waitForTimeout(300);
+    must(!(await x.page.evaluate(() => window.__stardustLive.state.threads.some((t) => t.entries.some((e) => e.id === 'e_late')))), 'nothing comes after it', null);
+    must(!(await x.stop().isVisible()), 'the button is gone', null);
+  });
+
+  await step('Escape closes one thing at a time and never Stardust: what is selected, the panel, then nothing; the × closes it', async () => {
+    const x = await start();
+    await x.open();
+    await x.key('Escape');
+    await x.until(() => !window.__slNext.panel().open);
+    for (let i = 0; i < 3; i += 1) { await x.key('Escape'); await x.page.waitForTimeout(80); }
+    must(await x.$('.nx-bar').isVisible(), 'it stays', null);
+    await x.$('.nx-bar [data-n=close]').click();
+    await x.until(() => { const b = document.querySelector('#stardust-host')?.shadowRoot.querySelector('.nx-bar'); return !b || !b.getClientRects().length || getComputedStyle(b).visibility === 'hidden'; });
+  });
+
+  await step('a design system not followed is not said on the toolbar, whose width and place stay', async () => {
+    const x = await start();
+    const box = () => x.$('.nx-bar').boundingBox();
+    const was = await box();
+    await x.page.evaluate(() => { window.__stardustLive.state.evidence = [{ kind: 'design-system', state: 'none', note: '' }]; });
+    await x.part('.hero h1');
+    await x.ask('Make it bolder, zz-bolder');
+    await x.idle();
+    await x.page.waitForTimeout(400);
+    const now = await box();
+    must(!/Design not followed/.test(await x.$('.nx-bar').innerText()) && Math.abs(now.x - was.x) < 1 && Math.abs(now.width - was.width) < 1, 'as it was', [was, now]);
+  });
+
+  await step('a run that stopped before its drafts were finished says that, with the two ways on', async () => {
+    const x = await start('/blocks?sl-variants', { data: (y) => { const r = RUN('lost01', 'Two takes on the opening', { names: ['One', 'Two'] }); y.world.threads.push({ ...r.done(), createdAt: new Date(Date.now() - 6e6).toISOString() }); } });
+    await x.board();
+    await x.open();
+    await x.until(() => window.__slNext.panel().cards.some((c) => c.id === 'run:t_lost01'));
+    const card = x.$('.nx-card', { hasText: 'Stopped before they were finished' }).first();
+    await card.waitFor();
+    await card.click();
+    const c = await x.card('run:t_lost01');
+    must(same(c.buttons.map((b) => b.words), ['Remove', 'Make them again']) && !/not on the board/.test(JSON.stringify(c)), 'the ways on', c);
+    await h.shot('24a-stopped-run', x.page);
+  });
+
+  await step('the faint words and the warnings can be read: 4.5 to 1 or more, on white and on the boxes', async () => {
+    const x = await start('/demo', { colorScheme: 'light' });
+    const v = await x.$('.nx-bar').evaluate((el) => {
+      const get = (n) => { const i = document.createElement('i'); i.style.color = `var(${n})`; el.append(i); const c = getComputedStyle(i).color; i.remove(); return c; };
+      return Object.fromEntries(['--nx-ink-3', '--nx-check', '--nx-ground', '--nx-box'].map((n) => [n, get(n)]));
+    });
+    for (const ink of ['--nx-ink-3', '--nx-check']) for (const on of ['--nx-ground', '--nx-box']) must(ratio(v[ink], v[on]) >= 4.5, `${ink} on ${on}`, v);
+  });
+
+  await step('the panel opens on the newest card', async () => {
+    const x = await start('/demo', { data: (y) => {
+      const at = (i) => new Date(Date.now() - (20 - i) * 6e4).toISOString();
+      for (let i = 0; i < 14; i += 1) y.world.threads.push({ id: `t_old${i}`, kind: 'designer', selector: `main p:nth-of-type(${i + 1})`, label: `Part ${i}`, createdAt: at(i), entries: [{ id: `e_a${i}`, author: 'designer', at: at(i), text: `Request number ${i}, in words long enough to take a line` }, { id: `e_b${i}`, author: 'stardust', at: at(i), text: `Answer number ${i}.` }] });
+    } });
+    await x.open();
+    await x.page.waitForTimeout(400);
+    const s = await x.$('.nx-list').evaluate((l) => ({ top: l.scrollTop, max: l.scrollHeight - l.clientHeight }));
+    must(s.max > 40 && s.top >= s.max - 2, 'at its end', s);
+  });
+
+  await step('a yes-or-no question has two answers, and nothing else to press', async () => {
+    const x = await start('/tall', { data: (y) => y.act({ output: 'variants', n: 2 }) });
+    await x.ask('Two versions of this page for winter');
+    await x.$('.nx-q').waitFor();
+    must(same(await x.$('.nx-q button').allInnerTexts(), ['Select a part', 'Make a draft']) && !(await x.$('.nx-q kbd').count()), 'two', await x.$('.nx-q').innerText());
+    await x.$('.nx-q button').first().click();
+    await x.until(() => !!document.querySelector('#stardust-host').shadowRoot.querySelector('.nx-bar [data-n=point].on'));
+    must(await x.words() === 'Two versions of this page for winter' && /Click the part you mean/.test(await x.$('.nx-ask').innerText()), 'the words are kept, and what to do is said', await x.words());
+  });
+
+  await step('"One way" stands in line with the send button', async () => {
+    const x = await start('/blocks?sl-variants');
+    await x.board();
+    const d = await x.$('.nx-ask').first().evaluate((a) => { const t = a.querySelector('.nx-ask-twin'); if (!t) return null; t.hidden = false; const [p, q] = [t, a.querySelector('.nx-send')].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }); return Math.abs(p - q); });
+    must(d === null || d < 1, 'one line', d);
+  });
+};

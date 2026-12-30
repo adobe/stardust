@@ -2288,7 +2288,9 @@ export function createHandler({ auth = anonymous(), modules = [], profiles } = {
   // Stop making: the thread's run, where the engine runs it, aborted; it settles as stopped (engineSettle), keeping what it made so far
   // (an answer made by one call has no run to abort: the comment is marked, and what the call brings after that is not kept, reply's finish)
   if (route === 'engine/stop') { const bad = needPage(); if (bad) return bad;
-    if (body.answer === true) { const r = await onThreads(ctx, pid, async (list) => { const x = list.find((y) => y.id === body.threadId); if (!x) return err('unknown thread', 404); if (x.engine?.conv && !x.engine.done) return null; x.halted = now(); delete x.busy; await saveThreads(ctx, pid, list); return ok({ stopped: true }); }); if (r) return r; }
+    if (body.answer === true) { const r = await onThreads(ctx, pid, async (list) => { const x = list.find((y) => y.id === body.threadId); if (!x) return err('unknown thread', 404); if (x.engine?.conv && !x.engine.done) return null; x.halted = now(); delete x.busy;
+      // (said in the comment, as a run that is stopped says it: a request with no answer reads as lost after a load)
+      if (x.entries.at(-1)?.author === 'designer' || x.entries.at(-1)?.assumed) x.entries.push({ id: mkId('e'), author: 'stardust', text: 'Stopped. Nothing was changed.', at: now(), halt: true }); await saveThreads(ctx, pid, list); return ok({ stopped: true, thread: x }); }); if (r) return r; }
     if (!ctx.engine?.stop) return err('Stardust\'s engine is off on this server.', 409);
     const t = (await loadThreads(ctx, pid)).find((x) => x.id === body.threadId); if (!t) return err('unknown thread', 404); if (!t.engine?.conv || t.engine.done) return ok({ stopped: false, done: true });
     const r = await Promise.resolve(ctx.engine.stop(t.engine.conv)).catch((e) => ({ error: clip(e?.message || e, 200) })); if (r?.error) return err(r.error, 500);

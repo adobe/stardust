@@ -362,9 +362,9 @@ describe('a site behind a login: read by the creator\'s browser', () => {
     const llm = { messages: { stream: () => ({ async* [Symbol.asyncIterator]() { await held; yield { type: 'content_block_delta', delta: { type: 'text_delta', text: ANSWER } }; }, finalMessage: async () => ({ stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, model: 'm' }) }) } };
     const t = { ...thread(), variants: undefined, entries: [] }; const ctx = makeCtx({ llm, seed: { [THREADS_KEY]: [t] } });
     await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_v', text: 'Bolder', target: { selector: '.hero h1', html: '<h1>x</h1>' } }); const seen = []; const all = (async () => { for await (const e of r.stream) seen.push(e); })();
-      await new Promise((x) => setTimeout(x, 30)); assert.deepEqual((await post(ctx, 'engine/stop', { threadId: 't_v', answer: true })).body, { stopped: true }, 'also with no engine'); go(); await all;
+      await new Promise((x) => setTimeout(x, 30)); assert.equal((await post(ctx, 'engine/stop', { threadId: 't_v', answer: true })).body.stopped, true, 'also with no engine'); go(); await all;
       assert.ok(seen.some((e) => e.type === 'text') && seen.some((e) => e.type === 'stopped') && !seen.some((e) => /^(result|error)$/.test(e.type)), JSON.stringify(seen.map((e) => e.type))); });
-    const kept = (await stored(ctx)).find((x) => x.id === 't_v'); assert.ok(!kept.busy); assert.deepEqual(kept.entries.map((e) => e.author), ['designer'], 'what was asked, and no answer');
+    const kept = (await stored(ctx)).find((x) => x.id === 't_v'); assert.ok(!kept.busy); assert.deepEqual(kept.entries.map((e) => [e.author, e.text]), [['designer', 'Bolder'], ['stardust', 'Stopped. Nothing was changed.']], 'what was asked, and that it was stopped');
     // (the next request in the same comment is answered as any)
     const late = [];
     await quiet(async () => { const r = await post(ctx, 'reply', { threadId: 't_v', text: 'Bolder', target: { selector: '.hero h1', html: '<h1>x</h1>' } }); for await (const e of r.stream) late.push(e); }); const next = (await stored(ctx)).find((x) => x.id === 't_v').entries; assert.ok(next.at(-1).proposal, JSON.stringify(late).slice(0, 600)); });
