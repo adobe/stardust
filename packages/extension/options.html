@@ -8,6 +8,10 @@
 <div id="auth" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
 <b>Sign-in</b> <span id="who" style="color:#6e6e73">…</span><br><button id="signin" style="margin-top:6px;padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit"></button>
 <p style="color:#6e6e73;margin:6px 0 0">This server asks you to sign in before you use it.</p></div>
+<div id="consent" style="margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
+<b>What Stardust sends</b>
+<p style="color:#6e6e73;margin:4px 0 6px">The page you work on, what you ask and attach, and who you are go to the Stardust service, and what a draft needs goes on to an AI model. Only once you have agreed to it.</p>
+<button id="consentRead" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit">Read it</button> <button id="consentStop" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit" hidden>Stop sending</button> <span id="consentSay" style="color:#6e6e73"></span></div>
 <div id="always" style="margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
 <b>Always on these sites</b>
 <p style="color:#6e6e73;margin:4px 0 6px">Stardust comes to a page when you click its icon. On a site listed here it is there on every page, without a click. Turn a site on from its own tab (right-click the Stardust icon: Always on this site), or add its address here. No page can turn itself on.</p>
@@ -31,6 +35,10 @@
 <p style="color:#6e6e73;margin:4px 0 6px">Stardust checks and pictures drafts in hidden frames of the page, without touching your tab. A page that cannot be shown there (one behind a login, for instance) can be looked at in a background tab of a minimised window instead. That needs Chrome's screenshot permission: while Stardust looks, Chrome shows a bar saying it started debugging this browser.</p>
 <button id="seeLeave" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit"></button> <span id="seeSay" style="color:#6e6e73"></span>
 <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input id="seeExact" type="checkbox" style="margin-top:3px"><span>Exact pictures<br><span style="color:#6e6e73">Always take the pictures in a background tab, as Chrome draws the page. Unticked, they are drawn from the hidden frames: close, not exact.</span></span></label></div>
+<div id="behaviour" style="margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
+<b>Drafts' behaviour</b>
+<p style="color:#6e6e73;margin:4px 0 6px">What a draft does when it is used (a menu that opens, a row that slides) is code written for you while you wait. Chrome runs it only once you turn on its switch, Allow User Scripts. Without it such drafts are drawn still.</p>
+<button id="codeHow" style="padding:4px 12px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit">How to allow it</button> <span id="codeSay" style="color:#6e6e73"></span></div>
 <div id="yours" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid #e5e5ea">
 <b>What Stardust keeps of you</b>
 <p style="color:#6e6e73;margin:4px 0 6px">Everything Stardust remembers of you, on every site: what you made, saved and ruled out, your preferences and your taste. Only you can see it, and only from here: a site's page cannot ask for it.</p>

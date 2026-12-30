@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Stardust · what is sent</title>
+<body style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;margin:0 auto;max-width:520px;padding:18px 20px;color:#1d1d1f">
+<h1 style="font-size:16px;margin:0 0 4px">What Stardust sends</h1>
+<p style="margin:0 0 6px">Stardust works on the page you open it on. While it is open there, it sends to the Stardust service:</p>
+<ul id="sends" style="margin:0 0 10px;padding-left:20px">
+<li><b>The page</b>: its address, its content as you see it (also behind a login), and pictures of it and of its drafts.</li>
+<li><b>What you ask for</b>, and what you attach.</li>
+<li><b>The site's usage data</b>, if you give a key for it.</li>
+<li><b>Who you are</b>: your name and email, from your sign-in.</li>
+</ul>
+<p style="margin:0 0 10px">To make a draft, the service passes the page, your request, what you attached and the usage data on to an AI model: <b id="model">the one your Stardust service uses</b>. Your name and email are not added to them.</p>
+<p style="margin:0 0 10px">Your drafts are kept, so you can go on with them. In the extension's options you can export or delete what is kept, and stop all of this. <span id="more"></span></p>
+<p style="margin:0"><a id="privacy" target="_blank" rel="noopener" style="color:#0b57d0" hidden>Privacy policy</a></p>
+<p id="err" style="color:#d93025;min-height:1.2em;margin:8px 0 0"></p>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px"><button id="no" style="padding:5px 14px;border-radius:999px;border:1px solid #c7c7cc;background:#fff;font:inherit">Not now</button><button id="yes" style="padding:5px 14px;border-radius:999px;border:0;background:#1d1d1f;color:#fff;font:inherit;font-weight:600">Agree and start</button></div>
+<script type="module" src="consent-page.js"></script>

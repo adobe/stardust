@@ -22,6 +22,9 @@
 //                                                              also the build's default (test runs). Without it the build has no switch: what people get
 //   node packages/extension/build.mjs --store                  the build for the store: no test flag, and not finished (its folder removed) when a file of it
 //                                                              holds what the store's package must not (ship.mjs says what)
+//   node packages/extension/build.mjs --no-key                 without the manifest's key (an add-on folder's): the package uploaded to the store, which
+//                                                              gives the extension its key and so its id. Every other build keeps the id people have. Not made without
+//                                                              the privacy policy's address and the model's name (an add-on folder's consent.json)
 //   node packages/extension/build.mjs --version 1.4.0          its version (the manifest's, as Chrome shows it): one release, one number
 //   node packages/extension/build.mjs --add <dir> --out <dir>  with an add-on folder: its files are copied over the extension's (its
 //                                                              plugins.js replaces the empty one: background.js loads the plugins it lists)
@@ -38,15 +41,15 @@ import { serverOf } from './signin.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const args = process.argv.slice(2); const ADD = []; let OUT = path.join(HERE, 'dist');
-let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = ''; let UI = null; let STORE = false;
-for (let i = 0; i < args.length; i += 1) { if (args[i] === '--store') STORE = true; else if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } else if (args[i] === '--ui') UI = String(args[++i] || ''); }
+let API = ''; let VERSION = ''; let TEST = ''; let TEST_HOSTS = ''; let UI = null; let STORE = false; let KEY = true;
+for (let i = 0; i < args.length; i += 1) { if (args[i] === '--store') STORE = true; else if (args[i] === '--no-key') KEY = false; else if (args[i] === '--add') ADD.push(path.resolve(args[++i])); else if (args[i] === '--out') OUT = path.resolve(args[++i]); else if (args[i] === '--api') API = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--version') VERSION = String(args[++i] || ''); else if (args[i] === '--test-sources') TEST = String(args[++i] || '').replace(/\/$/, ''); else if (args[i] === '--test-hosts') { TEST_HOSTS = 'all'; if (args[i + 1] === 'edge' || args[i + 1] === 'all') TEST_HOSTS = args[++i]; } else if (args[i] === '--ui') UI = String(args[++i] || ''); }
 if (VERSION && !/^\d{1,5}(\.\d{1,5}){0,3}$/.test(VERSION)) throw new Error(`--version is up to four numbers joined by dots (as Chrome takes it), got ${VERSION}`);
 if (UI !== null && !['switch', 'next'].includes(UI)) throw new Error(`--ui is switch or next, got ${UI || 'nothing'}`);
 if (TEST && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(TEST)) throw new Error(`--test-sources is a local address (http://127.0.0.1:<port>), got ${TEST}`);
 if (API && (!/^https?:\/\/[^\s/]+$/.test(API) || !serverOf(API))) throw new Error(`--api needs a server address (https…, or http… on this computer: 127.0.0.1 or localhost), got ${API}`);
 if (STORE && (TEST || TEST_HOSTS)) throw new Error('--store is the build people get: it takes no --test-sources and no --test-hosts');
 
-const OWN = ['background.js', 'before-api.js', 'bridge.js', 'signin.js', 'gate.js', 'press.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
+const OWN = ['background.js', 'before-api.js', 'bridge.js', 'code.js', 'behaviour.html', 'behaviour.js', 'consent.js', 'consent.json', 'consent.html', 'consent-page.js', 'signin.js', 'gate.js', 'press.js', 'panes.js', 'ops.js', 'writes.js', 'offscreen.html', 'offscreen.js', 'sandbox.html', 'sandbox.js', 'skill-runner.js', 'options.html', 'options.js', 'plugins.js', 'icons',
   'keys.js', 'key.html', 'key.js', 'access.js', 'access.html', 'access-page.js', 'see.js', 'see-run.js', 'see.html', 'see-host.js', 'pictures.html', 'pictures.js', 'ui.js'];
 const OVERLAY = ['overlay.js', 'capture.js'].map((f) => path.join(ROOT, 'packages/overlay/src', f));
 
@@ -71,7 +74,7 @@ const { plugins = [] } = await import(pathToFileURL(path.join(OUT, 'plugins.js')
 const RENDERERS = [...new Set(plugins.flatMap((pl) => pl.renderers || []))];
 for (const f of RENDERERS) if (!/^[\w.-]+\.js$/.test(f) || f.startsWith('.')) throw new Error(`a plugin's renderer is a file of the extension's folder (name.js), got ${f}`);
 await writeFile(path.join(OUT, 'see-frame.js'), await buildSeeFrame(await Promise.all(RENDERERS.map(async (file) => ({ file, source: await readFile(path.join(OUT, file), 'utf8') })))));
-if (VERSION) manifest.version = VERSION;
+if (VERSION) manifest.version = VERSION; if (!KEY) delete manifest.key;
 // The hosts held from the start (FEEDBACK F32): the manifest's fixed ones and the Stardust server this build is made for; every site is asked
 // for when Stardust is first used there (access.js). A test build holds every site instead, and says so in its name
 if (API) manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), `${new URL(API).origin}/*`])];
@@ -80,6 +83,10 @@ if (TEST_HOSTS) { const more = TEST_HOSTS === 'edge' ? ['https://*.aem.page/*', 
 // the server it talks to until the options say another (and, in a test build, where skills and Optel bundles come from); the new interface's switch
 if (API || TEST || TEST_HOSTS || UI) await writeFile(path.join(OUT, 'config.json'), `${JSON.stringify({ ...(API ? { api: API } : {}), ...(TEST ? { skillsFrom: TEST, optelEndpoint: TEST } : {}), ...(TEST_HOSTS ? { testHosts: TEST_HOSTS } : {}), ...(UI ? { ui: UI } : {}) })}\n`);
 await writeFile(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+// the package uploaded to the store says where its privacy policy is, in the window that asks for the person's yes (consent.json, consent.js): the
+// store wants the same address in its own form
+if (!KEY) { const c = JSON.parse(await readFile(path.join(OUT, 'consent.json'), 'utf8')); const left = [!/^https:\/\/\S+$/.test(c.privacy || '') && 'the address of the privacy policy (privacy)', !String(c.model || '').trim() && 'whose AI model it is (model)'].filter(Boolean);
+  if (left.length) { await rm(OUT, { recursive: true, force: true }); throw new Error(`not a package to upload, so none was made: consent.json does not give ${left.join(', nor ')}`); } }
 // the build for the store: every file of it read once more (pictures aside), and the folder removed when one holds what it must not
 if (STORE) { const files = [];
   for (const f of await readdir(OUT, { recursive: true, withFileTypes: true })) { if (!f.isFile() || /\.(png|jpe?g|gif|webp|ico|woff2?)$/i.test(f.name)) continue; const at = path.join(f.parentPath || f.path, f.name); files.push({ file: path.relative(OUT, at).split(path.sep).join('/'), text: await readFile(at, 'utf8') }); }

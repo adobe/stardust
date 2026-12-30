@@ -38,7 +38,7 @@ export const SERVER_READS = 'the server reads';
 const DAY = 86400e3;
 const pub = (sk) => ({ id: sk.id, label: sk.label, slot: sk.slot, kind: sk.kind, repo: sk.repo, ref: sk.ref });
 
-export function createOps({ apiBase, session, own = async () => false, config, confirm = null, ready = null, askSee = null, canReach = null }) {
+export function createOps({ apiBase, session, own = async () => false, config, confirm = null, ready = null, askSee = null, canReach = null, code = null }) {
   // the server, as the background asks it (the session of that server added here, as for the overlay's calls: signin.js; own(api): whether
   // the person's usage data keys may be used with it); ready(page): what the background settles
   // before a call about a page goes (whether the person can read its site, so the call is in the right reach)
@@ -89,7 +89,7 @@ export function createOps({ apiBase, session, own = async () => false, config, c
   const exclusive = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
   const runJob = (job, fetchImpl, progress) => exclusive(() => runNow(job, fetchImpl, progress));
   // looking at a page's drafts in hidden frames (see.js) takes the same one document, so it waits its turn with the skills
-  const seeing = createSee({ exclusive, siteKey: shared.edsUrl.siteKey, ask: askSee, can: canReach });
+  const seeing = createSee({ exclusive, siteKey: shared.edsUrl.siteKey, ask: askSee, can: canReach, code });
   // one skill on one page: its job, its reads through bundleFetch
   // (its files are fetched here, not in the sandbox, and each is handed over only when its content has the digest the server recorded when the
   // skill was installed: skills.mjs skillSources. A file that is not the one installed stops the run, and says so)

@@ -98,6 +98,8 @@ const routes = async (req, res, url) => { if (url.pathname === '/late.gif') { aw
     if (refuse.crowd && /\/blocks\/cards\//.test(url.pathname) && asked.filter((t) => Date.now() - t < 300).length > refuse.crowd) { refuse.refused += 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; }
     if (/\/blocks\/cards\//.test(url.pathname) && refuse[kind] > 0 && (!refuse.only || String(req.headers.referer || '').includes(refuse.only))) { if (refuse.skip > 0) refuse.skip -= 1; else { refuse[kind] -= 1; res.writeHead(503, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end('asked for too much at once'); return true; } }
     res.writeHead(200, { 'content-type': kind === 'css' ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' }); res.end(EDS_FILES[url.pathname]); return true; }
+  // /blocks?policy=strict: the same page under a strict policy (scripts by a nonce alone): no script element of another's runs there
+  if (url.pathname === '/blocks' && url.searchParams.get('policy') === 'strict') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src 'nonce-smoke'; object-src 'none'; base-uri 'none'" }); res.end(BLOCKS_PAGE); return true; }
   if (url.pathname !== '/blocks') return false; res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(BLOCKS_PAGE); return true; };
 
 // The new interface's smoke (next.mjs sets SMOKE_NEXT): each of its files may bring pages and answers of its own (next-files.mjs says how)

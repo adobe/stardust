@@ -15,7 +15,7 @@
 //   node test/smoke/press.mjs [next|today]   (one pass alone; SMOKE_PORT: another port)
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process'; import path from 'node:path'; import os from 'node:os'; import { mkdtemp, mkdir, rm } from 'node:fs/promises'; import { pathToFileURL } from 'node:url';
-import { HERE, HEADED, PAGES_SPACE, NEWPAGE_SPACE, T, fenced, inside, report, startApi } from './harness.mjs';
+import { HERE, HEADED, PAGES_SPACE, NEWPAGE_SPACE, T, allowUserScripts, fenced, inside, report, startApi } from './harness.mjs';
 
 const PORT = Number(process.env.SMOKE_PORT) || 4394; const API = `http://127.0.0.1:${PORT}`; const OUT = path.join(HERE, 'out');
 
@@ -38,7 +38,7 @@ export async function press({ steps }) {
   const step = async (label, f) => { const s0 = Date.now(); try { await f(); steps.push({ label, ok: true, ms: Date.now() - s0 }); } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).slice(0, 500) }); } };
   try {
     await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-hosts', '--ui', 'next', '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.slice(0, 300)}`)))); });
-    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
+    ctx = await allowUserScripts(await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })));
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) });
     await sw.evaluate(async () => { await chrome.storage.session.set({ 'press:strict': true }); await chrome.storage.local.set({ firstSeen: true, tourSeen: true }); });
     const page = await ctx.newPage(); await page.addInitScript(hostile); const $ = inside(page);
@@ -99,7 +99,7 @@ export async function pressToday({ steps }) {
   const step = async (label, f) => { const s0 = Date.now(); try { await f(); steps.push({ label, ok: true, ms: Date.now() - s0 }); } catch (e) { steps.push({ label, ok: false, ms: Date.now() - s0, error: String(e.message || e).slice(0, 500) }); await shown?.screenshot({ path: path.join(OUT, `press-today-stopped-${failed += 1}.png`) }).catch(() => {}); } };
   try {
     await new Promise((ok, no) => { const p = spawn(process.execPath, [path.resolve(HERE, '../../packages/extension/build.mjs'), '--api', API, '--test-hosts', '--out', ext], { stdio: ['ignore', 'ignore', 'pipe'] }); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('exit', (c) => (c === 0 ? ok() : no(new Error(`the extension did not build: ${err.slice(0, 300)}`)))); });
-    ctx = await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] }));
+    ctx = await allowUserScripts(await fenced(await chromium.launchPersistentContext(path.join(dir, 'profile'), { headless: !HEADED, channel: 'chromium', viewport: { width: 1440, height: 900 }, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })));
     let [sw] = ctx.serviceWorkers(); if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: T(15) });
     await sw.evaluate(async () => { await chrome.storage.session.set({ 'press:strict': true }); await chrome.storage.local.set({ firstSeen: true, tourSeen: true, name: 'Sam' }); });
     // what the overlay itself asks of the server and is answered, kept here across the page's own navigations (a board opens in the same tab)

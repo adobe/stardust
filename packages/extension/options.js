@@ -35,6 +35,12 @@ async function who() { const { auth: a, board } = await chrome.storage.local.get
   $('signin').onclick = () => chrome.runtime.sendMessage({ type: 'sl-options-auth', signin: !on });
   if (document.activeElement !== $('board')) $('board').value = board || ''; }
 chrome.storage.onChanged.addListener(who);
+// "What Stardust sends" (consent.js): when the person agreed, the window with its words, and Stop, which takes the yes back: Stardust leaves every tab
+async function consent() { const s = await chrome.runtime.sendMessage({ type: 'sl-consent-state' }).catch(() => null) || {}; $('consentStop').hidden = !s.at;
+  $('consentSay').textContent = s.at ? `You agreed on ${new Date(s.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.` : s.given ? 'A test build: agreed from the start.' : 'You have not agreed: nothing is sent.'; }
+$('consentRead').onclick = () => chrome.runtime.sendMessage({ type: 'sl-consent-read' }).catch(() => {});
+$('consentStop').onclick = async () => { await chrome.runtime.sendMessage({ type: 'sl-consent-stop' }).catch(() => {}); consent(); };
+chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.consent) consent(); }); consent();
 // "Always on these sites" (gate.js): the sites the person turned on, kept in chrome.storage.local where no page can write. A site is an Edge
 // Delivery repository (every branch of it) or another page's origin; the same list the icon's menu changes
 const siteKey = shared.edsUrl.siteKey;
@@ -49,6 +55,9 @@ $('siteAdd').onclick = async () => { let v = $('site').value.trim(); if (v && !/
   if (!k) { $('siteSay').textContent = 'That is not a site\'s address.'; return; }
   const { always: a = {} } = await chrome.storage.local.get('always'); await chrome.storage.local.set({ always: { ...a, [k]: a[k] || { at: new Date().toISOString() } } }); $('site').value = ''; };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.always) sites(); }); sites();
+// "Drafts' behaviour" (code.js): whether Chrome's switch is on, and the window that explains it
+async function codeState() { const on = await (async () => { try { await chrome.userScripts.getScripts(); return true; } catch { return false; } })(); $('codeSay').textContent = on ? 'On: they do what they are made to do.' : 'Off now.'; $('codeHow').hidden = on; }
+$('codeHow').onclick = () => chrome.windows.create({ url: chrome.runtime.getURL('behaviour.html'), type: 'popup', width: 480, height: 460, focused: true }); addEventListener('focus', codeState); codeState();
 // "Usage data keys" (keys.js): the keys kept in this browser, by production domain, each with Remove (never shown); and where a site's
 // pages read their data when it is not their own address, each with Remove
 async function usage() { const { optelKeys = {}, optelFrom = {} } = await chrome.storage.local.get(['optelKeys', 'optelFrom']);

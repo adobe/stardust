@@ -29,6 +29,13 @@ const DIRECT = HIDDEN && ancestors.length === 1; const TAB = window === window.t
 if (!HIDDEN && !TAB && !HERE) return; if (HERE && window.__slSeePicture) return;
 const ours = (el) => !!el?.closest?.('[data-sl-chrome]');
 let NEXT = false; // (the new interface asks for this look: the job says it at its first step)
+// (what the shared code asks of where it runs. A draft's behaviour is in this window already, put there by the background as the page began
+// (see.js, code.js), or it is not run: nothing here makes code of a text, and nothing here says so but the mark on the element. The page's own
+// modules are imported here, in its own realm)
+const codeMake = () => null;
+const codeIn = async () => {};
+const codeOff = () => {};
+const pvImportIn = (win, urls) => Promise.all(urls.map((u) => import(u).catch(() => null)));
 // <parts> (build.mjs puts the overlay's shared code here)
 
 // A page nobody looks at draws no frames: what a site's code waits for from the screen never comes (an animation frame, "this is in view",
@@ -113,8 +120,7 @@ const API = {
     const own = () => [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block).slice(0, 4); const at = `${label || 'its page'}, the ${block} block (${dev})`;
     const before = made.blocks.length ? new Set(own().flatMap((x) => measureArea(x, at))) : null; await dressed(made);
     const inst = [...document.querySelectorAll(`main .${CSS.escape(block)}`)].filter((x) => x.classList[0] === block || x.dataset.blockName === block); for (const x of inst) for (const l of made.looks) x.classList.add(l.class);
-    if (js) { const sc = document.createElement('script'); const nonce = document.querySelector('script[nonce]')?.nonce || document.querySelector('script[nonce]')?.getAttribute('nonce'); if (nonce) sc.nonce = nonce; const tp = pvPolicy(window);
-      try { sc.textContent = tp ? tp.createScript(js) : js; document.body.append(sc); } catch {} await pause(400); }
+    if (js) { const run = codeOf(window, js); if (run) { try { run.call(window, 'replay'); } catch (e) { console.warn('[stardust live] the behaviour, on its page', e); } } else codeStays(inst, js); await pause(400); }
     // (only the block's own pictures are asked for and waited for: the rest of the page is not what is checked)
     try { for (const a of document.getAnimations()) { try { a.finish(); } catch {} } } catch {} const pics = inst.flatMap((x) => [...x.querySelectorAll('img')]); for (const im of pics) im.loading = 'eager';
     await Promise.race([Promise.allSettled(pics.map((im) => (im.complete ? null : im.decode()))), pause(4000)]); await Promise.race([document.fonts?.ready, pause(1500)]);

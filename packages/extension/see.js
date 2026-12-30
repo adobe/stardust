@@ -25,7 +25,7 @@
 // One look at a time, and never while a skill runs: Chrome gives an extension one offscreen document (exclusive is ops.js's queue).
 import { runSee, WIDTHS, HEIGHTS } from './see-run.js';
 
-export const SEE_RULE = 990001; const SCRIPT = 'sl-see'; const HOST = 'see.html';
+export const SEE_RULE = 990001; const SCRIPT = 'sl-see'; const CODES = 'sl-see-code'; const HOST = 'see.html';
 const words = (e) => String(e?.message || e).slice(0, 300); const str = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '');
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/; const SLUG = /^[a-z0-9][a-z0-9._-]{0,120}$/i;
 const madeOf = (m) => ({ looks: (Array.isArray(m?.looks) ? m.looks : []).filter((l) => NAME.test(l?.block || '') && NAME.test(l?.class || '')).slice(0, 40).map((l) => ({ block: l.block, class: l.class, css: str(l.css, 200000), js: str(l.js, 200000) })),
@@ -57,18 +57,24 @@ export const originsOf = (job) => [...new Set([job.url, job.base?.url, ...job.dr
 export const ruleFor = (hosts, id) => ({ id: SEE_RULE, priority: 1, action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }] },
   condition: { tabIds: [-1], initiatorDomains: [id], requestDomains: hosts, resourceTypes: ['sub_frame'] } });
 
-export function createSee({ exclusive, siteKey, before = async () => {}, ask = null, can = null, api = chrome }) {
+// code: drafts' behaviour (code.js): what the server gave of it, put into the hidden frames, or the background tab, as Chrome's user scripts.
+// Without it, or with "Allow User Scripts" off, the drafts are drawn and measured without their behaviour, and what is seen says so
+export function createSee({ exclusive, siteKey, before = async () => {}, ask = null, can = null, code = null, api = chrome }) {
   const owned = new Set(); let waiter = null;
   api.runtime.onConnect.addListener((port) => { if (port.name !== 'sl-see') return;
     if (port.sender?.tab || port.sender?.url !== api.runtime.getURL(HOST)) { port.disconnect(); return; } const w = waiter; waiter = null; if (w) w(port); else port.disconnect(); });
   const has = () => api.permissions.contains({ permissions: ['debugger'] }).catch(() => false);
   const closeDoc = () => api.offscreen.closeDocument().catch(() => {});
-  const tidy = async () => { await api.scripting.unregisterContentScripts({ ids: [SCRIPT] }).catch(() => {}); await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE] }).catch(() => {}); };
+  const tidy = async () => { await api.scripting.unregisterContentScripts({ ids: [SCRIPT] }).catch(() => {}); try { await api.userScripts?.unregister({ ids: [CODES] }); } catch {} await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE] }).catch(() => {}); };
+
+  // the job's drafts' code, when Chrome lets it run (none: drawn without)
+  const codesFor = async (job) => { try { return code && (await code.on()) ? await code.forLook(job) : new Map(); } catch { return new Map(); } };
 
   // the default route: the offscreen document's hidden frames
   async function hidden(job, progress) { const origins = originsOf(job); await before(); await closeDoc(); await tidy(); const got = new Promise((ok) => { waiter = ok; });
     try { await api.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SEE_RULE], addRules: [ruleFor(origins.map((o) => new URL(o).hostname), api.runtime.id)] });
       await api.scripting.registerContentScripts([{ id: SCRIPT, matches: origins.map((o) => `${o}/*`), js: ['see-frame.js'], allFrames: true, runAt: 'document_start', world: 'MAIN', persistAcrossSessions: false }]);
+      const codes = await codesFor(job); if (codes.size) await api.userScripts.register([{ id: CODES, matches: origins.map((o) => `${o}/*`), js: code.registered(codes, `chrome-extension://${api.runtime.id}`), allFrames: true, runAt: 'document_start', world: 'MAIN' }]).catch((e) => console.warn('[stardust] the drafts\' behaviour in the hidden frames', words(e)));
       await api.offscreen.createDocument({ url: HOST, reasons: ['IFRAME_SCRIPTING', 'DOM_SCRAPING'], justification: 'Draws a draft of the page in a hidden frame to check and picture it, without touching the tab.' });
       const port = await Promise.race([got, new Promise((ok) => setTimeout(() => ok(null), 20000))]); if (!port) { waiter = null; return { error: 'The hidden frames did not start.' }; }
       try { return await new Promise((resolve) => { let over = false; const done = (r) => { if (over) return; over = true; clearTimeout(t); resolve(r); }; const t = setTimeout(() => done({ error: 'Looking took too long (8 minutes).' }), 8 * 60e3);
@@ -84,7 +90,7 @@ export function createSee({ exclusive, siteKey, before = async () => {}, ask = n
     const loaded = (ms) => new Promise((ok) => { const t = setTimeout(end, ms); function end() { clearTimeout(t); api.debugger.onEvent.removeListener(on); ok(); } function on(src, method) { if (src.tabId === tabId && method === 'Page.loadEventFired') end(); } api.debugger.onEvent.addListener(on); });
     try { await api.debugger.attach(target, '1.3'); attached = true; await send('Page.enable'); await send('Page.addScriptToEvaluateOnNewDocument', { source });
       const open = async (url, dev) => { const size = (h, w = 0) => send('Emulation.setDeviceMetricsOverride', { width: w || WIDTHS[dev], height: Math.max(HEIGHTS[dev], Math.round(h || 0)), deviceScaleFactor: 1, mobile: false });
-        const go = async () => { await size(0); const w = loaded(30000); await send('Page.navigate', { url }); await w; }; await go();
+        const go = async () => { await size(0); const w = loaded(30000); await send('Page.navigate', { url }); await w; if (codes.size) await code.install({ tabId }, codes); }; const codes = await codesFor(job); await go();
         const call = async (fn, args = {}, ms = 30000) => { const r = await Promise.race([send('Runtime.evaluate', { expression: `window.__slSee ? window.__slSee.call(${JSON.stringify(fn)}, ${JSON.stringify(args)}) : { error: 'the page is not ready' }`, awaitPromise: true, returnByValue: true }), new Promise((ok) => setTimeout(() => ok(null), ms))]);
           const v = r?.result?.value; if (!v) throw new Error(`the page in the background tab did not answer (${fn})`); if (v.error) throw new Error(v.error); return v.result; };
         const picture = async (rects, max) => { const out = []; for (const r of rects) { const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 82, captureBeyondViewport: true, clip: { x: r.x, y: r.y, width: r.w, height: r.h, scale: Math.min(1, max / Math.max(r.w, r.h)) } }).catch(() => null); out.push(shot?.data || null); } return out; };
