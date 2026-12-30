@@ -65,7 +65,7 @@ export default async (h) => {
       const b = r.request().postDataJSON();
       x.got.push(b);
       if (b.review) x.looked = true;
-      const entry = { id: `e_${x.got.length}`, author: 'stardust', at, text: b.review ? 'It holds.' : 'Made.', ...(b.review ? { review: true } : { proposal: { id: 'p_steps', ops: [], shown: true, reach: { level: 'new-block' }, block: { name: 'steps', title: 'Steps', css: '.steps{color:rgb(1, 2, 3)}', js: 'export default function decorate() {}', sample: '<div class="steps"><div><div>One of the steps</div></div></div>', contract: {} } } }) };
+      const entry = { id: `e_${x.got.length}`, author: 'stardust', at, text: b.review ? 'It holds.' : 'Made.', ...(b.review ? { review: true } : { proposal: { id: 'p_steps', ops: [{ op: 'style', css: '.steps{color:rgb(1, 2, 3)}' }], shown: true, reach: { level: 'new-block' }, block: { name: 'steps', title: 'Steps', js: 'export default function decorate() {}', sample: '<div class="steps"><div><div>One of the steps</div></div></div>', contract: {} } } }) };
       const thread = { id: b.threadId, kind: 'designer', selector: '#sl-cv-new', createdAt: at, entries: [{ id: 'd_1', author: 'designer', at, text: 'The steps to begin' }, entry] };
       await r.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'result', thread, entry })}\n\n` });
     });
@@ -75,7 +75,7 @@ export default async (h) => {
     await x.until(() => window.__slCvReviewed);
     for (let i = 0; i < 100 && !x.got.some((b) => b.review); i += 1) await x.page.waitForTimeout(100);
     const see = x.ops.filter((o) => o.name === 'see').map((o) => o.job);
-    must(see.length && see[0].drafts[0].blocks[0] === 'steps' && /One of the steps/.test(see[0].drafts[0].html) && see[0].gate && see[0].review.joins, 'looked at in the page', see.map((j) => ({ ...j, made: 0 })));
+    must(see.length && see[0].drafts[0].blocks[0] === 'steps' && /One of the steps/.test(see[0].drafts[0].html) && see[0].gate && see[0].review.joins && /rgb\(1, 2, 3\)/.test(see[0].made.blocks[0].css), 'looked at in the page, with its styles', see.map((j) => ({ ...j, made: 0 })));
     const sent = x.got.find((b) => b.review)?.review;
     must(sent?.findings.some((f) => /^in the page, .*touch the side of the screen/.test(f)), 'told to the review', sent?.findings || await x.page.evaluate(() => window.__slCvReviewed));
   });
