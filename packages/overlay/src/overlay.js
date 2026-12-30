@@ -17096,7 +17096,9 @@ ${FD_CSS}
     const own = nxOwnSaid(sets, vs);
     return [...said.map((w) => ['nx-told', w]), ...own].map(([c, w]) => `<p class="nx-note ${c}">${esc(w)}</p>`).join('');
   }
+  // (one sentence of it on the card; a long report of the look stands with how it was made)
   function nxLookSaid(s) {
+    s.lookMore = [];
     const said = s.parts.flatMap((p) => {
       let l = p.rec?.look;
       if (!l && p.t) {
@@ -17105,7 +17107,9 @@ ${FD_CSS}
         l = since.length ? { done: true, checked: '', mended: [...new Set(since.map((e) => (e.variant ? nxQ(e.variant.title || cvWords(e.variant.slug)) : e.proposal?.block ? `the new block ${nxQ(e.proposal.block.title || cvWords(e.proposal.block.name))}` : e.newPage ? 'the page' : '')).filter(Boolean))], says: nxLookWords(String(since.findLast((e) => e.author === 'stardust' && e.text && !e.variant && !e.proposal && !e.newPage && !e.review)?.text || '').replace(NX_UNDONE, '')) } : null;
       }
       if (!l) return [];
-      return [!l.done ? '' : l.mended.length ? `Stardust looked at the result, and mended ${nxList1(l.mended)}.${l.says ? ` ${nxDot(l.says)}` : ''}` : s.made.some((m) => m.v?.told) ? '' : 'Stardust looked at the result: nothing to put right.', l.checked];
+      const long = String(l.says || '').length > 160;
+      if (long) s.lookMore.push(nxDot(l.says));
+      return [!l.done ? '' : l.mended.length ? `Stardust looked at the result, and mended ${nxList1(l.mended)}.${l.says && !long ? ` ${nxDot(l.says)}` : ''}` : s.made.some((m) => m.v?.told) ? '' : 'Stardust looked at the result: nothing to put right.', l.checked];
     }).filter(Boolean);
     return said.length ? `<p class="nx-note nx-looked">${esc([...new Set(said)].join(' '))}</p>` : '';
   }
@@ -18271,6 +18275,7 @@ ${FD_CSS}
     // (after a load only what the comment keeps is known: another number than the one said as it ended, so none)
     const all = s.parts.length > 0 && s.parts.every((p) => p.rec);
     const steps = lines.filter((l) => l.cls !== 'np-lists' && (under || l.cls !== 'nx-miss')); // (these stand in the card itself)
+    if (!under) steps.push(...(s.lookMore || []).map((x) => ({ html: esc(x), cls: '' })));
     const work = steps.length ? nxFoldHtml(c.id, under ? 'steps' : 'work', under ? 'What it did so far' : ms && (all || !s.parts.length) ? `Worked for ${nxSpan(ms)}` : 'How it was made', `<ul class="nx-steps">${steps.map((l) => `<li${l.cls ? ` class="${esc(l.cls)}"` : ''}>${l.cls === 'np-lists' ? '' : bdSvg('check')}<div>${l.html}</div></li>`).join('')}</ul>`) : '';
     nxWrite(q('log'), work);
     return el;
@@ -19075,7 +19080,7 @@ ${FD_CSS}
     ${H} .nx-way{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;padding-top:10px}
     ${H} .nx-way>.nx-stand{flex:1 0 auto;white-space:nowrap;font-size:13px;line-height:18px;color:var(--nx-ink-2)}
     ${H} .nx-run .nx-need>.nx-way{margin:0;border:0}
-    ${H} .nx-card.open>.nx-need:is(:has(>.nx-way:only-child),:has(>.nx-frame:only-child)){position:sticky;bottom:0;z-index:2;margin:0 -12px;padding:0 12px 10px;background:var(--nx-ground)}
+    ${H} .nx-card.open>.nx-need:is(:has(>.nx-way:last-child),:has(>.nx-frame:only-child)){position:sticky;bottom:0;z-index:2;margin:0 -12px;padding:0 12px 10px;background:var(--nx-ground)}
     ${H} .nx-panel a.nx-btn{text-decoration:none}
     ${H} .nx-run .nx-need>.nx-lv{padding-top:10px}
     ${H} .nx-ck{margin-top:8px}

@@ -123,6 +123,29 @@ export default async (h) => {
     await h.shot('24a-stopped-run', x.page);
   });
 
+  await step('a long card of a run keeps its buttons in view; what the look said at length stands with how it was made', async () => {
+    const LONG = `The opening was too tall. ${'It now ends above the fold on every width. '.repeat(6)}`.trim();
+    const x = await start('/blocks?sl-variants', { data: (y) => {
+      const r = RUN('long01', 'Two takes on the opening, each said at length', { names: ['One', 'Two'] });
+      const at = (i) => new Date(Date.now() - 6e5 + i * 1000).toISOString();
+      const t = r.done();
+      for (const e of t.entries) if (e.variant) e.variant.intent = 'What it is for, said in many words. '.repeat(9);
+      for (const v of r.set.variants) v.intent = 'What it is for, said in many words. '.repeat(9);
+      t.entries.push({ id: 'e_lk', author: 'designer', at: at(1), text: 'A look', review: { n: 1 } }, { ...t.entries.find((e) => e.variant), id: 'e_again', at: at(2) }, { id: 'e_end', author: 'stardust', at: at(3), text: LONG });
+      y.world.threads.push(t);
+      y.world.sets.push(r.set);
+    } });
+    await x.board();
+    await x.open();
+    await x.until(() => window.__slNext.panel().cards.some((c) => c.id === 'run:t_long01'));
+    if (!(await x.card('run:t_long01')).open) await x.$('.nx-card.nx-run', { hasText: 'said at length' }).first().locator('[data-k="run-open"]').click();
+    await x.page.setViewportSize({ width: 1280, height: 560 });
+    await x.page.waitForTimeout(400);
+    const v = await x.$('.nx-card.open').evaluate((c) => { const l = c.closest('.nx-list'); l.scrollTop = 0; const [w, b] = [c.querySelector('.nx-need .nx-way'), l].map((e) => e.getBoundingClientRect()); return { tall: c.offsetHeight > l.clientHeight, inside: w.bottom <= b.bottom + 1, looked: c.querySelector('.nx-looked')?.textContent || '' }; });
+    must(v.tall && v.inside, 'in view on a tall card', v);
+    must(/^Stardust looked at the result, and mended/.test(v.looked) && !/too tall/.test(v.looked), 'one sentence of the look', v);
+  });
+
   await step('the faint words and the warnings can be read: 4.5 to 1 or more, on white and on the boxes', async () => {
     const x = await start('/demo', { colorScheme: 'light' });
     const v = await x.$('.nx-bar').evaluate((el) => {
