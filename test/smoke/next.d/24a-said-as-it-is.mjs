@@ -145,6 +145,17 @@ export default async (h) => {
     must(/pale blue/.test(said) && !/--ab/.test(said), 'the name', said);
   });
 
+  await step('an answer that offers one new text has a button that puts it in; the text the page has is not offered, nor a choice of several', async () => {
+    const at = new Date().toISOString();
+    const said = (text) => start('/demo', { data: async (y) => {
+      const has = 'the words it has now…';
+      await y.ctx.addInitScript((w) => addEventListener('DOMContentLoaded', () => { document.querySelector('main p').textContent = w; }), has);
+      y.world.threads.push({ id: 't_say', kind: 'designer', selector: 'main p', label: 'Paragraph', createdAt: at, entries: [{ id: 'e_1', author: 'designer', at, text: 'Shorter words' }, { id: 'e_2', author: 'stardust', at, text }] });
+    } }).then(async (x) => { await x.open(); if (!(await x.one())) await x.$('.nx-list .nx-card').first().click(); await x.until(() => window.__slNext.panel().cards.some((c) => c.open)); return (await x.one()).buttons.map((b) => b.words).includes('Use these words'); });
+    must(await said('It says "The words it has now..." today. It could say "Words made much shorter".'), 'offered', null);
+    must(!(await said('It could say "Words made much shorter" or "Another way to say".')), 'a choice has no button', null);
+  });
+
   await step('with a card open on the page\'s board, a request about the whole page is the page\'s: a run of its own', async () => {
     const x = await start('/blocks?sl-variants');
     await x.act({ output: 'variants', n: 2 });

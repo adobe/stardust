@@ -10073,7 +10073,12 @@ ${FD_CSS}
   const nxNotDone = (t) => { if (nxBusy(t) || !nxUndoneOf(t)) return false; const at = t.entries.findLastIndex((x) => x.author === 'designer' && !x.review); return !t.entries.slice(at + 1).some((x) => x.proposal); };
   // new words Stardust wrote and did not put on the page: used with a press, never typed again by the person
   // (the one text an answer offers: not one the page has, and none when it offers a choice of them)
-  const nxOffered = (said) => { const has = (document.querySelector('main')?.innerText || '').toLowerCase().replace(/\s+/g, ' '); const l = [...said.matchAll(/[“"]([^“”"]{12,})[”"]/g)].map((m) => m[1].trim()).filter((x) => !has.includes(x.toLowerCase().replace(/\s+/g, ' '))); return l.length === 1 ? l[0] : ''; };
+  const nxOffered = (said) => {
+    const flat = (x) => String(x).toLowerCase().replace(/…/g, '...').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+    const has = flat(document.querySelector('main')?.innerText || '');
+    const l = [...said.matchAll(/[“"]([^“”"]{12,})[”"]/g)].map((m) => m[1].trim()).filter((x) => !has.includes(flat(x)));
+    return l.length === 1 ? l[0] : '';
+  };
   const nxWordsGiven = (t) => { const e = nxLastSaid(t); const w = !nxBusy(t) && e?.author === 'stardust' && !e.proposal && nxAsks(t.entries[t.entries.findLastIndex(nxAsks)] || {}) ? nxOffered(e.text || '') : ''; return w && w.split(/\s+/).length > 2 && !(nxRequests(t).at(-1)?.text || '').includes(w) && /\b(?:text|words?|sentences?|headings?|titles?|copy|shorter|longer|rewrite|reword|rephrase|tone|wording|label)\b/i.test(nxRequests(t).at(-1)?.text || '') ? w : ''; };
   const nxWordsHtml = (t) => (nxWordsGiven(t) ? `<div class="nx-acts">${nxBtn('Use these words', 'use-words', { fill: true })}</div>` : '');
   // an answer that says the request takes a draft of the whole page: the button that makes it, from the same words
